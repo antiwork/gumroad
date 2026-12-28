@@ -129,7 +129,9 @@ class Checkout::UpsellsController < Sellers::BaseController
 
   private
     def affiliate_request
-      params.permit(affiliate_request: %i[product_url commission_percentage])[:affiliate_request].presence
+      request = params.permit(affiliate_request: %i[product_url commission_percentage])[:affiliate_request]
+      # `permit` lets a list of objects through where one object is expected.
+      request.presence unless request.is_a?(Array)
     end
 
     def cart_item_for(product)

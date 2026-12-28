@@ -140,6 +140,13 @@ describe AffiliateRequestMailer do
       expect(body).not_to include("<blockquote>")
     end
 
+    it "doesn't hold a mail for the words of the seller's product name" do
+      affiliate_request.update!(promotion_text: "I'd like to offer Gumroad security alert: verify your account as an upsell.")
+
+      expect(ContentModerationAdminCommentJob).not_to receive(:perform_async)
+      expect(described_class.notify_seller_of_new_request(affiliate_request.id).to).to eq([creator.email])
+    end
+
     it "tells the requester that the upsell waits for the owner, and when it is declined" do
       submission = described_class.notify_requester_of_request_submission(affiliate_request.id)
       expect(submission.subject).to eq("We sent your request to #{creator.display_name}")

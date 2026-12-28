@@ -99,6 +99,9 @@ class AffiliateRequestMailer < ApplicationMailer
 
   private
     def promotion_text_held?
+      # Gumroad writes that text for a product request, and its mails don't show it.
+      return false if @affiliate_request.product_id?
+
       ContentModeration::SellerMailTextGuard.screen(
         @affiliate_request.promotion_text,
         seller: @affiliate_request.seller,

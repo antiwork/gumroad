@@ -33,7 +33,7 @@ describe FindProductByUrlService do
   end
 
   it "finds nothing for anything else" do
-    ["", nil, "posters", "not a url", "javascript:alert(1)", "https://example.org/l/posters", seller.subdomain_with_protocol, "http://[bad", "#{product.long_url}x"].each do |url|
+    ["", nil, "posters", "not a url", "javascript:alert(1)", "https://example.org/l/posters", seller.subdomain_with_protocol, "http://[bad", "#{product.long_url}x", "#{seller.subdomain_with_protocol}/l/%ff"].each do |url|
       expect(find(url)).to be_nil, "found a product for #{url.inspect}"
     end
   end

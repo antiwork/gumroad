@@ -484,5 +484,14 @@ describe Checkout::UpsellsController do
       expect(seller.upsells.last.product).to eq(requested_product)
       expect(owner.affiliate_requests.last).to have_attributes(requester: seller, affiliate_basis_points: 3000)
     end
+
+    it "sends no request for a list of them" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+
+      post :create, params: { name: "Together", text: "Add this", cross_sell: true, universal: true, product_id: product1.external_id, affiliate_request: [{ product_url: requested_product.long_url, commission_percentage: 30 }] }, as: :json
+      expect(response.parsed_body["success"]).to be(true)
+      expect(seller.upsells.last.product).to eq(product1)
+      expect(owner.affiliate_requests).to be_empty
+    end
   end
 end

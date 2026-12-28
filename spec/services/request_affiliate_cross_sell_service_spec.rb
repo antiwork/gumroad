@@ -54,6 +54,26 @@ describe RequestAffiliateCrossSellService do
       expect(service.product).to be_nil
     end
 
+    it "is nil until the seller confirms the email address the owner will see" do
+      seller.update_column(:confirmed_at, nil)
+
+      request = service.tap(&:product)
+      expect(request.product).to be_nil
+      expect(request.error).to eq("You have to confirm your email address before you can do that.")
+    end
+
+    it "is nil when the owner turned affiliate requests off, until they add the seller themselves" do
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
+      owner.update!(disable_affiliate_requests: true)
+
+      request = service.tap(&:product)
+      expect(request.product).to be_nil
+      expect(request.error).to eq("Owner doesn't accept affiliate requests. Paste the link to another seller's product.")
+
+      create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [product])
+      expect(service.product).to eq(product)
+    end
+
     it "is nil after the owner declined, until they add the seller themselves" do
       create(:affiliate_request, seller: owner, requester: seller, email: seller.email, product:, affiliate_basis_points: 3000).ignore!
 
@@ -121,6 +141,18 @@ describe RequestAffiliateCrossSellService do
       expect { service.request! }.not_to change(AffiliateRequest, :count)
     end
 
+    it "asks a product's new owner, whatever the former owner answered" do
+      service.request!
+      product.update_column(:user_id, create(:user).id)
+      expect { service.request! }.to change { product.reload.user.affiliate_requests.count }.by(1)
+
+      AffiliateRequest.last.ignore!
+      expect(service.product).to be_nil
+
+      product.update_column(:user_id, create(:user).id)
+      expect { service.request! }.to change { product.reload.user.affiliate_requests.count }.by(1)
+    end
+
     it "locks the seller before any other read, so it sees what a concurrent save committed" do
       request = service
       reads = []
@@ -170,8 +202,13 @@ describe RequestAffiliateCrossSellService do
     end
 
     it "leaves a rate the seller proposed for the owner to answer" do
-      service.tap(&:request!).approve_automatically
+      request = service.tap(&:request!)
+      request.approve_automatically
+      expect(AffiliateRequest.last).to be_created
 
+      # The owner publishes a rate just after the seller sent theirs.
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
+      request.approve_automatically
       expect(AffiliateRequest.last).to be_created
       expect(owner.direct_affiliates).to be_empty
     end

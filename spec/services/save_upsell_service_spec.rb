@@ -333,6 +333,15 @@ describe SaveUpsellService do
       end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
     end
 
+    it "saves a duplicate that waits for the same answer" do
+      save
+
+      duplicate = save(affiliate_request: nil, product_id: requested_product.external_id)
+      expect(duplicate).to be_persisted
+      expect(duplicate.affiliate_offer_status).to eq("pending")
+      expect(owner.affiliate_requests.count).to eq(1)
+    end
+
     it "moves an existing upsell to the requested product" do
       upsell = save(affiliate_request: nil, product_id: other_product.external_id)
 

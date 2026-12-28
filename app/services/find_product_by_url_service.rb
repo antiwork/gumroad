@@ -14,9 +14,9 @@ class FindProductByUrlService
   def perform
     return if host.blank?
 
-    permalink = CGI.unescape(uri.path[PRODUCT_PATH, :permalink].to_s)
+    permalink = unescape(uri.path[PRODUCT_PATH, :permalink])
     return Link.fetch(permalink) if ROOT_HOSTS.include?(host)
-    return Link.fetch(CGI.unescape(uri.path.delete_prefix("/").split("/").first.to_s)) if host == SHORT_HOST
+    return Link.fetch(unescape(uri.path.delete_prefix("/").split("/").first)) if host == SHORT_HOST
 
     if permalink.present?
       seller = User.find_by_hostname(host)
@@ -28,6 +28,11 @@ class FindProductByUrlService
 
   private
     attr_reader :url
+
+    # An escape such as %ff decodes to bytes that are no text.
+    def unescape(segment)
+      CGI.unescape(segment.to_s).scrub
+    end
 
     def host
       uri&.host.to_s.downcase

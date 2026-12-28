@@ -1139,8 +1139,8 @@ const Form = ({
                             product
                           </Label>
                           <FieldsetDescription id={`${uid}askOwnerDescription`}>
-                            We'll send the request when you save. The upsell will appear at checkout once they approve
-                            it.
+                            When you save, we'll send them your name and email address with the request. The upsell will
+                            appear at checkout once they approve it.
                           </FieldsetDescription>
                         </Fieldset>
                       </Dropdown>

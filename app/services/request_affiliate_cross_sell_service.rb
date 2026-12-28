@@ -29,14 +29,15 @@ class RequestAffiliateCrossSellService
   end
 
   def open_request
-    product && requests.unattended.last
+    product && requests_for(product).unattended.last
   end
 
   # The rate the owner already offers every affiliate for this product, which a request can't change.
+  # Read once: a rate published after the request was sent isn't the one it asks for.
   def owner_basis_points
-    return if product.nil?
+    return @owner_basis_points if defined?(@owner_basis_points)
 
-    @owner_basis_points ||= SelfServiceAffiliateProduct.enabled.find_by(product:)&.affiliate_basis_points
+    @owner_basis_points = product && SelfServiceAffiliateProduct.enabled.find_by(product:)&.affiliate_basis_points
   end
 
   # What the seller sees before asking. The rate is nil when it is theirs to propose.
@@ -90,8 +91,9 @@ class RequestAffiliateCrossSellService
   private
     attr_reader :seller, :url, :commission_percentage, :request
 
-    def requests
-      AffiliateRequest.where(requester: seller, product:)
+    # A product can move to another owner, who hasn't answered anything yet.
+    def requests_for(product)
+      AffiliateRequest.where(requester: seller, seller: product.user, product:)
     end
 
     def ineligible_reason(found)
@@ -103,10 +105,12 @@ class RequestAffiliateCrossSellService
       return "This seller can't have affiliates. Paste the link to another seller's product." if found.user.has_brazilian_stripe_connect_account?
       return "You can't offer other sellers' products with a Brazilian Stripe account. Choose one of your own." if seller.has_brazilian_stripe_connect_account?
 
-      declined = AffiliateRequest.where(requester: seller, product: found).last&.ignored?
-      return unless declined && !seller.products_to_cross_sell_as_affiliate.exists?(found.id)
+      return if seller.products_to_cross_sell_as_affiliate.exists?(found.id)
+      # The owner reads the request beside the seller's email address.
+      return "You have to confirm your email address before you can do that." unless seller.confirmed?
+      return "#{found.user.display_name} doesn't accept affiliate requests. Paste the link to another seller's product." if found.user.disable_affiliate_requests?
 
-      "#{found.user.display_name} declined your request for this product. Paste the link to another product."
+      "#{found.user.display_name} declined your request for this product. Paste the link to another product." if requests_for(found).last&.ignored?
     end
 
     def daily_limit_reached?
