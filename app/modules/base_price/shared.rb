@@ -57,11 +57,14 @@ module BasePrice::Shared
   MAX_PRICE_CENTS = 2_147_483_647
 
   def price_must_be_within_range
-    # A stored price written before the currency's current minimum (a legacy ₹1 product, say)
-    # must not stop the product from being deleted: the delete save only stamps `deleted_at`, and
-    # the seller cannot edit their way out of a floor that their row predates. A restore and every
-    # other save still run this validation.
-    return if being_marked_as_deleted?
+    # A stored price that fails today's range — written before a currency floor rose, or above
+    # the unverified cap because the owner is no longer verified — must not stop a save that does
+    # not touch the price: deleting, unpublishing, archiving, banning, or any later save while
+    # the listing stays off sale. Otherwise the seller can never take it down (GUMROAD-2H7,
+    # GUMROAD-2JY). A save that writes a price or puts the listing back on sale still runs the
+    # check; each including model says what counts as off sale.
+    # A price written in this save is always checked: the rows the check reads already hold it.
+    return if !@price_row_written && skips_price_range_check?
 
     currency_config = CURRENCY_CHOICES[price_currency_type]
     unless currency_config
@@ -70,16 +73,22 @@ module BasePrice::Shared
     end
     min_price = currency_config["min_price"]
 
+    violated = false
     prices_to_validate.compact.each do |price_cents_to_validate|
       case price_range_violation(price_cents_to_validate)
       when :too_large
         errors.add(:base, "Sorry, the price entered is too large.")
+        violated = true
       when :below_minimum
         errors.add(:base, "Sorry, a product must be at least #{MoneyFormatter.format(min_price, price_currency_type.to_sym, no_cents_if_whole: true, symbol: true)}.")
+        violated = true
       when :above_unverified_maximum
         errors.add(:base, "Sorry, we don't support pricing products above $5,000.")
+        violated = true
       end
     end
+    # A price written in this save that passed the check no longer pins this record to checking.
+    @price_row_written = false unless violated
   end
 
   # Why price_must_be_within_range would reject this amount in the current currency, or nil.
@@ -130,6 +139,10 @@ module BasePrice::Shared
         end
 
         if changed
+          # The check reads the stored rows, so a price written through create_or_update_new_price!
+          # (price_cents=, save_recurring_prices!) must be checked even while the product is off
+          # sale; otherwise an unpublished product could be repriced above the range silently.
+          @price_row_written = true
           alive_prices.reset
           enqueue_index_update_for(["price_cents", "available_price_cents"])
         end
@@ -138,5 +151,11 @@ module BasePrice::Shared
 
     def prices_to_validate
       prices.alive.where(currency: price_currency_type).pluck(:price_cents)
+    end
+
+    # Default: only a deleted row skips the range check. Product::Prices overrides this with the
+    # other ways a product is off sale (unpublished, archived, banned, draft).
+    def skips_price_range_check?
+      deleted?
     end
 end
