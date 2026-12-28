@@ -234,6 +234,15 @@ const getMediaLocationFromCookies = (readId: string): StoredMediaLocation => {
 // deadline surfaces the error state rather than rejecting the document.
 const PDF_STALL_DEADLINE_MS = 60_000;
 
+// A browser translator can replace text nodes that React still holds, and React's later updates then
+// never reach the screen (the count stayed at "13 of 0"). The key gives each new position a new
+// element, so it is always drawn from the current values.
+const ReaderPosition = ({ current, total }: { current: number; total: number }) => (
+  <div className="pagination" translate="no">
+    <span key={`${current}/${total}`}>{`${current} of ${total}`}</span>
+  </div>
+);
+
 const Read = () => {
   const props = cast<Props>(usePage().props);
   return props.file_type === "epub" ? <EpubReader {...props} /> : <PdfReader {...props} />;
@@ -533,9 +542,7 @@ const PdfReader = ({
             </PopoverContent>
           </Popover>
           <div className="flex items-center pl-4 whitespace-nowrap tabular-nums">
-            <div className="pagination">
-              {pageNumber} of {pageCount}
-            </div>
+            <ReaderPosition current={pageNumber} total={pageCount} />
             <button
               className={previousPageClassName}
               aria-label="Previous"
@@ -1008,9 +1015,7 @@ const EpubReader = ({
             </PopoverContent>
           </Popover>
           <div className="flex items-center pl-4 whitespace-nowrap tabular-nums">
-            <div className="pagination">
-              {sectionNumber} of {sectionCount}
-            </div>
+            <ReaderPosition current={sectionNumber} total={sectionCount} />
             <button
               className={previousPageClassName}
               aria-label="Previous"
