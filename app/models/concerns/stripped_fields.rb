@@ -62,12 +62,6 @@ module StrippedFields
     private_constant :UNICODE_SPACES
 
     def before_validation(object, field, remove_duplicate_spaces:, transform:, nilify_blanks:)
-      # Only rewrite a field this save changes. Normalizing a stored legacy value
-      # on a save that did not touch the field marks it as changed, and validators
-      # keyed on the change (the colon rule on User name) then reject an unrelated
-      # save for an account that never edited it.
-      return unless object.will_save_change_to_attribute?(field)
-
       value = object.read_attribute(field)
       value = strip(value)
       value = remove_duplicate_spaces(value, enabled: remove_duplicate_spaces)

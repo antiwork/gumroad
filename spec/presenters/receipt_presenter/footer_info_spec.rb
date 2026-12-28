@@ -144,6 +144,11 @@ describe ReceiptPresenter::FooterInfo, :vcr do
         expect(presenter.show_refund_request_link?).to be(false)
       end
 
+      it "does not show the link when the seller turned buyer refund requests off" do
+        chargeable.seller.update!(disable_buyer_refund_requests: true)
+        expect(presenter.show_refund_request_link?).to be(false)
+      end
+
       it "shows the link for a checkout Charge receipt with one purchase, signed for that purchase" do
         charge_presenter = described_class.new(create(:charge, seller: chargeable.seller, purchases: [chargeable]))
         token_purchase = nil
