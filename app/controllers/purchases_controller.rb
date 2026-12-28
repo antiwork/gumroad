@@ -469,7 +469,7 @@ class PurchasesController < ApplicationController
       return render_error("Cookies are not enabled on your browser. Please enable cookies and refresh this page before continuing.") if contains_paid_purchase && browser_guid.blank?
 
       # Verify reCAPTCHA response
-      return if skip_recaptcha? || redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::SUBSCRIPTION)
+      return if skip_recaptcha? || redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::SUBSCRIPTION, delivers_free_products: false)
       return render_recaptcha_required if spent_checkout_recaptcha_pass?
 
       render_error(recaptcha_failure_message) unless valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))

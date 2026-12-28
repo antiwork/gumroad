@@ -446,8 +446,11 @@ export default function SubscriptionsManage() {
       },
     });
     if (result.type === "recaptcha-required") {
+      // Returns before the cancel below, which would drop the new CAPTCHA and leave the buyer on the form.
       dispatchAction({ type: "remint-recaptcha" });
-    } else if (result.type === "done") {
+      return;
+    }
+    if (result.type === "done") {
       showAlert(result.message, "success");
       if (result.next != null) {
         router.get(result.next);

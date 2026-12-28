@@ -433,7 +433,7 @@ class OrdersController < ApplicationController
       # Verify reCAPTCHA response
       return if skip_recaptcha?
       # Only #create takes a card from the card setup; #prepare confirms a payment that never had one.
-      return if action_name == "create" && redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::CHECKOUT)
+      return if action_name == "create" && redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::CHECKOUT, delivers_free_products: free_line_item?)
       return render_recaptcha_required if spent_checkout_recaptcha_pass?
 
       unless valid_checkout_recaptcha?
@@ -447,6 +447,12 @@ class OrdersController < ApplicationController
       return true if valid_wallet_payment?
 
       false
+    end
+
+    # A paid product cannot be sent as free or the other way round: the purchase is refused when the
+    # perceived price does not match.
+    def free_line_item?
+      Array(params[:line_items]).any? { |product| !product["perceived_price_cents"].to_s.to_i.positive? }
     end
 
     def all_free_products_without_captcha?

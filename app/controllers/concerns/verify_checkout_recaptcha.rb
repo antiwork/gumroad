@@ -9,6 +9,8 @@ module VerifyCheckoutRecaptcha
   # Long enough for a buyer to work through an image challenge, short enough that an offer cannot
   # be banked for later.
   RECAPTCHA_CHALLENGE_OFFER_TTL = 15.minutes
+  # Stripe reports other wallets too, such as Link, but those buyers type a card like anyone else.
+  RECAPTCHA_EXEMPT_WALLET_TYPES = %w[apple_pay google_pay].freeze
 
   private
     def valid_checkout_recaptcha?
@@ -41,6 +43,9 @@ module VerifyCheckoutRecaptcha
       return false if browser_guid.blank?
 
       $redis.del(RedisKey.recaptcha_challenge_offer(browser_guid)) == 1
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e)
+      false
     end
 
     # Offered once per order attempt, and only to the cohort whose key cannot render a challenge —
@@ -59,6 +64,9 @@ module VerifyCheckoutRecaptcha
 
       $redis.set(RedisKey.recaptcha_challenge_offer(browser_guid), "1", ex: RECAPTCHA_CHALLENGE_OFFER_TTL.to_i)
       true
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e)
+      false
     end
 
     def recaptcha_site_key_missing_locally?
@@ -72,7 +80,7 @@ module VerifyCheckoutRecaptcha
     end
 
     def valid_wallet_payment?
-      return false if [params[:wallet_type], submitted_payment_method_id].any?(&:blank?)
+      return false if submitted_payment_method_id.blank? || RECAPTCHA_EXEMPT_WALLET_TYPES.exclude?(params[:wallet_type])
       payment_method = Stripe::PaymentMethod.retrieve(params[:stripe_payment_method_id])
       payment_method&.card&.wallet&.type == params[:wallet_type]
     rescue Stripe::StripeError
@@ -80,12 +88,12 @@ module VerifyCheckoutRecaptcha
     end
 
     # Covers the order with the CAPTCHA the buyer already passed while saving the card.
-    def redeem_checkout_recaptcha_pass?(purpose:)
+    def redeem_checkout_recaptcha_pass?(purpose:, delivers_free_products:)
       pass = find_checkout_recaptcha_pass(purpose:)
       return false if pass.nil?
 
       if params[:stripe_payment_method_id].blank? && CardParamsHelper.check_for_errors(params).present?
-        pass.redeem_for_failed_card
+        pass.redeem_for_failed_card(delivers_free_products:)
       else
         pass.redeem_for_order(submitted_payment_method_id)
       end

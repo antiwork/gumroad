@@ -170,11 +170,21 @@ describe Stripe::SetupIntentsController, :vcr do
       after do
         Feature.deactivate_user(:checkout_recaptcha_pass, buyer)
         Feature.deactivate_user(:checkout_recaptcha_pass_enforced, buyer)
+        Feature.deactivate_user(:recaptcha_score_checkout, buyer)
       end
 
       def enforce = Feature.activate_user(:checkout_recaptcha_pass_enforced, buyer)
 
       def stub_recaptcha(result) = allow(controller).to receive(:valid_recaptcha_response_and_hostname?).and_return(result)
+
+      def refuse_on_score_only
+        Feature.activate_user(:recaptcha_score_checkout, buyer)
+        allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SCORE_SITE_KEY").and_return("score_key")
+        allow(controller).to receive(:valid_recaptcha_response_and_hostname?) do
+          controller.instance_variable_set(:@recaptcha_failed_on_score_only, true)
+          false
+        end
+      end
 
       it "refuses a card without a CAPTCHA before anything reaches Stripe" do
         enforce
@@ -187,6 +197,9 @@ describe Stripe::SetupIntentsController, :vcr do
       end
 
       it "only logs a missing CAPTCHA until the check is enforced" do
+        allow(controller.logger).to receive(:info).and_call_original
+        expect(controller.logger).to receive(:info).with("[card_setup_recaptcha] purpose=checkout token=false pass=false enforced=false")
+
         post :create, params: card_params
 
         expect(response).to be_successful
@@ -238,18 +251,11 @@ describe Stripe::SetupIntentsController, :vcr do
 
       it "offers the image challenge when the score alone refused the buyer" do
         enforce
-        Feature.activate_user(:recaptcha_score_checkout, buyer)
-        allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SCORE_SITE_KEY").and_return("score_key")
-        allow(controller).to receive(:valid_recaptcha_response_and_hostname?) do
-          controller.instance_variable_set(:@recaptcha_failed_on_score_only, true)
-          false
-        end
+        refuse_on_score_only
 
         post :create, params: card_params.merge("g-recaptcha-response" => "token")
 
         expect(response.parsed_body["recaptcha_challenge_available"]).to be true
-      ensure
-        Feature.deactivate_user(:recaptcha_score_checkout, buyer)
       end
 
       it "does not let a wallet exempt a different card sent as a token" do
@@ -280,6 +286,54 @@ describe Stripe::SetupIntentsController, :vcr do
         allow(Stripe::PaymentMethod).to receive(:retrieve).and_return(double(card: double(wallet: nil)))
         post :create, params: card_params.merge(wallet_type: "apple_pay")
         expect(response).to be_unprocessable
+      end
+
+      it "does not exempt a wallet whose buyers type a card, such as Link" do
+        enforce
+        expect(Stripe::PaymentMethod).not_to receive(:retrieve)
+
+        post :create, params: card_params.merge(wallet_type: "link")
+
+        expect(response).to be_unprocessable
+      end
+
+      it "refuses the buyer instead of raising when the image challenge cannot be offered because Redis is down" do
+        enforce
+        refuse_on_score_only
+        allow($redis).to receive(:set).and_call_original
+        allow($redis).to receive(:set).with(RedisKey.recaptcha_challenge_offer("browser"), any_args).and_raise(RedisClient::ReadTimeoutError)
+
+        post :create, params: card_params.merge("g-recaptcha-response" => "token")
+
+        expect(response).to be_unprocessable
+        expect(response.parsed_body).to include("recaptcha_required" => true, "recaptcha_challenge_available" => false)
+      end
+
+      context "when the buyer is given back the card already stored on their membership" do
+        let(:stored_card) { double(stripe_customer_id: "cus_stored", stripe_setup_intent_id: "seti_stored", processor_payment_method_id: "pm_stored") }
+
+        before do
+          enforce
+          stub_recaptcha(true)
+          allow(controller).to receive(:reusable_pending_card).and_return(stored_card)
+        end
+
+        it "returns a pass that covers the stored card" do
+          post :create, params: card_params.merge("g-recaptcha-response" => "token")
+
+          pass = CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], browser_guid: "browser", purpose: "checkout")
+          expect(pass.redeem_for_order("pm_stored")).to be true
+        end
+
+        it "returns the card without a pass when Redis fails, so the order asks for its own CAPTCHA" do
+          allow_any_instance_of(CheckoutRecaptchaPass).to receive(:allow_card).and_raise(RedisClient::ReadTimeoutError)
+
+          post :create, params: card_params.merge("g-recaptcha-response" => "token")
+
+          expect(response).to be_successful
+          expect(response.parsed_body).to include("payment_method_id" => "pm_stored")
+          expect(response.parsed_body).not_to have_key("checkout_recaptcha_pass")
+        end
       end
     end
 

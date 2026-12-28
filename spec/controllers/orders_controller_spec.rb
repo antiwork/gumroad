@@ -1882,6 +1882,15 @@ describe OrdersController, :vcr do
           end
           let(:payment_params) { { wallet_type: "apple_pay", stripe_payment_method_id: payment_method.id } }
 
+          it "verifies reCAPTCHA for a wallet whose buyers type a card, such as Link" do
+            expect(Stripe::PaymentMethod).not_to receive(:retrieve)
+            expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+
+            post :create, params: multiple_purchase_params.merge(wallet_type: "link", stripe_payment_method_id: "pm_link")
+
+            expect(response.parsed_body["success"]).to be false
+          end
+
           it "does not attempt to verify reCAPTCHA if payment is made using a wallet" do
             expect_any_instance_of(OrdersController).to_not receive(:valid_recaptcha_response_and_hostname?)
 
@@ -1892,6 +1901,10 @@ describe OrdersController, :vcr do
 
       describe "reCAPTCHA pass from the card setup" do
         let(:pass) { CheckoutRecaptchaPass.issue(browser_guid: cookies[:_gumroad_guid], purpose: "checkout") }
+        let(:failed_card_params) do
+          multiple_purchase_params.except(:stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id)
+            .merge(checkout_recaptcha_pass: pass.token, stripe_error: { type: "api_error", message: "Your card was declined.", code: "card_declined" })
+        end
 
         it "accepts a pass that covers the submitted card without verifying a second CAPTCHA, once" do
           pass.spend_card_attempt("pm_setup")
@@ -1908,12 +1921,23 @@ describe OrdersController, :vcr do
         it "keeps the pass alive when the order only records a failed card" do
           pass.spend_card_attempt("pm_setup")
           expect_any_instance_of(OrdersController).not_to receive(:valid_recaptcha_response_and_hostname?)
-          failed_card_params = multiple_purchase_params.except(:stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id)
-            .merge(checkout_recaptcha_pass: pass.token, stripe_error: { type: "api_error", message: "Your card was declined.", code: "card_declined" })
 
-          expect { post :create, params: failed_card_params }.not_to change(Purchase.successful, :count)
+          expect { post :create, params: failed_card_params }.to change(Purchase.failed, :count).by(2)
+            .and change(Purchase.successful, :count).by(0)
 
           expect(CheckoutRecaptchaPass.find(pass.token, browser_guid: cookies[:_gumroad_guid], purpose: "checkout")).to be_present
+        end
+
+        it "spends the pass when an order with a failed card still delivers a free product" do
+          allow_any_instance_of(Link).to receive(:require_captcha?).and_return(true)
+          product_1.update!(price_cents: 0)
+          multiple_purchase_params[:line_items][0][:perceived_price_cents] = "0"
+          pass.spend_card_attempt("pm_setup")
+
+          expect { post :create, params: failed_card_params }.to change(Purchase.successful, :count).by(1)
+          expect { post :create, params: failed_card_params }.not_to change(Purchase, :count)
+
+          expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true)
         end
 
         it "refuses a pass for a card that was not set up under it" do

@@ -50,7 +50,7 @@ class Stripe::SetupIntentsController < ApplicationController
     return if performed?
 
     if pending_card.present?
-      @checkout_recaptcha_pass&.allow_card(pending_card.processor_payment_method_id)
+      cover_pending_card_with_recaptcha_pass(pending_card)
       render_card_setup({
                           success: true,
                           reusable_token: pending_card.stripe_customer_id,
@@ -141,6 +141,15 @@ class Stripe::SetupIntentsController < ApplicationController
     rescue *REDIS_TRANSPORT_ERRORS => e
       ErrorNotifier.notify(e)
       true
+    end
+
+    # The buyer pays with the stored card, not the one they submitted. Without a pass that covers it, the
+    # order asks for its own CAPTCHA.
+    def cover_pending_card_with_recaptcha_pass(card)
+      @checkout_recaptcha_pass = nil unless @checkout_recaptcha_pass&.allow_card(card.processor_payment_method_id)
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e)
+      @checkout_recaptcha_pass = nil
     end
 
     def valid_card_setup_recaptcha?

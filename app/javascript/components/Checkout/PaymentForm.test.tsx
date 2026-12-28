@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { type CardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
+
 import {
   PayRecapContext,
   type PayRecap,
@@ -80,8 +82,11 @@ vi.mock("$app/data/payment_method_result", () => ({
 vi.mock("$app/data/braintree_client_token_data", () => ({ useBraintreeToken: () => ({ type: "not-available" }) }));
 vi.mock("$app/utils/stripe_loader", () => ({ getCheckoutStripeInstance: vi.fn(), getStripeInstance: vi.fn() }));
 vi.mock("$app/components/Checkout/CreditCardInput", () => ({
-  CreditCardInput: ({ enableLink }: { enableLink?: boolean }) => {
+  CreditCardInput: ({ enableLink, onReady }: { enableLink?: boolean; onReady?: (element: object) => void }) => {
     cardElementInputRender.enableLink = enableLink;
+    React.useEffect(() => {
+      onReady?.({});
+    }, [onReady]);
     return null;
   },
   StripeElementsProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -354,6 +359,54 @@ describe("PaymentForm validation-failure feedback", () => {
 
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "set-recaptcha-response" }));
     expect(executeRecaptcha).not.toHaveBeenCalled();
+  });
+
+  it("runs one CAPTCHA for a declined card, the next card, and the order", async () => {
+    executeRecaptcha.mockReset().mockResolvedValue("token");
+    const cardResults = [
+      { status: "error", stripe_error: { type: "card_error", code: "card_declined", message: "Declined" } },
+      { status: "success", reusable: true },
+    ];
+    const setupRequests: Record<string, unknown>[] = [];
+    paypalMock.getReusablePaymentMethodResult.mockImplementation(
+      async (_selected: unknown, { recaptcha }: { recaptcha: CardSetupRecaptcha }) => {
+        await recaptcha.submit((params) => {
+          setupRequests.push(params);
+          const body = { checkout_recaptcha_pass: "pass", card_attempts_left: 3 - setupRequests.length };
+          return Promise.resolve(new Response(JSON.stringify(body)));
+        });
+        return { type: "new", cardParamsResult: { type: "cc", cardParams: cardResults[setupRequests.length - 1] } };
+      },
+    );
+    const products = state().products.map((product) => ({
+      ...product,
+      price: 500,
+      requirePayment: true,
+      nativeType: "commission" as const,
+      customFields: [],
+    }));
+    const harness: CheckoutHarness = { dispatch: vi.fn(), actions: [] };
+    render(
+      <StatefulPaymentForm
+        initial={state({ products, recaptchaKey: "test-key", recaptchaBeforeCardSetup: true, zipCode: "10001" })}
+        harness={harness}
+      />,
+    );
+    const pay = async () => {
+      harness.actions.length = 0;
+      for (const type of ["offer", "validate"] as const) act(() => harness.dispatch({ type }));
+      await waitFor(() => expect(harness.actions).toContainEqual({ type: "set-recaptcha-response" }));
+      expect(harness.actions).toContainEqual(
+        expect.objectContaining({ type: "set-payment-method", recaptchaPass: "pass" }),
+      );
+      act(() => harness.dispatch({ type: "cancel" }));
+    };
+
+    await pay();
+    await pay();
+
+    expect(setupRequests).toEqual([{ "g-recaptcha-response": "token" }, { checkout_recaptcha_pass: "pass" }]);
+    expect(executeRecaptcha).toHaveBeenCalledTimes(1);
   });
 
   it("offers a working retry after price refresh fails without enabling payment", () => {

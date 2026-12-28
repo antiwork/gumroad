@@ -5,7 +5,7 @@
 # cannot both verify the same token (gumroad-private#6926).
 #
 # One pass covers a few card attempts, so a declined buyer can try another card, and one order paid
-# with a card that was set up under it.
+# with a card that was set up under it. It expires a fixed time after the CAPTCHA, however often it is used.
 class CheckoutRecaptchaPass
   FEATURE = :checkout_recaptcha_pass
   ENFORCE_FEATURE = :checkout_recaptcha_pass_enforced
@@ -16,6 +16,21 @@ class CheckoutRecaptchaPass
   CHECKOUT = "checkout"
   SUBSCRIPTION = "subscription"
   PURPOSES = [CHECKOUT, SUBSCRIPTION].freeze
+
+  # Both scripts check the pass is still live in the same step that writes to it. A plain write that
+  # lands after the pass was spent or expired would bring it back with fresh counters.
+  COUNT_USE_IF_LIVE = <<~LUA
+    if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+    if tonumber(redis.call('HGET', KEYS[1], ARGV[1]) or 0) >= tonumber(ARGV[2]) then return 0 end
+    if ARGV[3] then redis.call('HSET', KEYS[1], ARGV[3], '1') end
+    return redis.call('HINCRBY', KEYS[1], ARGV[1], 1)
+  LUA
+  ALLOW_CARD_IF_LIVE = <<~LUA
+    if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
+    redis.call('HSET', KEYS[1], ARGV[1], '1')
+    return 1
+  LUA
+  private_constant :COUNT_USE_IF_LIVE, :ALLOW_CARD_IF_LIVE
 
   attr_reader :token
 
@@ -54,7 +69,10 @@ class CheckoutRecaptchaPass
   end
 
   def store(browser_guid:, purpose:)
-    write { _1.hset(key, "browser_guid", browser_guid, "purpose", purpose) }
+    $redis.multi do |transaction|
+      transaction.hset(key, "browser_guid", browser_guid, "purpose", purpose)
+      transaction.expire(key, TTL.to_i)
+    end
   end
 
   def issued_for?(browser_guid:, purpose:)
@@ -63,10 +81,10 @@ class CheckoutRecaptchaPass
 
   # Counted before the card reaches Stripe, so parallel requests cannot exceed the limit.
   def spend_card_attempt(payment_method_id)
-    @card_attempts = write { _1.hincrby(key, "card_attempts", 1) }
-    return false if @card_attempts > MAX_CARD_ATTEMPTS
+    attempts = count_use("card_attempts", allow_card: payment_method_id)
+    return false if attempts.zero?
 
-    allow_card(payment_method_id)
+    @card_attempts = attempts
     true
   end
 
@@ -75,32 +93,32 @@ class CheckoutRecaptchaPass
   end
 
   def allow_card(payment_method_id)
-    return unless payment_method_id.is_a?(String) && payment_method_id.present?
-
-    write { _1.hset(key, card_field(payment_method_id), "1") }
+    card_id?(payment_method_id) && $redis.eval(ALLOW_CARD_IF_LIVE, keys: [key], argv: [card_field(payment_method_id)]) == 1
   end
 
   # DEL returning 1 means this request is the one that spent the pass, so concurrent orders cannot share it.
   def redeem_for_order(payment_method_id)
-    return false unless payment_method_id.is_a?(String) && $redis.hexists(key, card_field(payment_method_id))
-
-    $redis.del(key) == 1
+    card_id?(payment_method_id) && $redis.hexists(key, card_field(payment_method_id)) && spend
   end
 
-  # Checkout also submits the order when the card setup failed, to record the failure. That order
-  # charges nothing, so it leaves the pass alive for the buyer's next card.
-  def redeem_for_failed_card
-    write { _1.hincrby(key, "failed_orders", 1) } <= MAX_CARD_ATTEMPTS
+  # Checkout also submits the order when the card setup failed, to record the failure. The pass stays
+  # alive for the buyer's next card, unless the order still delivers something: free products succeed
+  # whatever happened to the card.
+  def redeem_for_failed_card(delivers_free_products:)
+    delivers_free_products ? spend : count_use("failed_orders").positive?
   end
 
   private
-    # Every write sets the expiry, so one that lands just after the pass expired cannot leave a permanent key.
-    def write
-      $redis.multi do |transaction|
-        yield transaction
-        transaction.expire(key, TTL.to_i)
-      end.first
+    def spend = $redis.del(key) == 1
+
+    # The number of uses so far, or 0 when the pass is gone or already used up.
+    def count_use(counter, allow_card: nil)
+      argv = [counter, MAX_CARD_ATTEMPTS]
+      argv << card_field(allow_card) if card_id?(allow_card)
+      $redis.eval(COUNT_USE_IF_LIVE, keys: [key], argv:)
     end
+
+    def card_id?(payment_method_id) = payment_method_id.is_a?(String) && payment_method_id.present?
 
     def key = RedisKey.checkout_recaptcha_pass(token)
 

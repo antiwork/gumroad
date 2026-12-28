@@ -38,12 +38,35 @@ describe CheckoutRecaptchaPass do
   end
 
   it "survives orders that only record a failed card, up to the attempt limit" do
-    expect(Array.new(4) { pass.redeem_for_failed_card }).to eq([true, true, true, false])
+    expect(Array.new(4) { pass.redeem_for_failed_card(delivers_free_products: false) }).to eq([true, true, true, false])
     expect(find).to be_present
   end
 
-  it "expires" do
-    expect($redis.ttl(RedisKey.checkout_recaptcha_pass(pass.token))).to be_between(1, described_class::TTL.to_i)
+  it "is spent by a failed-card order that still delivers free products" do
+    expect(Array.new(2) { pass.redeem_for_failed_card(delivers_free_products: true) }).to eq([true, false])
+    expect(find).to be_nil
+  end
+
+  it "keeps the expiry it was issued with, however often it is used or refused" do
+    key = RedisKey.checkout_recaptcha_pass(pass.token)
+    expect($redis.ttl(key)).to be_between(1, described_class::TTL.to_i)
+    $redis.expire(key, 60)
+
+    4.times { |i| pass.spend_card_attempt("pm_#{i}") }
+    4.times { pass.redeem_for_failed_card(delivers_free_products: false) }
+    pass.allow_card("pm_stored")
+
+    expect($redis.ttl(key)).to be_between(1, 60)
+  end
+
+  it "cannot be revived by a request that found it before it was spent or expired" do
+    found_earlier = find
+    $redis.del(RedisKey.checkout_recaptcha_pass(pass.token))
+
+    expect(found_earlier.spend_card_attempt("pm_1")).to be false
+    expect(found_earlier.allow_card("pm_1")).to be false
+    expect(found_earlier.redeem_for_failed_card(delivers_free_products: false)).to be false
+    expect($redis.exists?(RedisKey.checkout_recaptcha_pass(pass.token))).to be false
   end
 
   it "asks for a new CAPTCHA instead of failing checkout when Redis is down" do
