@@ -811,7 +811,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       check "Add discount to the offered product"
       fill_in "Discount code", with: "nope"
       click_on "Save"
-      expect(page).to have_alert(text: "Discount code not found. Enter one Example Studio created for this product.")
+      expect(page).to have_alert(text: "Discount code not found. Enter one from Example Studio for this product.")
 
       fill_in "Discount code", with: "together"
       click_on "Save"
@@ -832,7 +832,11 @@ describe("Checkout upsells page", type: :system, js: true) do
         expect(page).to have_text("This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
         expect(page).not_to have_text("You earn your affiliate commission.")
         expect(page).to have_button("Duplicate", disabled: true)
+        click_on "Pause upsell"
       end
+      expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
+      click_on "Resume upsell"
+      expect(page).to have_alert(text: "Upsell resumed. This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
     end
 
     it "asks another seller for an affiliation from their product's link and shows their answer" do

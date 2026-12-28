@@ -231,7 +231,7 @@ describe SaveUpsellService do
     it "rejects an amount or an unknown code" do
       [{ amount_percentage: 50 }, { code: "nope" }].each do |offer_code|
         upsell = save(offer_code:)
-        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one Owner created for this product."])
+        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one from Owner for this product."])
         expect(upsell).not_to be_persisted
       end
     end
@@ -320,7 +320,7 @@ describe SaveUpsellService do
     it "sends no request when the upsell can't be saved" do
       expect do
         upsell = save(offer_code: { code: "nope" })
-        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one Owner created for this product."])
+        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one from Owner for this product."])
       end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
     end
 

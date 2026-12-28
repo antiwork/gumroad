@@ -33,7 +33,7 @@ describe Upsell do
 
       it "adds an error" do
         expect(@upsell.valid?).to eq(false)
-        expect(@upsell.errors.full_messages.first).to eq("The offered product must belong to the current seller.")
+        expect(@upsell.errors.full_messages.first).to eq("You can't offer this product. Choose another one.")
       end
     end
 
@@ -359,7 +359,7 @@ describe Upsell do
 
       upsell = build(:upsell, seller:, product: affiliated_product, cross_sell: true)
       expect(upsell).not_to be_valid
-      expect(upsell.errors.full_messages).to include("The offered product must belong to the current seller.")
+      expect(upsell.errors.full_messages).to include("You can't offer this product. Choose another one.")
     end
 
     it "is invalid without an affiliation for that product" do

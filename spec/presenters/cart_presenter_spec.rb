@@ -576,6 +576,29 @@ describe CartPresenter do
           ))
         end
 
+        context "when the accepted cross-sell is an affiliated product with a limited code" do
+          let(:owner) { create(:user) }
+          let(:offered_product) { create(:product, user: owner) }
+          let(:offer_code) { create(:offer_code, user: owner, products: [offered_product], max_purchase_count: 1) }
+          let(:cross_sell) do
+            Feature.activate_user(:affiliate_cross_sells, seller)
+            create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [offered_product])
+            create(:upsell, seller:, product: offered_product, selected_products: [product], offer_code:, cross_sell: true)
+          end
+          let(:accepted_offer) { presenter.cart_props[:items].find { _1[:product][:permalink] == offered_product.unique_permalink }[:accepted_offer] }
+
+          it "shows the discount while the code covers the quantity in the cart" do
+            expect(accepted_offer[:discount]).to include(type: "fixed", cents: 100)
+          end
+
+          it "omits the discount when the quantity exceeds the code's remaining uses" do
+            cart.cart_products.find_by!(product: offered_product).update!(quantity: 2)
+
+            expect(accepted_offer).to include(id: cross_sell.external_id)
+            expect(accepted_offer[:discount]).to be_nil
+          end
+        end
+
         context "when the accepted cross-sell has an existing-customer discount" do
           let(:existing_customer_offer_code) do
             create(:offer_code, :for_existing_customers, user: seller, products: [offered_product], amount_cents: nil, amount_percentage: 1, currency_type: nil)

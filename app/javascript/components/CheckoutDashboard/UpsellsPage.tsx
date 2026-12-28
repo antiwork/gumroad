@@ -1187,7 +1187,7 @@ const Form = ({
                               aria-describedby={`${uid}discountCodeDescription`}
                             />
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
-                              Enter a code {affiliateOffer.seller_name} created for this product. It must work for every
+                              Enter a code from {affiliateOffer.seller_name} for this product. It must work for every
                               buyer and version, with no minimum purchase.
                             </FieldsetDescription>
                           </Fieldset>
