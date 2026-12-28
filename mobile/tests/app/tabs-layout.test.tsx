@@ -96,7 +96,7 @@ describe("TabsLayout", () => {
       "Library",
       "Search",
     ]);
-    expect(items.map((item) => item.title)).toEqual(["", "", "", "", ""]);
+    expect(items.map((item) => item.title)).toEqual(["Dashboard", "Products", "Analytics", "Library", "Search"]);
     expect(items.every((item) => item.systemItem === undefined)).toBe(true);
   });
 
