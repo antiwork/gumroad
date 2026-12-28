@@ -67,6 +67,8 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
+                        :included_tax_cents, :removed_tax_cents,
+                        :charge_included_tax_cents, :charge_removed_tax_cents,
                         keyword_init: true) do
     # Builds a line from one product's surcharge calculation. The submitted price includes
     # the buyer's tip share, so the tip is carved back out here; the tax lands in the same
@@ -115,6 +117,7 @@ class Checkout::BuyerCurrencyQuote
         charge_tax_cents = charge_tax_result.tax_cents > 0 ? charge_tax_result.tax_cents.round.to_i : 0
         charge_seller_responsible = seller_responsible_for?(charge_tax_result)
       else
+        charge_tax_result = nil
         charge_price_cents = charge_tip_cents = charge_tax_cents = 0
         charge_seller_responsible = false
         charge_shipping_usd_cents = 0
@@ -139,7 +142,12 @@ class Checkout::BuyerCurrencyQuote
         later_charge_kind:,
         later_charge_price_cents:,
         listed_currency_rate:,
-        australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate)
+        australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate),
+        # Part of the tax above, for a listed price that includes it. price_cents never holds tax.
+        included_tax_cents: tax_result.included_tax_cents.to_i,
+        removed_tax_cents: tax_result.removed_tax_cents.to_i,
+        charge_included_tax_cents: charge_tax_result&.included_tax_cents.to_i,
+        charge_removed_tax_cents: charge_tax_result&.removed_tax_cents.to_i
       )
     end
 
@@ -186,7 +194,18 @@ class Checkout::BuyerCurrencyQuote
                               :presentment_gumroad_tax_cents,
                               :presentment_shipping_cents,
                               :presentment_total_cents,
-                              keyword_init: true)
+                              :presentment_included_tax_cents,
+                              :presentment_removed_tax_cents,
+                              keyword_init: true) do
+    # What the buyer saw as the price, with the tax that is inside it.
+    def presentment_listed_price_cents
+      presentment_price_cents + presentment_included_tax_cents + presentment_removed_tax_cents
+    end
+
+    def presentment_added_tax_cents
+      presentment_seller_tax_cents + presentment_gumroad_tax_cents - presentment_included_tax_cents
+    end
+  end
 
   # One prospective charge's locked quote: everything the charge path needs to price the
   # PaymentIntent it will create for ONE seller. A cart holding items from several sellers
@@ -821,7 +840,7 @@ class Checkout::BuyerCurrencyQuote
         next unless line_item.later_charge_price_cents.to_i.positive?
 
         presentment_price_cents = if line_item.later_charge_kind == "preorder"
-          line_allocations[index].presentment_price_cents
+          line_allocations[index].presentment_listed_price_cents
         else
           presentment_cents_for(line_item.later_charge_price_cents, quote.fx_rate, buyer_currency)
         end
@@ -925,18 +944,28 @@ class Checkout::BuyerCurrencyQuote
           )
         end
       ).each_with_index.map do |line_allocation, index|
+        line_item = charge_line_items[index]
         component_shares = line_allocation.presentment_component_cents
 
         LineAllocation.new(
-          permalink: charge_line_items[index].permalink,
+          permalink: line_item.permalink,
           presentment_price_cents: component_shares[0],
           presentment_tip_cents: component_shares[1],
           presentment_seller_tax_cents: component_shares[2],
           presentment_gumroad_tax_cents: component_shares[3],
           presentment_shipping_cents: component_shares[4],
-          presentment_total_cents: line_allocation.presentment_total_cents
+          presentment_total_cents: line_allocation.presentment_total_cents,
+          presentment_included_tax_cents: line_item.included_tax_cents.to_i.positive? ? component_shares[3] : 0,
+          presentment_removed_tax_cents: presentment_removed_tax_cents(line_item, line_allocation)
         )
       end
+    end
+
+    # Nobody pays this tax, so it is not one of the components the allocator splits.
+    def presentment_removed_tax_cents(line_item, line_allocation)
+      return 0 unless line_item.removed_tax_cents.to_i.positive?
+
+      (line_item.removed_tax_cents * line_allocation.presentment_total_cents.to_r / line_item.canonical_total_cents).round
     end
 
     def presentment_component_overrides_for(charge_line_items, fx_rate:, buyer_currency:, include_zero_charge_slots: false)

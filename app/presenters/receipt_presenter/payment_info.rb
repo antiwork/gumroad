@@ -214,10 +214,12 @@ class ReceiptPresenter::PaymentInfo
         amount_cents = if presentment_currency.present?
           purchase.document_price_cents
         else
-          get_usd_cents(
-            purchase.displayed_price_currency_type,
-            purchase.displayed_price_cents,
-            rate: purchase.rate_converted_to_usd
+          purchase.without_unowed_tax(
+            get_usd_cents(
+              purchase.displayed_price_currency_type,
+              purchase.displayed_price_cents,
+              rate: purchase.rate_converted_to_usd
+            )
           )
         end
       end
@@ -370,7 +372,7 @@ class ReceiptPresenter::PaymentInfo
           label: price_attribute_label(purchase),
           value: "#{formatted_price(
               purchase.displayed_price_currency_type,
-              purchase.commission.completion_display_price_cents
+              purchase.without_unowed_tax(purchase.commission.completion_display_price_cents)
             )} on completion".html_safe
         }
       else
@@ -380,7 +382,10 @@ class ReceiptPresenter::PaymentInfo
         next_payment_date = purchase.is_free_trial_purchase? ? subscription.free_trial_ends_at : purchase.created_at + subscription.period
         next_price_cents = subscription.next_charge_price_cents(as_of: next_payment_date)
 
-        if next_price_cents == purchase.displayed_price_cents
+        if purchase.was_priced_tax_inclusive?
+          next_price_cents = purchase.without_unowed_tax(next_price_cents)
+          next_payment_tax_cents = 0
+        elsif next_price_cents == purchase.displayed_price_cents
           next_payment_tax_cents = purchase.tax_in_purchase_currency
         else
           tax_calculation = SalesTaxCalculator.new(

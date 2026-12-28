@@ -22,6 +22,7 @@ class Purchase
     NO_TAX_TO_REFUND_ERROR_MESSAGE = "The tax on this purchase has already been refunded or there is no tax left to refund."
 
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
+    #   For a tax-inclusive price, out of what the buyer paid: the tax in this amount is part of it.
     # * reason - free-text explanation of why the sale is being refunded. It is stored on
     #   the refund record and shown to the creator in the notification email when a Gumroad
     #   team member issues the refund. Required for team-member refunds (except fraud

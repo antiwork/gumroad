@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 class SalesTaxCalculation
-  attr_reader :price_cents, :tax_cents, :zip_tax_rate, :business_vat_status, :used_taxjar, :gumroad_is_mpf, :taxjar_info, :is_quebec
+  attr_reader :price_cents, :tax_cents, :zip_tax_rate, :business_vat_status, :used_taxjar, :gumroad_is_mpf, :taxjar_info, :is_quebec, :removed_tax_cents
 
-  def initialize(price_cents:, tax_cents:, zip_tax_rate:, business_vat_status: nil, used_taxjar: false, gumroad_is_mpf: false, taxjar_info: nil, is_quebec: false)
+  # When the listed price includes tax, price_cents is that price without the tax. removed_tax_cents
+  # is the tax a business with a valid tax ID does not pay.
+  def initialize(price_cents:, tax_cents:, zip_tax_rate:, business_vat_status: nil, used_taxjar: false, gumroad_is_mpf: false, taxjar_info: nil, is_quebec: false, tax_inclusive: false, removed_tax_cents: 0)
     @price_cents = price_cents
     @tax_cents = tax_cents
     @zip_tax_rate = zip_tax_rate
@@ -12,6 +14,8 @@ class SalesTaxCalculation
     @gumroad_is_mpf = gumroad_is_mpf
     @taxjar_info = taxjar_info
     @is_quebec = is_quebec
+    @tax_inclusive = tax_inclusive
+    @removed_tax_cents = removed_tax_cents
   end
 
   def self.zero_tax(price_cents)
@@ -20,11 +24,20 @@ class SalesTaxCalculation
                             zip_tax_rate: nil)
   end
 
-  def self.zero_business_vat(price_cents)
-    SalesTaxCalculation.new(price_cents:,
+  def self.zero_business_vat(price_cents, removed_tax_cents: 0)
+    SalesTaxCalculation.new(price_cents: price_cents - removed_tax_cents,
                             tax_cents: BigDecimal(0),
                             zip_tax_rate: nil,
-                            business_vat_status: :valid)
+                            business_vat_status: :valid,
+                            removed_tax_cents:)
+  end
+
+  def included_tax_cents
+    @tax_inclusive ? tax_cents : 0
+  end
+
+  def listed_price_cents
+    price_cents + included_tax_cents + removed_tax_cents
   end
 
   def to_hash

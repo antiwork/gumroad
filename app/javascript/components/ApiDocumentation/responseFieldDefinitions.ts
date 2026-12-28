@@ -308,7 +308,11 @@ export const SALE_FIELDS: FieldDefinition[] = [
   { name: "created_at", type: "string", description: "ISO 8601 timestamp of when the sale was created" },
   { name: "product_name", type: "string", description: "Name of the purchased product" },
   { name: "product_has_variants", type: "boolean", description: "Whether the product has variants" },
-  { name: "price", type: "number", description: "Price paid in cents" },
+  {
+    name: "price",
+    type: "number",
+    description: "Price paid in cents, without any tax that is included in the price",
+  },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   {
     name: "tip_cents",
@@ -574,7 +578,11 @@ export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "permalink", type: "string", description: "Short permalink slug" },
   { name: "product_permalink", type: "string", description: "Full product URL" },
   { name: "email", type: "string", description: "Email address of the buyer" },
-  { name: "price", type: "number", description: "Price paid in cents" },
+  {
+    name: "price",
+    type: "number",
+    description: "Price paid in cents, without any tax that is included in the price",
+  },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   { name: "currency", type: "string", description: "ISO currency code" },
   { name: "quantity", type: "number", description: "Number of units purchased" },

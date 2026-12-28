@@ -707,7 +707,7 @@ export function canUsePaypalOneTimeOrder(state: State): boolean {
   if (state.surcharges.type !== "loaded") return false;
   // The order charges the product's price and nothing else. Sales tax is split between Gumroad
   // and the seller by the purchase, so a taxed sale keeps the agreement flow.
-  if (state.surcharges.result.tax_cents > 0) return false;
+  if (state.surcharges.result.tax_cents > 0 || state.surcharges.result.tax_included_cents > 0) return false;
   const total = getChargeTodayPrice(state);
   // A free cart has nothing to charge and keeps the flow it has today.
   return total !== null && total > 0 && total === product.price;
@@ -1126,12 +1126,13 @@ function getDirectListedPaymentElementAmount(state: State) {
     return directListedAllocations.reduce((sum, allocation) => sum + allocation.total_cents, 0);
 
   const taxUsd = state.surcharges.result.tax_cents;
+  const removedTaxUsd = state.surcharges.result.tax_removed_cents ?? 0;
   const shippingUsd = state.surcharges.result.shipping_rate_cents;
   // Charge time converts each purchase's tax and shipping separately, so converting the USD
   // aggregate once here can disagree by a cent on a multi-line cart. Both listed lanes ask for
   // per-line allocations (see loadSurcharges); until they arrive, mount nothing rather than an
   // amount the deferred intent will not match.
-  if (taxUsd !== 0 || shippingUsd !== 0) return null;
+  if (taxUsd !== 0 || removedTaxUsd !== 0 || shippingUsd !== 0) return null;
 
   const linePrices = getListedLinePrices(state);
   const lineTotal = linePrices.reduce<number>((sum, line) => sum + line.price, 0);

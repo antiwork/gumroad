@@ -12,6 +12,7 @@
 #
 #   * FIXED — the price. Read from the stored fixing, never re-derived at today's rate.
 #   * NOT FIXED — tip, tax, and shipping. They are converted at today's rate when present.
+#     Tax inside a tax-inclusive price is part of the fixed price, not converted on top of it.
 #
 # A product listed in the stored currency is charged its listed price with no quote, as checkout does.
 # Stripe refuses a quote for a currency the account settles in, such as euros on the platform account.
@@ -77,6 +78,19 @@ class Purchase::LaterChargePresentmentService
 
     # The stored price is charged as-is. Tax and shipping ride on today's rate.
     fixed_price_cents = presentment.presentment_price_cents
+    tip_presentment_cents = presentment_cents_for(purchase.tip&.value_usd_cents.to_i, quote.fx_rate, currency)
+    gumroad_tax_presentment_cents = presentment_cents_for(purchase.gumroad_tax_cents.to_i, quote.fx_rate, currency)
+
+    if purchase.was_priced_tax_inclusive?
+      # The tax is a share of the stored price, so today's rate cannot move what the buyer pays.
+      listed_presentment_cents = fixed_price_cents + tip_presentment_cents
+      listed_canonical_cents = canonical_price_cents + purchase.tip&.value_usd_cents.to_i
+      gumroad_tax_presentment_cents, removed_tax_presentment_cents =
+        [purchase.gumroad_tax_cents.to_i, purchase.business_tax_removed_cents.to_i].map do |tax_cents|
+          (listed_presentment_cents * tax_cents.to_r / listed_canonical_cents).round
+        end
+      fixed_price_cents -= removed_tax_presentment_cents
+    end
 
     variable_canonical_cents = variable_component_canonical_cents(purchase)
     variable_presentment_cents = presentment_cents_for(variable_canonical_cents, quote.fx_rate, currency)
@@ -91,9 +105,9 @@ class Purchase::LaterChargePresentmentService
     allocation = Charge::PresentmentAllocator::Allocation.new(
       purchase:,
       presentment_price_cents: fixed_price_cents,
-      presentment_tip_cents: presentment_cents_for(purchase.tip&.value_usd_cents.to_i, quote.fx_rate, currency),
+      presentment_tip_cents: tip_presentment_cents,
       presentment_seller_tax_cents: presentment_cents_for(purchase.tax_cents.to_i, quote.fx_rate, currency),
-      presentment_gumroad_tax_cents: presentment_cents_for(purchase.gumroad_tax_cents.to_i, quote.fx_rate, currency),
+      presentment_gumroad_tax_cents: gumroad_tax_presentment_cents,
       presentment_shipping_cents: presentment_cents_for(purchase.shipping_cents.to_i, quote.fx_rate, currency),
       presentment_total_cents:,
       presentment_gumroad_amount_cents:
@@ -101,7 +115,8 @@ class Purchase::LaterChargePresentmentService
     # The components are converted independently and the price is fixed, so their sum can
     # miss the total by a cent. PurchasePresentment validates that they sum exactly, so
     # settle the difference on the price — the one component this lane is authoritative
-    # about — rather than on a tax figure that has to stay truthful.
+    # about — rather than on a tax figure that has to stay truthful. A tax-inclusive price still
+    # holds its tax here, and this is what takes it out.
     reconcile_price_component!(allocation)
 
     Charge::PresentmentOrchestrator.persist!(
@@ -198,8 +213,10 @@ class Purchase::LaterChargePresentmentService
 
     # Everything except the fixed price converts at today's rate.
     def variable_component_canonical_cents(purchase)
+      added_gumroad_tax_cents = purchase.was_priced_tax_inclusive? ? 0 : purchase.gumroad_tax_cents.to_i
+
       purchase.tip&.value_usd_cents.to_i + purchase.tax_cents.to_i +
-        purchase.gumroad_tax_cents.to_i + purchase.shipping_cents.to_i
+        added_gumroad_tax_cents + purchase.shipping_cents.to_i
     end
 
     def reconcile_price_component!(allocation)

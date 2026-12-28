@@ -38,6 +38,10 @@ describe CustomerSurchargeController, :vcr do
     )
   end
 
+  def taxjar_result(price_cents:, tax_cents:)
+    SalesTaxCalculation.new(price_cents:, tax_cents:, zip_tax_rate: nil, used_taxjar: true, gumroad_is_mpf: true)
+  end
+
   it "responds with 400 when products is a string instead of an array" do
     post "calculate_all", params: { products: "not-an-array" }, as: :json
     expect(response).to have_http_status(:bad_request)
@@ -488,15 +492,7 @@ describe CustomerSurchargeController, :vcr do
       second_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.5")
       tax_results = [first_product, second_product].map do
-        double(
-          business_vat_status: nil,
-          to_hash: { has_vat_id_input: false },
-          tax_cents: 1,
-          price_cents: 10,
-          zip_tax_rate: nil,
-          used_taxjar: true,
-          gumroad_is_mpf: true
-        )
+        taxjar_result(price_cents: 10, tax_cents: 1)
       end
       allow(SalesTaxCalculator).to receive(:new).and_return(*tax_results.map { instance_double(SalesTaxCalculator, calculate: _1) })
 
@@ -533,15 +529,7 @@ describe CustomerSurchargeController, :vcr do
       second_product = create(:product, user: @user, price_currency_type: Currency::EUR, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::EUR).and_return("1.5")
       tax_results = [first_product, second_product].map do
-        double(
-          business_vat_status: nil,
-          to_hash: { has_vat_id_input: false },
-          tax_cents: 1,
-          price_cents: 10,
-          zip_tax_rate: nil,
-          used_taxjar: true,
-          gumroad_is_mpf: true
-        )
+        taxjar_result(price_cents: 10, tax_cents: 1)
       end
       allow(SalesTaxCalculator).to receive(:new).and_return(*tax_results.map { instance_double(SalesTaxCalculator, calculate: _1) })
 
@@ -577,15 +565,7 @@ describe CustomerSurchargeController, :vcr do
       create(:merchant_account, user: @user, currency: Currency::USD)
       eur_product = create(:product, user: @user, price_currency_type: Currency::EUR, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::EUR).and_return("1.5")
-      tax_result = double(
-        business_vat_status: nil,
-        to_hash: { has_vat_id_input: false },
-        tax_cents: 1,
-        price_cents: 10,
-        zip_tax_rate: nil,
-        used_taxjar: true,
-        gumroad_is_mpf: true
-      )
+      tax_result = taxjar_result(price_cents: 10, tax_cents: 1)
       allow(SalesTaxCalculator).to receive(:new).and_return(instance_double(SalesTaxCalculator, calculate: tax_result))
 
       post "calculate_all", params: {
@@ -675,15 +655,7 @@ describe CustomerSurchargeController, :vcr do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.5")
-      tax_result = double(
-        business_vat_status: nil,
-        to_hash: { has_vat_id_input: false },
-        tax_cents: 1,
-        price_cents: 10,
-        zip_tax_rate: nil,
-        used_taxjar: true,
-        gumroad_is_mpf: true
-      )
+      tax_result = taxjar_result(price_cents: 10, tax_cents: 1)
       allow(SalesTaxCalculator).to receive(:new).and_return(instance_double(SalesTaxCalculator, calculate: tax_result))
 
       post "calculate_all", params: {
@@ -796,15 +768,7 @@ describe CustomerSurchargeController, :vcr do
       @user.update!(tipping_enabled: true)
       cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 1_99)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.35")
-      tax_result = double(
-        business_vat_status: nil,
-        to_hash: { has_vat_id_input: false },
-        tax_cents: 9,
-        price_cents: 1_70,
-        zip_tax_rate: nil,
-        used_taxjar: true,
-        gumroad_is_mpf: true
-      )
+      tax_result = taxjar_result(price_cents: 1_70, tax_cents: 9)
       expect(SalesTaxCalculator).to receive(:new)
         .with(hash_including(price_cents: 1_70))
         .and_return(instance_double(SalesTaxCalculator, calculate: tax_result))

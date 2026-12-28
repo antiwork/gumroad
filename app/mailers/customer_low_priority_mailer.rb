@@ -191,8 +191,9 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @previous_price = original_purchase.format_displayed_price_cents(@subscription.current_subscription_price_cents)
     @new_price = original_purchase.format_displayed_price_cents(new_price)
     if original_purchase.has_tax_label?
-      @previous_price += " (plus taxes)"
-      @new_price += " (plus taxes)"
+      tax_note = original_purchase.was_priced_tax_inclusive? ? " (including taxes)" : " (plus taxes)"
+      @previous_price += tax_note
+      @new_price += tax_note
     end
     @payment_method = original_purchase.card_type.present? && original_purchase.card_visual.present? ? "#{original_purchase.card_type.upcase} *#{original_purchase.card_visual.delete("*").delete(" ")}" : nil
     @seller_name = original_purchase.seller.display_name

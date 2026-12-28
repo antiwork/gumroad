@@ -485,7 +485,8 @@ class PaypalChargeProcessor
                               tax_cents_usd: tax_cents(purchase),
                               fee_cents_usd: purchase.total_transaction_amount_for_gumroad_cents,
                               total_cents_usd: purchase.total_transaction_cents,
-                              quantity: purchase.quantity)
+                              quantity: purchase.quantity,
+                              tax_inclusive: purchase.was_priced_tax_inclusive?)
   end
 
   def self.create_order_from_purchase(purchase)
@@ -555,9 +556,20 @@ class PaypalChargeProcessor
     purchase_unit_info[:fee] = format_money(fee_cents_usd, currency)
 
     purchase_unit_info[:price] = items.sum { |item| item[:unit_amount][:value] * item[:quantity] }
+    if charge.purchases.all?(&:was_priced_tax_inclusive?)
+      purchase_unit_info[:tax] = included_tax_line(price_cents_usd:, tax_cents_usd:, items_total: purchase_unit_info[:price], currency:)
+    end
     purchase_unit_info[:total] = purchase_unit_info[:price] + purchase_unit_info[:shipping] + purchase_unit_info[:tax]
 
     purchase_unit_info
+  end
+
+  # PayPal multiplies a rounded unit price by the quantity. The tax line takes up what that rounding
+  # moved, so the buyer still pays the price they saw.
+  def self.included_tax_line(price_cents_usd:, tax_cents_usd:, items_total:, currency:)
+    return format_money(0, currency) if tax_cents_usd.zero?
+
+    format_money(price_cents_usd + tax_cents_usd, currency) - items_total
   end
 
   def self.tax_cents(purchase)
@@ -604,7 +616,7 @@ class PaypalChargeProcessor
   end
 
   def self.create_purchase_unit_info(permalink:, item_name:, currency:, merchant_id:, descriptor:, invoice_id: nil, price_cents_usd:,
-                                shipping_cents_usd:, fee_cents_usd:, tax_cents_usd:, total_cents_usd:, quantity:)
+                                shipping_cents_usd:, fee_cents_usd:, tax_cents_usd:, total_cents_usd:, quantity:, tax_inclusive: false)
     purchase_unit_info = {}
     purchase_unit_info[:invoice_id] = invoice_id if invoice_id
     purchase_unit_info[:product_permalink] = permalink
@@ -627,6 +639,9 @@ class PaypalChargeProcessor
     # price = unit_price * quantity
     # total = price + shipping + tax
     purchase_unit_info[:price] = purchase_unit_info[:unit_price] * purchase_unit_info[:quantity]
+    if tax_inclusive
+      purchase_unit_info[:tax] = included_tax_line(price_cents_usd:, tax_cents_usd:, items_total: purchase_unit_info[:price], currency:)
+    end
     purchase_unit_info[:total] = purchase_unit_info[:price] + purchase_unit_info[:shipping] + purchase_unit_info[:tax]
 
     purchase_unit_info

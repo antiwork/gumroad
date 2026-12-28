@@ -117,9 +117,17 @@ class Purchase::FixLaterChargePresentmentService
       presentment_price_cents = if purchase.is_installment_payment?
         presentment_cents_for(canonical_price_cents, fx_rate, presentment.presentment_currency)
       else
-        presentment.presentment_price_cents
+        presentment.presentment_price_cents + tax_in_listed_price_presentment_cents(presentment, fx_rate)
       end
       [presentment.presentment_currency, fx_rate, presentment_price_cents]
+    end
+
+    # Later charges repeat the price the buyer saw, with the tax that was inside it.
+    def tax_in_listed_price_presentment_cents(presentment, fx_rate)
+      return 0 unless purchase.was_priced_tax_inclusive?
+
+      presentment.presentment_gumroad_tax_cents +
+        presentment_cents_for(purchase.business_tax_removed_cents.to_i, fx_rate, presentment.presentment_currency)
     end
 
     def presentment_cents_for(canonical_usd_cents, fx_rate, currency)

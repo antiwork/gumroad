@@ -12,6 +12,11 @@ class Subscription::RestartAtCheckoutService
   end
 
   def perform(inventory_locked: false)
+    # A fixed-length membership cannot take on a new tax rule, so the charge would add tax to the total shown.
+    if subscription.has_fixed_length? && tax_inclusive_pricing? && !subscription.original_purchase.was_priced_tax_inclusive?
+      return { success: false, error_message: "You weren't charged for this membership. To restart it, select Manage membership in your receipt." }
+    end
+
     result = Subscription::UpdaterService.new(
       subscription: subscription,
       params: updater_service_params,
@@ -65,7 +70,14 @@ class Subscription::RestartAtCheckoutService
         once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
         charge_shown_in:,
         purchasing_power_parity_country:,
+        tax_inclusive_pricing: (tax_inclusive_pricing? unless subscription.has_fixed_length?),
       }.compact
+    end
+
+    # Checkout shows its price under today's tax rule. The membership can be from before that rule.
+    def tax_inclusive_pricing?
+      country_code = ISO3166::Country[params.dig(:purchase, :country).to_s]&.alpha2 || saved_country_code
+      TaxInclusivePricing.applies_to?(seller: product.user, country_code:)
     end
 
     # The checkout's current location, set by the server. The flag only says which price the buyer was shown.
@@ -118,8 +130,11 @@ class Subscription::RestartAtCheckoutService
     end
 
     def saved_country?(country_code)
-      saved_code = Compliance::Countries.find_by_name(subscription.original_purchase.country_or_ip_country)&.alpha2
-      saved_code.present? && ISO3166::Country[country_code.to_s]&.alpha2 == saved_code
+      saved_country_code.present? && ISO3166::Country[country_code.to_s]&.alpha2 == saved_country_code
+    end
+
+    def saved_country_code
+      Compliance::Countries.find_by_name(subscription.original_purchase.country_or_ip_country)&.alpha2
     end
 
     def default_variant_ids

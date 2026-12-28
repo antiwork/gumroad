@@ -8,9 +8,9 @@ class SalesTaxCalculator
   # needs the EU-27 set, not that one.
   EU_VAT_DESTINATION_COUNTRY_CODES = (Compliance::Countries::EU_VAT_APPLICABLE_COUNTRY_CODES - [Compliance::Countries::GBR.alpha2]).freeze
 
-  attr_accessor :tax_rate, :product, :price_cents, :shipping_cents, :quantity, :buyer_location, :buyer_vat_id, :state, :is_us_taxable_state, :is_ca_taxable, :is_quebec
+  attr_accessor :tax_rate, :product, :price_cents, :shipping_cents, :quantity, :buyer_location, :buyer_vat_id, :tax_inclusive, :state, :is_us_taxable_state, :is_ca_taxable, :is_quebec
 
-  def initialize(product:, price_cents:, shipping_cents: 0, quantity: 1, buyer_location:, buyer_vat_id: nil, from_discover: false)
+  def initialize(product:, price_cents:, shipping_cents: 0, quantity: 1, buyer_location:, buyer_vat_id: nil, from_discover: false, tax_inclusive: false)
     @tax_rate = nil
     @product = product
     @price_cents = price_cents
@@ -19,6 +19,7 @@ class SalesTaxCalculator
     @buyer_location = buyer_location
     @buyer_vat_id = buyer_vat_id
     validate
+    @tax_inclusive = tax_inclusive && Compliance::Countries.listed_price_includes_tax?(buyer_location[:country])
     @state = if buyer_location[:country] == Compliance::Countries::USA.alpha2
       UsZipCodes.identify_state_code(buyer_location[:postal_code])
     elsif buyer_location[:country] == Compliance::Countries::CAN.alpha2
@@ -36,7 +37,9 @@ class SalesTaxCalculator
 
     return SalesTaxCalculation.zero_tax(price_cents) if product.user.has_brazilian_stripe_connect_account?
 
-    return SalesTaxCalculation.zero_business_vat(price_cents) if is_vat_id_valid?
+    if is_vat_id_valid?
+      return SalesTaxCalculation.zero_business_vat(price_cents, removed_tax_cents: tax_inclusive ? tax_cents_in_listed_price : 0)
+    end
 
     sales_tax_calculation = calculate_with_taxjar
     return sales_tax_calculation if sales_tax_calculation
@@ -45,6 +48,15 @@ class SalesTaxCalculator
 
     return SalesTaxCalculation.zero_tax(price_cents) if tax_rate.nil?
     return SalesTaxCalculation.zero_tax(price_cents) unless tax_eligible?
+
+    if tax_inclusive
+      tax_amount_cents = tax_cents_in_listed_price
+      return SalesTaxCalculation.new(price_cents: price_cents - tax_amount_cents,
+                                     tax_cents: tax_amount_cents,
+                                     zip_tax_rate: tax_rate,
+                                     business_vat_status: @buyer_vat_id.present? ? :invalid : nil,
+                                     tax_inclusive: true)
+    end
 
     # Round to whole cents here, at the calculation boundary, so every consumer sees the
     # same integer amount. Previously this returned a fractional BigDecimal: the checkout
@@ -62,6 +74,14 @@ class SalesTaxCalculator
   end
 
   private
+    # Rounds the price without tax, not the tax, so the two always add up to the listed price.
+    def tax_cents_in_listed_price
+      calculate_with_lookup_table
+      return 0 if tax_rate.nil? || !tax_eligible?
+
+      price_cents - (price_cents / (1 + tax_rate.combined_rate)).round
+    end
+
     def calculate_with_taxjar
       return unless is_us_taxable_state || is_ca_taxable
 
