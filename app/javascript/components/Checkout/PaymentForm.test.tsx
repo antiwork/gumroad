@@ -2186,6 +2186,26 @@ describe("PaymentForm saved PayPal account", () => {
     expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
   });
 
+  it.each([
+    ["a card payment is processing", { status: { type: "validating" as const } }],
+    ["a new quote is loading", { surcharges: { type: "pending" as const } }],
+  ])("keeps PayPal hidden above its maximum while %s", async (_, change) => {
+    const initial = priced(60_000_01, { paymentMethod: "card" });
+    const checkoutWith = (value: State) => (
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[value, () => undefined]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>
+    );
+    const { rerender } = render(checkoutWith(initial));
+    await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
+
+    rerender(checkoutWith({ ...initial, ...change }));
+
+    expect(screen.queryByRole("radio", { name: /^PayPal/u })).toBeNull();
+  });
+
   it("keeps PayPal at exactly $60,000", () => {
     render(<StatefulPaymentForm initial={priced(60_000_00)} harness={harness()} />);
 

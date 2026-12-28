@@ -2031,8 +2031,12 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
 const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
   const [state, dispatch] = useState();
   const paypal = usePayPalImplementation();
-  // A payment already under way keeps its PayPal button mounted; the server refuses it if the total grew too large.
-  const abovePayPalMaximum = !isProcessing(state) && isAbovePayPalMaximum(state);
+  // Hiding or showing PayPal can remount the card field, so the last quoted answer holds while a new quote loads.
+  const lastQuoteAbovePayPalMaximum = React.useRef(false);
+  if (getChargeTodayPrice(state) !== null) lastQuoteAbovePayPalMaximum.current = isAbovePayPalMaximum(state);
+  // A PayPal payment already under way keeps its button mounted; the server refuses it if the total grew too large.
+  const payingWithPayPal = isProcessing(state) && state.paymentMethod === "paypal";
+  const abovePayPalMaximum = !payingWithPayPal && lastQuoteAbovePayPalMaximum.current;
   const isPayPalAvailable = !!paypal.implementation && !abovePayPalMaximum;
   React.useEffect(() => {
     if (abovePayPalMaximum && state.paymentMethod === "paypal") dispatch({ type: "set-value", paymentMethod: "card" });
