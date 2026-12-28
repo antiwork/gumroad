@@ -131,6 +131,29 @@ describe Variant do
           expect(variant).to be_valid
         end
       end
+
+      context "when the product is off sale and a stored variant price is above the $5,000 cap" do
+        let(:product) { create(:product, price_cents: 9_900) }
+        let(:category) { create(:variant_category, link: product) }
+        let(:variant) { create(:variant, variant_category: category) }
+
+        before do
+          create(:variant_price, variant:, price_cents: 1_00)
+          product.unpublish!
+          VariantPrice.where(variant_id: variant.id).update_all(price_cents: 500_001)
+          variant.reload
+        end
+
+        it "lets the variant be saved" do
+          expect { variant.update!(name: "Renamed") }.not_to raise_error
+        end
+
+        it "still rejects writing a variant price above the cap" do
+          expect do
+            variant.save_recurring_prices!({ "monthly" => { enabled: "true", price_cents: 600_000 } })
+          end.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+        end
+      end
     end
 
     describe "apply_price_changes_to_existing_memberships_settings" do

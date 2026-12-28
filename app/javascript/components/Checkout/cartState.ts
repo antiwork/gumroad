@@ -365,3 +365,7 @@ export function newCartState(): CartState {
 }
 
 export type Result = { item: CartItem; result: LineItemResult };
+
+export const itemRequiresShipping = (item: CartItem) =>
+  item.product.require_shipping ||
+  item.product.options.some((option) => option.id === item.option_id && option.requires_shipping);

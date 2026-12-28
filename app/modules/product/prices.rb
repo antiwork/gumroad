@@ -3,6 +3,21 @@
 module Product::Prices
   include BasePrice::Shared
 
+  # A product that is off sale — deleted, archived, banned, a draft, or unpublished — may hold a
+  # stored price that fails today's range: written before a currency floor rose, or above the
+  # unverified cap because the owner is no longer verified. A save that leaves it off sale must
+  # go through, or the seller cannot take it down (GUMROAD-2H7, GUMROAD-2JY). A new product, a
+  # save that writes a price or changes its currency, and every save that puts the product back
+  # on sale (publish!, restore, unarchive) still run the check.
+  def skips_price_range_check?
+    return false if new_record? || @price_row_written || price_currency_type_changed?
+    # Publish runs its own save with `publishing` set; a product that was archived is restored
+    # by clearing the flag, not by publishing, so an archived row must not skip on the way live.
+    return false if publishing?
+
+    deleted? || archived? || banned? || draft? || purchase_disabled_at.present?
+  end
+
   # Public: Alias for default_price_cents in order to hide the price_cents column, which isn't used anymore in favor of the Price model.
   def price_cents
     default_price_cents

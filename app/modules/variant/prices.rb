@@ -44,4 +44,11 @@ module Variant::Prices
     return unless variant_category.present? && link.present?
     super
   end
+
+  # A variant of an off-sale product inherits its product's off-sale state: saving the variant
+  # (closing a tier, renaming it) must not raise on a stored price the product is allowed to
+  # keep off sale. A variant price written in this save still runs the range check.
+  def skips_price_range_check?
+    deleted? || link.skips_price_range_check?
+  end
 end

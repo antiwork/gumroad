@@ -167,6 +167,7 @@ export type Option = {
     | null;
   is_pwyw: boolean;
   duration_in_minutes: number | null;
+  requires_shipping?: boolean;
   status?: string | undefined;
 };
 

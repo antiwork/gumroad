@@ -1714,6 +1714,21 @@ describe User, :vcr do
         expect(user.save).to eq(true), user.errors.full_messages.inspect
         expect(user.reload.facebook_pixel_id).to eq(" pixel-123 ")
       end
+
+      # Same shape for the colon rule on name: a stored name written before the rule
+      # (or before invisible characters were stripped) carries a colon and a no-break
+      # space. Normalizing it on a save that never touched the name marked it changed,
+      # the colon rule ran, and every save on the account raised: unsubscribing from
+      # an email, updating a setting, anything.
+      it "does not block an unrelated save for a legacy name with a colon and a no-break space" do
+        user = create(:user)
+        legacy_name = "Sylvia and Marsha, Best Friends: A Picture Book\u00A0By Joy"
+        user.update_columns(name: legacy_name)
+        user.reload
+
+        expect(user.update(announcement_notification_enabled: false)).to eq(true), user.errors.full_messages.inspect
+        expect(user.reload.name).to eq(legacy_name)
+      end
     end
 
     describe "name" do
