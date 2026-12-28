@@ -374,6 +374,31 @@ describe("Main Settings Scenario", type: :system, js: true) do
     end
   end
 
+  describe "Refund requests" do
+    let(:switch_label) { 'Show a "Request a refund" link on receipts' }
+
+    it "allows the user to turn off the link on receipts" do
+      visit settings_main_path
+      expect(page).to have_checked_field(switch_label)
+
+      uncheck switch_label
+      click_on "Update settings"
+      expect(page).to have_alert(text: "Your account has been updated!")
+      expect(user.reload.disable_buyer_refund_requests?).to be(true)
+
+      visit settings_main_path
+      expect(page).to have_unchecked_field(switch_label)
+    end
+
+    it "keeps the link on while a refund policy is enforced" do
+      user.update!(disable_buyer_refund_requests: true, refund_policy_enforced: true)
+
+      visit settings_main_path
+      expect(page).to have_checked_field(switch_label, disabled: true)
+      expect(page).to have_text("It stays on while a refund policy is enforced on your account.")
+    end
+  end
+
   context "Support email fallback" do
     # An unset support_email used to render the account email as the input's
     # placeholder, so "empty, falling back" looked identical to "explicitly set".

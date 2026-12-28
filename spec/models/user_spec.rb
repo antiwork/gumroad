@@ -1060,6 +1060,26 @@ describe User, :vcr do
     end
   end
 
+  describe "#takes_buyer_refund_requests?" do
+    let(:user) { create(:user) }
+
+    it "is true until the seller turns buyer refund requests off" do
+      expect(user.takes_buyer_refund_requests?).to be true
+
+      user.update!(disable_buyer_refund_requests: true)
+
+      expect(user.reload.takes_buyer_refund_requests?).to be false
+    end
+
+    it "is true while a refund policy is enforced on the account, and the seller's choice counts again afterwards" do
+      user.update!(disable_buyer_refund_requests: true, refund_policy_enforced: true)
+      expect(user.takes_buyer_refund_requests?).to be true
+
+      user.update!(refund_policy_enforced: false)
+      expect(user.takes_buyer_refund_requests?).to be false
+    end
+  end
+
   describe "#paypal_payout_email" do
     let(:user) { create(:user, payment_address: "payme@example.com") }
 
