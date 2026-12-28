@@ -232,7 +232,7 @@ describe("ProductPreview refund policy", () => {
 });
 
 describe("ProductPreview membership length choice", () => {
-  const membership: Product = { ...baseProduct, native_type: "membership", duration_in_months: 12 };
+  const membership: Product = { ...baseProduct, native_type: "membership", variants: [], duration_in_months: 12 };
 
   it("shows the choice with the option the seller preselects", () => {
     renderPreview({
