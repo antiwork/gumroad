@@ -38,7 +38,10 @@ class User < ApplicationRecord
   has_one :meta_conversions_setting, dependent: :destroy
   has_one :tiktok_identity, class_name: "UserTiktokIdentity", dependent: :destroy
 
-  stripped_fields :name, :facebook_meta_tag, :google_analytics_id, :username, :email, :support_email
+  # The colon rule runs only when the name changes. Stripping a stored legacy name on another save
+  # counts as a change, and the rule would then reject a save that never touched the name.
+  stripped_fields :name, if: :will_save_change_to_name?
+  stripped_fields :facebook_meta_tag, :google_analytics_id, :username, :email, :support_email
 
   # Minimum tags count to show tags section on user profile page
   MIN_TAGS_TO_SHOW_TAGS = 2
