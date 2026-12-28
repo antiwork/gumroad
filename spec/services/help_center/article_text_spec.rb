@@ -50,6 +50,14 @@ describe HelpCenter::ArticleText do
     it "reads every article without raising" do
       expect { HelpCenter::Article.all.each { |a| described_class.for(a) } }.not_to raise_error
     end
+
+    # An agent that gets a cut article answers as if Gumroad had not documented the rest. When
+    # this fails, shorten or split the article, or raise the cap.
+    it "returns every article in full" do
+      cut = HelpCenter::Article.all.filter_map { |a| a.slug if described_class.plain_text(a).length > described_class::MAX_LENGTH }
+
+      expect(cut).to be_empty
+    end
   end
 
   describe ".index" do
