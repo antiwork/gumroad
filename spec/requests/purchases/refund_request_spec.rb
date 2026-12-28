@@ -44,4 +44,15 @@ describe "Buyer refund request", type: :system, js: true do
     expect(page).to have_text("The refund window for this purchase ended on")
     expect(page).not_to have_button("Send refund request")
   end
+
+  it "sends the buyer to the seller when the seller turned requests off after the receipt went out" do
+    page_link
+    seller.update!(disable_buyer_refund_requests: true)
+
+    visit page_link
+
+    expect(page).to have_selector("h2", text: "Request a refund")
+    expect(page).to have_text("Reply to your receipt email to ask Jane Doe for a refund. If you don't hear back, contact")
+    expect(page).not_to have_button("Send refund request")
+  end
 end

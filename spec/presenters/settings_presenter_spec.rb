@@ -97,6 +97,7 @@ describe SettingsPresenter do
           disable_reviews_email: false,
           disable_review_reminders: false,
           review_reminder_message: "",
+          disable_buyer_refund_requests: false,
           show_nsfw_products: false,
           disable_affiliate_requests: false,
           product_level_support_emails: [],

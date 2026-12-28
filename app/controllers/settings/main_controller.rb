@@ -93,6 +93,7 @@ class Settings::MainController < Settings::BaseController
         :disable_reviews_email,
         :disable_review_reminders,
         :review_reminder_message,
+        :disable_buyer_refund_requests,
         :support_email,
         :locale,
         :timezone,

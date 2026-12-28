@@ -15,7 +15,14 @@ type RefundRequest = {
   reason_label: string;
 };
 
-type Ineligibility = "not_charged" | "refunded" | "partially_refunded" | "disputed" | "no_refunds" | "outside_window";
+type Ineligibility =
+  | "not_charged"
+  | "refunded"
+  | "partially_refunded"
+  | "disputed"
+  | "no_refunds"
+  | "outside_window"
+  | "seller_disabled";
 
 type Props = {
   purchase_route_id: string;
@@ -118,6 +125,13 @@ const IneligibleMessage = ({
       );
     case "not_charged":
       return <p>You haven't been charged for this purchase, so there is nothing to refund.</p>;
+    case "seller_disabled":
+      return (
+        <p>
+          Reply to your receipt email to ask {sellerName} for a refund. If you don't hear back, contact{" "}
+          <SupportEmailLink /> and include your receipt.
+        </p>
+      );
   }
 };
 
@@ -134,7 +148,7 @@ export default function Show() {
 
   const heading = props.refund_request
     ? STATUS_HEADINGS[props.refund_request.status]
-    : props.ineligibility
+    : props.ineligibility && props.ineligibility !== "seller_disabled"
       ? "Refund not available"
       : "Request a refund";
 
