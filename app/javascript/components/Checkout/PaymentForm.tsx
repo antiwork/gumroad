@@ -60,6 +60,7 @@ import {
   getUnshippableProducts,
   hasShipping,
   isCardReadyToPay,
+  isAbovePayPalMaximum,
   isProcessing,
   isSubmitDisabled,
   PaymentMethodType,
@@ -2028,9 +2029,14 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
 };
 
 const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
-  const [state] = useState();
+  const [state, dispatch] = useState();
   const paypal = usePayPalImplementation();
-  const isPayPalAvailable = !!paypal.implementation;
+  // A payment already under way keeps its PayPal button mounted; the server refuses it if the total grew too large.
+  const abovePayPalMaximum = !isProcessing(state) && isAbovePayPalMaximum(state);
+  const isPayPalAvailable = !!paypal.implementation && !abovePayPalMaximum;
+  React.useEffect(() => {
+    if (abovePayPalMaximum && state.paymentMethod === "paypal") dispatch({ type: "set-value", paymentMethod: "card" });
+  }, [abovePayPalMaximum, state.paymentMethod]);
   const suppressClientConfirmWallets = shouldSuppressClientConfirmWallets(state);
   // The Payment Request Button is disabled when the Payment Element renders wallets itself
   // (payment_element_wallets — see antiwork/gumroad#5768): showing both would give the buyer two
@@ -2052,7 +2058,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
   const [useSavedPayPal, setUseSavedPayPal] = React.useState(true);
   // The saved account needs no PayPal SDK, so it stays selectable while the SDK loads or is
   // unavailable; only switching to a different account needs PayPal's button.
-  const showPayPal = isPayPalAvailable || !!state.savedPayPal;
+  const showPayPal = isPayPalAvailable || (!!state.savedPayPal && !abovePayPalMaximum);
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
   const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);

@@ -706,7 +706,7 @@ describe Product::VariantCategoryUpdaterService do
           context "such as a price that is too high" do
             it "raises an error" do
               category_params = @variant_category_params
-              category_params[:options][0][:recurrence_price_values][BasePrice::Recurrence::MONTHLY][:price_cents] = 500001
+              category_params[:options][0][:recurrence_price_values][BasePrice::Recurrence::MONTHLY][:price_cents] = 100_000_000
 
               expect do
                 Product::VariantCategoryUpdaterService.new(
@@ -715,7 +715,7 @@ describe Product::VariantCategoryUpdaterService do
                 ).perform
               end.to raise_error Link::LinkInvalid
 
-              expect(@product.errors.full_messages).to include "Sorry, we don't support pricing products above $5,000."
+              expect(@product.errors.full_messages).to include "Sorry, we don't support pricing products above $999,999.99."
             end
           end
 

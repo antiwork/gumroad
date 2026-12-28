@@ -208,6 +208,48 @@ describe ChargeProcessor do
         seller:
       )
     end
+
+    describe "maximum charge" do
+      def charge!(amount_cents)
+        ChargeProcessor.create_payment_intent_or_charge!(merchant_account, chargeable, amount_cents, 0_30, "reference", "description")
+      end
+
+      context "with a card" do
+        before { allow(chargeable).to receive(:card_type).and_return(CardType::VISA) }
+
+        it "charges up to $999,999.99" do
+          expect_any_instance_of(StripeChargeProcessor).to receive(:create_payment_intent_or_charge!)
+
+          charge!(999_999_99)
+        end
+
+        it "refuses more without calling the processor" do
+          expect_any_instance_of(StripeChargeProcessor).not_to receive(:create_payment_intent_or_charge!)
+
+          expect { charge!(1_000_000_00) }.to raise_error(ChargeProcessorCardError, /\$999,999\.99/) { expect(_1.error_code).to eq(PurchaseErrorCode::PRICE_TOO_HIGH) }
+        end
+      end
+
+      { "PayPal" => PaypalChargeProcessor, "PayPal through Braintree" => BraintreeChargeProcessor }.each do |name, processor|
+        context "with #{name}" do
+          let(:merchant_account) { build(:merchant_account, charge_processor_id: processor.charge_processor_id) }
+
+          before { allow(chargeable).to receive(:card_type).and_return(CardType::PAYPAL) }
+
+          it "charges up to $60,000" do
+            expect_any_instance_of(processor).to receive(:create_payment_intent_or_charge!)
+
+            charge!(60_000_00)
+          end
+
+          it "refuses more without calling the processor" do
+            expect_any_instance_of(processor).not_to receive(:create_payment_intent_or_charge!)
+
+            expect { charge!(60_000_01) }.to raise_error(ChargeProcessorCardError, /pay with a card/) { expect(_1.error_code).to eq(PurchaseErrorCode::PRICE_TOO_HIGH) }
+          end
+        end
+      end
+    end
   end
 
   describe ".get_charge_intent" do

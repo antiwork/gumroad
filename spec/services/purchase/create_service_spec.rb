@@ -4699,28 +4699,15 @@ describe Purchase::CreateService, :vcr do
     end
   end
 
-  context "when max price in non-USD" do
-    let(:max) { (get_rate("gbp").to_f * User::MAX_PRICE_USD_CENTS_UNLESS_VERIFIED).floor }
+  it "allows a purchase above $5,000 in a non-USD currency from an unverified seller" do
+    price_cents = (get_rate("gbp").to_f * 6_000_00).floor
+    user.update!(verified: false)
+    product.update!(price_currency_type: "gbp", price_cents:)
+    params[:purchase].merge!(perceived_price_cents: price_cents)
 
-    it "allows unverified purchase up to $1000" do
-      user.update!(verified: false)
-      product.update!(price_currency_type: "gbp", price_cents: max - 100)
-      params[:purchase].merge!(perceived_price_cents: max - 100)
-
-      expect do
-        Purchase::CreateService.new(product:, params:).perform
-      end.to change { Purchase.successful.count }.by(1)
-    end
-
-    it "allows verified purchase over $1000" do
-      user.update!(verified: true)
-      product.update!(price_currency_type: "gbp", price_cents: max + 100)
-      params[:purchase].merge!(perceived_price_cents: max + 100)
-
-      expect do
-        Purchase::CreateService.new(product:, params:).perform
-      end.to change { Purchase.successful.count }.by(1)
-    end
+    expect do
+      Purchase::CreateService.new(product:, params:).perform
+    end.to change { Purchase.successful.count }.by(1)
   end
 
   describe "payment methods" do
