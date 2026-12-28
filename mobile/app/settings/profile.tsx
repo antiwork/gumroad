@@ -1,3 +1,4 @@
+import { HeaderSaveButton } from "@/components/header-save-button";
 import { StyledWebView } from "@/components/styled";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -10,7 +11,7 @@ import { buildAuthenticatedWebViewUrl } from "@/lib/webview-url";
 import * as Sentry from "@sentry/react-native";
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { View } from "react-native";
 import { WebView as BaseWebView, WebViewMessageEvent } from "react-native-webview";
 import type {
   WebViewErrorEvent,
@@ -148,11 +149,7 @@ export default function ProfileSettingsScreen() {
       <Stack.Screen
         options={{
           title: "Profile",
-          headerRight: () => (
-            <TouchableOpacity onPress={handleSave} disabled={!canSave || hasError} className="mr-3">
-              <Text className={canSave && !hasError ? "font-sans text-accent" : "font-sans text-muted"}>Save</Text>
-            </TouchableOpacity>
-          ),
+          headerRight: () => <HeaderSaveButton disabled={!canSave || hasError} onPress={handleSave} />,
         }}
       />
       <StyledWebView

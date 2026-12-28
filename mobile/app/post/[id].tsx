@@ -350,9 +350,7 @@ export default function PostScreen() {
           </View>
         )}
       </ScrollView>
-      <View className="bg-body-bg">
-        <MiniAudioPlayer />
-      </View>
+      <MiniAudioPlayer bottomInset={bottom} />
     </Screen>
   );
 }

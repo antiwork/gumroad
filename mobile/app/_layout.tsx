@@ -2,8 +2,9 @@ import { ForceUpdateScreen } from "@/components/force-update-screen";
 import { HeaderCloseButton } from "@/components/header-close-button";
 import { RouteTeardownBreadcrumb, recordFocusedRoutePattern } from "@/components/route-teardown-breadcrumb";
 import { useMinimumVersion } from "@/components/use-minimum-version";
+import { useNavigationTheme } from "@/components/use-navigation-theme";
 import { PortalHost } from "@rn-primitives/portal";
-import { useNavigationContainerRef, useSegments, Stack } from "expo-router";
+import { useNavigationContainerRef, useSegments, Stack, ThemeProvider } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
@@ -13,6 +14,7 @@ import { useCSSVariable } from "uniwind";
 import { setupPlayer } from "../components/use-audio-player-sync";
 import { usePushNotifications } from "../components/use-push-notifications";
 import { useRevenueWidget } from "@/components/use-revenue-widget";
+import { headerOptions, largeTitleHeaderOptions } from "@/lib/header-options";
 import { AuthProvider } from "../lib/auth-context";
 import { QueryProvider } from "../lib/query-client";
 import { Sentry, navigationIntegration } from "../lib/sentry";
@@ -40,7 +42,9 @@ const ForceUpdateGuard = () => {
 
 const RootLayout = () => {
   const ref = useNavigationContainerRef();
-  const [background, accent] = useCSSVariable(["--color-background", "--color-accent"]);
+  const [background, bodyBg] = useCSSVariable(["--color-background", "--color-body-bg"]) as [string, string];
+  const navigationTheme = useNavigationTheme();
+  const settingsBackground = navigationTheme.dark ? background : bodyBg;
 
   recordFocusedRoutePattern(useSegments());
 
@@ -67,43 +71,57 @@ const RootLayout = () => {
   }, []);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: background as string }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: background }}>
       <QueryProvider>
         <AuthProvider>
           <PushNotificationRegistrar />
           <RevenueWidgetUpdater />
           <ForceUpdateGuard />
-          <Stack
-            screenLayout={(props) => <RouteTeardownBreadcrumb {...props} />}
-            screenOptions={{
-              headerStyle: { backgroundColor: "black" },
-              headerShadowVisible: false,
-              headerTintColor: accent as string,
-              headerTitleStyle: { fontFamily: "ABC Favorit", color: "white" },
-              headerBackButtonDisplayMode: "minimal",
-              contentStyle: { backgroundColor: background as string },
-            }}
-          >
-            <Stack.Screen name="login" options={{ title: "Sign In", headerShown: false, animation: "none" }} />
-            <Stack.Screen name="index" options={{ headerShown: false, animation: "none" }} />
-            <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "none" }} />
-            <Stack.Screen name="purchase/[token]" options={{ title: "" }} />
-            <Stack.Screen name="sales-export" options={{ title: "Export all sales" }} />
-            <Stack.Screen name="settings/profile" options={{ title: "Profile" }} />
-            <Stack.Screen name="settings/payments" options={{ title: "Payouts" }} />
-            <Stack.Screen
-              name="create-product"
-              options={{ title: "Create product", headerLeft: () => <HeaderCloseButton /> }}
-            />
-            <Stack.Screen
-              name="edit-product"
-              options={{ title: "Edit product", headerLeft: () => <HeaderCloseButton /> }}
-            />
-            <Stack.Screen name="post/[id]" options={{ title: "" }} />
-            <Stack.Screen name="pdf-viewer" options={{ title: "PDF" }} />
-            <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
-          </Stack>
-          <StatusBar style="light" />
+          <ThemeProvider value={navigationTheme}>
+            <Stack
+              screenLayout={(props) => <RouteTeardownBreadcrumb {...props} />}
+              screenOptions={{
+                ...headerOptions,
+                headerStyle: { backgroundColor: bodyBg },
+                headerBackButtonDisplayMode: "minimal",
+              }}
+            >
+              <Stack.Screen name="login" options={{ title: "Sign In", headerShown: false, animation: "none" }} />
+              <Stack.Screen name="index" options={{ headerShown: false, animation: "none" }} />
+              <Stack.Screen name="(tabs)" options={{ title: "Back", headerShown: false, animation: "none" }} />
+              <Stack.Screen name="purchase/[token]" options={{ title: "" }} />
+              <Stack.Screen name="sales-export" options={{ title: "Export all sales" }} />
+              <Stack.Screen
+                name="settings/index"
+                options={{
+                  ...largeTitleHeaderOptions,
+                  title: "Settings",
+                  headerStyle: Platform.OS === "android" ? { backgroundColor: settingsBackground } : undefined,
+                  contentStyle: { backgroundColor: settingsBackground },
+                }}
+              />
+              <Stack.Screen name="settings/profile" options={{ title: "Profile" }} />
+              <Stack.Screen name="settings/payments" options={{ title: "Payouts" }} />
+              <Stack.Screen
+                name="create-product"
+                options={{
+                  title: "Create product",
+                  animation: "slide_from_bottom",
+                  gestureEnabled: false,
+                  headerLeft: () => <HeaderCloseButton />,
+                }}
+              />
+              <Stack.Screen
+                name="edit-product"
+                options={{ title: "Edit product", headerLeft: () => <HeaderCloseButton /> }}
+              />
+              <Stack.Screen name="post/[id]" options={{ title: "" }} />
+              <Stack.Screen name="pdf-viewer" options={{ title: "PDF" }} />
+              <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
+            </Stack>
+          </ThemeProvider>
+          {/* iOS already matches the status bar to the light or dark appearance. A style set here goes stale: web views save it when they mount and put it back later. */}
+          {Platform.OS === "android" ? <StatusBar style="auto" /> : null}
           <PortalHost />
         </AuthProvider>
       </QueryProvider>

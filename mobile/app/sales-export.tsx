@@ -14,6 +14,7 @@ import { Stack } from "expo-router";
 import { shareFile } from "@/lib/share";
 import { useCallback, useState } from "react";
 import { Alert, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { WebViewHttpErrorEvent } from "react-native-webview/lib/WebViewTypes";
 
 const gumroadOrigin = new URL(env.EXPO_PUBLIC_GUMROAD_URL).origin;
@@ -80,6 +81,7 @@ const downloadSalesExportFile = async (url: string) => {
 };
 
 export default function SalesExportScreen() {
+  const { bottom } = useSafeAreaInsets();
   const [isDownloading, setIsDownloading] = useState(false);
   const {
     accessToken,
@@ -156,7 +158,7 @@ export default function SalesExportScreen() {
           handleAuthenticationHttpError(event.nativeEvent);
         }}
       />
-      <View className="border-t border-border bg-body-bg p-4">
+      <View className="border-t border-separator bg-body-bg px-4 pt-4" style={{ paddingBottom: bottom + 16 }}>
         <Button onPress={downloadSalesExport} disabled={isDownloading}>
           <Text>{isDownloading ? "Downloading..." : "Download CSV"}</Text>
         </Button>

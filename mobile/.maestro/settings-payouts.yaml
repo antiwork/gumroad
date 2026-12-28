@@ -5,7 +5,7 @@ appId: ${APP_ID}
     env:
       EMAIL: mobile_seller1_do_not_edit@gumroad.com
       PASSWORD: password
-- tapOn: ".*Library.*"
+- tapOn: Library
 - tapOn:
     id: settings-button
 - extendedWaitUntil:
@@ -19,10 +19,9 @@ appId: ${APP_ID}
 - assertNotVisible: Log in
 - assertNotVisible: Dashboard
 - assertNotVisible: Something went wrong
+# Settings is a screen of its own, so back from a page returns to Settings
 - runFlow:
     file: utils/back.yaml
-- tapOn:
-    id: settings-button
 - tapOn: ".*Payout settings.*"
 - extendedWaitUntil:
     visible: "Payout schedule|Where are you located.*"
@@ -32,8 +31,6 @@ appId: ${APP_ID}
 - assertNotVisible: Something went wrong
 - runFlow:
     file: utils/back.yaml
-- tapOn:
-    id: settings-button
 - tapOn: ".*Edit profile.*"
 - extendedWaitUntil:
     visible: Profile settings
@@ -41,6 +38,11 @@ appId: ${APP_ID}
 - assertVisible: Mobile Seller 1
 - assertNotVisible: Log in
 - assertNotVisible: Dashboard
+- runFlow:
+    file: utils/back.yaml
+- extendedWaitUntil:
+    visible: ".*Payout settings.*"
+    timeout: 10000
 - runFlow:
     file: utils/back.yaml
 - tapOn: ".*Analytics.*"

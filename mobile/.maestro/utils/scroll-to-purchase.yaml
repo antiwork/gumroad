@@ -1,0 +1,7 @@
+appId: ${APP_ID}
+---
+- tapOn: Library
+# The last rows on screen sit behind the tab bar, so bring the product to the middle before a tap
+- scrollUntilVisible:
+    element: ".*${PRODUCT}.*"
+    centerElement: true

@@ -116,7 +116,10 @@ export const buildSearchPath = (page: number, filters: ApiFilters) => {
   return `mobile/purchases/search?${params.toString()}`;
 };
 
-export const usePurchases = (filters: ApiFilters = {}, options: { reportLoadFailure?: boolean } = {}) => {
+export const usePurchases = (
+  filters: ApiFilters = {},
+  options: { reportLoadFailure?: boolean; enabled?: boolean } = {},
+) => {
   const { accessToken, logout, isLoading: isAuthLoading } = useAuth();
   const queryClient = useQueryClient();
   const reportLoadFailure = options.reportLoadFailure ?? true;
@@ -137,7 +140,7 @@ export const usePurchases = (filters: ApiFilters = {}, options: { reportLoadFail
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => lastPage.meta.pagination.next ?? undefined,
-    enabled: !!accessToken,
+    enabled: !!accessToken && (options.enabled ?? true),
     placeholderData: keepPreviousData,
     retry: (failureCount, error) => !isEmailUnconfirmedError(error) && shouldRetry(defaultRetry, failureCount, error),
   });
@@ -162,8 +165,11 @@ export const usePurchases = (filters: ApiFilters = {}, options: { reportLoadFail
   return { ...query, purchases, sellers, totalCount };
 };
 
-export const useSellers = ({ seller, ...filtersWithoutSeller }: ApiFilters = {}) => {
-  const { sellers } = usePurchases(filtersWithoutSeller, { reportLoadFailure: false });
+export const useSellers = (
+  { seller, ...filtersWithoutSeller }: ApiFilters = {},
+  { enabled = true }: { enabled?: boolean } = {},
+) => {
+  const { sellers } = usePurchases(filtersWithoutSeller, { reportLoadFailure: false, enabled });
   return sellers;
 };
 

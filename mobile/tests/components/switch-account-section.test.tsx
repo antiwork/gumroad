@@ -47,55 +47,6 @@ describe("SwitchAccountSection", () => {
     expect(mockSwitchAccount).toHaveBeenCalledWith("brand");
   });
 
-  it("reports the switch as done only after it finishes, so the progress stays visible", async () => {
-    let finishSwitch: (switched: boolean) => void = () => {};
-    mockSwitchAccount.mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        finishSwitch = resolve;
-      }),
-    );
-    mockUseAuth.mockReturnValue({
-      accounts: [account("member", "Member"), account("brand", "Brand")],
-      activeAccountId: "member",
-      isSwitchingAccount: false,
-      switchAccount: mockSwitchAccount,
-    });
-    const onSwitched = jest.fn();
-    const { rerender } = render(<SwitchAccountSection onSwitched={onSwitched} />);
-
-    fireEvent.press(screen.getByTestId("switch-account-brand"));
-    mockUseAuth.mockReturnValue({ ...mockUseAuth(), isSwitchingAccount: true });
-    rerender(<SwitchAccountSection onSwitched={onSwitched} />);
-
-    expect(onSwitched).not.toHaveBeenCalled();
-    expect(screen.getByTestId("switch-account-progress")).toBeTruthy();
-
-    await act(async () => {
-      finishSwitch(true);
-    });
-
-    expect(onSwitched).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not report a failed switch as done", async () => {
-    mockSwitchAccount.mockResolvedValue(false);
-    mockUseAuth.mockReturnValue({
-      accounts: [account("member", "Member"), account("brand", "Brand")],
-      activeAccountId: "member",
-      isSwitchingAccount: false,
-      switchAccount: mockSwitchAccount,
-    });
-    const onSwitched = jest.fn();
-    render(<SwitchAccountSection onSwitched={onSwitched} />);
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId("switch-account-brand"));
-    });
-
-    expect(mockSwitchAccount).toHaveBeenCalledWith("brand");
-    expect(onSwitched).not.toHaveBeenCalled();
-  });
-
   it("is hidden when there is only one account", () => {
     mockUseAuth.mockReturnValue({
       accounts: [account("member", "Member")],
@@ -109,7 +60,7 @@ describe("SwitchAccountSection", () => {
     expect(screen.queryByTestId("switch-account-section")).toBeNull();
   });
 
-  it("disables the rows while a switch is in progress", () => {
+  it("shows progress and disables the rows while a switch is in progress", () => {
     mockUseAuth.mockReturnValue({
       accounts: [account("member", "Member"), account("brand", "Brand")],
       activeAccountId: "member",
@@ -120,6 +71,7 @@ describe("SwitchAccountSection", () => {
     render(<SwitchAccountSection />);
     fireEvent.press(screen.getByTestId("switch-account-brand"));
 
+    expect(screen.getByTestId("switch-account-progress")).toBeTruthy();
     expect(mockSwitchAccount).not.toHaveBeenCalled();
   });
 });

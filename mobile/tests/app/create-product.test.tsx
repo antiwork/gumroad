@@ -49,6 +49,8 @@ jest.mock("react-native-webview", () => {
 });
 
 import CreateProductScreen from "@/app/create-product";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import type { ReactElement } from "react";
 
 const expectedUrl =
   "https://example.com/products/new?display=mobile_app&access_token=test-access-token&mobile_token=test-mobile-token";
@@ -80,6 +82,19 @@ describe("CreateProductScreen", () => {
     expect(props.incognito).toBe(true);
     expect(props.setSupportMultipleWindows).toBe(true);
     expect(props.javaScriptCanOpenWindowsAutomatically).toBe(true);
+  });
+
+  it("shows a spinner until the web form is ready", () => {
+    render(<CreateProductScreen />);
+
+    const props = screen.getByTestId("create-product-webview").props as {
+      startInLoadingState?: boolean;
+      renderLoading: () => ReactElement;
+    };
+    expect(props.startInLoadingState).toBe(true);
+
+    render(props.renderLoading());
+    expect(screen.UNSAFE_getByType(LoadingSpinner)).toBeTruthy();
   });
 
   it("keeps Gumroad navigation in the WebView and opens unrelated links outside it", () => {

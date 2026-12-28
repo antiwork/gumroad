@@ -9,11 +9,16 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: ".*Mobile Test Product 1.*"
     timeout: 15000
-- assertVisible: Mobile Test Product 2
+- assertVisible: ".*Mobile Test Product 2.*"
+- runFlow:
+    file: utils/scroll-to-purchase.yaml
+    env:
+      PRODUCT: Mobile Test Product 1
 - tapOn: ".*Mobile Test Product 1.*"
 # The purchase content screen uses the product name as its header title
 - extendedWaitUntil:
     visible: ".*Mobile Test Product 1.*"
     timeout: 15000
-- back
-- assertVisible: Mobile Test Product 2
+- runFlow:
+    file: utils/back.yaml
+- assertVisible: ".*Mobile Test Product 2.*"

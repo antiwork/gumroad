@@ -1,6 +1,6 @@
 import { FullAudioPlayer } from "@/components/full-audio-player";
 import { act, fireEvent, render } from "@testing-library/react-native";
-import { AccessibilityInfo, View } from "react-native";
+import { AccessibilityInfo, Modal, View } from "react-native";
 import TrackPlayer from "react-native-track-player";
 
 let mockProgress = { position: 12, duration: 120 };
@@ -135,5 +135,17 @@ describe("FullAudioPlayer screen reader progress", () => {
     unmount();
     expect(removeSubscription).toHaveBeenCalledTimes(1);
     await act(async () => resolveInitial(true));
+  });
+});
+
+describe("FullAudioPlayer system back", () => {
+  it("closes when the system back gesture or button asks for it", async () => {
+    const handleClose = jest.fn();
+    const { UNSAFE_getByType } = render(<FullAudioPlayer visible onClose={handleClose} />);
+    await act(async () => {});
+
+    fireEvent(UNSAFE_getByType(Modal), "requestClose");
+
+    expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });

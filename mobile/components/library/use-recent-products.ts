@@ -40,7 +40,7 @@ export const useAddRecentPurchase = () => {
   );
 };
 
-export const useRecentPurchases = () => {
+export const useRecentPurchases = ({ enabled = true } = {}) => {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
   const defaultRetry = queryClient.getDefaultOptions().queries?.retry;
@@ -58,7 +58,7 @@ export const useRecentPurchases = () => {
         (a, b) => purchaseIds.indexOf(a.purchase_id ?? "") - purchaseIds.indexOf(b.purchase_id ?? ""),
       );
     },
-    enabled: !!accessToken,
+    enabled: !!accessToken && enabled,
     retry: (failureCount, error) => !isEmailUnconfirmedError(error) && shouldRetry(defaultRetry, failureCount, error),
   });
 

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { FlatList } from "react-native";
 
 const mockPush = jest.fn();
 const mockRefetch = jest.fn();
@@ -7,7 +8,11 @@ const mockMutate = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useFocusEffect: jest.fn(),
+  useIsFocused: () => true,
 }));
+
+jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
+jest.mock("react-native-track-player", () => ({ useActiveTrack: () => undefined }));
 
 jest.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ isLoading: false, accessToken: "test-token" }),
@@ -42,6 +47,7 @@ let mockProductsState = {
   fetchNextPage: jest.fn(),
   hasNextPage: false,
   isFetchingNextPage: false,
+  isFetchNextPageError: false,
 };
 
 jest.mock("@/components/products/use-products", () => ({
@@ -63,6 +69,7 @@ describe("Products", () => {
       fetchNextPage: jest.fn(),
       hasNextPage: false,
       isFetchingNextPage: false,
+      isFetchNextPageError: false,
     };
   });
 
@@ -77,11 +84,31 @@ describe("Products", () => {
     });
   });
 
+  it("starts a new product from the floating button", () => {
+    render(<Products />);
+
+    fireEvent.press(screen.getByLabelText("New product"));
+
+    expect(mockPush).toHaveBeenCalledWith("/create-product");
+  });
+
   it("shows the getting-started empty state", () => {
     mockProductsState = { ...mockProductsState, products: [] };
     render(<Products />);
 
     expect(screen.getByText("Products you create will show up here.")).toBeTruthy();
     expect(screen.getByText("Create your first product")).toBeTruthy();
+  });
+
+  it("waits for a retry after more products failed to load", () => {
+    mockProductsState = { ...mockProductsState, hasNextPage: true, isFetchNextPageError: true };
+    render(<Products />);
+
+    fireEvent(screen.UNSAFE_getByType(FlatList), "endReached");
+    expect(mockProductsState.fetchNextPage).not.toHaveBeenCalled();
+
+    expect(screen.getByText("Couldn't load more products.")).toBeTruthy();
+    fireEvent.press(screen.getByText("Retry"));
+    expect(mockProductsState.fetchNextPage).toHaveBeenCalledTimes(1);
   });
 });

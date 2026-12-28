@@ -28,7 +28,8 @@ interface ProductsResponse {
 
 export const PRODUCTS_QUERY_KEY = ["seller-products"] as const;
 
-export const buildProductsPath = (page: number) => `mobile/products.json?page=${page}`;
+export const buildProductsPath = (page: number, query = "") =>
+  `mobile/products.json?page=${page}${query ? `&query=${encodeURIComponent(query)}` : ""}`;
 
 export const deleteProductRequest = (id: string, accessToken: string) =>
   requestAPI<{ success: boolean }>(`mobile/products/${encodeURIComponent(id)}`, {
@@ -36,15 +37,15 @@ export const deleteProductRequest = (id: string, accessToken: string) =>
     accessToken,
   });
 
-export const useProducts = (enabled = true) => {
+export const useProducts = (searchText = "", enabled = true) => {
   const { accessToken, logout, isLoading: isAuthLoading } = useAuth();
   const authedRequest = useAuthedRequest();
 
   const query = useInfiniteQuery<ProductsResponse, Error>({
-    queryKey: PRODUCTS_QUERY_KEY,
+    queryKey: [...PRODUCTS_QUERY_KEY, searchText],
     queryFn: ({ pageParam }) =>
       authedRequest((token) =>
-        requestAPI<ProductsResponse>(buildProductsPath(pageParam as number), { accessToken: token }),
+        requestAPI<ProductsResponse>(buildProductsPath(pageParam as number, searchText), { accessToken: token }),
       ),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => lastPage.pagination.next ?? undefined,

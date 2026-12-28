@@ -1,0 +1,31 @@
+appId: ${APP_ID}
+---
+- runFlow:
+    file: utils/sign-in.yaml
+    env:
+      EMAIL: mobile_buyer_do_not_edit@gumroad.com
+      PASSWORD: password
+- tapOn: Search
+# iOS puts the cursor in the search field when the tab opens; Android waits for a tap
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: search-field
+- inputText: Mobile Test Product 2
+# The field itself now contains the product name, so look for the creator shown on the result
+- extendedWaitUntil:
+    visible: ".*Mobile Seller.*"
+    timeout: 15000
+- assertNotVisible: ".*Mobile Test Product 1.*"
+- tapOn: ".*Mobile Seller.*"
+# The purchase content screen shows the product name but not its creator
+- extendedWaitUntil:
+    notVisible: ".*Mobile Seller.*"
+    timeout: 15000
+- runFlow:
+    file: utils/back.yaml
+- extendedWaitUntil:
+    visible: ".*Mobile Seller.*"
+    timeout: 15000

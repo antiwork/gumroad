@@ -16,7 +16,7 @@ export const ChartContainer = ({
   emptyMessage: string;
   children: ReactNode;
 }) => (
-  <View className="mb-4 rounded border border-border bg-background p-4">
+  <View className="mb-4 rounded-2xl bg-body-bg p-4">
     <View className="mb-2 flex-row items-baseline justify-between">
       <Text className="text-sm font-bold">{title}</Text>
       {showChart && selectedDate && <Text className="text-xs text-muted">{selectedDate}</Text>}

@@ -12,6 +12,10 @@ describe("app.config", () => {
     expect(config.ios?.infoPlist?.NSPhotoLibraryAddUsageDescription).toEqual(expect.any(String));
   });
 
+  it("does not opt out of the current iOS design, which is what draws the glass tab bar", () => {
+    expect(config.ios?.infoPlist).not.toHaveProperty("UIDesignRequiresCompatibility");
+  });
+
   it("allows fullscreen video to rotate while the rest of the app starts in portrait", () => {
     expect(config.orientation).toBe("default");
     expect(config.ios?.requireFullScreen).toBeUndefined();
