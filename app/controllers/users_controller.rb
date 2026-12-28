@@ -208,6 +208,11 @@ class UsersController < ApplicationController
     else
       render json: { success: false, message: "We could not delete your account. Please try again later." }
     end
+  rescue User::UnpaidInstallmentPlanError => e
+    render json: {
+      success: false,
+      message: "You still have payments due on your installment plan for #{e.product_name}. You can delete your account once the plan is paid in full. If you need help, contact support."
+    }
   rescue User::UnpaidBalanceError => e
     retry if current_seller.forfeit_unpaid_balance!(:account_closure)
 

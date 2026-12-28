@@ -261,7 +261,7 @@ class GdprDataErasureService
       # behind records a closure removes. Validations are skipped: a legacy row that no longer
       # validates must not abort a mandated erasure (Article 17).
       @user.soft_delete_owned_records!
-      @user.send(:cancel_active_subscriptions!)
+      @user.send(:cancel_active_subscriptions!, cancel_unpaid_installment_plans: true)
       @user.invalidate_active_sessions!
 
       products_deleted

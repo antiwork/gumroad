@@ -1043,6 +1043,9 @@ class User < ApplicationRecord
   end
 
   def deactivate!
+    # Before the balance check: the controller answers that one by forfeiting the balance, and a
+    # closure refused over an installment plan must not cost the user their money first.
+    validate_no_unpaid_installment_plans!
     validate_account_closure_balances!
 
     begin
@@ -2244,8 +2247,23 @@ class User < ApplicationRecord
         avatar_changed
     end
 
-    def cancel_active_subscriptions!
-      subscriptions.active.each { |s| s.cancel!(by_seller: false) }
+    def validate_no_unpaid_installment_plans!
+      unpaid_plan = subscriptions.active_without_pending_cancel.is_installment_plan.find { !_1.charges_completed? }
+      raise UnpaidInstallmentPlanError.new(unpaid_plan.link.name) if unpaid_plan
+    end
+
+    # A plan paid in full is ended, not cancelled: a cancelled plan loses access to the product.
+    # Buyers cannot cancel a plan that still has payments due, so only an erasure, which has to go
+    # through, cancels one, on the admin's authority.
+    def cancel_active_subscriptions!(cancel_unpaid_installment_plans: false)
+      subscriptions.active.each do |subscription|
+        if subscription.is_installment_plan? && subscription.cancelled_at.nil? && subscription.charges_completed?
+          subscription.end_subscription!
+        else
+          by_admin = cancel_unpaid_installment_plans && subscription.is_installment_plan?
+          subscription.cancel!(by_seller: false, by_admin:)
+        end
+      end
     end
 
     def has_completed_payouts?
