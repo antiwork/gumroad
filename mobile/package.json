@@ -16,10 +16,9 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "e2e:ios": "dotenv-flow -- npm run e2e:ios:run",
-    "e2e:ios:run": "maestro test -p ios --exclude-tags=android-only,proxy-only -e APP_ID=$IOS_BUNDLE_NAME",
-    "e2e:agent-turn-recovery:ios": "dotenv-flow -- node scripts/run-agent-turn-recovery-e2e.mjs",
+    "e2e:ios:run": "maestro test -p ios --exclude-tags=android-only -e APP_ID=$IOS_BUNDLE_NAME",
     "e2e:android": "dotenv-flow -- npm run e2e:android:run",
-    "e2e:android:run": "maestro test -p android --exclude-tags=ios-only,proxy-only -e APP_ID=$ANDROID_BUNDLE_NAME",
+    "e2e:android:run": "maestro test -p android --exclude-tags=ios-only -e APP_ID=$ANDROID_BUNDLE_NAME",
     "eas": "dotenv-flow eas --",
     "postinstall": "npx patch-package"
   },
