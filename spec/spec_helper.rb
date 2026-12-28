@@ -77,6 +77,11 @@ def configure_vcr
       if interaction.request.headers["X-Stripe-Client-User-Agent"]
         interaction.request.headers["X-Stripe-Client-User-Agent"] = ["<STRIPE_CLIENT_USER_AGENT>"]
       end
+      # The credentials, and the token that Lulu gives for them.
+      if interaction.request.uri.start_with?("https://api.sandbox.lulu.com/")
+        interaction.request.headers["Authorization"] = ["<LULU_AUTHORIZATION>"]
+        interaction.response.body = interaction.response.body.sub(/"access_token":\s*"[^"]*"/, '"access_token":"<LULU_ACCESS_TOKEN>"')
+      end
     end
     config.filter_sensitive_data("<AWS_ACCOUNT_ID>") { GlobalConfig.get("AWS_ACCOUNT_ID") }
     config.filter_sensitive_data("<AWS_ACCESS_KEY_ID>") { GlobalConfig.get("AWS_ACCESS_KEY_ID") }
