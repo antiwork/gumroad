@@ -111,6 +111,19 @@ describe CreatorAnalytics::ReturningCustomers, :elasticsearch_wait_for_refresh d
     expect { report }.to raise_error(CreatorAnalytics::Pagination::BudgetExceeded)
   end
 
+  it "does not build global ordinals for every email address in the index" do
+    buy(book_one, "reader@example.com", Time.utc(2025, 6, 1))
+    index_model_records(Purchase)
+    # Global ordinals exist only for an index with more than one segment, so this order gets its own.
+    buy(book_one, "reader@example.com", Time.utc(2026, 1, 5)).__elasticsearch__.index_document
+
+    result = described_class.new(seller:, start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 31)).as_json
+
+    expect(result[:summary]).to include(customers: 1, returning_customers: 1)
+    stats = EsClient.indices.stats(index: Purchase.index_name, metric: "fielddata", fielddata_fields: "email.raw")
+    expect(stats.dig("_all", "total", "fielddata", "fields")).to be_empty
+  end
+
   it "returns zeroes without any orders" do
     expect(report).to eq(summary: { customers: 0, returning_customers: 0, revenue_cents: 0, returning_revenue_cents: 0 }, products: [])
   end
