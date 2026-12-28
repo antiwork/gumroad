@@ -169,6 +169,10 @@ const getSavedMessage = (
 const MIN_COMMISSION_PERCENTAGE = 1;
 const MAX_COMMISSION_PERCENTAGE = 75;
 
+// Revenue is in dollars, whatever currency the product is listed in.
+const formatRevenue = (revenueCents: number) =>
+  formatPriceCentsWithCurrencySymbol("usd", revenueCents, { symbolFormat: "short" });
+
 export type UpsellsPageProps = {
   pages: Page[];
   upsells: Upsell[];
@@ -366,13 +370,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
                         </div>
                       </TableCell>
                       <TableCell aria-busy={!statistics}>
-                        {statistics ? (
-                          formatPriceCentsWithCurrencySymbol(upsell.product.currency_type, statistics.revenue_cents, {
-                            symbolFormat: "short",
-                          })
-                        ) : (
-                          <Skeleton className="w-16" />
-                        )}
+                        {statistics ? formatRevenue(statistics.revenue_cents) : <Skeleton className="w-16" />}
                       </TableCell>
                       <TableCell aria-busy={!statistics}>
                         {statistics ? statistics.uses.total : <Skeleton className="w-16" />}
@@ -508,9 +506,7 @@ const UpsellDrawer = ({
               </CardContent>
               <CardContent>
                 <h5 className="grow font-bold">Revenue</h5>
-                {formatPriceCentsWithCurrencySymbol(selectedUpsell.product.currency_type, statistics.revenue_cents, {
-                  symbolFormat: "short",
-                })}
+                {formatRevenue(statistics.revenue_cents)}
               </CardContent>
             </>
           ) : null}

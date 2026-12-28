@@ -203,6 +203,21 @@ describe SaveUpsellService do
       expect(upsell.errors.full_messages).to include("upsell_variants must be an array of variant mappings.")
       expect(upsell.reload.upsell_variants.alive.map(&:selected_variant)).to eq([first])
     end
+
+    [[{ amount_percentage: 10 }], { "0" => { amount_percentage: 10 } }].each do |offer_code|
+      it "returns an error instead of crashing when offer_code is #{offer_code}" do
+        described_class.new(seller:, params: params(name: "Renamed", product_id: product.external_id, offer_code:), upsell:).perform
+
+        expect(upsell.errors.full_messages).to eq(["offer_code must be an object."])
+        expect(upsell.reload).to have_attributes(name: "Original", offer_code: nil)
+      end
+    end
+
+    it "saves without a discount when offer_code is empty" do
+      described_class.new(seller:, params: params(name: "Renamed", product_id: product.external_id, offer_code: []), upsell:).perform
+
+      expect(upsell.reload).to have_attributes(name: "Renamed", offer_code: nil)
+    end
   end
 
   describe "offering an affiliated product" do
@@ -280,6 +295,14 @@ describe SaveUpsellService do
 
       save(upsell: Upsell.find(upsell.id), name: "Renamed", offer_code: { code: "half" })
       expect(upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
+    end
+
+    it "says why a duplicate can't be saved after the affiliation ended" do
+      save
+      affiliate.mark_deleted!
+
+      expect(save.errors.full_messages).to eq(["You can't offer this product. Choose another one."])
+      expect(seller.upsells.count).to eq(1)
     end
 
     it "does not find the product when the feature is off" do

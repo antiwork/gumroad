@@ -43,6 +43,7 @@ import {
   CrossSell,
   findCartItem,
   getDiscountedPrice,
+  itemRequiresShipping,
   usesFreeTrial,
   type ProductToAdd,
   type Result,
@@ -338,7 +339,7 @@ const CheckoutIndexPage = () => {
           usingSavedCard: state.usingSavedCard,
           paymentMethod: state.paymentMethod,
           hasTip: computeTip(state) > 0,
-          hasShipping: cartForm.data.cart.items.some((item) => item.product.require_shipping),
+          hasShipping: cartForm.data.cart.items.some(itemRequiresShipping),
         });
   // The tip and cart total the confirmation modal quotes, in listed minor units. The tip runs
   // through the submission's own per-line allocation (see computeTipForListedLines) so the modal
@@ -496,7 +497,7 @@ const CheckoutIndexPage = () => {
         uid: getCartItemUid(item),
         name: item.product.name,
         creator: item.product.creator,
-        requireShipping: item.product.require_shipping,
+        requireShipping: itemRequiresShipping(item),
         supportsPaypal: item.product.supports_paypal,
         paypalCardFundingDisabled: item.product.paypal_card_funding_disabled,
         customFields: item.product.custom_fields,
@@ -611,7 +612,7 @@ const CheckoutIndexPage = () => {
         state: state.state,
         paymentMethod: state.status.paymentMethod,
         usedStripePaymentElement: canUseStripePaymentElement(state),
-        shippingInfo: cartForm.data.cart.items.some((item) => item.product.require_shipping)
+        shippingInfo: cartForm.data.cart.items.some(itemRequiresShipping)
           ? {
               save: state.saveAddress,
               country: state.country,
@@ -1170,7 +1171,11 @@ const CheckoutIndexPage = () => {
               ...currentOffer.offered_product,
               product: { ...currentOffer.offered_product.product, cross_sells: [] },
               quantity: 1,
-              url_parameters: originalCartItem.url_parameters,
+              // These reach the product's owner in their sale webhooks, so another seller must not get them.
+              url_parameters:
+                currentOffer.offered_product.product.creator.id === originalCartItem.product.creator.id
+                  ? originalCartItem.url_parameters
+                  : {},
               referrer: originalCartItem.referrer,
               recommender_model_name: null,
               pay_in_installments: originalCartItem.pay_in_installments,

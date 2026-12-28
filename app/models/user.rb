@@ -44,7 +44,6 @@ class User < ApplicationRecord
   MIN_TAGS_TO_SHOW_TAGS = 2
 
   # Max price (in US¢) for an unverified creator
-  MAX_PRICE_USD_CENTS_UNLESS_VERIFIED = 500_000
 
   # Max length for facebook_meta_tag
   MAX_LENGTH_FACEBOOK_META_TAG = 100
@@ -858,18 +857,6 @@ class User < ApplicationRecord
     merchant_account = merchant_account(charge_processor_id)
     currency = merchant_account.try(:currency) || ChargeProcessor::DEFAULT_CURRENCY_CODE
     currency.upcase
-  end
-
-  # Public: Get the maximum product price for a user.
-  # This is the maximum price that a user can receive in payment for a product.
-  # The function returns nil if there is no maximum.
-  # Returns:
-  #  • nil for verified users
-  #  • User::MAX_PRICE_USD_CENTS_UNLESS_VERIFIED for all other users
-  def max_product_price
-    return nil if verified
-
-    MAX_PRICE_USD_CENTS_UNLESS_VERIFIED
   end
 
   def min_ppp_factor

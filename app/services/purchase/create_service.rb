@@ -624,7 +624,8 @@ class Purchase::CreateService < Purchase::BaseService
       # referred the sale (vetted by OrdersController#fetch_affiliates) is kept as a second credit.
       referring_affiliate = purchase.affiliate
       purchase.affiliate = product.collaborator if product.collaborator.present?
-      should_ship = product.is_physical || product.require_shipping
+      should_ship = product.is_physical || product.require_shipping ||
+        Array(params[:variants]).any? { product.current_base_variants.find_by_external_id(_1)&.ships_as_printed_edition? }
       purchase.country = nil unless should_ship
       purchase.country ||= ISO3166::Country[params_for_purchase[:sales_tax_country_code_election]]&.common_name
       set_purchaser_for(purchase, params_for_purchase[:email])
@@ -643,8 +644,6 @@ class Purchase::CreateService < Purchase::BaseService
       purchase.is_free_trial_purchase = product.free_trial_enabled? && !is_gift?
       purchase.should_exclude_product_review = product.free_trial_enabled? && !is_gift?
 
-      Shipment.create(purchase:) if should_ship
-
       if params[:variants].present?
         params[:variants].each do |external_id|
           variant = product.current_base_variants.find_by_external_id(external_id)
@@ -660,6 +659,9 @@ class Purchase::CreateService < Purchase::BaseService
       elsif product.is_physical && product.skus.is_default_sku.present?
         purchase.variant_attributes << product.skus.is_default_sku.first
       end
+
+      # After the variants: a printed edition is what makes a digital product's purchase shippable.
+      Shipment.create(purchase:) if should_ship
 
       if product.native_type == Link::NATIVE_TYPE_CALL
         start_time = Time.zone.parse(params[:call_start_time] || "")

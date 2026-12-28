@@ -133,5 +133,16 @@ describe StrippedFields do
     it "leaves a value with no invisible characters untouched" do
       expect(stripped_email("  buyer@example.com  ")).to eq("BUYER@EXAMPLE.COM")
     end
+
+    it "leaves a stored legacy value alone on a save that does not change the field" do
+      # Normalizing on an unrelated save marks the field changed, and validators keyed
+      # on the change (the colon rule on User name) then reject the save.
+      record = test_model.create!(name: "Plain")
+      test_model.where(id: record.id).update_all(name: "  legacy   value ")
+      record = test_model.find(record.id)
+
+      record.update!(description: "changed")
+      expect(record.reload.name).to eq("  legacy   value ")
+    end
   end
 end

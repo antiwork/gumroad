@@ -700,7 +700,7 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
           has_free_trial: product.free_trial_enabled && (cart.new_subscription?(cart_product) || !Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)),
-          is_physical: product.is_physical || product.require_shipping?,
+          is_physical: product.is_physical || product.require_shipping? || !!cart_product.option&.ships_as_printed_edition?,
           native_type: product.native_type,
           buyer_currency_display: buyer_currency_display_props(product:, price_cents: cart_product.price, ip:),
           product_currency: product.price_currency_type.to_s.downcase,
@@ -728,7 +728,8 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
           has_free_trial: product[:free_trial].present? && (!product[:restarts_lapsed_membership] || checkout_product[:force_new_subscription]),
-          is_physical: product[:require_shipping],
+          is_physical: product[:require_shipping] ||
+              Array(product[:options]).any? { _1[:id] == checkout_product[:option_id] && _1[:requires_shipping] },
           native_type: product[:native_type],
           buyer_currency_display: product[:buyer_currency_display],
           # currency_code is the product's own pricing currency (price_currency_type), set by

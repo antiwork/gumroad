@@ -5,6 +5,7 @@ import { Tab } from "$app/parsers/profile";
 import GuidGenerator from "$app/utils/guid_generator";
 
 import AutoLink from "$app/components/AutoLink";
+import { ProfileBanner } from "$app/components/Profile/Banner";
 import { FollowUserFormBlock } from "$app/components/Profile/FollowUserForm";
 import { Layout } from "$app/components/Profile/Layout";
 import { ProfileTabs } from "$app/components/Profile/ProfileTabs";
@@ -21,6 +22,7 @@ import { useRefToLatest } from "$app/components/useRefToLatest";
 export type ProfileProps = {
   tabs: Tab[];
   bio: string | null;
+  banner_url?: string | null;
 };
 
 export type Props = SectionsProps & ProfileProps;
@@ -120,6 +122,7 @@ const PublicProfile = (props: Props) => {
 
   return (
     <>
+      {props.banner_url ? <ProfileBanner url={props.banner_url} /> : null}
       {props.bio || props.tabs.length > 1 ? (
         <header className="border-b border-border px-4 py-8">
           {/* The gutter sits outside the capped grid, as SectionLayout does below, so the bio and

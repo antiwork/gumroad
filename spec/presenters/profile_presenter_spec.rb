@@ -140,7 +140,8 @@ describe ProfilePresenter do
             },
             has_universal_third_party_analytics: false,
             username: seller.username,
-          }
+          },
+          banner_url: nil,
         }
       )
     end
@@ -277,6 +278,28 @@ describe ProfilePresenter do
     end
   end
 
+  describe "banner" do
+    before do
+      seller.seller_profile.banner.attach(io: file_fixture("test.png").open, filename: "test.png", content_type: "image/png")
+    end
+
+    it "serves the banner to visitors and the editor while the flag is on" do
+      Feature.activate_user(:profile_banner, seller)
+      url = seller.seller_profile.banner_url
+      expect(url).to be_present
+
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(banner_url: url)
+      settings_props = presenter.profile_settings_props(request:)
+      expect(settings_props).to include(banner_url: url, profile_banner_enabled: true)
+      expect(settings_props[:profile_settings][:banner_blob_id]).to eq(seller.seller_profile.banner.signed_id)
+    end
+
+    it "serves no banner while the flag is off" do
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(banner_url: nil)
+      expect(presenter.profile_settings_props(request:)).to include(banner_url: nil, profile_banner_enabled: false)
+    end
+  end
+
   describe "#profile_settings_props" do
     it "returns profile settings props object" do
       Link.import(force: true, refresh: true)
@@ -293,6 +316,7 @@ describe ProfilePresenter do
             border_radius: "small",
             button_hover: "lift",
             profile_picture_blob_id: nil,
+            banner_blob_id: nil,
             product_page_storefront_enabled: seller.product_page_storefront_enabled?,
             hide_follow_form: seller.hide_follow_form?,
           },
@@ -310,6 +334,8 @@ describe ProfilePresenter do
             button_hover_offsets: SellerProfile::BUTTON_HOVER_OFFSETS.symbolize_keys,
           },
           email_confirmation: nil,
+          profile_banner_enabled: false,
+          banner_url: nil,
           custom_html_pages_enabled: false,
           has_custom_landing_page: false,
           username: seller.username,

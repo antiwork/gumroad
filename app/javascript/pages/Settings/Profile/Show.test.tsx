@@ -53,8 +53,15 @@ vi.mock("$app/components/LoggedInUser", () => ({
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 // The storefront inside the preview needs app-wide providers; these tests read the theme variables
 // the real Preview wrapper carries, not the page rendered in it.
-vi.mock("$app/components/Profile/Layout", () => ({ Layout: () => null }));
-vi.mock("$app/components/Profile/EditPage", () => ({ EditProfile: () => null }));
+vi.mock("$app/components/Profile/Layout", () => ({
+  Layout: ({ children }: { children: React.ReactNode }) => children,
+}));
+// Its iframe would navigate for real in happy-dom.
+vi.mock("$app/components/Profile/LandingPagePreview", () => ({ ProfileLandingPagePreview: () => null }));
+vi.mock("$app/components/Profile/EditPage", () => ({
+  EditProfile: ({ banner_url }: { banner_url?: string | null }) =>
+    banner_url ? <img alt="Preview banner" src={banner_url} /> : null,
+}));
 // The real updateProfileSettings runs, so the save goes through its seller_profile/user split.
 const request = vi.hoisted(() => vi.fn<(options: { data: Record<string, unknown> }) => Promise<Response>>());
 vi.mock("$app/utils/request", async (importOriginal) => ({
@@ -82,6 +89,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   border_radius: "small",
   button_hover: "lift",
   profile_picture_blob_id: null,
+  banner_blob_id: null,
   product_page_storefront_enabled: false,
   hide_follow_form: false,
   ...overrides,
@@ -115,12 +123,14 @@ const pageProps = (profileSettings: ProfileSettingsForm) => ({
     border_radii: { none: "0rem", small: "0.25rem", medium: "0.5rem", large: "1rem" },
     button_hover_offsets: { lift: "0.25rem", none: "0rem" },
   },
+  profile_banner_enabled: false,
+  banner_url: null,
   username: "seller",
   email_confirmation: null,
 });
 
-const renderDesignTab = (profileSettings = settings()) => {
-  page.set(pageProps(profileSettings));
+const openDesignTab = (props: Record<string, unknown>) => {
+  page.set(props);
   render(
     <UserAgentProvider value={{ isMobile: false, locale: "en" }}>
       <SettingsPage />
@@ -128,6 +138,8 @@ const renderDesignTab = (profileSettings = settings()) => {
   );
   fireEvent.click(screen.getByRole("tab", { name: "Design" }));
 };
+
+const renderDesignTab = (profileSettings = settings()) => openDesignTab(pageProps(profileSettings));
 
 const radio = (group: string, name: string) =>
   within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
@@ -159,6 +171,43 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+});
+
+describe("Profile settings banner", () => {
+  const withBanner = (bannerUrl: string | null, blobId: string | null, overrides = {}) => ({
+    ...pageProps(settings({ banner_blob_id: blobId })),
+    profile_banner_enabled: true,
+    banner_url: bannerUrl,
+    ...overrides,
+  });
+
+  it("hides the banner control while banners are off", () => {
+    renderDesignTab();
+
+    expect(screen.queryByText("Banner")).toBeNull();
+  });
+
+  it("hides the banner control when a custom page replaces the profile", () => {
+    openDesignTab(withBanner(null, null, { custom_html_pages_enabled: true, has_custom_landing_page: true }));
+
+    expect(screen.queryByText("Banner")).toBeNull();
+  });
+
+  it("removes the banner from the preview at once and sends the removal on save", async () => {
+    openDesignTab(withBanner("https://example.com/banner.png", "banner-1"));
+    expect(screen.getByAltText("Preview banner")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(await screen.findByText("Remove"));
+
+    expect(screen.queryByAltText("Preview banner")).toBeNull();
+    page.state.reloadProps = withBanner(null, null);
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    const data = request.mock.calls[0]?.[0].data;
+    expect(data).toMatchObject({ banner_blob_id: null, user: {} });
+  });
 });
 
 describe("Profile settings design tab", () => {

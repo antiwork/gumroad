@@ -197,8 +197,9 @@ export const findCartItem = (cart: CartState, permalink: string, optionId: strin
 export const ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE = "accepted_offer_unavailable";
 
 // Refused lines go back into the cart for the buyer to retry. The server's refreshed product never carries
-// the accepted offer, so keep it from the cart item: dropping it charges list price after a reload. Only the
-// server knows whether the offer still applies, so drop it once a refusal says it doesn't.
+// the affiliate or the accepted offer, so keep them from the cart item: dropping them costs the affiliate
+// their commission and charges list price after a reload. Only the server knows whether the offer still
+// applies, so drop it once a refusal says it doesn't.
 export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResult | undefined }[]): CartItem[] =>
   lines.flatMap(({ item, result }) => {
     if (!result || result.success) return [];
@@ -208,6 +209,7 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
       ...item,
       ...updated,
       quantity: updated?.quantity || item.quantity,
+      affiliate_id: item.affiliate_id,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
     };
   });
@@ -362,3 +364,7 @@ export function newCartState(): CartState {
 }
 
 export type Result = { item: CartItem; result: LineItemResult };
+
+export const itemRequiresShipping = (item: CartItem) =>
+  item.product.require_shipping ||
+  item.product.options.some((option) => option.id === item.option_id && option.requires_shipping);

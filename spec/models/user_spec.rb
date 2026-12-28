@@ -1714,6 +1714,21 @@ describe User, :vcr do
         expect(user.save).to eq(true), user.errors.full_messages.inspect
         expect(user.reload.facebook_pixel_id).to eq(" pixel-123 ")
       end
+
+      # Same shape for the colon rule on name: a stored name written before the rule
+      # (or before invisible characters were stripped) carries a colon and a no-break
+      # space. Normalizing it on a save that never touched the name marked it changed,
+      # the colon rule ran, and every save on the account raised: unsubscribing from
+      # an email, updating a setting, anything.
+      it "does not block an unrelated save for a legacy name with a colon and a no-break space" do
+        user = create(:user)
+        legacy_name = "Sylvia and Marsha, Best Friends: A Picture Book\u00A0By Joy"
+        user.update_columns(name: legacy_name)
+        user.reload
+
+        expect(user.update(announcement_notification_enabled: false)).to eq(true), user.errors.full_messages.inspect
+        expect(user.reload.name).to eq(legacy_name)
+      end
     end
 
     describe "name" do
@@ -2899,22 +2914,6 @@ describe User, :vcr do
       let(:user) { create(:user, purchasing_power_parity_limit: 40) }
       it "returns the inverse limit as a decimal percentage" do
         expect(user.min_ppp_factor).to eq(0.6)
-      end
-    end
-  end
-
-  describe "max_product_price" do
-    describe "not verified" do
-      let(:user) { create(:user) }
-      it "returns the default maximum product price" do
-        expect(user.max_product_price).to eq(User::MAX_PRICE_USD_CENTS_UNLESS_VERIFIED)
-      end
-    end
-    describe "verified" do
-      let(:user) { create(:user, verified: true) }
-
-      it "returns nil, as the max product price is unlimited" do
-        expect(user.max_product_price).to be_nil
       end
     end
   end

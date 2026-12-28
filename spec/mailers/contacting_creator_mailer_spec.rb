@@ -1728,6 +1728,18 @@ describe ContactingCreatorMailer do
       expect_push_alert(seller.id, mail.subject)
     end
 
+    it "leaves out the upsell of the affiliate who made the sale" do
+      product = create(:product, user: create(:user, email: "bob@gumroad.com"))
+      affiliate = create(:direct_affiliate, seller: product.user, products: [product])
+      Feature.activate_user(:affiliate_cross_sells, affiliate.affiliate_user)
+      upsell = create(:upsell, product:, name: "Complete course", seller: affiliate.affiliate_user, cross_sell: true)
+
+      mail = ContactingCreatorMailer.notify(create(:upsell_purchase, upsell:).purchase.id)
+      expect(mail.body.encoded).to include product.name
+      expect(mail.body.encoded).not_to include "Upsell"
+      expect(mail.body.encoded).not_to include "Complete course"
+    end
+
     it "includes variant information" do
       seller = create(:user, email: "bob@gumroad.com")
       product = create(:product_with_digital_versions, user: seller)

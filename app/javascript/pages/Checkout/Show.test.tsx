@@ -340,6 +340,58 @@ it.each([false, true])("keeps the trial choice on the same product (same product
   });
 });
 
+it.each([true, false])("copies the URL parameters to a cross-sell of the same seller only (%s)", async (sameSeller) => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  const original = cast<CartItem>(cart.items[0]);
+  const offered = {
+    ...original,
+    product: {
+      ...original.product,
+      id: "offered-product",
+      permalink: "offered-product",
+      creator: { ...original.product.creator, id: sameSeller ? original.product.creator.id : "other-seller" },
+      cross_sells: [],
+    },
+  };
+  mocks.props.cart = {
+    ...cart,
+    items: [
+      {
+        ...original,
+        url_parameters: { customer_id: "123" },
+        product: {
+          ...original.product,
+          cross_sells: [
+            {
+              id: "offer",
+              replace_selected_products: false,
+              text: "Add this",
+              description: "",
+              offered_product: offered,
+              discount: null,
+              ratings: null,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Offer" }));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Accept cross-sell" }));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+
+  expect(mocks.savedCarts.at(-1)?.items.map((item) => item.url_parameters)).toEqual([
+    { customer_id: "123" },
+    sameSeller ? { customer_id: "123" } : {},
+  ]);
+});
+
 it("keeps the automatic owner discount off a gift through submission and quote recovery", async () => {
   mocks.props.checkout_payment = config(false);
   const cart = cast<CartState>(mocks.props.cart);

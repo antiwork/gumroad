@@ -450,6 +450,21 @@ describe Checkout::UpsellsController do
       expect(upsell.reload).to be_deleted
       expect(owner_code.reload).to be_alive
     end
+
+    it "reports the seller's commission as the upsell's revenue" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true)
+      collaborator = create(:collaborator, seller: owner, products: [affiliated_product])
+      2.times do
+        purchase = create(:upsell_purchase, upsell:, selected_product: create(:product, user: seller)).purchase
+        create(:affiliate_credit, purchase:, affiliate:, affiliate_user: seller, amount_cents: 270)
+        create(:affiliate_credit, purchase:, affiliate: collaborator, affiliate_user: collaborator.affiliate_user, amount_cents: 400)
+      end
+
+      get :statistics, params: { id: upsell.external_id }
+      expect(response.parsed_body["uses"]["total"]).to eq(2)
+      expect(response.parsed_body["revenue_cents"]).to eq(540)
+    end
   end
 
   describe "GET affiliate_product" do
