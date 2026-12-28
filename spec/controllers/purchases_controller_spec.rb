@@ -1770,22 +1770,38 @@ describe PurchasesController, :vcr do
           end.to change(Purchase.successful, :count)
         end
 
-        it "does not attempt to verify the Google reCAPTCHA verification if using a new card but upgrade price is 0" do
-          expect_any_instance_of(PurchasesController).not_to receive(:valid_recaptcha_response_and_hostname?)
+        it "verifies the Google reCAPTCHA before saving a new card even when nothing is due",
+           vcr: { cassette_name: "PurchasesController/within_consumer_area/PUT_update_subscription/reCAPTCHA_behavior/does_not_attempt_to_verify_the_Google_reCAPTCHA_verification_if_using_an_existing_card" } do
+          expect_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+          expect(Subscription::UpdaterService).not_to receive(:new)
 
-          same_plan_params = {
-            id: @subscription.external_id,
-            price_id: @quarterly_product_price.external_id,
-            variants: [@original_tier.external_id],
-            perceived_price_cents: @original_tier_quarterly_price.price_cents,
-            perceived_upgrade_price_cents: 0,
-          }.merge(StripePaymentMethodHelper.success.to_stripejs_params).merge("g-recaptcha-response" => recaptcha_response)
+          put :update_subscription, params: params.merge(stripe_payment_method_id: "pm_new", perceived_upgrade_price_cents: 0)
 
-          expect do
-            travel_to(@originally_subscribed_at + 1.month) do
-              put :update_subscription, params: same_plan_params
-            end
-          end.not_to change(Purchase.successful, :count)
+          expect(response.parsed_body["success"]).to eq false
+        end
+
+        it "verifies the Google reCAPTCHA when the request says it is not using the existing card",
+           vcr: { cassette_name: "PurchasesController/within_consumer_area/PUT_update_subscription/reCAPTCHA_behavior/does_not_attempt_to_verify_the_Google_reCAPTCHA_verification_if_using_an_existing_card" } do
+          allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+          expect(Subscription::UpdaterService).not_to receive(:new)
+
+          ["false", { "a" => "1" }, ["1"]].each do |use_existing_card|
+            put :update_subscription, params: params.merge(stripe_payment_method_id: "pm_new", use_existing_card:)
+
+            expect(response.parsed_body["success"]).to eq false
+          end
+        end
+
+        it "saves a new card with nothing due once the Google reCAPTCHA passes",
+           vcr: { cassette_name: "PurchasesController/within_consumer_area/PUT_update_subscription/reCAPTCHA_behavior/does_not_attempt_to_verify_the_Google_reCAPTCHA_verification_if_using_an_existing_card" } do
+          expect_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(true)
+          expect(Subscription::UpdaterService).to receive(:new)
+            .with(hash_including(params: hash_including("stripe_payment_method_id" => "pm_new")))
+            .and_return(instance_double(Subscription::UpdaterService, perform: { success: true }))
+
+          put :update_subscription, params: params.merge(stripe_payment_method_id: "pm_new", perceived_upgrade_price_cents: 0)
+
+          expect(response.parsed_body["success"]).to eq true
         end
 
         it "does not allow the purchase to proceed if reCAPTCHA verification fails" do
@@ -1801,6 +1817,31 @@ describe PurchasesController, :vcr do
           expect(response.parsed_body["success"]).to eq false
           expect(response.parsed_body["error_message"]).to eq ValidateRecaptcha::CAPTCHA_FAILURE_MESSAGE
         end
+      end
+    end
+
+    describe "POST charge_preorder" do
+      let(:preorder) { create(:preorder, state: "authorization_successful") }
+      let(:card_params) { { id: preorder.external_id, stripe_payment_method_id: "pm_new" } }
+
+      before do
+        allow_any_instance_of(Preorder).to receive(:charge!).and_return(nil)
+      end
+
+      it "does not save a submitted card when the buyer keeps the existing one, since that skips reCAPTCHA" do
+        expect_any_instance_of(PurchasesController).not_to receive(:valid_recaptcha_response_and_hostname?)
+        expect(CreditCard).not_to receive(:create)
+
+        post :charge_preorder, params: card_params.merge(use_existing_card: true)
+      end
+
+      it "verifies reCAPTCHA before saving a new card" do
+        expect_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+        expect(CreditCard).not_to receive(:create)
+
+        post :charge_preorder, params: card_params
+
+        expect(response.parsed_body["success"]).to eq false
       end
     end
 

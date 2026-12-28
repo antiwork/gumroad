@@ -162,7 +162,7 @@ class PurchasesController < ApplicationController
 
     card_data_handling_mode = CardParamsHelper.get_card_data_handling_mode(params)
     card_data_handling_error = CardParamsHelper.check_for_errors(params)
-    unless card_data_handling_error
+    unless card_data_handling_error || use_existing_card?
       chargeable = CardParamsHelper.build_chargeable(params)
       if chargeable
         card = CreditCard.create(chargeable, card_data_handling_mode, nil)
@@ -551,12 +551,19 @@ class PurchasesController < ApplicationController
       value if value.is_a?(String) || value.is_a?(Integer)
     end
 
+    # Read and cast the way Subscription::UpdaterService sees it, so the CAPTCHA is never skipped for a card
+    # that gets saved. `permit` drops a nested value, which would otherwise cast to true.
+    def use_existing_card?
+      ActiveModel::Type::Boolean.new.cast(params.slice(:use_existing_card).permit(:use_existing_card)[:use_existing_card])
+    end
+
     def skip_recaptcha?
       site_key = GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY")
 
       return true if (Rails.env.development? || Rails.env.test?) && site_key.blank?
-      return true if action_name == "update_subscription" && params[:perceived_upgrade_price_cents].to_s == "0"
-      return true if action_name.in?(["update_subscription", "charge_preorder"]) && params[:use_existing_card]
+      # Saving a new card needs the CAPTCHA even when nothing is due today: the card is checked with its
+      # issuer either way.
+      return true if use_existing_card?
       return true if valid_wallet_payment?
 
       false
