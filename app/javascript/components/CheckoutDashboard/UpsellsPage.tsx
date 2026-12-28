@@ -240,7 +240,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
         await resumeUpsell(selectedUpsell.id);
         showAlert(
           selectedUpsell.affiliate_offer?.active === false
-            ? "Upsell resumed. It will appear at checkout once its product is available again."
+            ? `Upsell resumed, but it won't appear at checkout. Ask ${selectedUpsell.affiliate_offer.seller_name} if you're still an affiliate for this product.`
             : "Upsell resumed and will appear at checkout.",
           "success",
         );
@@ -984,7 +984,7 @@ const Form = ({
                               aria-describedby={`${uid}discountCodeDescription`}
                             />
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
-                              Enter a code {affiliateOffer.seller_name} created for this product. It must work for every
+                              Enter a code from {affiliateOffer.seller_name} for this product. It must work for every
                               buyer and version, with no minimum purchase.
                             </FieldsetDescription>
                           </Fieldset>
