@@ -54,7 +54,7 @@ describe "Printed editions of a digital product" do
   end
 
   it "does not let a later preorder or installment charge read the live switch" do
-    preorder_charge = purchase_of(paperback, preorder: Preorder.new, is_preorder_authorization: false)
+    preorder_charge = purchase_of(paperback).tap { _1.preorder = Preorder.new }
     installment_charge = purchase_of(paperback, subscription: build(:subscription), is_original_subscription_purchase: false)
 
     expect([preorder_charge, installment_charge].map(&:printed_edition?)).to eq([false, false])
