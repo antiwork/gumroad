@@ -15,7 +15,7 @@ export type UpsellPayload = {
   universal: boolean;
   productId: string;
   variantId: string | null;
-  offerCode: { amount_cents: number } | { amount_percentage: number } | null;
+  offerCode: { amount_cents: number } | { amount_percentage: number } | { code: string } | null;
   productIds: string[];
   upsellVariants: { selectedVariantId: string; offeredVariantId: string }[];
   offerMatchingVersion: boolean;

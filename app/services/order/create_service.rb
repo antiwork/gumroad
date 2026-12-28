@@ -366,7 +366,7 @@ class Order::CreateService
       upsell = Upsell.available_to_customers.includes(:offer_code).find_by_external_id(accepted_offer_id)
       return unless upsell&.cross_sell? && upsell.product == product
 
-      discount = upsell.offer_code&.evaluate_for_buyer(params[:is_gift] ? nil : buyer, product:)
+      discount = upsell.redeemable_offer_code&.evaluate_for_buyer(params[:is_gift] ? nil : buyer, product:)
       return unless discount
 
       quantity = [Integer(line_item[:quantity], exception: false).to_i, 1].max

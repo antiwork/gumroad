@@ -65,7 +65,8 @@ class CartPresenter
             **cart_product.accepted_offer_details.symbolize_keys,
           }
 
-          value[:accepted_offer][:discount] = accepted_offer.offer_code.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) if accepted_offer.offer_code.present?
+          offer_code = accepted_offer.redeemable_offer_code
+          value[:accepted_offer][:discount] = offer_code.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) if offer_code.present?
         end
 
         value

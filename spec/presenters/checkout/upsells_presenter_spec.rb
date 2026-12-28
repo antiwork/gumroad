@@ -137,5 +137,17 @@ describe Checkout::UpsellsPresenter do
       expect(version_flags[single_version_product.external_id]).to be false
       expect(variant_queries.size).to eq(1), variant_queries.join("\n")
     end
+
+    it "lists affiliated products with their seller while the feature is on" do
+      owner = create(:user, name: "Owner")
+      affiliated_product = create(:product, user: owner)
+      create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [affiliated_product])
+
+      expect(presenter.upsells_props[:products].map { _1[:id] }).not_to include(affiliated_product.external_id)
+
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      expect(presenter.upsells_props[:products].select { _1[:affiliate_offer] })
+        .to eq([{ id: affiliated_product.external_id, name: affiliated_product.name, has_multiple_versions: false, native_type: "digital", affiliate_offer: { seller_name: "Owner" } }])
+    end
   end
 end

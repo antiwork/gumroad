@@ -3,7 +3,7 @@
 class SaveUpsellService
   PERMITTED_PARAMS = [
     :name, :text, :description, :cross_sell, :product_id, :variant_id, :universal, :replace_selected_products, :offer_matching_version, :paused,
-    { offer_code: [:amount_cents, :amount_percentage], product_ids: [], upsell_variants: [:selected_variant_id, :offered_variant_id] }
+    { offer_code: [:amount_cents, :amount_percentage, :code], product_ids: [], upsell_variants: [:selected_variant_id, :offered_variant_id] }
   ].freeze
 
   def initialize(seller:, params:, upsell: nil)
@@ -34,7 +34,7 @@ class SaveUpsellService
         create_upsell_variants
       end
 
-      set_offer_code
+      raise ActiveRecord::Rollback unless set_offer_code
 
       unless upsell.save
         # Callers read `errors` to decide success, so a save that fails without
@@ -56,7 +56,16 @@ class SaveUpsellService
     end
 
     def assign_upsell_attributes
-      upsell.assign_attributes(product: seller.products.find_by_external_id!(upsell_params[:product_id]), selected_products: seller.products.by_external_ids(upsell_params[:product_ids]), **upsell_params.except(:product_id, :variant_id, :product_ids, :offer_code, :upsell_variants))
+      upsell.assign_attributes(product: find_product!, selected_products: seller.products.by_external_ids(upsell_params[:product_ids]), **upsell_params.except(:product_id, :variant_id, :product_ids, :offer_code, :upsell_variants))
+    end
+
+    def find_product!
+      external_id = upsell_params[:product_id]
+      # The seller keeps editing an upsell whose affiliation has since ended.
+      return existing_upsell.product if existing_upsell && existing_upsell.product.external_id == external_id
+
+      seller.products.find_by_external_id(external_id) ||
+        seller.products_to_cross_sell_as_affiliate.find_by_external_id!(external_id)
     end
 
     def set_variant
@@ -67,12 +76,18 @@ class SaveUpsellService
       end
     end
 
+    # Returns false, with an error on the upsell, when the submitted discount cannot be set.
     def set_offer_code
+      return set_affiliated_offer_code if upsell.offers_affiliated_product?
+
+      # A code left over from an affiliated product belongs to that product's owner.
+      upsell.offer_code = nil if upsell.owned_offer_code.nil?
+
       if upsell_params[:offer_code].blank?
         upsell.offer_code&.mark_deleted!
         upsell.offer_code = nil
       else
-        offer_code = upsell_params[:offer_code]
+        offer_code = upsell_params[:offer_code].except(:code)
         offer_code[:amount_cents] ||= nil
         offer_code[:amount_percentage] ||= nil
         if upsell.offer_code.present?
@@ -81,6 +96,27 @@ class SaveUpsellService
           upsell.build_offer_code(user: seller, products: [upsell.product], **offer_code)
         end
       end
+      true
+    end
+
+    # The product's owner funds a discount on it, so the seller picks one of the owner's codes and
+    # cannot set an amount.
+    def set_affiliated_offer_code
+      upsell.owned_offer_code&.mark_deleted!
+
+      if upsell_params[:offer_code].blank?
+        upsell.offer_code = nil
+        return true
+      end
+
+      code = upsell_params[:offer_code][:code].to_s.strip
+      return true if upsell.offer_code&.code == code && !upsell.product_id_changed? && code.present?
+
+      upsell.offer_code = code.presence && upsell.product.find_offer_code(code:)
+      return true if upsell.offer_code
+
+      upsell.errors.add(:base, "Enter a discount code that the product's owner created for this product.")
+      false
     end
 
     # A JSON object (or any non-list value) for upsell_variants must be rejected,

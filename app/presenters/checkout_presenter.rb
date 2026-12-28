@@ -224,7 +224,7 @@ class CheckoutPresenter
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
-      accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
+      accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
     unless value[:force_new_subscription]
       membership = Subscription.checkout_restart_for_buyer(product:, buyer: logged_in_user) if !arrival || product.free_trial_enabled?
@@ -240,7 +240,8 @@ class CheckoutPresenter
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
-        next unless cross_sell.product.alive? &&
+        next unless cross_sell.offerable? &&
+          cross_sell.product.alive? &&
           (cross_sell.product.remaining_for_sale_count.nil? || cross_sell.product.remaining_for_sale_count > 0) &&
           (offered_variant.blank? || offered_variant.available?) &&
           (
@@ -260,8 +261,8 @@ class CheckoutPresenter
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),
-          offered_product: checkout_product(offered_product, offered_product_cart_item, {}, include_cross_sells: false, arrival: true),
-          discount: cross_sell.offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
+          offered_product: checkout_product(offered_product, offered_product_cart_item, affiliate_params_for(cross_sell), include_cross_sells: false, arrival: true),
+          discount: cross_sell.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
           ratings: offered_product.display_product_reviews? ? {
             count: offered_product.reviews_count,
             average: offered_product.average_rating,
@@ -417,6 +418,12 @@ class CheckoutPresenter
   end
 
   private
+    # The seller showing another seller's product earns their affiliate commission on it.
+    def affiliate_params_for(cross_sell)
+      affiliation = cross_sell.affiliation
+      affiliation ? { affiliate_id: affiliation.external_id_numeric.to_s } : {}
+    end
+
     # Matches what the server does with the account. Native PayPal only charges through the seller's
     # own PayPal merchant account (renewal, user-card fallback and restart alike). Braintree PayPal
     # keeps renewing, but a restart also has to pass User#supports_card?.

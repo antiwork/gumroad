@@ -427,4 +427,28 @@ describe Checkout::UpsellsController do
       expect(upsell2.reload.offer_code.deleted_at).to be_present
     end
   end
+
+  describe "affiliated products" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:affiliated_product) { create(:product, user: owner, price_cents: 1000) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 3000, products: [affiliated_product]) }
+    let(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "half") }
+
+    it "loads the cart item only while the feature is on" do
+      expect { get :cart_item, params: { product_id: affiliated_product.external_id } }.to raise_error(ActiveRecord::RecordNotFound)
+
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      get :cart_item, params: { product_id: affiliated_product.external_id }
+      expect(response.parsed_body["product"]["id"]).to eq(affiliated_product.external_id)
+    end
+
+    it "deletes the upsell and keeps the owner's code" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: owner_code)
+
+      delete :destroy, params: { id: upsell.external_id }
+      expect(upsell.reload).to be_deleted
+      expect(owner_code.reload).to be_alive
+    end
+  end
 end

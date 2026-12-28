@@ -22,7 +22,9 @@ class Checkout::UpsellsPresenter
 
   private
     def product_props
-      products = pundit_user.seller.products.visible_and_not_archived.to_a
+      seller = pundit_user.seller
+      products = seller.products.visible_and_not_archived.to_a +
+        seller.products_to_cross_sell_as_affiliate.includes(:user).to_a
       product_ids_with_multiple_versions = Variant.alive
         .joins(:variant_category)
         .merge(VariantCategory.alive)
@@ -37,7 +39,8 @@ class Checkout::UpsellsPresenter
           id: product.external_id,
           name: product.name,
           has_multiple_versions: product_ids_with_multiple_versions.include?(product.id),
-          native_type: product.native_type
+          native_type: product.native_type,
+          **(product.user_id == seller.id ? {} : { affiliate_offer: { seller_name: product.user.display_name } }),
         }
       end
     end

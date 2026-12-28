@@ -85,6 +85,15 @@ export type Upsell = {
     selected_variant: Variant;
     offered_variant: Variant;
   }[];
+  affiliate_offer?: { active: boolean; seller_name: string; discount_code: string | null };
+};
+
+type Product = {
+  id: string;
+  name: string;
+  has_multiple_versions: boolean;
+  native_type: ProductNativeType;
+  affiliate_offer?: { seller_name: string };
 };
 
 export type SortKey = "name" | "revenue" | "uses" | "status";
@@ -97,10 +106,21 @@ export type QueryParams = {
 const formatOfferedProductName = (productName: string, variantName?: string) =>
   `${productName}${variantName ? ` - ${variantName}` : ""}`;
 
+const formatProductOption = ({ id, name, affiliate_offer }: Pick<Product, "id" | "name" | "affiliate_offer">) => ({
+  id,
+  label: affiliate_offer ? `${name} (by ${affiliate_offer.seller_name})` : name,
+});
+
+const getStatus = ({ paused, affiliate_offer }: Upsell) =>
+  paused ? "Paused" : affiliate_offer?.active === false ? "Unavailable" : "Live";
+
+const getUnavailableMessage = (sellerName: string) =>
+  `You can't offer this product by ${sellerName} as an affiliate right now, so this upsell won't appear at checkout.`;
+
 export type UpsellsPageProps = {
   pages: Page[];
   upsells: Upsell[];
-  products: { id: string; name: string; has_multiple_versions: boolean; native_type: ProductNativeType }[];
+  products: Product[];
   pagination: PaginationProps;
 };
 
@@ -218,7 +238,12 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setIsLoading(true);
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
-        showAlert("Upsell resumed and will appear at checkout.", "success");
+        showAlert(
+          selectedUpsell.affiliate_offer?.active === false
+            ? "Upsell resumed. It will appear at checkout once its product is available again."
+            : "Upsell resumed and will appear at checkout.",
+          "success",
+        );
       } else {
         await pauseUpsell(selectedUpsell.id);
         showAlert("Upsell paused and will not appear at checkout.", "success");
@@ -301,7 +326,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
                       <TableCell aria-busy={!statistics}>
                         {statistics ? statistics.uses.total : <Skeleton className="w-16" />}
                       </TableCell>
-                      <TableCell>{upsell.paused ? "Paused" : "Live"}</TableCell>
+                      <TableCell>{getStatus(upsell)}</TableCell>
                     </TableRow>
                   );
                 })}
@@ -338,6 +363,9 @@ const UpsellsPage = (props: UpsellsPageProps) => {
             onTogglePause={handleTogglePause}
             onClose={handleCancel}
             isLoading={isLoading}
+            canDuplicate={
+              !selectedUpsell.affiliate_offer || props.products.some(({ id }) => id === selectedUpsell.product.id)
+            }
           />
         ) : null}
       </section>
@@ -372,6 +400,7 @@ const UpsellDrawer = ({
   onTogglePause,
   onClose,
   isLoading,
+  canDuplicate,
 }: {
   selectedUpsell: Upsell;
   statistics: UpsellStatistics | null;
@@ -381,9 +410,11 @@ const UpsellDrawer = ({
   onTogglePause: () => void;
   onClose: () => void;
   isLoading: boolean;
+  canDuplicate: boolean;
 }) => {
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
+  const status = getStatus(selectedUpsell);
   return (
     <Sheet open onOpenChange={onClose}>
       <SheetHeader>{selectedUpsell.name}</SheetHeader>
@@ -410,6 +441,12 @@ const UpsellDrawer = ({
                   )}
             </CardContent>
           ) : null}
+          {selectedUpsell.affiliate_offer?.discount_code ? (
+            <CardContent>
+              <h5 className="grow font-bold">Discount code</h5>
+              {selectedUpsell.affiliate_offer.discount_code}
+            </CardContent>
+          ) : null}
           {statistics ? (
             <>
               <CardContent>
@@ -426,7 +463,10 @@ const UpsellDrawer = ({
           ) : null}
           <CardContent>
             <h5 className="grow font-bold">Status</h5>
-            <span>{selectedUpsell.paused ? "Paused" : "Live"}</span>
+            <span>{status}</span>
+            {status === "Unavailable" && selectedUpsell.affiliate_offer ? (
+              <p>{getUnavailableMessage(selectedUpsell.affiliate_offer.seller_name)}</p>
+            ) : null}
           </CardContent>
         </section>
       </Card>
@@ -484,6 +524,9 @@ const UpsellDrawer = ({
               {selectedUpsell.offer_matching_version ? (
                 <p>Offers the version the buyer selected, matched by name.</p>
               ) : null}
+              {selectedUpsell.affiliate_offer ? (
+                <p>Sold by {selectedUpsell.affiliate_offer.seller_name}. You earn your affiliate commission.</p>
+              ) : null}
             </CardContent>
           </section>
         </Card>
@@ -507,7 +550,7 @@ const UpsellDrawer = ({
         </Card>
       )}
       <section className="grid auto-cols-fr grid-flow-row gap-4 sm:grid-flow-col">
-        <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
+        <Button onClick={onCreate} disabled={isLoading || isReadOnly || !canDuplicate}>
           Duplicate
         </Button>
         <Button onClick={onEdit} disabled={isLoading || isReadOnly}>
@@ -532,7 +575,7 @@ const Form = ({
   title: string;
   upsell?: Upsell | undefined;
   onSave: (upsell: UpsellPayload) => void;
-  products: { id: string; name: string; has_multiple_versions: boolean; native_type: ProductNativeType }[];
+  products: Product[];
   onCancel: () => void;
   isLoading: boolean;
 }) => {
@@ -557,12 +600,18 @@ const Form = ({
   const isCrossSell = type === "cross-sell" || type === "replacement-cross-sell";
 
   const [discount, setDiscount] = React.useState<null | InputtedDiscount>(
-    upsell?.discount
+    upsell?.discount && !upsell.affiliate_offer
       ? upsell.discount.type === "percent"
         ? { type: "percent", value: upsell.discount.percents }
         : { type: "cents", value: upsell.discount.cents }
       : null,
   );
+  const savedDiscountCode = upsell?.affiliate_offer?.discount_code;
+  const [discountCode, setDiscountCode] = React.useState<null | { value: string; error?: boolean }>(
+    savedDiscountCode ? { value: savedDiscountCode } : null,
+  );
+
+  const ownProducts = products.filter(({ affiliate_offer }) => !affiliate_offer);
 
   const [selectedProductId, setSelectedProductId] = React.useState<{ value: null | string; error?: boolean }>({
     value: upsell && !upsell.cross_sell ? upsell.product.id : null,
@@ -597,23 +646,36 @@ const Form = ({
   const [offeredProductId, setOfferedProductId] = React.useState<{ value: null | string; error?: boolean }>({
     value: upsell?.cross_sell ? upsell.product.id : null,
   });
-  const offeredOption = products.find(({ id }) => id === offeredProductId.value);
+  // Once an affiliation ends, its product is missing from `products` but its upsell can still be edited.
+  const unlistedAffiliatedProduct =
+    upsell?.affiliate_offer && !products.some(({ id }) => id === upsell.product.id)
+      ? { id: upsell.product.id, name: upsell.product.name, affiliate_offer: upsell.affiliate_offer }
+      : null;
   const offeredCartItem = offeredProductId.value ? cartItems[offeredProductId.value] : null;
   const offeredProduct = offeredCartItem?.product;
-  const offerableProducts = products.filter(
-    ({ id, native_type }) => id !== offeredProductId.value && native_type !== "call",
-  );
+  const offeredOption =
+    products.find(({ id }) => id === offeredProductId.value) ??
+    (unlistedAffiliatedProduct?.id === offeredProductId.value ? unlistedAffiliatedProduct : null);
+  const offerableProducts = [
+    ...products.filter(({ native_type }) => native_type !== "call"),
+    ...(unlistedAffiliatedProduct ? [unlistedAffiliatedProduct] : []),
+  ].filter(({ id }) => id !== offeredProductId.value);
+  const affiliateOffer = isCrossSell ? offeredOption?.affiliate_offer : undefined;
+  const isSavedProduct = offeredProductId.value === upsell?.product.id;
+  const enteredDiscountCode = discountCode?.value.trim();
 
   const [offeredVariantId, setOfferedVariantId] = React.useState<{ value: null | string; error?: boolean }>({
     value: upsell?.cross_sell ? (upsell.product.variant?.id ?? null) : null,
   });
   const offeredVariant = offeredProduct?.options.find(({ id }) => id === offeredVariantId.value);
 
+  const hasMissingDiscount = affiliateOffer ? enteredDiscountCode === "" : discount?.value === null;
+
   const handleSubmit = () => {
     if (
       name.value === "" ||
       offerText.value === "" ||
-      (discount && discount.value === null) ||
+      hasMissingDiscount ||
       (isCrossSell &&
         ((!universal && selectedProductIds.value.length === 0) ||
           !offeredProduct ||
@@ -640,6 +702,7 @@ const Form = ({
       }
 
       if (discount) setDiscount({ ...discount, error: discount.value === null });
+      if (discountCode) setDiscountCode({ ...discountCode, error: enteredDiscountCode === "" });
       showAlert("Please complete all required fields.", "error");
       return;
     }
@@ -653,8 +716,11 @@ const Form = ({
       universal,
       productId: (isCrossSell ? offeredProductId.value : selectedProductId.value) ?? "",
       variantId: isCrossSell ? offeredVariantId.value : null,
-      offerCode:
-        isCrossSell && discount?.value
+      offerCode: affiliateOffer
+        ? enteredDiscountCode
+          ? { code: enteredDiscountCode }
+          : null
+        : isCrossSell && discount?.value
           ? discount.type === "cents"
             ? { amount_cents: discount.value }
             : { amount_percentage: discount.value }
@@ -810,7 +876,7 @@ const Form = ({
                   <Select
                     inputId={`${uid}selectedProducts`}
                     instanceId={`${uid}selectedProducts`}
-                    options={products
+                    options={ownProducts
                       .filter(({ id }) => id !== offeredProductId.value)
                       .map(({ id, name: label }) => ({ id, label }))}
                     value={selectedOptions.map(({ id, name }) => ({ id, label: name }))}
@@ -834,12 +900,13 @@ const Form = ({
                   <Select
                     inputId={`${uid}offeredProduct`}
                     instanceId={`${uid}offeredProduct`}
-                    options={offerableProducts.map(({ id, name: label }) => ({ id, label }))}
-                    value={offeredOption ? { id: offeredOption.id, label: offeredOption.name } : null}
+                    options={offerableProducts.map(formatProductOption)}
+                    value={offeredOption ? formatProductOption(offeredOption) : null}
                     onChange={(selectedOption) => {
                       if (selectedOption?.id !== offeredProductId.value) {
                         setOfferedVariantId({ value: null });
                         setOfferMatchingVersion(false);
+                        setDiscountCode(null);
                       }
                       setOfferedProductId({ value: selectedOption?.id ?? null });
                     }}
@@ -847,6 +914,13 @@ const Form = ({
                     isClearable
                     aria-invalid={offeredProductId.error}
                   />
+                  {affiliateOffer ? (
+                    <FieldsetDescription>
+                      {isSavedProduct && upsell.affiliate_offer?.active === false
+                        ? getUnavailableMessage(affiliateOffer.seller_name)
+                        : `${affiliateOffer.seller_name} makes the sale, and you earn your affiliate commission.`}
+                    </FieldsetDescription>
+                  ) : null}
                 </Fieldset>
                 {offeredProduct && offeredProduct.options.length > 0 ? (
                   <Fieldset state={offeredVariantId.error ? "danger" : undefined}>
@@ -880,15 +954,40 @@ const Form = ({
                 ) : null}
                 <Fieldset>
                   <FieldsetTitle>Settings</FieldsetTitle>
-                  <Details open={!!discount}>
+                  <Details open={affiliateOffer ? !!discountCode : !!discount}>
                     <DetailsToggle chevronPosition="none" className="mb-0">
                       <Switch
-                        checked={!!discount}
-                        onChange={(evt) => setDiscount(evt.target.checked ? { type: "percent", value: 0 } : null)}
+                        checked={affiliateOffer ? !!discountCode : !!discount}
+                        onChange={(evt) => {
+                          if (affiliateOffer) setDiscountCode(evt.target.checked ? { value: "" } : null);
+                          else setDiscount(evt.target.checked ? { type: "percent", value: 0 } : null);
+                        }}
                         label="Add discount to the offered product"
                       />
                     </DetailsToggle>
-                    {discount ? (
+                    {affiliateOffer ? (
+                      discountCode ? (
+                        <Dropdown>
+                          <Fieldset state={discountCode.error ? "danger" : undefined}>
+                            <FieldsetTitle>
+                              <Label htmlFor={`${uid}discountCode`}>Discount code</Label>
+                            </FieldsetTitle>
+                            <Input
+                              type="text"
+                              id={`${uid}discountCode`}
+                              value={discountCode.value}
+                              onChange={(evt) => setDiscountCode({ value: evt.target.value })}
+                              aria-invalid={discountCode.error}
+                              aria-describedby={`${uid}discountCodeDescription`}
+                            />
+                            <FieldsetDescription id={`${uid}discountCodeDescription`}>
+                              Enter a code {affiliateOffer.seller_name} created for this product. It can't have minimums
+                              or limits on versions or customers.
+                            </FieldsetDescription>
+                          </Fieldset>
+                        </Dropdown>
+                      ) : null
+                    ) : discount ? (
                       <Dropdown>
                         <DiscountInput discount={discount} setDiscount={setDiscount} currencyCode="usd" />
                       </Dropdown>
@@ -905,7 +1004,7 @@ const Form = ({
                   <Select
                     inputId={`${uid}selectedProduct`}
                     instanceId={`${uid}selectedProduct`}
-                    options={products
+                    options={ownProducts
                       .filter(({ has_multiple_versions }) => has_multiple_versions)
                       .map(({ id, name: label }) => ({ id, label }))}
                     value={selectedOption ? { label: selectedOption.name, id: selectedOption.id } : null}
@@ -981,18 +1080,22 @@ const Form = ({
                       : 0,
                     accepted_offer: null,
                   },
-                  discount: discount?.value
-                    ? {
-                        ...(discount.type === "percent"
-                          ? { type: "percent", percents: discount.value }
-                          : { type: "fixed", cents: discount.value }),
-                        product_ids: null,
-                        minimum_quantity: null,
-                        expires_at: null,
-                        duration_in_billing_cycles: null,
-                        minimum_amount_cents: null,
-                      }
-                    : null,
+                  discount: affiliateOffer
+                    ? isSavedProduct && enteredDiscountCode && enteredDiscountCode === savedDiscountCode
+                      ? upsell.discount
+                      : null
+                    : discount?.value
+                      ? {
+                          ...(discount.type === "percent"
+                            ? { type: "percent", percents: discount.value }
+                            : { type: "fixed", cents: discount.value }),
+                          product_ids: null,
+                          minimum_quantity: null,
+                          expires_at: null,
+                          duration_in_billing_cycles: null,
+                          minimum_amount_cents: null,
+                        }
+                      : null,
                   ratings: null,
                 }}
                 accept={() => {}}

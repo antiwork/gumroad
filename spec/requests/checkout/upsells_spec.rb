@@ -788,4 +788,49 @@ describe("Checkout upsells page", type: :system, js: true) do
     expect(upsell.offer_code.amount_percentage).to eq(20)
     expect(upsell.offer_code.products).to eq([product2])
   end
+
+  describe "offering another seller's product as an affiliate" do
+    let(:owner) { create(:user, name: "Example Studio", username: "examplestudio") }
+    let(:affiliated_product) { create(:product, user: owner, name: "Poster pack", price_cents: 2000) }
+    let!(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "together", amount_cents: nil, amount_percentage: 50) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 3000, products: [affiliated_product]) }
+
+    before { Feature.activate_user(:affiliate_cross_sells, seller) }
+
+    it "saves the upsell with the owner's discount code and shows when it can no longer be offered" do
+      visit checkout_upsells_path
+      click_on "New upsell"
+
+      choose "Add another product to the cart"
+      fill_in "Name", with: "Poster upsell"
+      fill_in "Offer text", with: "Add the matching posters"
+      select_combo_box_option search: "Product 1", from: "Apply to these products"
+      select_combo_box_option search: "Poster pack", from: "Product to offer"
+      expect(page).to have_text("Example Studio makes the sale, and you earn your affiliate commission.")
+
+      check "Add discount to the offered product"
+      fill_in "Discount code", with: "nope"
+      click_on "Save"
+      expect(page).to have_alert(text: "Enter a discount code that the product's owner created for this product.")
+
+      fill_in "Discount code", with: "together"
+      click_on "Save"
+      expect(page).to have_alert(text: "Successfully created upsell!")
+
+      upsell = seller.upsells.last
+      expect(upsell).to have_attributes(product: affiliated_product, offer_code: owner_code, selected_products: [product1])
+
+      find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Live" }).click
+      within_modal "Poster upsell" do
+        expect(page).to have_text("Sold by Example Studio. You earn your affiliate commission.")
+      end
+
+      affiliate.mark_deleted!
+      visit checkout_upsells_path
+      find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
+      within_modal "Poster upsell" do
+        expect(page).to have_button("Duplicate", disabled: true)
+      end
+    end
+  end
 end

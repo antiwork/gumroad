@@ -204,4 +204,71 @@ describe SaveUpsellService do
       expect(upsell.reload.upsell_variants.alive.map(&:selected_variant)).to eq([first])
     end
   end
+
+  describe "offering an affiliated product" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:affiliated_product) { create(:product, user: owner, price_cents: 1000) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 3000, products: [affiliated_product]) }
+    let!(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "half", amount_cents: nil, amount_percentage: 50) }
+
+    before { Feature.activate_user(:affiliate_cross_sells, seller) }
+
+    def save(upsell: nil, **overrides)
+      described_class.new(
+        seller:,
+        upsell:,
+        params: params(name: "Together", text: "Add this", cross_sell: true, product_id: affiliated_product.external_id, product_ids: [product.external_id], **overrides)
+      ).perform
+    end
+
+    it "points the upsell at the owner's code" do
+      upsell = save(offer_code: { code: "half" })
+
+      expect(upsell.errors).to be_empty
+      expect(upsell.reload).to have_attributes(product: affiliated_product, offer_code: owner_code)
+    end
+
+    it "rejects an amount or an unknown code" do
+      [{ amount_percentage: 50 }, { code: "nope" }].each do |offer_code|
+        upsell = save(offer_code:)
+        expect(upsell.errors.full_messages).to eq(["Enter a discount code that the product's owner created for this product."])
+        expect(upsell).not_to be_persisted
+      end
+    end
+
+    it "leaves the owner's code untouched when the discount is removed or the product changes" do
+      upsell = save(offer_code: { code: "half" })
+      save(upsell:, offer_code: nil)
+      expect(upsell.reload.offer_code).to be_nil
+
+      save(upsell:, offer_code: { code: "half" })
+      save(upsell:, product_id: other_product.external_id, offer_code: { amount_percentage: 10 })
+      expect(upsell.errors).to be_empty
+      expect(upsell.reload.offer_code).to have_attributes(user: seller, amount_percentage: 10)
+      expect(owner_code.reload).to have_attributes(deleted_at: nil, amount_percentage: 50, products: [affiliated_product])
+    end
+
+    it "retires the seller's own code when switching to an affiliated product" do
+      upsell = save(product_id: other_product.external_id, offer_code: { amount_percentage: 10 })
+      own_code = upsell.offer_code
+
+      save(upsell:, offer_code: { code: "half" })
+      expect(upsell.reload.offer_code).to eq(owner_code)
+      expect(own_code.reload).to be_deleted
+    end
+
+    it "still edits the upsell after the affiliation ended" do
+      upsell = save(offer_code: { code: "half" })
+      affiliate.mark_deleted!
+
+      save(upsell: Upsell.find(upsell.id), name: "Renamed", offer_code: { code: "half" })
+      expect(upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
+    end
+
+    it "does not find the product when the feature is off" do
+      Feature.deactivate_user(:affiliate_cross_sells, seller)
+
+      expect { save }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+  end
 end

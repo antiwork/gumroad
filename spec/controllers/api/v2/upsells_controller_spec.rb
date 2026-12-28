@@ -457,4 +457,32 @@ describe Api::V2::UpsellsController do
       end
     end
   end
+
+  describe "an upsell for an affiliated product" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:affiliated_product) { create(:product, user: owner, price_cents: 1000) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: @user, affiliate_basis_points: 3000, products: [affiliated_product]) }
+    let(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "half") }
+
+    before do
+      Feature.activate_user(:affiliate_cross_sells, @user)
+      @upsell = create(:upsell, seller: @user, product: affiliated_product, cross_sell: true, offer_code: owner_code)
+      token = create("doorkeeper/access_token", application: @app, resource_owner_id: @user.id, scopes: "edit_products")
+      @params = { id: @upsell.external_id, access_token: token.token }
+    end
+
+    it "keeps the owner's code on an update that omits the discount" do
+      put :update, params: @params.merge(name: "Renamed")
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(@upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
+    end
+
+    it "keeps the owner's code alive on delete" do
+      delete :destroy, params: @params
+
+      expect(@upsell.reload).to be_deleted
+      expect(owner_code.reload).to be_alive
+    end
+  end
 end

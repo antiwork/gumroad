@@ -31,7 +31,9 @@ class Checkout::UpsellsController < Sellers::BaseController
   def cart_item
     authorize [:checkout, Upsell]
 
-    product = current_seller.products.find_by_external_id!(params[:product_id])
+    product = current_seller.products.find_by_external_id(params[:product_id]) ||
+      current_seller.products_to_cross_sell_as_affiliate.find_by_external_id(params[:product_id]) ||
+      Link.where(id: current_seller.upsells.alive.cross_sell.select(:product_id)).find_by_external_id!(params[:product_id])
 
     checkout_presenter = CheckoutPresenter.new(logged_in_user: nil, ip: nil)
     render json: checkout_presenter.checkout_product(
@@ -74,7 +76,7 @@ class Checkout::UpsellsController < Sellers::BaseController
     upsell = current_seller.upsells.includes(:offer_code, :upsell_variants).find_by_external_id!(params[:id])
     authorize [:checkout, upsell]
 
-    upsell.offer_code&.mark_deleted
+    upsell.owned_offer_code&.mark_deleted
     upsell.upsell_variants.each(&:mark_deleted)
 
     if upsell.mark_deleted

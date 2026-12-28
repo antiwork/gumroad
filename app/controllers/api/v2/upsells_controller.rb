@@ -37,7 +37,7 @@ class Api::V2::UpsellsController < Api::V2::BaseController
   end
 
   def destroy
-    @upsell.offer_code&.mark_deleted
+    @upsell.owned_offer_code&.mark_deleted
     @upsell.upsell_variants.each(&:mark_deleted)
 
     if @upsell.mark_deleted
@@ -99,7 +99,14 @@ class Api::V2::UpsellsController < Api::V2::BaseController
 
       unless params.key?(:offer_code)
         offer_code = @upsell.offer_code
-        params[:offer_code] = offer_code.present? ? { amount_cents: offer_code.amount_cents, amount_percentage: offer_code.amount_percentage } : nil
+        params[:offer_code] = if offer_code.blank?
+          nil
+        elsif @upsell.offers_affiliated_product?
+          # Another seller's code covers only that seller's products.
+          product_changing ? nil : { code: offer_code.code }
+        else
+          { amount_cents: offer_code.amount_cents, amount_percentage: offer_code.amount_percentage }
+        end
       end
     end
 end

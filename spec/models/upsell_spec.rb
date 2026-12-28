@@ -337,4 +337,98 @@ describe Upsell do
       expect(queries).to be_empty
     end
   end
+
+  describe "offering an affiliated product" do
+    let(:seller) { create(:user) }
+    let(:owner) { create(:user, name: "Owner") }
+    let(:affiliated_product) { create(:product, user: owner, price_cents: 1000) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 3000, products: [affiliated_product]) }
+    let(:offer_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "half", amount_cents: nil, amount_percentage: 50) }
+    let(:upsell) { create(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code:) }
+
+    before { Feature.activate_user(:affiliate_cross_sells, seller) }
+
+    it "is offerable while the owner keeps the seller as an affiliate for the product" do
+      expect(upsell).to be_offerable
+      expect(upsell.affiliation).to eq(affiliate)
+      expect(upsell.as_json[:affiliate_offer]).to eq(active: true, seller_name: "Owner", discount_code: "half")
+    end
+
+    it "is invalid when the feature is off" do
+      Feature.deactivate_user(:affiliate_cross_sells, seller)
+
+      upsell = build(:upsell, seller:, product: affiliated_product, cross_sell: true)
+      expect(upsell).not_to be_valid
+      expect(upsell.errors.full_messages).to include("The offered product must belong to the current seller.")
+    end
+
+    it "is invalid without an affiliation for that product" do
+      expect(build(:upsell, seller:, product: create(:product, user: owner), cross_sell: true)).not_to be_valid
+      expect(build(:upsell, seller: create(:user).tap { Feature.activate_user(:affiliate_cross_sells, _1) }, product: affiliated_product, cross_sell: true)).not_to be_valid
+    end
+
+    it "is invalid as a version upsell or a content upsell" do
+      expect(build(:upsell, seller:, product: affiliated_product, cross_sell: false)).not_to be_valid
+      expect(build(:upsell, seller:, product: affiliated_product, cross_sell: true, is_content_upsell: true)).not_to be_valid
+    end
+
+    it "stops being offerable when the consent or either account ends" do
+      upsell
+
+      expect { affiliate.mark_deleted! }.to change { Upsell.find(upsell.id).offerable? }.from(true).to(false)
+      affiliate.mark_undeleted!
+      expect { affiliate.products.delete(affiliated_product) }.to change { Upsell.find(upsell.id).offerable? }.from(true).to(false)
+      affiliate.products << affiliated_product
+      expect { owner.update!(user_risk_state: "suspended_for_fraud") }.to change { Upsell.find(upsell.id).offerable? }.from(true).to(false)
+    end
+
+    it "can be paused, resumed and deleted after the affiliation ends" do
+      upsell
+      affiliate.mark_deleted!
+      upsell.reload
+
+      upsell.update!(paused: true)
+      upsell.update!(paused: false)
+      upsell.mark_deleted!
+      expect(upsell).to be_deleted
+    end
+
+    it "accepts only the owner's plain codes for the product" do
+      codes = [
+        create(:offer_code, user: seller, products: [create(:product, user: seller)], code: "mine"),
+        create(:offer_code, user: owner, products: [create(:product, user: owner)], code: "elsewhere"),
+        create(:offer_code, user: owner, products: [affiliated_product], code: "bulk", minimum_quantity: 2),
+        create(:offer_code, user: owner, products: [affiliated_product], code: "spend", minimum_amount_cents: 5000),
+        create(:offer_code, user: owner, products: [affiliated_product], code: "newonly", new_customers_only: true),
+        create(:offer_code, user: owner, products: [affiliated_product], code: "later", valid_at: 1.day.from_now),
+      ]
+      codes.each do |code|
+        expect(build(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: code)).not_to be_valid, "accepted #{code.code}"
+      end
+      expect(build(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: create(:universal_offer_code, user: owner, code: "all"))).to be_valid
+    end
+
+    it "stops redeeming the owner's code once it is deleted, expired or used up" do
+      expect(upsell.redeemable_offer_code).to eq(offer_code)
+
+      offer_code.update!(max_purchase_count: 1)
+      expect(upsell.redeemable_offer_code(quantity: 2)).to be_nil
+
+      offer_code.update!(valid_at: 2.days.ago, expires_at: 1.day.ago)
+      expect(upsell.redeemable_offer_code).to be_nil
+
+      offer_code.update!(valid_at: nil, expires_at: nil)
+      offer_code.mark_deleted!
+      expect(upsell.redeemable_offer_code).to be_nil
+    end
+
+    it "keeps the owner's code an ordinary code" do
+      upsell
+
+      expect(offer_code.reload.upsell).to be_nil
+      expect(upsell.owned_offer_code).to be_nil
+      offer_code.code = ""
+      expect(offer_code).not_to be_valid
+    end
+  end
 end
