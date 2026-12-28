@@ -41,7 +41,7 @@ describe RequestAffiliateCrossSellService do
       collaborator = create(:collaborator, seller: owner, affiliate_user: seller, products: [product])
       request = service.tap(&:product)
       expect(request.product).to be_nil
-      expect(request.error).to eq("You already earn a share of this product as a collaborator.")
+      expect(request.error).to eq("You can't offer this product because you already earn a share of it as a collaborator.")
 
       collaborator.update!(affiliate_user: create(:user))
       seller.reload
