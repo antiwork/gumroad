@@ -9,6 +9,8 @@ describe LinksController, type: :controller do
   before { sign_in seller }
 
   it "saves the seller's membership length settings" do
+    tier = product.default_tier
+
     post :update, params: {
       id: product.unique_permalink,
       name: product.name,
@@ -19,11 +21,13 @@ describe LinksController, type: :controller do
       membership_renews_by_default: true,
       covers: [],
       files: [],
+      has_same_rich_content_for_all_variants: false,
       rich_content: [],
+      variants: [{ id: tier.external_id, name: tier.name, description: "", max_purchase_count: nil, rich_content: [] }],
       confirmed_removed_variant_ids: [],
       confirmed_removed_rich_content_ids: [],
       preserved_rich_content_ids: [],
-      rich_content_provenance_version: 1,
+      rich_content_provenance_version: 2,
     }, as: :json
 
     expect(response).to be_successful
