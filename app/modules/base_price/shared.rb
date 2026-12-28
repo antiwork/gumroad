@@ -58,7 +58,7 @@ module BasePrice::Shared
 
   def price_must_be_within_range
     # A stored price that fails today's range — written before a currency floor rose, or above
-    # the unverified cap because the owner is no longer verified — must not stop a save that does
+    # the most Stripe can charge — must not stop a save that does
     # not touch the price: deleting, unpublishing, archiving, banning, or any later save while
     # the listing stays off sale. Otherwise the seller can never take it down (GUMROAD-2H7,
     # GUMROAD-2JY). A save that writes a price or puts the listing back on sale still runs the
@@ -82,8 +82,8 @@ module BasePrice::Shared
       when :below_minimum
         errors.add(:base, "Sorry, a product must be at least #{MoneyFormatter.format(min_price, price_currency_type.to_sym, no_cents_if_whole: true, symbol: true)}.")
         violated = true
-      when :above_unverified_maximum
-        errors.add(:base, "Sorry, we don't support pricing products above $5,000.")
+      when :above_maximum
+        errors.add(:base, "Sorry, we don't support pricing products above $999,999.99.")
         violated = true
       end
     end
@@ -102,8 +102,8 @@ module BasePrice::Shared
       :too_large
     elsif price_cents < min_price
       :below_minimum
-    elsif user.max_product_price && get_usd_cents(price_currency_type, price_cents) > user.max_product_price
-      :above_unverified_maximum
+    elsif get_usd_cents(price_currency_type, price_cents) > StripeChargeProcessor::MAX_CHARGE_USD_CENTS
+      :above_maximum
     end
   end
 

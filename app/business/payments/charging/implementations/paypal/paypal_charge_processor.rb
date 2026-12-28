@@ -22,6 +22,10 @@ class PaypalChargeProcessor
   DISPUTE_OUTCOME_NO_DECISION = %w[NONE].freeze
   private_constant :DISPUTE_OUTCOME_NO_DECISION
 
+  # The most PayPal lets an account send in one transaction.
+  # https://www.paypal.com/us/smarthelp/article/whats-the-maximum-amount-i-can-send-with-my-paypal-account-faq732
+  MAX_CHARGE_USD_CENTS = 60_000_00
+
   # https://developer.paypal.com/docs/api/orders/v1/
   VALID_TRANSACTION_STATUSES = %w(created approved completed)
 

@@ -780,20 +780,31 @@ describe Link do
     end
   end
 
-  describe "a stored price above the $5,000 cap for an unverified seller" do
+  describe "a stored price above the $999,999.99 maximum" do
     let(:seller) { create(:user) }
     let(:product) do
       product = create(:product, user: seller, price_cents: 9_900)
-      Price.where(link_id: product.id).update_all(price_cents: 500_001)
+      Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
       product.reload
     end
 
-    it "cannot be priced above the cap on a new product" do
-      expect(build(:product, user: seller, price_cents: 500_001)).not_to be_valid
+    it "cannot be priced above the maximum on a new product" do
+      expect(build(:product, user: seller, price_cents: 100_000_000)).not_to be_valid
+    end
+
+    it "lets an unverified seller price a product up to the maximum" do
+      expect(build(:product, user: seller, price_cents: 5_000_01)).to be_valid
+      expect(build(:product, user: seller, price_cents: 999_999_99)).to be_valid
+    end
+
+    it "applies the same maximum to a verified seller" do
+      seller.update!(verified: true)
+
+      expect(build(:product, user: seller, price_cents: 100_000_000)).not_to be_valid
     end
 
     it "cannot be edited into that price" do
-      expect { product.update!(price_cents: 500_001) }.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+      expect { product.update!(price_cents: 100_000_000) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
     end
 
     it "can be unpublished" do
@@ -837,37 +848,37 @@ describe Link do
     it "still rejects unbanning, which puts the product back on sale" do
       product.update!(banned_at: Time.current)
 
-      expect { product.reload.update!(banned_at: nil) }.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+      expect { product.reload.update!(banned_at: nil) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
     end
 
     it "still rejects a rename while the product is on sale" do
-      expect { product.update!(name: "Renamed") }.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+      expect { product.update!(name: "Renamed") }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
     end
 
-    it "still rejects repricing an unpublished product above the cap" do
+    it "still rejects repricing an unpublished product above the maximum" do
       product.unpublish!
 
-      expect { product.update!(price_cents: 600_000) }.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+      expect { product.update!(price_cents: 100_000_001) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
     end
 
     it "still rejects publishing the product again" do
       product.unpublish!
 
-      expect { product.publish! }.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+      expect { product.publish! }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
     end
 
     it "still rejects restoring a deleted product" do
       product.delete!
 
-      expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /above \$5,000/)
+      expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
     end
 
     it "rejects repricing an unpublished product and leaves the stored price" do
       product.unpublish!
 
-      expect(product.update(price_cents: 600_000)).to be false
-      expect(product.errors.full_messages.join).to match(/above \$5,000/)
-      expect(product.reload.default_price_cents).to eq(500_001)
+      expect(product.update(price_cents: 100_000_001)).to be false
+      expect(product.errors.full_messages.join).to match(/above \$999,999\.99/)
+      expect(product.reload.default_price_cents).to eq(100_000_000)
     end
   end
 end

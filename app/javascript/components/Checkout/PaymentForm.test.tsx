@@ -2160,6 +2160,58 @@ describe("PaymentForm saved PayPal account", () => {
     );
   });
 
+  const priced = (price: number, overrides: Partial<State> = {}) => {
+    const base = managedPayPalState(overrides);
+    const surcharges = base.surcharges;
+    return {
+      ...base,
+      products: base.products.slice(0, 1).map((product) => ({ ...product, price })),
+      surcharges:
+        surcharges.type === "loaded"
+          ? { ...surcharges, result: { ...surcharges.result, subtotal: price, charge_canonical_total_cents: price } }
+          : surcharges,
+    };
+  };
+
+  it.each([
+    ["a saved account", {}],
+    ["PayPal's own button", { savedPayPal: null }],
+  ])("moves the buyer from %s to card when the total is above PayPal's $60,000 maximum", async (_, overrides) => {
+    const checkout = harness();
+    render(<StatefulPaymentForm initial={priced(60_000_01, overrides)} harness={checkout} />);
+
+    await waitFor(() => expect(checkout.actions).toContainEqual({ type: "set-value", paymentMethod: "card" }));
+    await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
+    expect(screen.queryByRole("radio", { name: /^PayPal/u })).toBeNull();
+    expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
+  });
+
+  it.each([
+    ["a card payment is processing", { status: { type: "validating" as const } }],
+    ["a new quote is loading", { surcharges: { type: "pending" as const } }],
+  ])("keeps PayPal hidden above its maximum while %s", async (_, change) => {
+    const initial = priced(60_000_01, { paymentMethod: "card" });
+    const checkoutWith = (value: State) => (
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[value, () => undefined]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>
+    );
+    const { rerender } = render(checkoutWith(initial));
+    await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
+
+    rerender(checkoutWith({ ...initial, ...change }));
+
+    expect(screen.queryByRole("radio", { name: /^PayPal/u })).toBeNull();
+  });
+
+  it("keeps PayPal at exactly $60,000", () => {
+    render(<StatefulPaymentForm initial={priced(60_000_00)} harness={harness()} />);
+
+    expect(screen.getByRole("radio", { name: "PayPal · paypal-buyer@example.com" })).toHaveProperty("checked", true);
+  });
+
   it("leaves checkout without a saved account on PayPal's own button", async () => {
     render(<StatefulPaymentForm initial={managedPayPalState({ savedPayPal: null })} harness={harness()} />);
 

@@ -101,21 +101,21 @@ describe Products::ArchivedController, inertia: true do
       expect(membership.purchase_disabled_at).to be_present
     end
 
-    context "when the product's stored price is above the $5,000 cap for an unverified seller" do
-      let!(:over_cap_product) do
+    context "when the product's stored price is above the $999,999.99 maximum" do
+      let!(:over_maximum_product) do
         product = create(:product, user: seller, price_cents: 9_900)
-        Price.where(link_id: product.id).update_all(price_cents: 500_001)
+        Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
         product.reload
       end
 
       it "archives successfully" do
-        post :create, params: { id: over_cap_product.unique_permalink }, as: :json
+        post :create, params: { id: over_maximum_product.unique_permalink }, as: :json
 
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body).to eq({ "success" => true })
-        over_cap_product.reload
-        expect(over_cap_product.archived?).to be(true)
-        expect(over_cap_product.purchase_disabled_at).to be_present
+        over_maximum_product.reload
+        expect(over_maximum_product.archived?).to be(true)
+        expect(over_maximum_product.purchase_disabled_at).to be_present
       end
     end
 

@@ -2918,22 +2918,6 @@ describe User, :vcr do
     end
   end
 
-  describe "max_product_price" do
-    describe "not verified" do
-      let(:user) { create(:user) }
-      it "returns the default maximum product price" do
-        expect(user.max_product_price).to eq(User::MAX_PRICE_USD_CENTS_UNLESS_VERIFIED)
-      end
-    end
-    describe "verified" do
-      let(:user) { create(:user, verified: true) }
-
-      it "returns nil, as the max product price is unlimited" do
-        expect(user.max_product_price).to be_nil
-      end
-    end
-  end
-
   describe "json_data" do
     before do
       @user = create(:user)
