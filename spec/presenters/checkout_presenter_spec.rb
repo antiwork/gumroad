@@ -193,6 +193,18 @@ describe CheckoutPresenter do
         end
       end
 
+      it "keeps the saved cart when nothing in the link can be bought" do
+        sold_out = create(:product, max_purchase_count: 0)
+        sold_out_versions = create(:product_with_digital_versions)
+        sold_out_versions.alive_variants.each { _1.update!(max_purchase_count: 0) }
+        unpublished = create(:product, purchase_disabled_at: Time.current)
+
+        [sold_out, sold_out_versions, unpublished].each do |link|
+          expect(@instance.checkout_props(params: { clear_cart: "true", product: link.unique_permalink }, browser_guid:)).to include(clear_cart: false)
+        end
+        expect(@instance.checkout_props(params: { clear_cart: "true", product: [sold_out, product].map(&:unique_permalink) }, browser_guid:)).to include(clear_cart: true)
+      end
+
       it "keeps the saved cart while the feature is off" do
         Feature.deactivate(:checkout_link_clear_cart)
 
