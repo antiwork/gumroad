@@ -403,9 +403,9 @@ class Purchase < ApplicationRecord
   # this ensures preorders that require shipping at a later date will pass this validation
   %w[full_name street_address country state zip_code city].each do |f|
     validates f.to_sym, presence: true, on: :create,
-                        if: -> { !is_applying_plan_change && (link.is_physical || (link.require_shipping? && !is_recurring_subscription_charge && !is_preorder_charge?)) }
+                        if: -> { !is_applying_plan_change && (link.is_physical || (require_shipping? && !is_recurring_subscription_charge && !is_preorder_charge?)) }
     validates f.to_sym, presence: true, on: :update,
-                        if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || link.require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
+                        if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
   end
   validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL && !is_recurring_subscription_charge }
   validates_inclusion_of :recommender_model_name, in: RecommendedProductsService::MODELS, allow_nil: true
@@ -430,6 +430,7 @@ class Purchase < ApplicationRecord
   before_create :validate_quantity
   before_create :assign_is_multiseat_license
   before_create :check_for_fraud
+  before_create :record_printed_edition
   before_create :evaluate_chargeback_ring_signal
   before_create :toggle_off_can_contact_if_buyer_has_unsubscribed
 
@@ -710,6 +711,8 @@ class Purchase < ApplicationRecord
             # restart, not carried over from the previous plan. A limited-duration code counts its billing
             # cycles from this purchase (see Subscription#discount_applies_to_next_charge?).
             37 => :is_discount_duration_start,
+            # What checkout decided. The seller can change the version's switch after the sale.
+            38 => :is_printed_edition_purchase,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -2450,7 +2453,7 @@ class Purchase < ApplicationRecord
   end
 
   def shipping_information
-    return {} unless link.require_shipping
+    return {} unless require_shipping?
 
     shipping_info = {}
     %w[full_name street_address country state zip_code city].each do |attr|
@@ -2473,7 +2476,21 @@ class Purchase < ApplicationRecord
   # lands inside the same second as the sale.
   def required_delivery_at_checkout?
     product = (link.paper_trail.version_at(created_at + 1.second) if created_at) || link
-    product.is_physical? || product.require_shipping?
+    product.is_physical? || product.require_shipping? || printed_edition?
+  end
+
+  def require_shipping?
+    # A bundle's checkout collects no address for its members' versions.
+    link.require_shipping? || printed_edition?
+  end
+
+  def printed_edition?
+    return true if is_printed_edition_purchase?
+
+    # Later charges copy the first sale's flag, so only a checkout may read the live switch.
+    return false unless new_record? && !is_preorder_charge? && !is_recurring_subscription_charge
+
+    !is_bundle_product_purchase && variant_attributes.any?(&:ships_as_printed_edition?)
   end
 
   def gross_amount_refunded_cents
@@ -3302,7 +3319,7 @@ class Purchase < ApplicationRecord
     # TODO: don't check require_shipping; this is really hacky.
     # we check require_shipping here because if the buyer entered shipping info,
     # the full name will be the giftee's name, not the gifter's.
-    full_name.present? && !link.require_shipping ? full_name : nil
+    full_name.present? && !require_shipping? ? full_name : nil
   end
 
   def paid?
@@ -4956,6 +4973,10 @@ class Purchase < ApplicationRecord
   end
 
   private
+    def record_printed_edition
+      self.is_printed_edition_purchase = printed_edition?
+    end
+
     # Unsaved and read-only, so nothing can persist it as a presentment row: a row would turn
     # on the buyer-currency refund and balance paths, which PayPal does not use.
     # Not linked to this purchase either, so building it never fills the purchase_presentment
@@ -6910,7 +6931,7 @@ class Purchase < ApplicationRecord
     def tax_location_valid?
       return true if tax_location_check_deferred
       return true if country.nil?
-      return true if link.is_physical || link.require_shipping
+      return true if link.is_physical || require_shipping?
       return true if card_country.nil? && country == ip_country
 
       country_code = Compliance::Countries.find_by_name(country)&.alpha2

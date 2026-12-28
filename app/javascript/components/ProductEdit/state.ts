@@ -59,6 +59,8 @@ export type Variant = {
 
 export type Version = Variant & {
   price_difference_cents: number | null;
+  // Served only when the seller may set it. An omitted value means "unchanged".
+  is_printed_edition?: boolean;
 };
 
 export type Duration = Variant & {
@@ -347,6 +349,7 @@ export const ProductEditContext = React.createContext<{
     discoverReasons: Record<string, boolean> | undefined;
   }) => void;
   canCloseMembershipTiers: boolean;
+  canSetPrintedEditions?: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];
   taxonomies: Taxonomy[];
