@@ -224,7 +224,7 @@ class CheckoutPresenter
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
-      accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
+      accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.redeemable_offer_code(quantity: cart_item[:quantity] || 1)&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
     unless value[:force_new_subscription]
       membership = Subscription.checkout_restart_for_buyer(product:, buyer: logged_in_user) if !arrival || product.free_trial_enabled?
