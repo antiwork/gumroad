@@ -19,9 +19,9 @@ describe LinksController, type: :controller do
     expect(product.reload).to be_deleted
   end
 
-  it "deletes a product whose stored price is above the $5,000 cap for an unverified seller" do
+  it "deletes a product whose stored price is above the $999,999.99 maximum" do
     product = create(:product, user: seller, price_cents: 9_900)
-    Price.where(link_id: product.id).update_all(price_cents: 500_001)
+    Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
     product.reload
 
     delete :destroy, params: { id: product.unique_permalink }, format: :json
@@ -31,9 +31,9 @@ describe LinksController, type: :controller do
     expect(product.reload).to be_deleted
   end
 
-  it "unpublishes a product whose stored price is above the $5,000 cap for an unverified seller" do
+  it "unpublishes a product whose stored price is above the $999,999.99 maximum" do
     product = create(:product, user: seller, price_cents: 9_900)
-    Price.where(link_id: product.id).update_all(price_cents: 500_001)
+    Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
     product.reload
 
     post :unpublish, params: { id: product.unique_permalink }, format: :json

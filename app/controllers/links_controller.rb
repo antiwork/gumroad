@@ -1519,8 +1519,8 @@ class LinksController < ApplicationController
       problem = case violation
                 when :below_minimum
                   "below the #{@product.min_price_formatted} minimum"
-                when :above_unverified_maximum
-                  "worth more than the #{MoneyFormatter.format(@product.user.max_product_price, :usd, no_cents_if_whole: true, symbol: true)} USD limit for your account"
+                when :above_maximum
+                  "worth more than the #{MoneyFormatter.format(StripeChargeProcessor::MAX_CHARGE_USD_CENTS, :usd, no_cents_if_whole: true, symbol: true)} USD limit"
                 else
                   "which is too high"
       end

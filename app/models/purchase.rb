@@ -5981,12 +5981,10 @@ class Purchase < ApplicationRecord
     end
 
     def price_not_too_high
-      max_product_price = link.user.max_product_price
-      return if self.price_cents.nil? || max_product_price.nil?
-      return if self.price_cents <= max_product_price
+      return if self.price_cents.nil? || self.price_cents <= StripeChargeProcessor::MAX_CHARGE_USD_CENTS
 
       self.error_code = PurchaseErrorCode::PRICE_TOO_HIGH
-      errors.add(:base, "Sorry, we limit purchases to $5,000 at the moment.")
+      errors.add(:base, "Sorry, we limit purchases to $999,999.99.")
     end
 
     def price_not_too_low

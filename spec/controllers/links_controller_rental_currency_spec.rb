@@ -89,18 +89,18 @@ describe LinksController, type: :controller do
       expect(eur_product.rental).to eq(price_cents: 4_900, rent_only: false)
     end
 
-    it "names the unverified seller maximum" do
-      product.update!(rental_price_cents: 4_900_00)
+    it "names the maximum" do
+      product.update!(rental_price_cents: 990_000_00)
       currencies = Redis::Namespace.new(:currencies, redis: $redis)
       currencies.set("EUR", "0.81127")
 
       post :update, params: editor_save_params(price_currency_type: "eur", price_cents: 8_900), as: :json
 
-      expect(response.parsed_body["error_message"]).to eq("Your changes weren't saved. Your $4,900 rental price would become €4,900, " \
-                                                         "worth more than the $5,000 USD limit for your account. " \
+      expect(response.parsed_body["error_message"]).to eq("Your changes weren't saved. Your $990,000 rental price would become €990,000, " \
+                                                         "worth more than the $999,999.99 USD limit. " \
                                                          "Switch back to the original currency, or contact support for help.")
       expect(product.reload.price_currency_type).to eq("usd")
-      expect(product.rental).to eq(price_cents: 4_900_00, rent_only: false)
+      expect(product.rental).to eq(price_cents: 990_000_00, rent_only: false)
     ensure
       currencies&.del("EUR")
     end

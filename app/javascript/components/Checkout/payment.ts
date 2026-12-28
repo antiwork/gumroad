@@ -1322,6 +1322,16 @@ export function getFutureInstallmentsTotal(state: State) {
   }, 0);
 }
 
+// The most PayPal lets an account send in one transaction; the server enforces the same limit
+// (PaypalChargeProcessor::MAX_CHARGE_USD_CENTS).
+export const PAYPAL_MAX_CHARGE_CENTS = 60_000_00;
+
+// False until the quote lands: only the quoted total says what is charged today.
+export function isAbovePayPalMaximum(state: State) {
+  const chargeToday = getChargeTodayPrice(state);
+  return chargeToday !== null && chargeToday > PAYPAL_MAX_CHARGE_CENTS;
+}
+
 // What the server will charge now, including only the tax on today's installment. The fallback
 // keeps a response from an older server usable during a rolling deploy.
 export function getChargeTodayPrice(state: State) {
