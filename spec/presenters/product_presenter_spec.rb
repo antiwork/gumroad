@@ -1012,6 +1012,13 @@ describe ProductPresenter do
       expect(presenter.edit_props[:description_image_gallery_enabled]).to eq(true)
     end
 
+    it "enables the media embed display settings only when the seller has the flag" do
+      expect(presenter.edit_props).not_to have_key(:media_embed_display_settings_enabled)
+
+      Feature.activate_user(:media_embed_display_settings, product.user)
+      expect(presenter.edit_props[:media_embed_display_settings_enabled]).to eq(true)
+    end
+
     context "when the price_checker feature flag is enabled for the seller" do
       before { Flipper.enable(:price_checker, product.user) }
 

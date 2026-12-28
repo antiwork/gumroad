@@ -545,6 +545,43 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
       expect(page).not_to have_button("Upload your files")
     end
 
+    it "lets the seller replace or hide the title and link under an embedded video" do
+      Feature.activate_user(:media_embed_display_settings, seller)
+      url = "https://vimeo.com/76979871"
+      product = create(:product, user: seller)
+      page_content = create(:rich_content, entity: product, description: [
+                              { "type" => "mediaEmbed", "attrs" => { "url" => url, "title" => url, "html" => "<iframe src=\"about:blank\"></iframe>" } },
+                              { "type" => "paragraph" },
+                            ])
+      url_redirect = create(:url_redirect, link: product, purchase: create(:free_purchase, link: product))
+
+      visit edit_link_path(product) + "/content"
+      within find_embed(name: url) do
+        click_on "Edit"
+        fill_in "Link text", with: "Watch the film"
+      end
+      save_change
+      expect(page_content.reload.description.first["attrs"]).to include("linkText" => "Watch the film", "showTitleAndLink" => true)
+
+      visit "/d/#{url_redirect.token}"
+      expect(page).to have_link("Watch the film", href: url)
+      expect(page).not_to have_text(url)
+
+      visit edit_link_path(product) + "/content"
+      within find(".embed") do
+        click_on "Edit"
+        uncheck "Show title and link"
+        expect(page).to have_text("Title and link hidden from buyers")
+      end
+      save_change
+      expect(page_content.reload.description.first["attrs"]).to include("showTitleAndLink" => false)
+
+      visit "/d/#{url_redirect.token}"
+      expect(page).to have_selector(".embed iframe")
+      expect(page).not_to have_link("Watch the film")
+      expect(page).not_to have_text(url)
+    end
+
     it "supports embedding tweets" do
       tweet_url = "https://x.com/gumroad/status/1743053631640006693"
       stub_x_oembed
