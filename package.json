@@ -123,8 +123,14 @@
     "@tiptap/extension-paragraph": "$@tiptap/starter-kit",
     "@tiptap/extension-strike": "$@tiptap/starter-kit",
     "@tiptap/extension-text": "$@tiptap/starter-kit",
-    "@xmldom/xmldom": "^0.8.10",
-    "csstype": "3.1.3"
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    },
+    "@xmldom/xmldom": "^0.8.15",
+    "csstype": "3.1.3",
+    "svgo": {
+      "css-select": "^7.0.0"
+    }
   },
   "scripts": {
     "build": "npm run build:pages-tailwind && npx vite build",
