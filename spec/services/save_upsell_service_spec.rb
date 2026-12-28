@@ -231,7 +231,7 @@ describe SaveUpsellService do
     it "rejects an amount or an unknown code" do
       [{ amount_percentage: 50 }, { code: "nope" }].each do |offer_code|
         upsell = save(offer_code:)
-        expect(upsell.errors.full_messages).to eq(["Enter a discount code that the product's owner created for this product."])
+        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one Owner created for this product."])
         expect(upsell).not_to be_persisted
       end
     end
@@ -260,6 +260,23 @@ describe SaveUpsellService do
     it "still edits the upsell after the affiliation ended" do
       upsell = save(offer_code: { code: "half" })
       affiliate.mark_deleted!
+
+      save(upsell: Upsell.find(upsell.id), name: "Renamed", offer_code: { code: "half" })
+      expect(upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
+    end
+
+    it "moves to the owner's new code when they delete and recreate it" do
+      upsell = save(offer_code: { code: "half" })
+      owner_code.mark_deleted!
+      new_code = create(:offer_code, user: owner, products: [affiliated_product], code: "half", amount_cents: nil, amount_percentage: 40)
+
+      save(upsell: Upsell.find(upsell.id), offer_code: { code: "half" })
+      expect(upsell.reload.offer_code).to eq(new_code)
+    end
+
+    it "still edits the upsell after the owner deletes the code" do
+      upsell = save(offer_code: { code: "half" })
+      owner_code.mark_deleted!
 
       save(upsell: Upsell.find(upsell.id), name: "Renamed", offer_code: { code: "half" })
       expect(upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
@@ -303,7 +320,7 @@ describe SaveUpsellService do
     it "sends no request when the upsell can't be saved" do
       expect do
         upsell = save(offer_code: { code: "nope" })
-        expect(upsell.errors.full_messages).to eq(["Enter a discount code that the product's owner created for this product."])
+        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one Owner created for this product."])
       end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
     end
 

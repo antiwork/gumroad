@@ -811,7 +811,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       check "Add discount to the offered product"
       fill_in "Discount code", with: "nope"
       click_on "Save"
-      expect(page).to have_alert(text: "Enter a discount code that the product's owner created for this product.")
+      expect(page).to have_alert(text: "Discount code not found. Enter one Example Studio created for this product.")
 
       fill_in "Discount code", with: "together"
       click_on "Save"
@@ -829,7 +829,55 @@ describe("Checkout upsells page", type: :system, js: true) do
       visit checkout_upsells_path
       find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
       within_modal "Poster upsell" do
+        expect(page).to have_text("This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
+        expect(page).not_to have_text("You earn your affiliate commission.")
         expect(page).to have_button("Duplicate", disabled: true)
+      end
+    end
+
+    it "asks another seller for an affiliation from their product's link and shows their answer" do
+      other_product = create(:product, user: create(:user, name: "Sample Works"), name: "Font bundle", price_cents: 2000)
+
+      visit checkout_upsells_path
+      click_on "New upsell"
+      choose "Add another product to the cart"
+      fill_in "Name", with: "Font upsell"
+      fill_in "Offer text", with: "Add the matching fonts"
+      select_combo_box_option search: "Product 1", from: "Apply to these products"
+      fill_in "Product URL", with: other_product.long_url, fill_options: { rapid: false }
+      find_field("Product URL").send_keys(:tab)
+      expect(page).to have_text("Font bundle by Sample Works.")
+
+      fill_in "Your commission", with: "30"
+      click_on "Save"
+      expect(page).to have_unchecked_field("Ask Sample Works to make me an affiliate for this product")
+      check "Ask Sample Works to make me an affiliate for this product"
+      click_on "Save"
+      expect(page).to have_alert(text: "Upsell saved. It will appear at checkout once the product's owner approves.")
+
+      request = other_product.user.affiliate_requests.sole
+      expect(request).to have_attributes(requester: seller, product: other_product, affiliate_basis_points: 3000)
+      expect(seller.upsells.last).to have_attributes(product: other_product, offerable?: false)
+      find(:table_row, { "Upsell" => "Font upsell", "Status" => "Waiting for approval" }).click
+      within_modal "Font upsell" do
+        expect(page).to have_text("This upsell will appear at checkout once Sample Works approves your request.")
+      end
+
+      request.approve!
+      visit checkout_upsells_path
+      expect(page).to have_selector(:table_row, { "Upsell" => "Font upsell", "Status" => "Live" })
+    end
+
+    it "shows a declined request" do
+      other_product = create(:product, user: create(:user, name: "Sample Works"), name: "Font bundle")
+      create(:affiliate_request, seller: other_product.user, requester: seller, email: seller.email, product: other_product, affiliate_basis_points: 3000)
+      create(:upsell, seller:, product: other_product, cross_sell: true, name: "Font upsell")
+      other_product.user.affiliate_requests.sole.ignore!
+
+      visit checkout_upsells_path
+      find(:table_row, { "Upsell" => "Font upsell", "Status" => "Declined" }).click
+      within_modal "Font upsell" do
+        expect(page).to have_text("Sample Works declined your request, so this upsell won't appear at checkout.")
       end
     end
   end

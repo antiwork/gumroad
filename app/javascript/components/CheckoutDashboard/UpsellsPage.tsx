@@ -136,7 +136,7 @@ const getAffiliateOfferMessage = ({ status, seller_name }: Pick<AffiliateOffer, 
     active: `${seller_name} makes the sale, and you earn your affiliate commission.`,
     pending: `This upsell will appear at checkout once ${seller_name} approves your request.`,
     declined: `${seller_name} declined your request, so this upsell won't appear at checkout.`,
-    unavailable: `You can't offer this product by ${seller_name} as an affiliate right now, so this upsell won't appear at checkout.`,
+    unavailable: `This upsell won't appear at checkout. Ask ${seller_name} if you're still an affiliate for this product.`,
   })[status];
 
 const getFoundProductMessage = ({ product, status, commission_percentage }: AffiliateProduct) => {
@@ -1187,8 +1187,8 @@ const Form = ({
                               aria-describedby={`${uid}discountCodeDescription`}
                             />
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
-                              Enter a code {affiliateOffer.seller_name} created for this product. It can't have minimums
-                              or limits on versions or customers.
+                              Enter a code {affiliateOffer.seller_name} created for this product. It must work for every
+                              buyer and version, with no minimum purchase.
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>
