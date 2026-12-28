@@ -185,6 +185,77 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "banner_blob_id" do
+      def upload(name = "test.png")
+        ActiveStorage::Blob.create_and_upload!(io: file_fixture("test.png").open, filename: name, content_type: "image/png")
+      end
+
+      context "when banners are enabled for the seller" do
+        before { Feature.activate_user(:profile_banner, seller) }
+
+        it "attaches the uploaded banner" do
+          blob = upload
+
+          put :update, params: { banner_blob_id: blob.signed_id }, as: :json
+
+          expect(response).to redirect_to(profile_path)
+          expect(flash[:notice]).to eq("Changes saved!")
+          expect(seller.seller_profile.reload.banner.blob).to eq(blob)
+        end
+
+        it "removes the banner when sent a blank value" do
+          seller.seller_profile.update!(banner: upload)
+
+          put :update, params: { banner_blob_id: nil }, as: :json
+
+          expect(flash[:notice]).to eq("Changes saved!")
+          expect(seller.seller_profile.reload.banner).not_to be_attached
+        end
+
+        it "leaves the banner alone when it is not sent" do
+          blob = upload
+          seller.seller_profile.update!(banner: blob)
+
+          put :update, params: { seller_profile: { font: "Inter" } }, as: :json
+
+          expect(seller.seller_profile.reload.banner.blob).to eq(blob)
+        end
+
+        it "keeps the current banner when another field is refused" do
+          blob = upload
+          seller.seller_profile.update!(banner: blob)
+
+          put :update, params: { banner_blob_id: upload("new.png").signed_id, seller_profile: { font: "Comic Sans" } }, as: :json
+
+          expect(flash[:alert]).to be_present
+          expect(seller.seller_profile.reload.banner.blob).to eq(blob)
+        end
+
+        it "refuses a signed id it cannot read" do
+          put :update, params: { banner_blob_id: "tampered", user: { name: "New name" } }, as: :json
+
+          expect(flash[:alert]).to eq("The banner could not be found. Please upload it again.")
+          expect(seller.reload.name).not_to eq("New name")
+        end
+
+        it "refuses a blob whose file never finished uploading" do
+          blob = ActiveStorage::Blob.create_before_direct_upload!(filename: "x.png", byte_size: 10, checksum: Digest::MD5.base64digest("x"), content_type: "image/png")
+
+          put :update, params: { banner_blob_id: blob.signed_id }, as: :json
+
+          expect(flash[:alert]).to eq("The banner could not be found. Please upload it again.")
+          expect(User.find(seller.id).seller_profile.banner).not_to be_attached
+        end
+      end
+
+      it "refuses a banner while banners are off for the seller" do
+        put :update, params: { banner_blob_id: upload.signed_id }, as: :json
+
+        expect(flash[:alert]).to eq("Banners are not available for your profile.")
+        expect(User.find(seller.id).seller_profile.banner).not_to be_attached
+      end
+    end
+
     it "saves tabs and cleans up orphan sections" do
       section1 = create(:seller_profile_products_section, seller:)
       section2 = create(:seller_profile_posts_section, seller:)
