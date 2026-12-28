@@ -685,3 +685,8 @@
   title: "How to sell an online course"
   description: "Set your price, add your lessons, and publish your course. Give students all the lessons at once or email one each week."
   category_id: <%= HelpCenter::Category::ADD_A_PRODUCT.id %>
+- id: 363
+  slug: "363-check-prices-of-similar-products"
+  title: "Check prices of similar products"
+  description: "See what similar products on Gumroad cost while you set your price. The price checker shows a chart of prices, with the median and your price marked."
+  category_id: <%= HelpCenter::Category::ADD_A_PRODUCT.id %>
