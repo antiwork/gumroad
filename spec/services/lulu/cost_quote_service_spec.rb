@@ -83,13 +83,20 @@ describe Lulu::CostQuoteService, vcr: { match_requests_on: %i[method uri body] }
       described_class.new(**arguments, shipping_level: "EXPRESS").perform
     end
 
-    it "adds up the fees that Lulu lists" do
-      allow(api).to receive(:cost_calculation).and_return(calculation.merge(
-        "fees" => [{ "fee_type" => "HANDLING_FEE", "total_cost_excl_tax" => "4.00" }, { "fee_type" => "FULFILLMENT_FEE", "total_cost_excl_tax" => "0.75" }],
-        "total_cost_incl_tax" => "18.25"
-      ))
+    describe "when Lulu lists its fees" do
+      let(:fees) { [{ "fee_type" => "HANDLING_FEE", "total_cost_excl_tax" => "4.00" }, { "fee_type" => "FULFILLMENT_FEE", "total_cost_excl_tax" => "0.75" }] }
 
-      expect(quote).to have_attributes(fees_cents: 475, total_cents: 1825)
+      it "adds them up" do
+        allow(api).to receive(:cost_calculation).and_return(calculation.merge("fees" => fees, "total_cost_incl_tax" => "18.25"))
+
+        expect(quote).to have_attributes(fees_cents: 475, total_cents: 1825)
+      end
+
+      it "raises when the total leaves one out, as in an example in Lulu's docs" do
+        allow(api).to receive(:cost_calculation).and_return(calculation.merge("fees" => fees))
+
+        expect { quote }.to raise_error(Lulu::Api::Error, /do not add up/)
+      end
     end
 
     it "raises when the parts do not add up to the total" do

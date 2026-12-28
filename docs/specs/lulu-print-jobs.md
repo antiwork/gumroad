@@ -28,6 +28,7 @@ Tried on the sandbox on 2026-12-28:
 
 From Lulu's docs, not tried:
 
+- An answer to a quote can list a handling fee. The total in Lulu's own example leaves it out, Lulu's page about its charges does not name it, and the sandbox never sent one. The quote raises on an answer like that, so ask Lulu about this fee before production.
 - With a card on the Lulu account, production starts and the card is charged on its own after `production_delay` (60 to 2,880 minutes). Without a card the job waits as `UNPAID`.
 - A job can be cancelled while it is `CREATED`, `UNPAID` or `PRODUCTION_DELAYED`, and not after that.
 - Webhooks send `PRINT_JOB_STATUS_CHANGED`, signed with HMAC-SHA256 over the raw body in `Lulu-HMAC-SHA256`. Lulu turns a webhook off after 5 failed deliveries in a row.
