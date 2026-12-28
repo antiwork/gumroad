@@ -9,6 +9,7 @@ export type ProfileSettingsForm = {
   border_radius: string;
   button_hover: string;
   profile_picture_blob_id: string | null;
+  banner_blob_id: string | null;
   product_page_storefront_enabled: boolean;
   hide_follow_form: boolean;
 };
@@ -37,6 +38,7 @@ export const changedProfileSettings = (
   if (current.profile_picture_blob_id !== baseline.profile_picture_blob_id) {
     changes.profile_picture_blob_id = current.profile_picture_blob_id;
   }
+  if (current.banner_blob_id !== baseline.banner_blob_id) changes.banner_blob_id = current.banner_blob_id;
   if (current.font !== baseline.font) changes.font = current.font;
   if (current.background_color !== baseline.background_color) changes.background_color = current.background_color;
   if (current.highlight_color !== baseline.highlight_color) changes.highlight_color = current.highlight_color;
@@ -62,6 +64,8 @@ export const rebaseProfileSettings = (
     current.profile_picture_blob_id === previousBaseline.profile_picture_blob_id
       ? incoming.profile_picture_blob_id
       : current.profile_picture_blob_id,
+  banner_blob_id:
+    current.banner_blob_id === previousBaseline.banner_blob_id ? incoming.banner_blob_id : current.banner_blob_id,
   font: current.font === previousBaseline.font ? incoming.font : current.font,
   background_color:
     current.background_color === previousBaseline.background_color

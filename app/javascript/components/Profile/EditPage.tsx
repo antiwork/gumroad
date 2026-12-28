@@ -13,6 +13,7 @@ import AutoLink from "$app/components/AutoLink";
 import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
 import { ProfileProps, TabWithId, tabsWithoutIds, useTabs } from "$app/components/Profile";
+import { ProfileBanner } from "$app/components/Profile/Banner";
 import { SectionLayout } from "$app/components/Profile/Sections";
 import { ImageUploadSettingsContext } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -210,6 +211,7 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
 
   return (
     <SectionReducerContext.Provider value={reducer}>
+      {props.banner_url ? <ProfileBanner url={props.banner_url} /> : null}
       {controls || props.bio || tabs.length > 1 ? (
         <header className="relative grid gap-4 border-b border-border px-4 py-8">
           {controls ? (
