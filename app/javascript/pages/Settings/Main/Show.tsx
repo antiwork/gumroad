@@ -501,10 +501,9 @@ export default function MainPage() {
               describedById={`${uid}-refund-requests-description`}
             />
             <FieldsetDescription id={`${uid}-refund-requests-description`}>
-              Customers can use this link to ask you for a refund.{" "}
               {props.user.seller_refund_policy.refund_policy_enforced
-                ? "It stays on while a refund policy is enforced on your account."
-                : "Turning it off applies to all of your products, including receipts already sent. Customers can still reply to their receipt to reach you."}
+                ? "You can't turn this link off while Gumroad enforces a refund policy on your account because of a high rate of chargebacks."
+                : "When this is off, customers can still reply to their receipt to reach you. This applies to all of your products and to receipts already sent."}
             </FieldsetDescription>
           </Fieldset>
         </FormSection>

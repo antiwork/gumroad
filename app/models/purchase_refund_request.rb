@@ -72,8 +72,9 @@ class PurchaseRefundRequest < ApplicationRecord
 
   def self.purchase_eligible?(purchase) = buyer_ineligibility(purchase).nil?
 
-  # The buyer flow is still behind its flag. A product whose seller turned on the approval hold
-  # uses the flow anyway, because the hold routes support-issued refunds through a request.
+  # The buyer flow has been on for every seller since 2026-12-24; its flag stays as an off switch.
+  # A product whose seller turned on the approval hold uses the flow even with the flag off,
+  # because the hold routes support-issued refunds through a request.
   def self.flow_enabled?(purchase)
     Feature.active?(:buyer_refund_requests, purchase.seller) || seller_approval_required?(purchase)
   end

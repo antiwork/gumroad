@@ -128,8 +128,8 @@ const IneligibleMessage = ({
     case "seller_disabled":
       return (
         <p>
-          {sellerName} handles refund requests directly. To ask for a refund, reply to your receipt email. If you don't
-          hear back, contact <SupportEmailLink /> and include your receipt.
+          Reply to your receipt email to ask {sellerName} for a refund. If you don't hear back, contact{" "}
+          <SupportEmailLink /> and include your receipt.
         </p>
       );
   }

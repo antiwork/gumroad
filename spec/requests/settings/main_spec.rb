@@ -395,7 +395,7 @@ describe("Main Settings Scenario", type: :system, js: true) do
 
       visit settings_main_path
       expect(page).to have_checked_field(switch_label, disabled: true)
-      expect(page).to have_text("It stays on while a refund policy is enforced on your account.")
+      expect(page).to have_text("You can't turn this link off while Gumroad enforces a refund policy on your account because of a high rate of chargebacks.")
     end
   end
 
