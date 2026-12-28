@@ -2,6 +2,7 @@
 
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
+  CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
 
   include Rails.application.routes.url_helpers
@@ -85,9 +86,7 @@ class CheckoutPresenter
   def checkout_arrival_props(params:, user: checkout_user(params))
     {
       clear_cart: false,
-      **add_url_products_props(params:, user:),
-      **checkout_wishlist_props(params:),
-      **checkout_wishlist_gift_props(params:),
+      **params_add_products(params:, user:),
     }
   end
 
@@ -433,12 +432,30 @@ class CheckoutPresenter
     # by checkout_props (which renders them) and checkout_payment_props (which needs the same set
     # to decide the payment lane), so the two can never disagree about what the cart holds.
     def params_add_products(params:, user:)
-      {
+      props = {
         add_products: [],
         **add_url_products_props(params:, user:),
         **checkout_wishlist_props(params:),
         **checkout_wishlist_gift_props(params:),
       }
+      props[:clear_cart] = true if link_replaces_cart?(params, props[:add_products])
+      props
+    end
+
+    # `clear_cart=true` makes a seller's link start from an empty cart. The link must bring something
+    # the buyer can buy: a sold-out or unpublished product still arrives as a line, and a dead link
+    # must never cost the buyer their saved cart.
+    def link_replaces_cart?(params, add_products)
+      return false unless params[:clear_cart] == "true" && Feature.active?(CLEAR_CART_LINK_FEATURE)
+
+      in_stock = add_products.compact.select { arrival_in_stock?(_1) }
+      Link.alive.where(unique_permalink: in_stock.map { _1.dig(:product, :permalink) }).any?(&:published?)
+    end
+
+    def arrival_in_stock?(add_product)
+      product = add_product[:product]
+      option = product[:options].find { _1[:id] == add_product[:option_id] }
+      product[:quantity_remaining] != 0 && option&.dig(:quantity_left) != 0
     end
 
     def add_url_products_props(params:, user:)

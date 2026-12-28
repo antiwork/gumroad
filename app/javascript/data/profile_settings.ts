@@ -92,12 +92,13 @@ export const updateProfileSettings = async (
     highlight_color,
     border_radius,
     button_hover,
+    profile_layout,
     ...user
   } = profileSettings;
   // The theme fields live on seller_profile, not user, and must be pulled out of the rest-spread
   // above — anything left in `user` is sent as a User attribute and the profile policy would
   // reject them there.
-  const sellerProfile = { font, background_color, highlight_color, border_radius, button_hover };
+  const sellerProfile = { font, background_color, highlight_color, border_radius, button_hover, profile_layout };
   const hasSellerProfileChanges = Object.values(sellerProfile).some((value) => value !== undefined);
   const response = await request({
     method: "PUT",

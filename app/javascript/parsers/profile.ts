@@ -22,6 +22,8 @@ export type CreatorProfile = {
 export type SellerReputation = { average: number; count: number; products_count: number };
 
 export type Tab = { name: string; sections: string[] };
+// Mirrors SellerProfile::PROFILE_LAYOUT_CHOICES.
+export type ProfileLayoutName = "classic" | "centered" | "sidebar";
 export type ProfileSettings = {
   name: string | null;
   bio: string | null;
@@ -30,6 +32,7 @@ export type ProfileSettings = {
   highlight_color: string;
   border_radius: string;
   button_hover: string;
+  profile_layout: ProfileLayoutName;
   profile_picture_blob_id: string | null;
   banner_blob_id: string | null;
   product_page_storefront_enabled: boolean;

@@ -33,7 +33,7 @@ class Settings::ProfilePolicy < ApplicationPolicy
       :known_product_id_limit,
       {
         user: user_attributes,
-        seller_profile: [:font, :background_color, :highlight_color, :border_radius, :button_hover],
+        seller_profile: [:font, :background_color, :highlight_color, :border_radius, :button_hover, :profile_layout],
         tabs: [:name, { sections: [] }],
         # shown_products_version is the editor's copy of a products section's list fingerprint, not a
         # section attribute: the save uses it to detect a list another tab changed.

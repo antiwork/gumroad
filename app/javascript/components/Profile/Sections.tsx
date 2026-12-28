@@ -23,6 +23,7 @@ import { CoffeeProduct } from "$app/components/Product/CoffeeProduct";
 import { PriceSelection } from "$app/components/Product/ConfigurationSelector";
 import { useSelectionDiscounts } from "$app/components/Product/selectionDiscounts";
 import { FollowForm } from "$app/components/Profile/FollowForm";
+import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
 import { CardContent } from "$app/components/ui/Card";
 import { Input } from "$app/components/ui/Input";
 import { ProductCard, ProductCardFigure } from "$app/components/ui/ProductCard";
@@ -141,6 +142,9 @@ export const SubscribeView = ({
   </div>
 );
 
+// How each profile layout shows the products of a section.
+export const PRODUCT_CARDS = { classic: "grid", centered: "covers", sidebar: "rows" } as const;
+
 const ProductsSectionView = ({
   section,
   creatorProfile,
@@ -160,6 +164,7 @@ const ProductsSectionView = ({
     params: defaultParams,
     results: section.search_results,
   });
+  const profileLayout = useProfileLayout();
   const [enteredQuery, setEnteredQuery] = React.useState("");
 
   return (
@@ -180,6 +185,7 @@ const ProductsSectionView = ({
       // visitor scrolls, which is why the button is the default. Sellers can opt a section into
       // scrolling when the catalogue itself is the pitch.
       pagination={section.pagination ?? "button"}
+      cards={PRODUCT_CARDS[profileLayout]}
       prependFilters={
         <CardContent>
           <Input
@@ -297,9 +303,20 @@ export const SectionLayout = ({
   className,
   ...props
 }: { children: React.ReactNode } & React.ComponentProps<"section">) => (
-  <section className={classNames("relative border-b border-border px-4 py-8 lg:py-16", className)} {...props}>
+  <section
+    className={classNames(
+      "relative border-b border-border px-4 py-8",
+      useProfileLayout() === "sidebar" ? "lg:py-10 lg:pr-0 lg:pl-8 lg:last:border-b-0" : "lg:py-16",
+      className,
+    )}
+    {...props}
+  >
     <div className="mx-auto grid w-full max-w-6xl gap-6">{children}</div>
   </section>
+);
+
+export const SectionHeading = ({ children }: { children: React.ReactNode }) => (
+  <h2 className={useProfileLayout() === "centered" ? "text-center" : undefined}>{children}</h2>
 );
 
 export const Section = ({
@@ -321,7 +338,7 @@ export const Section = ({
 
   return (
     <SectionLayout id={section.id}>
-      {section.header ? <h2>{section.header}</h2> : null}
+      {section.header ? <SectionHeading>{section.header}</SectionHeading> : null}
       {section.type === "SellerProfileProductsSection" ? (
         <ProductsSectionView section={section} creatorProfile={creator_profile} currencyCode={currency_code} />
       ) : section.type === "SellerProfilePostsSection" ? (

@@ -69,6 +69,7 @@ type MainPageProps = {
     disable_reviews_email: boolean;
     disable_review_reminders: boolean;
     review_reminder_message: string;
+    disable_buyer_refund_requests: boolean;
     show_nsfw_products: boolean;
     disable_affiliate_requests: boolean;
     seller_refund_policy: {
@@ -486,6 +487,24 @@ export default function MainPage() {
                 </Fieldset>
               }
             />
+          </Fieldset>
+        </FormSection>
+        <FormSection header={<h2>Refund requests</h2>}>
+          <Fieldset>
+            <ToggleSettingRow
+              value={
+                props.user.seller_refund_policy.refund_policy_enforced || !form.data.user.disable_buyer_refund_requests
+              }
+              onChange={(value) => updateUserSettings({ disable_buyer_refund_requests: !value })}
+              disabled={isFormDisabled || props.user.seller_refund_policy.refund_policy_enforced}
+              label='Show a "Request a refund" link on receipts'
+              describedById={`${uid}-refund-requests-description`}
+            />
+            <FieldsetDescription id={`${uid}-refund-requests-description`}>
+              {props.user.seller_refund_policy.refund_policy_enforced
+                ? "You can't turn this link off while Gumroad enforces a refund policy on your account because of a high rate of chargebacks."
+                : "When this is off, customers can still reply to their receipt to reach you. This applies to all of your products and to receipts already sent."}
+            </FieldsetDescription>
           </Fieldset>
         </FormSection>
         <FormSection header={<h2>Local</h2>}>
