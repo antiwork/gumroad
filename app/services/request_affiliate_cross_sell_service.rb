@@ -97,6 +97,7 @@ class RequestAffiliateCrossSellService
     def ineligible_reason(found)
       return "We couldn't find a product at this URL. Paste the link to its Gumroad product page." if found.nil? || !found.published? || found.archived? || !found.user&.account_active?
       return "This is your own product. Choose it from the list instead." if found.user_id == seller.id
+      return "You already earn a share of this product as a collaborator." if seller.collaborator_for?(found)
       return "Calls cannot be offered as upsells." if found.native_type == Link::NATIVE_TYPE_CALL
       return "This seller can't have affiliates. Paste the link to another seller's product." if found.user.has_brazilian_stripe_connect_account?
       return "Affiliate commissions aren't available for your Stripe account's country." if seller.has_brazilian_stripe_connect_account?

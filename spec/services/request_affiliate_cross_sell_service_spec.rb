@@ -37,6 +37,17 @@ describe RequestAffiliateCrossSellService do
       end
     end
 
+    it "is nil for the product's collaborator, who can't earn a second commission on it" do
+      collaborator = create(:collaborator, seller: owner, affiliate_user: seller, products: [product])
+      request = service.tap(&:product)
+      expect(request.product).to be_nil
+      expect(request.error).to eq("You already earn a share of this product as a collaborator.")
+
+      collaborator.update!(affiliate_user: create(:user))
+      seller.reload
+      expect(service.product).to eq(product)
+    end
+
     it "is nil when the feature is off" do
       Feature.deactivate_user(:affiliate_cross_sells, seller)
 
