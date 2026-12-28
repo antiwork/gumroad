@@ -91,9 +91,10 @@ class Checkout::UpsellsController < Sellers::BaseController
     upsell = current_seller.upsells.alive.find_by_external_id!(params[:id])
     authorize [:checkout, upsell]
 
-    statistics = upsell.purchases_that_count_towards_volume
+    statistics = Upsell.where(id: upsell.id)
+      .joins(:purchases_that_count_towards_volume)
       .group(:selected_product_id, :upsell_variant_id)
-      .select(:selected_product_id, :upsell_variant_id, "SUM(quantity) as total_quantity", "SUM(price_cents) as total_price_cents")
+      .select(:selected_product_id, :upsell_variant_id, "SUM(purchases.quantity) AS total_quantity", "#{Upsell::REVENUE_CENTS_SQL} AS total_revenue_cents")
 
     selected_products = {}
     upsell_variants = {}
@@ -105,7 +106,7 @@ class Checkout::UpsellsController < Sellers::BaseController
       selected_products[product_id] = (selected_products[product_id] || 0) + record.total_quantity
       upsell_variants[ObfuscateIds.encrypt(record.upsell_variant_id)] = record.total_quantity if record.upsell_variant_id.present?
       total += record.total_quantity
-      revenue_cents += record.total_price_cents
+      revenue_cents += record.total_revenue_cents.to_i
     end
 
     render json: {

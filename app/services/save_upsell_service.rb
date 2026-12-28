@@ -20,6 +20,11 @@ class SaveUpsellService
       return upsell
     end
 
+    unless valid_offer_code_shape?
+      upsell.errors.add(:base, "offer_code must be an object.")
+      return upsell
+    end
+
     # On a persisted upsell, HABTM assignments and mark_deleted! write
     # immediately — before save runs the validations — so a failed save must
     # roll those writes back too.
@@ -65,7 +70,9 @@ class SaveUpsellService
       return existing_upsell.product if existing_upsell && existing_upsell.product.external_id == external_id
 
       seller.products.find_by_external_id(external_id) ||
-        seller.products_to_cross_sell_as_affiliate.find_by_external_id!(external_id)
+        seller.products_to_cross_sell_as_affiliate.find_by_external_id(external_id) ||
+        # A duplicate of such an upsell reaches the validation, which says why it can't be saved.
+        Link.where(id: seller.upsells.alive.cross_sell.select(:product_id)).find_by_external_id!(external_id)
     end
 
     def set_variant
@@ -127,6 +134,12 @@ class SaveUpsellService
     def valid_upsell_variants_shape?
       variants = upsell_params[:upsell_variants]
       variants.blank? || variants.is_a?(Array)
+    end
+
+    # `permit` lets several objects through, as a list or under numbered keys, where one is expected.
+    def valid_offer_code_shape?
+      offer_code = upsell_params[:offer_code]
+      offer_code.blank? || (offer_code.respond_to?(:key?) && offer_code.keys.none?(/\A-?\d+\z/))
     end
 
     def create_upsell_variants
