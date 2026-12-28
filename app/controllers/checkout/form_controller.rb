@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Checkout::FormController < Sellers::BaseController
+  enable_mobile_app_web_view only: :show
+
   layout "inertia", only: [:show]
 
   def show

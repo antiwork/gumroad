@@ -2,6 +2,8 @@
 
 # The seller's side of a piracy report: file one, then read and sign the notice we send.
 class PiracyReportsController < Sellers::BaseController
+  enable_mobile_app_web_view only: %i[index new show]
+
   layout "inertia"
 
   before_action :set_product, only: [:new, :create]

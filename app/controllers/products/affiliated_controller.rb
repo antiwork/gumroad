@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Products::AffiliatedController < Sellers::BaseController
+  enable_mobile_app_web_view only: :index
+
   before_action :authorize_index, only: [:index]
   before_action :set_direct_affiliate, only: [:destroy]
 
