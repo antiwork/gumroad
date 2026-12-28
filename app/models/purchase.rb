@@ -403,9 +403,9 @@ class Purchase < ApplicationRecord
   # this ensures preorders that require shipping at a later date will pass this validation
   %w[full_name street_address country state zip_code city].each do |f|
     validates f.to_sym, presence: true, on: :create,
-                        if: -> { !is_applying_plan_change && (link.is_physical || (link.require_shipping? && !is_recurring_subscription_charge && !is_preorder_charge?)) }
+                        if: -> { !is_applying_plan_change && (link.is_physical || (require_shipping? && !is_recurring_subscription_charge && !is_preorder_charge?)) }
     validates f.to_sym, presence: true, on: :update,
-                        if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || link.require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
+                        if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
   end
   validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL && !is_recurring_subscription_charge }
   validates_inclusion_of :recommender_model_name, in: RecommendedProductsService::MODELS, allow_nil: true
@@ -2450,7 +2450,7 @@ class Purchase < ApplicationRecord
   end
 
   def shipping_information
-    return {} unless link.require_shipping
+    return {} unless require_shipping?
 
     shipping_info = {}
     %w[full_name street_address country state zip_code city].each do |attr|
@@ -2473,7 +2473,16 @@ class Purchase < ApplicationRecord
   # lands inside the same second as the sale.
   def required_delivery_at_checkout?
     product = (link.paper_trail.version_at(created_at + 1.second) if created_at) || link
-    product.is_physical? || product.require_shipping?
+    product.is_physical? || product.require_shipping? || (!is_bundle_product_purchase && printed_edition?)
+  end
+
+  def require_shipping?
+    # A bundle's checkout collects no address for its members' versions.
+    link.require_shipping? || (!is_bundle_product_purchase && printed_edition?)
+  end
+
+  def printed_edition?
+    variant_attributes.any?(&:ships_as_printed_edition?)
   end
 
   def gross_amount_refunded_cents
@@ -3302,7 +3311,7 @@ class Purchase < ApplicationRecord
     # TODO: don't check require_shipping; this is really hacky.
     # we check require_shipping here because if the buyer entered shipping info,
     # the full name will be the giftee's name, not the gifter's.
-    full_name.present? && !link.require_shipping ? full_name : nil
+    full_name.present? && !require_shipping? ? full_name : nil
   end
 
   def paid?
@@ -6910,7 +6919,7 @@ class Purchase < ApplicationRecord
     def tax_location_valid?
       return true if tax_location_check_deferred
       return true if country.nil?
-      return true if link.is_physical || link.require_shipping
+      return true if link.is_physical || require_shipping?
       return true if card_country.nil? && country == ip_country
 
       country_code = Compliance::Countries.find_by_name(country)&.alpha2

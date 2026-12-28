@@ -15,6 +15,7 @@ class BaseVariant < ApplicationRecord
   MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE = 7
   EFFECTIVE_DATE_TOO_SOON_MESSAGE = "The effective date must be at least #{MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE} days from today"
   CLOSE_TO_NEW_BUYERS_FEATURE = :close_membership_tier_to_new_buyers
+  PRINTED_EDITIONS_FEATURE = :printed_editions
 
   has_and_belongs_to_many :purchases
   has_many :subscriptions, through: :purchases
@@ -48,6 +49,7 @@ class BaseVariant < ApplicationRecord
   has_flags 1 => :is_default_sku,
             2 => :apply_price_changes_to_existing_memberships,
             3 => :closed_to_new_purchases,
+            4 => :is_printed_edition,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -178,7 +180,21 @@ class BaseVariant < ApplicationRecord
       recurrence_price_values: link.is_tiered_membership ? recurrence_price_values(subscription_attrs:) : nil,
       is_pwyw: !!customizable_price,
       duration_in_minutes:,
+      **(ships_as_printed_edition? ? { requires_shipping: true } : {}),
     }
+  end
+
+  # A printed copy sold as one version of a digital product, so only its buyers give an address.
+  def ships_as_printed_edition?
+    is_printed_edition? && self.class.printed_editions_allowed?(owning_product)
+  end
+
+  def self.printed_editions_allowed?(product)
+    product.present? &&
+      product.native_type.in?([Link::NATIVE_TYPE_DIGITAL, Link::NATIVE_TYPE_EBOOK]) &&
+      !product.is_physical? &&
+      !product.is_recurring_billing? &&
+      Feature.active?(PRINTED_EDITIONS_FEATURE, product.user)
   end
 
   def sales_count_for_inventory

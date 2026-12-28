@@ -278,6 +278,7 @@ class ProductPresenter
             active_subscribers_count: variant.active_subscribers_count,
           }
           props[:duration_in_minutes] = variant.duration_in_minutes if product.native_type == Link::NATIVE_TYPE_CALL
+          props[:is_printed_edition] = variant.is_printed_edition? if BaseVariant.printed_editions_allowed?(product)
           if product.native_type == Link::NATIVE_TYPE_MEMBERSHIP
             props.merge!(
               customizable_price: !!variant.customizable_price,
@@ -376,6 +377,7 @@ class ProductPresenter
       currency_type: product.price_currency_type,
       is_tiered_membership: product.is_tiered_membership,
       can_close_membership_tiers: product.is_tiered_membership && Feature.active?(BaseVariant::CLOSE_TO_NEW_BUYERS_FEATURE, product.user),
+      can_set_printed_editions: BaseVariant.printed_editions_allowed?(product),
       is_listed_on_discover: product.recommendable?,
       # The gates behind is_listed_on_discover, so the Share tab can name the one the seller is
       # failing instead of only saying "not listed" (gumroad-private#5132).
