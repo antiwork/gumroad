@@ -2834,6 +2834,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.string "button_hover"
     t.string "seo_title"
     t.text "seo_description"
+    t.string "profile_layout"
     t.index ["seller_id"], name: "index_seller_profiles_on_seller_id"
   end
 

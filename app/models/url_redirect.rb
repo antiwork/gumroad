@@ -472,7 +472,9 @@ class UrlRedirect < ApplicationRecord
   # UrlRedirectsController#cast_source, behind the same checks as the page, and the playlist route
   # re-checks that access has not ended on every fetch.
   CAST_TOKEN_SCOPE = "video_cast"
-  CAST_TOKEN_VALID_FOR = 1.hour
+  # A device can ask for the playlist again at any point of a film, pauses included, so the link lives
+  # as long as the signed segment URLs inside the playlist.
+  CAST_TOKEN_VALID_FOR = SignedUrlHelper::SIGNED_VIDEO_URL_VALID_FOR
 
   def cast_source_for(product_file)
     unless hls_rendition_available?(product_file)

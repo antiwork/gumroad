@@ -6,13 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CardProduct } from "$app/parsers/product";
 import type { CreatorProfile } from "$app/parsers/profile";
 
+import { ProfileLayoutContext } from "$app/components/Profile/ProfileLayoutContext";
 import { Section } from "$app/components/Profile/Sections";
 import { UserAgentProvider } from "$app/components/UserAgent";
 
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 // The card body reaches for the logged-in user (lazy image loading), which this test does not
 // provide; only the grid's own pagination is under test here.
-vi.mock("$app/components/Product/Card", () => ({ Card: () => null }));
+vi.mock("$app/components/Product/Card", () => ({ Card: () => null, RowCard: () => <article data-testid="row" /> }));
 vi.stubGlobal("Routes", { products_search_path: () => "/products/search" });
 
 const creator_profile: CreatorProfile = {
@@ -78,6 +79,20 @@ const renderSection = (total: number, productPage: boolean, loaded = 0, paginati
 afterEach(() => cleanup());
 
 describe("Section", () => {
+  it("lists products in rows only inside the sidebar layout", () => {
+    renderSection(2, false, 2);
+    expect(screen.queryAllByTestId("row")).toHaveLength(0);
+    cleanup();
+
+    const section = productsSection(2, 2);
+    render(
+      <ProfileLayoutContext.Provider value="sidebar">
+        <Section section={section} sections={[section]} creator_profile={creator_profile} currency_code="usd" />
+      </ProfileLayoutContext.Provider>,
+    );
+    expect(screen.queryAllByTestId("row")).toHaveLength(2);
+  });
+
   it("hides an empty products section on the product page", () => {
     const { container } = renderSection(0, true);
 
