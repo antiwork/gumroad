@@ -104,7 +104,7 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
     def clean_params
       %i[license_key product_id product_permalink id link_id].each do |key|
-        next if params[key].blank?
+        next if params[key].nil?
         next if params[key].is_a?(String)
 
         return render json: { success: false, message: "The '#{key}' parameter must be a string." }, status: :bad_request
