@@ -139,10 +139,18 @@ const getAffiliateOfferMessage = ({ status, seller_name }: Pick<AffiliateOffer, 
     unavailable: `This upsell won't appear at checkout. Ask ${seller_name} if you're still an affiliate for this product.`,
   })[status];
 
+const getResumedMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status" | "seller_name">) =>
+  ({
+    active: "Upsell resumed and will appear at checkout.",
+    pending: `Upsell resumed. It will appear at checkout once ${seller_name} approves your request.`,
+    declined: `Upsell resumed, but it won't appear at checkout because ${seller_name} declined your request.`,
+    unavailable: `Upsell resumed, but it won't appear at checkout. Ask ${seller_name} if you're still an affiliate for this product.`,
+  })[status];
+
 const getFoundProductMessage = ({ product, status, commission_percentage }: AffiliateProduct) => {
-  if (status === "affiliated") return `You're already an affiliate and earn a ${commission_percentage}% commission.`;
+  if (status === "affiliated") return `You're already an affiliate and earn ${commission_percentage}% commission.`;
   if (status === "pending")
-    return `You asked for a ${commission_percentage}% commission. ${getAffiliateOfferMessage({ status, seller_name: product.affiliate_offer.seller_name })}`;
+    return `You asked for ${commission_percentage}% commission. ${getAffiliateOfferMessage({ status, seller_name: product.affiliate_offer.seller_name })}`;
   return commission_percentage === null ? null : `The commission is ${commission_percentage}%.`;
 };
 
@@ -286,12 +294,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
         const { affiliate_offer } = selectedUpsell;
-        showAlert(
-          affiliate_offer && affiliate_offer.status !== "active"
-            ? `Upsell resumed. ${getAffiliateOfferMessage(affiliate_offer)}`
-            : "Upsell resumed and will appear at checkout.",
-          "success",
-        );
+        showAlert(getResumedMessage(affiliate_offer ?? { status: "active", seller_name: "" }), "success");
       } else {
         await pauseUpsell(selectedUpsell.id);
         showAlert("Upsell paused and will not appear at checkout.", "success");

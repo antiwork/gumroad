@@ -836,7 +836,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       end
       expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
       click_on "Resume upsell"
-      expect(page).to have_alert(text: "Upsell resumed. This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
+      expect(page).to have_alert(text: "Upsell resumed, but it won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
     end
 
     it "asks another seller for an affiliation from their product's link and shows their answer" do
