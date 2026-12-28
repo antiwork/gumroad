@@ -39,6 +39,43 @@ describe "Printed editions of a digital product" do
     expect(purchase_of(paperback, is_bundle_product_purchase: true).require_shipping?).to eq(false)
   end
 
+  it "keeps what checkout decided when the seller changes the switch later" do
+    printed = create(:purchase, link: product, seller: product.user, variant_attributes: [paperback], **address)
+    digital = create(:purchase, link: product, seller: product.user, variant_attributes: [ebook])
+
+    paperback.update!(is_printed_edition: false)
+    ebook.update!(is_printed_edition: true)
+    Feature.deactivate_user(:printed_editions, product.user)
+
+    expect(Purchase.find(printed.id).require_shipping?).to eq(true)
+    expect(Purchase.find(printed.id).required_delivery_at_checkout?).to eq(true)
+    expect(Purchase.find(digital.id).require_shipping?).to eq(false)
+    expect(Purchase.find(digital.id).required_delivery_at_checkout?).to eq(false)
+  end
+
+  it "records the printed edition on both sides of a gift" do
+    product.update!(price_cents: 0)
+    paperback
+    purchase, error = Purchase::CreateService.new(
+      product:,
+      params: {
+        variants: [paperback.external_id],
+        is_gift: "true",
+        gift: { giftee_email: "friend@example.com" },
+        purchase: {
+          email: "reader@example.com", quantity: 1, perceived_price_cents: 0,
+          ip_address: "0.0.0.0", session_id: "a1b2", browser_guid: SecureRandom.uuid, is_mobile: false,
+          **address.merge(country: "US")
+        },
+      },
+    ).perform
+
+    expect(error).to eq(nil)
+    receiver = Purchase.find(purchase.gift_given.giftee_purchase_id)
+    expect([purchase.reload, receiver].map(&:require_shipping?)).to eq([true, true])
+    expect(receiver.shipping_information[:street_address]).to eq("1 Main St")
+  end
+
   it "stores the address and a shipment at checkout" do
     product.update!(price_cents: 0)
     paperback

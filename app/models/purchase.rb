@@ -430,6 +430,7 @@ class Purchase < ApplicationRecord
   before_create :validate_quantity
   before_create :assign_is_multiseat_license
   before_create :check_for_fraud
+  before_create :record_printed_edition
   before_create :evaluate_chargeback_ring_signal
   before_create :toggle_off_can_contact_if_buyer_has_unsubscribed
 
@@ -710,6 +711,8 @@ class Purchase < ApplicationRecord
             # restart, not carried over from the previous plan. A limited-duration code counts its billing
             # cycles from this purchase (see Subscription#discount_applies_to_next_charge?).
             37 => :is_discount_duration_start,
+            # What checkout decided. The seller can change the version's switch after the sale.
+            38 => :is_printed_edition_purchase,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -2473,16 +2476,18 @@ class Purchase < ApplicationRecord
   # lands inside the same second as the sale.
   def required_delivery_at_checkout?
     product = (link.paper_trail.version_at(created_at + 1.second) if created_at) || link
-    product.is_physical? || product.require_shipping? || (!is_bundle_product_purchase && printed_edition?)
+    product.is_physical? || product.require_shipping? || printed_edition?
   end
 
   def require_shipping?
     # A bundle's checkout collects no address for its members' versions.
-    link.require_shipping? || (!is_bundle_product_purchase && printed_edition?)
+    link.require_shipping? || printed_edition?
   end
 
   def printed_edition?
-    variant_attributes.any?(&:ships_as_printed_edition?)
+    return true if is_printed_edition_purchase?
+
+    new_record? && !is_bundle_product_purchase && variant_attributes.any?(&:ships_as_printed_edition?)
   end
 
   def gross_amount_refunded_cents
@@ -4965,6 +4970,10 @@ class Purchase < ApplicationRecord
   end
 
   private
+    def record_printed_edition
+      self.is_printed_edition_purchase = printed_edition?
+    end
+
     # Unsaved and read-only, so nothing can persist it as a presentment row: a row would turn
     # on the buyer-currency refund and balance paths, which PayPal does not use.
     # Not linked to this purchase either, so building it never fills the purchase_presentment

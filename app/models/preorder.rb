@@ -132,6 +132,7 @@ class Preorder < ApplicationRecord
     purchase.credit_card = credit_card
     purchase.inherit_offer_code_from(authorization_purchase)
     purchase.variant_attributes = authorization_purchase.variant_attributes
+    purchase.is_printed_edition_purchase = authorization_purchase.is_printed_edition_purchase?
     purchase.purchaser = purchaser
     purchase.link = link
     purchase.seller = seller
