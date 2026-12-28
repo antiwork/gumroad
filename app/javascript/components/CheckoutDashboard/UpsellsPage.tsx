@@ -115,7 +115,7 @@ const getStatus = ({ paused, affiliate_offer }: Upsell) =>
   paused ? "Paused" : affiliate_offer?.active === false ? "Unavailable" : "Live";
 
 const getUnavailableMessage = (sellerName: string) =>
-  `You can't offer this product by ${sellerName} as an affiliate right now, so this upsell won't appear at checkout.`;
+  `This upsell won't appear at checkout. Ask ${sellerName} if you're still an affiliate for this product.`;
 
 export type UpsellsPageProps = {
   pages: Page[];
@@ -525,7 +525,10 @@ const UpsellDrawer = ({
                 <p>Offers the version the buyer selected, matched by name.</p>
               ) : null}
               {selectedUpsell.affiliate_offer ? (
-                <p>Sold by {selectedUpsell.affiliate_offer.seller_name}. You earn your affiliate commission.</p>
+                <p>
+                  Sold by {selectedUpsell.affiliate_offer.seller_name}.
+                  {selectedUpsell.affiliate_offer.active ? " You earn your affiliate commission." : null}
+                </p>
               ) : null}
             </CardContent>
           </section>
@@ -981,8 +984,8 @@ const Form = ({
                               aria-describedby={`${uid}discountCodeDescription`}
                             />
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
-                              Enter a code {affiliateOffer.seller_name} created for this product. It can't have minimums
-                              or limits on versions or customers.
+                              Enter a code {affiliateOffer.seller_name} created for this product. It must work for every
+                              buyer and version, with no minimum purchase.
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>

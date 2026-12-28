@@ -104,6 +104,9 @@ class Api::V2::UpsellsController < Api::V2::BaseController
         elsif @upsell.offers_affiliated_product?
           # Another seller's code covers only that seller's products.
           product_changing ? nil : { code: offer_code.code }
+        elsif product_changing && current_resource_owner.products.find_by_external_id(params[:product_id]).nil?
+          # The seller's own discount cannot apply to another seller's product.
+          nil
         else
           { amount_cents: offer_code.amount_cents, amount_percentage: offer_code.amount_percentage }
         end

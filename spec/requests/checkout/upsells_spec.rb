@@ -811,7 +811,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       check "Add discount to the offered product"
       fill_in "Discount code", with: "nope"
       click_on "Save"
-      expect(page).to have_alert(text: "Enter a discount code that the product's owner created for this product.")
+      expect(page).to have_alert(text: "Discount code not found. Enter one Example Studio created for this product.")
 
       fill_in "Discount code", with: "together"
       click_on "Save"
@@ -829,6 +829,8 @@ describe("Checkout upsells page", type: :system, js: true) do
       visit checkout_upsells_path
       find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
       within_modal "Poster upsell" do
+        expect(page).to have_text("This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
+        expect(page).not_to have_text("You earn your affiliate commission.")
         expect(page).to have_button("Duplicate", disabled: true)
       end
     end

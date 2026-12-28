@@ -110,12 +110,14 @@ class SaveUpsellService
       end
 
       code = upsell_params[:offer_code][:code].to_s.strip
-      return true if upsell.offer_code&.code == code && !upsell.product_id_changed? && code.present?
+      active_offer_code = upsell.product.find_offer_code(code:) if code.present?
+      # The seller keeps editing an upsell whose code has since ended.
+      return true if active_offer_code.nil? && code.present? && upsell.offer_code&.code == code && !upsell.product_id_changed?
 
-      upsell.offer_code = code.presence && upsell.product.find_offer_code(code:)
+      upsell.offer_code = active_offer_code
       return true if upsell.offer_code
 
-      upsell.errors.add(:base, "Enter a discount code that the product's owner created for this product.")
+      upsell.errors.add(:base, "Discount code not found. Enter one #{upsell.product.user.display_name} created for this product.")
       false
     end
 

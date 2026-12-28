@@ -478,6 +478,18 @@ describe Api::V2::UpsellsController do
       expect(@upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
     end
 
+    it "drops the seller's own discount when only the product changes to an affiliated one" do
+      own_product = create(:product, user: @user, price_cents: 1000)
+      own_code = create(:offer_code, user: @user, products: [own_product], amount_cents: 100)
+      upsell = create(:upsell, seller: @user, product: own_product, cross_sell: true, offer_code: own_code)
+
+      put :update, params: @params.merge(id: upsell.external_id, product_id: affiliated_product.external_id)
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(upsell.reload).to have_attributes(product: affiliated_product, offer_code: nil)
+      expect(own_code.reload).to be_deleted
+    end
+
     it "keeps the owner's code alive on delete" do
       delete :destroy, params: @params
 
