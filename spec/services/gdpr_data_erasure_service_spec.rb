@@ -1521,6 +1521,17 @@ describe GdprDataErasureService do
       expect(Device.exists?(other_user_device.id)).to eq(true)
     end
 
+    it "cancels an installment plan with payments due instead of failing the erasure" do
+      plan = create(:installment_plan_purchase, purchaser: user).subscription
+
+      result = described_class.new(user, performed_by: admin).perform!
+
+      expect(result[:success]).to eq(true)
+      expect(user.reload).to be_deleted
+      expect(plan.reload.cancelled_at).to be_present
+      expect(plan).to be_cancelled_by_admin
+    end
+
     it "invokes the private subscription cancellation helper during erasure" do
       expect(user).to receive(:cancel_active_subscriptions!)
 

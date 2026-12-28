@@ -1427,6 +1427,36 @@ describe User, :vcr do
         end
       end
 
+      context "when the user has an installment plan" do
+        let(:product) { create(:product, :with_installment_plan) }
+        let!(:plan) { create(:installment_plan_purchase, link: product, purchaser: @user).subscription }
+
+        it "ends a plan that is paid in full and keeps access to the product" do
+          create_list(:purchase, plan.remaining_charges_count, link: product, subscription: plan, purchaser: @user)
+
+          expect(@user.deactivate!).to eq(true)
+
+          expect(@user.reload).to be_deleted
+          expect(plan.reload.ended_at).to be_present
+          expect(plan.cancelled_at).to be_nil
+          expect(plan.grant_access_to_product?).to eq(true)
+        end
+
+        it "refuses the closure while payments are due and changes nothing" do
+          expect { @user.deactivate! }.to raise_error(User::UnpaidInstallmentPlanError) { expect(_1.product_name).to eq(product.name) }
+
+          expect(@user.reload).not_to be_deleted
+          expect(plan.reload).to be_alive(include_pending_cancellation: false)
+        end
+
+        it "closes the account when support has already cancelled the plan" do
+          plan.cancel!(by_seller: false, by_admin: true)
+
+          expect(@user.deactivate!).to eq(true)
+          expect(plan.reload.ended_at).to be_nil
+        end
+      end
+
       context "when the user is a Gumroad-team member" do
         let(:gumroad_account) { create(:user, email: ApplicationMailer::ADMIN_EMAIL) }
         let(:staff_user) { create(:admin_user) }

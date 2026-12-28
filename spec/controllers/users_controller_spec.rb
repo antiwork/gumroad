@@ -851,6 +851,19 @@ describe UsersController do
             expect(response.parsed_body["success"]).to be(true)
           end
 
+          it "says why when an installment plan has payments due, without forfeiting the balance" do
+            product = create(:product, :with_installment_plan, name: "Drawing Course")
+            create(:installment_plan_purchase, link: product, purchaser: user)
+            balance = create(:balance, user:, amount_cents: 1000)
+
+            post :deactivate
+
+            expect(response.parsed_body["success"]).to be(false)
+            expect(response.parsed_body["message"]).to include("payments due on your installment plan for Drawing Course")
+            expect(user.reload).not_to be_deleted
+            expect(balance.reload).to be_unpaid
+          end
+
           it "deletes all of the users products, product files, bank accounts, credit card, compliance infos.", :vcr, :elasticsearch_wait_for_refresh, :sidekiq_inline do
             create(:user_compliance_info, user:, individual_tax_id: "123456789")
             create(:ach_account, user:)
