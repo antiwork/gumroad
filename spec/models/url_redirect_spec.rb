@@ -1789,6 +1789,14 @@ describe UrlRedirect do
     end
 
     describe ".find_by_cast_token" do
+      it "still finds the url redirect late in a long film with pauses" do
+        token = url_redirect.cast_token
+
+        travel_to(5.hours.from_now) do
+          expect(described_class.find_by_cast_token(token)).to eq(url_redirect)
+        end
+      end
+
       it "finds the url redirect until the token expires" do
         token = url_redirect.cast_token
 

@@ -23,6 +23,21 @@ describe SellerProfile do
     end
   end
 
+  describe "layout" do
+    let(:seller_profile) { create(:user).seller_profile }
+
+    it "is classic until the seller picks another one" do
+      expect(seller_profile.profile_layout).to eq("classic")
+      seller_profile.update!(profile_layout: "centered")
+      expect(described_class.find(seller_profile.id).profile_layout).to eq("centered")
+    end
+
+    it "refuses a layout that does not exist" do
+      seller_profile.profile_layout = "masonry"
+      expect(seller_profile).not_to be_valid
+    end
+  end
+
   describe "share image" do
     let(:seller_profile) { create(:user).seller_profile }
 

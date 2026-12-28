@@ -17,6 +17,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   highlight_color: "#ff90e8",
   border_radius: "small",
   button_hover: "lift",
+  profile_layout: "classic",
   product_page_storefront_enabled: false,
   hide_follow_form: false,
   ...overrides,
@@ -76,6 +77,14 @@ describe("profile settings synchronization", () => {
     const current = settings({ border_radius: "none", button_hover: "none" });
 
     expect(changedProfileSettings(current, baseline)).toEqual({ border_radius: "none", button_hover: "none" });
+  });
+
+  it("keeps a local layout choice while adopting a refreshed corner choice", () => {
+    const current = settings({ profile_layout: "centered" });
+    const incoming = settings({ border_radius: "large" });
+
+    expect(changedProfileSettings(current, settings())).toEqual({ profile_layout: "centered" });
+    expect(rebaseProfileSettings(current, settings(), incoming)).toEqual({ ...incoming, profile_layout: "centered" });
   });
 
   it("keeps a local corner choice while adopting a refreshed button hover", () => {

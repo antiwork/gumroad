@@ -1,5 +1,8 @@
 import * as React from "react";
 
+import { classNames } from "$app/utils/classNames";
+
+import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
 import { Tabs } from "$app/components/ui/Tabs";
 import { useOverflowEdges } from "$app/components/useOverflowEdges";
 
@@ -19,11 +22,16 @@ const edgeMask = ({ start, end }: { start: boolean; end: boolean }) => {
 export const ProfileTabs = ({ children }: { children: React.ReactNode }) => {
   const { listRef, edges } = useOverflowEdges();
   const mask = edgeMask(edges);
+  const isCentered = useProfileLayout() === "centered";
   return (
     <Tabs
       ref={listRef}
       aria-label="Profile Tabs"
-      className="-mx-4 max-w-none px-4 lg:mx-0 lg:flex-wrap lg:px-0"
+      className={classNames(
+        "-mx-4 max-w-none px-4 lg:mx-0 lg:flex-wrap lg:px-0",
+        // "safe" keeps the first tab reachable when the row is too wide to center.
+        isCentered && "justify-center-safe",
+      )}
       style={{ maskImage: mask, WebkitMaskImage: mask }}
     >
       {children}

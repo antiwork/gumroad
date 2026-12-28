@@ -398,6 +398,17 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:sold_out_arrival]).to be_nil
     end
 
+    it "tells the page to drop the saved cart when the link says clear_cart=true" do
+      Feature.activate(:checkout_link_clear_cart)
+      product = create(:product, user: seller)
+
+      get :show, params: { product: product.unique_permalink, clear_cart: "true" }
+      expect(inertia.props[:checkout][:clear_cart]).to be(true)
+
+      get :show, params: { product: product.unique_permalink }
+      expect(inertia.props[:checkout][:clear_cart]).to be(false)
+    end
+
     it "skips what a product list cannot add" do
       product = create(:product, user: seller)
 
