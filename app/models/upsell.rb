@@ -183,7 +183,7 @@ class Upsell < ApplicationRecord
       return if persisted? && !product_id_changed? && !offer_code_id_changed?
       return if shareable_offer_code?
 
-      errors.add(:base, "This discount code can't be used in an upsell. Ask #{product.user.display_name} for one that works for every buyer and version, with no minimum purchase.")
+      errors.add(:base, "This discount code can't be used in an upsell. Ask #{product.user.display_name} for one that works for every buyer, version and payment, with no minimum purchase.")
     end
 
     # A code with conditions prices differently per cart or per buyer, which an upsell cannot show
@@ -199,6 +199,7 @@ class Upsell < ApplicationRecord
         !offer_code.new_customers_only? &&
         !offer_code.tiered? &&
         !offer_code.once_per_cart? &&
+        !(product.is_recurring_billing? && offer_code.duration_in_billing_cycles.present?) &&
         offer_code.minimum_quantity.to_i <= 1 &&
         offer_code.minimum_amount_cents.to_i.zero? &&
         offer_code.restricted_variants_for(product).empty?

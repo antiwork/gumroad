@@ -408,6 +408,21 @@ describe Upsell do
       expect(build(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: create(:universal_offer_code, user: owner, code: "all"))).to be_valid
     end
 
+    it "refuses a code that discounts only the first payment of a membership" do
+      membership = create(:membership_product, user: owner, price_cents: 1000)
+      affiliate.products << membership
+      first_payment = create(:universal_offer_code, user: owner, code: "first", amount_cents: nil, amount_percentage: 20, duration_in_billing_cycles: 1)
+      every_payment = create(:universal_offer_code, user: owner, code: "always", amount_cents: nil, amount_percentage: 20)
+
+      upsell = build(:upsell, seller:, product: membership, cross_sell: true, offer_code: first_payment)
+      expect(upsell).not_to be_valid
+      expect(upsell.errors.full_messages).to eq(["This discount code can't be used in an upsell. Ask #{owner.display_name} for one that works for every buyer, version and payment, with no minimum purchase."])
+
+      upsell.offer_code = every_payment
+      expect(upsell).to be_valid
+      expect(build(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: first_payment)).to be_valid
+    end
+
     it "stops redeeming the owner's code once it is deleted, expired or used up" do
       expect(upsell.redeemable_offer_code).to eq(offer_code)
 
