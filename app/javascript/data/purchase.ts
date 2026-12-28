@@ -76,6 +76,7 @@ export type PurchaseLineItemPayload = {
   priceRangeUnit: number | null;
   priceId: string | null;
   payInInstallments: boolean;
+  renewsAfterDuration?: boolean | undefined;
   perceivedFreeTrialDuration: {
     unit: "hour" | "week" | "month";
     amount: number;
@@ -305,6 +306,7 @@ export const createPurchasesRequestData = (
       price_range: lineItem.priceRangeUnit,
       price_id: lineItem.priceId,
       pay_in_installments: lineItem.payInInstallments,
+      renews_after_duration: lineItem.renewsAfterDuration,
       perceived_free_trial_duration: lineItem.perceivedFreeTrialDuration,
       accepted_offer: lineItem.acceptedOffer,
       bundle_products: lineItem.bundleProducts.map((bundleProduct) => ({

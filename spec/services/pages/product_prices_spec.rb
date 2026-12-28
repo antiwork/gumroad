@@ -205,6 +205,15 @@ describe Pages::ProductPrices do
       expect(prices[fixed.general_permalink][:price]).to eq("$7 a month x 6")
     end
 
+    it "labels a membership whose seller preselects renewing as open-ended, the way the native card does" do
+      membership = create(:membership_product, user: seller, price_cents: 700, duration_in_months: 6,
+                                               membership_length_choice_enabled: true, membership_renews_by_default: true)
+      Feature.activate_user(:membership_length_choice, seller)
+
+      expect(described_class.build(seller, ip: nil)[membership.general_permalink][:price]).to eq("$7 a month")
+      expect(native_card_props(membership, nil)[:duration_in_months]).to be_nil
+    end
+
     # display_price_cents defaults to the cheapest amount across every enabled recurrence, while
     # the wording comes from the default recurrence. On a yearly-default membership that pairs a
     # monthly amount with "a year", so the storefront quotes a price no buyer is charged and

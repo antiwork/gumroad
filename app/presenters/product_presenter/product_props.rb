@@ -67,6 +67,7 @@ class ProductPresenter::ProductProps
         native_type: product.native_type,
         preorder: product.is_in_preorder_state ? { release_date: product.preorder_link.release_at } : nil,
         duration_in_months: product.duration_in_months,
+        **product.membership_length_choice_props,
         rental:,
         is_quantity_enabled: product.quantity_enabled,
         free_trial: product.free_trial_enabled ? {

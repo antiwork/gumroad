@@ -710,6 +710,9 @@ class Purchase < ApplicationRecord
             # restart, not carried over from the previous plan. A limited-duration code counts its billing
             # cycles from this purchase (see Subscription#discount_applies_to_next_charge?).
             37 => :is_discount_duration_start,
+            # The buyer of a fixed-length membership chose to keep renewing past its length, so
+            # its subscription is created without a charge limit.
+            38 => :renews_after_duration,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false

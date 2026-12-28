@@ -26,6 +26,7 @@ const GUMROAD_PARAMS = [
   "recommender_model_name",
   "call_start_time",
   "pay_in_installments",
+  "renews_after_duration",
   "force_new_subscription",
 ];
 

@@ -432,6 +432,9 @@ class Purchase::CreateService < Purchase::BaseService
         return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
       end
 
+      length_error = restart_length_mismatch_message(restartable_subscription)
+      return nil, length_error if length_error.present?
+
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
         product: product,
@@ -614,6 +617,21 @@ class Purchase::CreateService < Purchase::BaseService
             "#{component.name} is no longer available in the quantity this bundle includes. Please refresh the page!"
     end
 
+    # A restart keeps the length the membership started with, so a buyer who picked the other
+    # option is told before anything is charged.
+    def restart_length_mismatch_message(subscription)
+      return if params[:renews_after_duration].to_s.empty? || !product.offers_membership_length_choice?
+
+      restart_renews = !subscription.has_fixed_length?
+      return if product.renews_after_duration?(params[:renews_after_duration]) == restart_renews
+
+      if restart_renews
+        "You weren't charged. This restarts your earlier membership, which renews until you cancel. Choose that option to restart it."
+      else
+        "You weren't charged. This restarts your earlier membership, which ends after a set number of payments. Choose that option to restart it."
+      end
+    end
+
     def build_purchase(params_for_purchase)
       params_for_purchase[:country] = ISO3166::Country[params_for_purchase[:country]]&.common_name
 
@@ -629,6 +647,7 @@ class Purchase::CreateService < Purchase::BaseService
       set_purchaser_for(purchase, params_for_purchase[:email])
       purchase.is_installment_payment = params[:pay_in_installments] && product.allow_installment_plan?
       purchase.installment_plan = product.installment_plan if purchase.is_installment_payment
+      purchase.renews_after_duration = product.renews_after_duration?(params[:renews_after_duration])
       purchase.save_card = !!params_for_purchase[:save_card] || (product.is_recurring_billing && !is_gift?) || purchase.is_preorder_authorization || purchase.is_installment_payment
       purchase.seller = product.user
       purchase.assign_direct_affiliate_for_collab(referring_affiliate) if referring_affiliate.present? && referring_affiliate != purchase.affiliate

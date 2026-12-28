@@ -15,6 +15,7 @@ import { cast } from "$app/utils/cast";
 import { CurrencyCode, getIsSingleUnitCurrency } from "$app/utils/currency";
 import { isValidEmail } from "$app/utils/email";
 import { calculateFirstInstallmentPaymentPriceCents } from "$app/utils/price";
+import { durationForSelection } from "$app/utils/recurringPricing";
 import { assertResponseError } from "$app/utils/request";
 import { startTrackingForSeller, trackProductEvent } from "$app/utils/user_analytics";
 
@@ -521,7 +522,7 @@ const CheckoutIndexPage = () => {
         installmentPlan: item.product.installment_plan
           ? { numberOfInstallments: item.product.installment_plan.number_of_installments }
           : null,
-        durationInMonths: item.product.duration_in_months,
+        durationInMonths: durationForSelection(item.product, item.renews_after_duration),
         recurrence: item.recurrence,
         forceNewSubscription: item.force_new_subscription,
         recommended_by: item.recommended_by,
@@ -713,6 +714,7 @@ const CheckoutIndexPage = () => {
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,
+              renewsAfterDuration: item.product.membership_length_choice ? item.renews_after_duration : undefined,
               discountCode: discounted.discount?.type === "code" ? discounted.discount.code : null,
               isPppDiscounted:
                 !!item.product.ppp_details &&

@@ -94,6 +94,7 @@ class CheckoutController < ApplicationController
         cart_product.recommender_model_name = item[:recommender_model_name]
         cart_product.call_start_time = item[:call_start_time].present? ? Time.zone.parse(item[:call_start_time]) : nil
         cart_product.pay_in_installments = !!item[:pay_in_installments] && product.allow_installment_plan?
+        cart_product.renews_after_duration = product.renews_after_duration?(item[:renews_after_duration])
         cart_product.save!
         if logged_in_user && product.is_recurring_billing && ActiveModel::Type::Boolean.new.cast(item[:force_new_subscription])
           new_subscription_ids << cart_product.id
@@ -358,7 +359,7 @@ class CheckoutController < ApplicationController
       permitted = params.permit(
         :username, :product, :wishlist, :gift_wishlist_product,
         :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
-        :option, :rent, :recurrence, :pay_in_installments, :price, :quantity,
+        :option, :rent, :recurrence, :pay_in_installments, :renews_after_duration, :price, :quantity,
         :call_start_time, :force_new_subscription,
         product: []
       )
@@ -374,7 +375,7 @@ class CheckoutController < ApplicationController
         discountCodes: [:code, :fromUrl],
         items: [
           :option_id, :affiliate_id, :price, :quantity, :recurrence, :recommended_by, :rent,
-          :referrer, :recommender_model_name, :call_start_time, :pay_in_installments, :force_new_subscription,
+          :referrer, :recommender_model_name, :call_start_time, :pay_in_installments, :renews_after_duration, :force_new_subscription,
           url_parameters: {}, product: [:id], accepted_offer: [:id, :original_product_id, :original_variant_id],
         ]
       )

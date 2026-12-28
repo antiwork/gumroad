@@ -114,6 +114,8 @@ class LinkPolicy < ApplicationPolicy
       :should_show_all_posts,
       :block_access_after_membership_cancellation,
       :duration_in_months,
+      :membership_length_choice_enabled,
+      :membership_renews_by_default,
       :subscription_duration,
       :has_same_rich_content_for_all_variants,
       # Request protocol marker only; LinksController excludes it before

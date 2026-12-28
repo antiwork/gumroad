@@ -5486,6 +5486,44 @@ describe Purchase::CreateService, :vcr do
       end
     end
 
+    context "when the seller lets buyers choose the membership length" do
+      before do
+        membership_product.update!(duration_in_months: 6, membership_length_choice_enabled: true)
+        Feature.activate_user(:membership_length_choice, user)
+      end
+
+      def renews_for(choice)
+        params = choice.nil? ? membership_params : membership_params.merge(renews_after_duration: choice)
+        purchase, error = described_class.new(product: membership_product, params:, buyer:).perform
+        expect(error).to be_nil
+        purchase.renews_after_duration?
+      end
+
+      { true => true, "true" => true, false => false, "false" => false, nil => false }.each do |choice, renews|
+        it "records #{renews ? "renewing" : "ending"} for a choice of #{choice.inspect}", vcr: { cassette_name: new_purchase_cassette } do
+          expect(renews_for(choice)).to be(renews)
+        end
+      end
+
+      it "does not opt a buyer into renewing from the seller's default alone", vcr: { cassette_name: new_purchase_cassette } do
+        membership_product.update!(membership_renews_by_default: true)
+
+        expect(renews_for(nil)).to be(false)
+      end
+
+      it "ignores a request to renew when the seller does not offer it", vcr: { cassette_name: new_purchase_cassette } do
+        membership_product.update!(membership_length_choice_enabled: false)
+
+        expect(renews_for(true)).to be(false)
+      end
+
+      it "ignores a request to renew while the feature is off", vcr: { cassette_name: new_purchase_cassette } do
+        Feature.deactivate_user(:membership_length_choice, user)
+
+        expect(renews_for(true)).to be(false)
+      end
+    end
+
     context "when buyer has a restartable subscription" do
       let!(:subscription) do
         create_subscription_for(
@@ -5541,6 +5579,45 @@ describe Purchase::CreateService, :vcr do
 
         expect(error).to be_nil
         expect(purchase).to eq(subscription.original_purchase)
+      end
+
+      context "when the seller lets buyers choose the membership length" do
+        before do
+          membership_product.update!(duration_in_months: 6, membership_length_choice_enabled: true)
+          Feature.activate_user(:membership_length_choice, user)
+        end
+
+        def restart_with(choice)
+          described_class.new(product: membership_product, params: restart_params.merge(renews_after_duration: choice), buyer:).perform
+        end
+
+        [
+          [6, true, "You weren't charged. This restarts your earlier membership, which ends after a set number of payments. Choose that option to restart it."],
+          [nil, false, "You weren't charged. This restarts your earlier membership, which renews until you cancel. Choose that option to restart it."],
+        ].each do |charge_occurrence_count, choice, message|
+          it "refuses a restart when the buyer picked #{choice ? "renewing" : "ending"} and the earlier membership differs" do
+            subscription.update!(charge_occurrence_count:)
+            expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+            expect do
+              purchase, error = restart_with(choice)
+
+              expect(purchase).to be_nil
+              expect(error).to eq(message)
+            end.not_to change(Purchase, :count)
+          end
+
+          it "restarts when the buyer picked #{choice ? "ending" : "renewing"} and the earlier membership matches" do
+            subscription.update!(charge_occurrence_count:)
+            updater_service = instance_double(Subscription::UpdaterService, perform: { success: true, success_message: "Membership restarted" })
+            allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)
+
+            purchase, error = restart_with(!choice)
+
+            expect(error).to be_nil
+            expect(purchase).to eq(subscription.original_purchase)
+          end
+        end
       end
 
       context "without a restart intent" do

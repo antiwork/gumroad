@@ -354,6 +354,11 @@ class Link < ApplicationRecord
   attr_json_data_accessor :receipt_upsell_product_id
   attr_json_data_accessor :receipt_upsell_text
   attr_json_data_accessor :custom_failed_payment_text
+  # Lets the buyer of a fixed-length membership choose at purchase between ending after
+  # `duration_in_months` and renewing until they cancel. Read through
+  # `offers_membership_length_choice?`, which also checks the feature flag.
+  attr_json_data_accessor :membership_length_choice_enabled, default: -> { false }
+  attr_json_data_accessor :membership_renews_by_default, default: -> { false }
   attr_json_data_accessor :content_moderation_disabled, default: -> { false }
   alias_method :content_moderation_disabled?, :content_moderation_disabled
 
@@ -1767,6 +1772,10 @@ class Link < ApplicationRecord
     end
     attrs[:recurrence] = recurrence&.recurrence
     attrs[:pay_in_installments] = !!params[:pay_in_installments] && allow_installment_plan?
+    if offers_membership_length_choice?
+      buyer_choice = params[:renews_after_duration]
+      attrs[:renews_after_duration] = buyer_choice.to_s.empty? ? renews_after_duration_by_default? : renews_after_duration?(buyer_choice)
+    end
     attrs[:price] = [
       customizable_price.present? || variant&.customizable_price.present? ? params[:price].to_i : 0,
       (recurrence&.price_cents || (attrs[:rental] ? rental_price_cents : price_cents).to_i) +
@@ -1781,6 +1790,36 @@ class Link < ApplicationRecord
 
   def analytics_data
     user.analytics_data
+  end
+
+  def offers_membership_length_choice?
+    is_recurring_billing? &&
+      duration_in_months.present? &&
+      ActiveModel::Type::Boolean.new.cast(membership_length_choice_enabled) == true &&
+      Feature.active?(:membership_length_choice, user)
+  end
+
+  # What the buyer asked for, honoured only while the seller offers the choice. A missing choice
+  # means the membership ends: a buyer is never put on open-ended billing they did not pick.
+  def renews_after_duration?(requested)
+    ActiveModel::Type::Boolean.new.cast(requested) == true && offers_membership_length_choice?
+  end
+
+  def renews_after_duration_by_default?
+    offers_membership_length_choice? && ActiveModel::Type::Boolean.new.cast(membership_renews_by_default) == true
+  end
+
+  # The length to quote where the buyer has not chosen yet (cards, landing page prices, link
+  # previews). nil means the price reads as open-ended.
+  def default_duration_in_months
+    duration_in_months unless renews_after_duration_by_default?
+  end
+
+  # Merged into the buyer-facing product props, so nothing is added while the choice is not offered.
+  def membership_length_choice_props
+    return {} unless offers_membership_length_choice?
+
+    { membership_length_choice: { renews_by_default: renews_after_duration_by_default? } }
   end
 
   def has_multiple_variants?

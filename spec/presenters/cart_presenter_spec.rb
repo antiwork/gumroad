@@ -11,6 +11,24 @@ describe CartPresenter do
       described_class.new(logged_in_user: user, ip:, browser_guid:)
     end
 
+    context "when a membership in the cart offers a length choice" do
+      let(:user) { create(:user) }
+
+      it "keeps what the buyer picked, and leaves it out while the choice is not offered" do
+        membership = create(:membership_product, duration_in_months: 6, membership_length_choice_enabled: true, membership_renews_by_default: true)
+        cart_product = create(:cart_product, cart: create(:cart, user:), product: membership, option: membership.tiers.first, recurrence: "monthly", renews_after_duration: false)
+        line = -> { described_class.new(logged_in_user: user, ip:, browser_guid:).cart_props[:items].sole }
+
+        expect(line.call).not_to have_key(:renews_after_duration)
+
+        Feature.activate_user(:membership_length_choice, membership.user)
+        expect(line.call).to include(renews_after_duration: false)
+
+        cart_product.update!(renews_after_duration: true)
+        expect(line.call).to include(renews_after_duration: true)
+      end
+    end
+
     context "when the user is not logged in" do
       let(:user) { nil }
 

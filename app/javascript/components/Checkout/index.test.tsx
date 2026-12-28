@@ -1753,6 +1753,23 @@ describe("Checkout renewal reminder notice", () => {
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
   });
 
+  it("says how long a membership with a length choice lasts, and reminds only a renewing buyer", () => {
+    const choice = { duration_in_months: 12, membership_length_choice: { renews_by_default: false } };
+
+    const view = renderCheckout(buildState(), membershipCart({ renews_after_duration: false }, choice));
+    expect(view.queryByText(/Ends after 12 months/u)).not.toBeNull();
+    expect(view.queryByText(yearlyNotice)).toBeNull();
+    view.unmount();
+
+    const renewing = renderCheckout(buildState(), membershipCart({ renews_after_duration: true }, choice));
+    expect(renewing.queryByText(/Renews until you cancel/u)).not.toBeNull();
+    expect(renewing.queryByText(yearlyNotice)).not.toBeNull();
+    renewing.unmount();
+
+    const fixed = renderCheckout(buildState(), membershipCart({}, { duration_in_months: 12 }));
+    expect(fixed.queryByText("Length:")).toBeNull();
+  });
+
   it("shows the renewal price when the code only covers the first payment", () => {
     const cart = (duration_in_billing_cycles: 1 | null, percents = 50): CartState => ({
       ...membershipCart({ price: 5_000, recurrence: "monthly" }, { has_offer_codes: true }),

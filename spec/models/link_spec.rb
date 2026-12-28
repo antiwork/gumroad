@@ -744,6 +744,54 @@ describe Link do
     end
   end
 
+  describe "membership length choice" do
+    let(:product) { create(:membership_product, duration_in_months: 6, membership_length_choice_enabled: true) }
+
+    before { Feature.activate_user(:membership_length_choice, product.user) }
+
+    it "is offered only on a fixed-length membership whose seller turned it on, while the feature is on" do
+      expect(product.offers_membership_length_choice?).to be(true)
+      expect(product.membership_length_choice_props).to eq(membership_length_choice: { renews_by_default: false })
+
+      Feature.deactivate_user(:membership_length_choice, product.user)
+      expect(product.offers_membership_length_choice?).to be(false)
+      expect(product.membership_length_choice_props).to eq({})
+      Feature.activate_user(:membership_length_choice, product.user)
+
+      product.duration_in_months = nil
+      expect(product.offers_membership_length_choice?).to be(false)
+
+      product.duration_in_months = 6
+      product.membership_length_choice_enabled = false
+      expect(product.offers_membership_length_choice?).to be(false)
+    end
+
+    it "preselects the seller's default in the cart and keeps an explicit choice" do
+      expect(product.cart_item({})[:renews_after_duration]).to be(false)
+
+      product.membership_renews_by_default = true
+      expect(product.cart_item({})[:renews_after_duration]).to be(true)
+      expect(product.cart_item(renews_after_duration: "false")[:renews_after_duration]).to be(false)
+      expect(product.cart_item(renews_after_duration: "true")[:renews_after_duration]).to be(true)
+    end
+
+    it "leaves the choice out of the cart line while it is not offered" do
+      product.update!(membership_length_choice_enabled: false)
+
+      expect(product.cart_item(renews_after_duration: "true")).not_to have_key(:renews_after_duration)
+    end
+
+    it "quotes no length when renewing is the default" do
+      expect(product.default_duration_in_months).to eq(6)
+
+      product.membership_renews_by_default = true
+      expect(product.default_duration_in_months).to be_nil
+
+      product.membership_length_choice_enabled = false
+      expect(product.default_duration_in_months).to eq(6)
+    end
+  end
+
   describe "#delete! with a stored price below the currency minimum" do
     it "deletes the product instead of raising a validation error" do
       seller = create(:user)

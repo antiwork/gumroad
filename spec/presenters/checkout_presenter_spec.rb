@@ -162,6 +162,21 @@ describe CheckoutPresenter do
       end
     end
 
+    it "opens a membership at the length the buyer picked, or at the seller's default" do
+      membership = create(:membership_product, user: create(:named_user), duration_in_months: 6,
+                                               membership_length_choice_enabled: true, membership_renews_by_default: true)
+      line = ->(**params) { @instance.checkout_props(params: { product: membership.unique_permalink, **params }, browser_guid:)[:add_products].sole }
+
+      expect(line.call(renews_after_duration: "true")).not_to have_key(:renews_after_duration)
+      expect(line.call[:product]).not_to have_key(:membership_length_choice)
+
+      Feature.activate_user(:membership_length_choice, membership.user)
+
+      expect(line.call).to include(renews_after_duration: true)
+      expect(line.call(renews_after_duration: "false")).to include(renews_after_duration: false)
+      expect(line.call[:product]).to include(duration_in_months: 6, membership_length_choice: { renews_by_default: true })
+    end
+
     it "does not show paused upsells" do
       product = create(:product_with_digital_versions, user: create(:named_user))
       upsell = create(:upsell, seller: product.user, product:)

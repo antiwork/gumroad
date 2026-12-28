@@ -2,7 +2,7 @@
 
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
-  URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
 
   include Rails.application.routes.url_helpers
   include ActionView::Helpers::SanitizeHelper
@@ -156,6 +156,7 @@ class CheckoutPresenter
         **product_common(product, recommended_by: params[:recommended_by]),
         id: product.external_id,
         duration_in_months: product.duration_in_months,
+        **product.membership_length_choice_props,
         url: product.long_url,
         thumbnail_url: product.thumbnail&.alive&.url,
         native_type: product.native_type,
@@ -220,6 +221,7 @@ class CheckoutPresenter
       quantity: cart_item[:quantity],
       call_start_time: cart_item[:call_start_time],
       pay_in_installments: cart_item[:pay_in_installments],
+      **cart_item.slice(:renews_after_duration),
       force_new_subscription: logged_in_user.present? && (cart_item[:force_new_subscription] || false),
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
