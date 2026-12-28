@@ -244,7 +244,7 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
           put :update, params: { banner_blob_id: blob.signed_id }, as: :json
 
           expect(flash[:alert]).to eq("The banner could not be found. Please upload it again.")
-          expect(seller.seller_profile.reload.banner).not_to be_attached
+          expect(User.find(seller.id).seller_profile.banner).not_to be_attached
         end
       end
 
@@ -252,7 +252,7 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
         put :update, params: { banner_blob_id: upload.signed_id }, as: :json
 
         expect(flash[:alert]).to eq("Banners are not available for your profile.")
-        expect(seller.seller_profile.reload.banner).not_to be_attached
+        expect(User.find(seller.id).seller_profile.banner).not_to be_attached
       end
     end
 

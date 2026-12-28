@@ -140,7 +140,8 @@ describe ProfilePresenter do
             },
             has_universal_third_party_analytics: false,
             username: seller.username,
-          }
+          },
+          banner_url: nil,
         }
       )
     end
