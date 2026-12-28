@@ -31,17 +31,13 @@ export const BannerInput = ({
         imageUrl={bannerUrl}
         onRemove={() => onChange(null)}
         onSelectFile={(file) =>
-          new Promise((resolve, reject) => {
+          new Promise((resolve) => {
             const upload = new DirectUpload(file, "/rails/active_storage/direct_uploads");
 
             upload.create((error, blob) => {
-              if (error) {
-                showAlert(error.message, "error");
-                reject(error);
-              } else {
-                onChange({ key: blob.key, signedId: blob.signed_id });
-                resolve();
-              }
+              if (error) showAlert("Your banner did not upload. Please try again.", "error");
+              else onChange({ key: blob.key, signedId: blob.signed_id });
+              resolve();
             });
           })
         }
