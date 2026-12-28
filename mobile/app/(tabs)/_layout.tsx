@@ -9,7 +9,7 @@ import { DynamicColorIOS, Platform } from "react-native";
 import { useActiveTrack } from "react-native-track-player";
 import { useCSSVariable } from "uniwind";
 
-// Before Liquid Glass, iOS places a system icon too high in a tab without a label. An icon from a font is centered.
+// Used where there is no Liquid Glass.
 const fontIcon = (name: LineIconName & SolidIconName) => ({
   default: <NativeTabs.Trigger.VectorIcon family={BaseLineIcon} name={name} />,
   selected: <NativeTabs.Trigger.VectorIcon family={BaseSolidIcon} name={name} />,
@@ -43,9 +43,6 @@ const TABS = [
   { name: "search", label: "Search", systemIcon: "magnifyingglass", icon: "search" },
 ] as const;
 
-// The iPad tab bar shows only labels.
-const isPad = Platform.OS === "ios" && Platform.isPad;
-
 const iosTabColor = Platform.OS === "ios" ? DynamicColorIOS({ light: "black", dark: "white" }) : undefined;
 
 export default function TabsLayout() {
@@ -70,14 +67,14 @@ export default function TabsLayout() {
       backgroundColor={Platform.OS === "android" ? background : undefined}
       indicatorColor={bodyBg}
       rippleColor={bodyBg}
-      labelVisibilityMode="unlabeled"
+      labelVisibilityMode="labeled"
       tintColor={tabColor}
       iconColor={tabColor}
     >
       {TABS.map(({ name, label, systemIcon, icon }) => (
         <NativeTabs.Trigger key={name} name={name} accessibilityLabel={label}>
           <NativeTabs.Trigger.Icon sf={hasLiquidGlass ? systemIcon : undefined} src={fontIcon(icon)} />
-          <NativeTabs.Trigger.Label hidden={!isPad}>{label}</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>{label}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       ))}
       {hasTabBarAccessory && activeTrack ? (
