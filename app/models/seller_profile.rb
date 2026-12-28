@@ -9,6 +9,9 @@ class SellerProfile < ApplicationRecord
   # Appearance API, which cannot read CSS variables, so keep them literal lengths.
   BORDER_RADIUS_CHOICES = { "none" => "0rem", "small" => "0.25rem", "medium" => "0.5rem", "large" => "1rem" }.freeze
   BUTTON_HOVER_OFFSETS = { "lift" => "0.25rem", "none" => "0rem" }.freeze
+  # How the profile home arranges the picture, name, bio, sections and products. "classic" is the
+  # look every profile had before there was a choice.
+  PROFILE_LAYOUT_CHOICES = %w[classic centered sidebar].freeze
   ALLOWED_SHARE_IMAGE_CONTENT_TYPES = ["image/png", "image/jpeg", "image/jpg"].freeze
   MAXIMUM_SHARE_IMAGE_FILE_SIZE = 5.megabytes
   ALLOWED_BANNER_CONTENT_TYPES = ALLOWED_SHARE_IMAGE_CONTENT_TYPES
@@ -32,6 +35,7 @@ class SellerProfile < ApplicationRecord
   validates :highlight_color, hex_color: true
   validates :border_radius, inclusion: { in: BORDER_RADIUS_CHOICES.keys }
   validates :button_hover, inclusion: { in: BUTTON_HOVER_OFFSETS.keys }
+  validates :profile_layout, inclusion: { in: PROFILE_LAYOUT_CHOICES }
   validate :validate_json_data, if: -> { self[:json_data].present? }
 
   # The home page's search listing. Same limits as a storefront page's.
@@ -60,6 +64,7 @@ class SellerProfile < ApplicationRecord
     self.highlight_color ||= "#ff90e8"
     self.border_radius ||= "small"
     self.button_hover ||= "lift"
+    self.profile_layout ||= "classic"
   end
 
   # Fingerprint only the pages/sections editor's state. Theme saves update this row too, so using
@@ -84,6 +89,10 @@ class SellerProfile < ApplicationRecord
   rescue => e
     Rails.logger.warn("SellerProfile#share_image_url error (#{id}): #{e.class} => #{e.message}")
     nil
+  end
+
+  def layouts_enabled?
+    Feature.active?(:profile_layouts, seller)
   end
 
   def banner_enabled?

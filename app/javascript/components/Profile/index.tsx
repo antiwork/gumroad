@@ -1,13 +1,15 @@
 import { isEqual } from "lodash-es";
 import * as React from "react";
 
-import { Tab } from "$app/parsers/profile";
+import { ProfileLayoutName, Tab } from "$app/parsers/profile";
+import { classNames } from "$app/utils/classNames";
 import GuidGenerator from "$app/utils/guid_generator";
 
 import AutoLink from "$app/components/AutoLink";
 import { ProfileBanner } from "$app/components/Profile/Banner";
 import { FollowUserFormBlock } from "$app/components/Profile/FollowUserForm";
 import { Layout } from "$app/components/Profile/Layout";
+import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
 import { ProfileTabs } from "$app/components/Profile/ProfileTabs";
 import {
   PageProps as SectionsProps,
@@ -23,6 +25,7 @@ export type ProfileProps = {
   tabs: Tab[];
   bio: string | null;
   banner_url?: string | null;
+  profile_layout?: ProfileLayoutName;
 };
 
 export type Props = SectionsProps & ProfileProps;
@@ -113,6 +116,9 @@ export function useTabs(initial: Tab[]) {
 }
 
 const PublicProfile = (props: Props) => {
+  const layout = useProfileLayout();
+  const isClassic = layout === "classic";
+  const bio = isClassic ? props.bio : null;
   const { tabs, selectedTab, setSelectedTab } = useTabs(props.tabs);
   const sections = selectedTab?.sections.flatMap((id) => props.sections.find((section) => section.id === id) ?? []);
   // Fetched now, a rich text section on another tab is ready before the visitor switches to it.
@@ -122,13 +128,13 @@ const PublicProfile = (props: Props) => {
 
   return (
     <>
-      {props.banner_url ? <ProfileBanner url={props.banner_url} /> : null}
-      {props.bio || props.tabs.length > 1 ? (
-        <header className="border-b border-border px-4 py-8">
+      {isClassic && props.banner_url ? <ProfileBanner url={props.banner_url} /> : null}
+      {bio || props.tabs.length > 1 ? (
+        <header className={classNames("border-b border-border px-4 py-8", layout === "sidebar" && "lg:pr-0 lg:pl-8")}>
           {/* The gutter sits outside the capped grid, as SectionLayout does below, so the bio and
               the tabs track the sections' left edge at every width. */}
           <div className="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4">
-            {props.bio ? (
+            {bio ? (
               /*
                 The bio is regular prose, so it renders as a paragraph at normal body size. It used
                 to be the page's h1, which meant a normal multi-sentence bio was displayed at
@@ -136,7 +142,7 @@ const PublicProfile = (props: Props) => {
                 already shown in the navigation header above, so it is not repeated here.
               */
               <p className="whitespace-pre-line">
-                <AutoLink text={props.bio} />
+                <AutoLink text={bio} />
               </p>
             ) : null}
             {props.tabs.length > 1 ? (
@@ -163,7 +169,14 @@ const PublicProfile = (props: Props) => {
 };
 
 export const Profile = (props: Props) => (
-  <Layout creatorProfile={props.creator_profile} hideFollowForm={!props.sections.length} currencySelector>
+  <Layout
+    creatorProfile={props.creator_profile}
+    hideFollowForm={!props.sections.length}
+    currencySelector
+    layout={props.profile_layout ?? "classic"}
+    bio={props.bio}
+    bannerUrl={props.banner_url}
+  >
     <PublicProfile {...props} />
   </Layout>
 );

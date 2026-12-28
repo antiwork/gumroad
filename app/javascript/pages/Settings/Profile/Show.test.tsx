@@ -54,7 +54,11 @@ vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }
 // The storefront inside the preview needs app-wide providers; these tests read the theme variables
 // the real Preview wrapper carries, not the page rendered in it.
 vi.mock("$app/components/Profile/Layout", () => ({
-  Layout: ({ children }: { children: React.ReactNode }) => children,
+  Layout: ({ layout, children }: { layout: string; children: React.ReactNode }) => (
+    <div data-testid="preview-layout" data-layout={layout}>
+      {children}
+    </div>
+  ),
 }));
 // Its iframe would navigate for real in happy-dom.
 vi.mock("$app/components/Profile/LandingPagePreview", () => ({ ProfileLandingPagePreview: () => null }));
@@ -88,6 +92,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   highlight_color: "#ff90e8",
   border_radius: "small",
   button_hover: "lift",
+  profile_layout: "classic",
   profile_picture_blob_id: null,
   banner_blob_id: null,
   product_page_storefront_enabled: false,
@@ -125,6 +130,7 @@ const pageProps = (profileSettings: ProfileSettingsForm) => ({
   },
   profile_banner_enabled: false,
   banner_url: null,
+  profile_layouts_enabled: false,
   username: "seller",
   email_confirmation: null,
 });
@@ -207,6 +213,42 @@ describe("Profile settings banner", () => {
     await waitFor(() => expect(request).toHaveBeenCalledOnce());
     const data = request.mock.calls[0]?.[0].data;
     expect(data).toMatchObject({ banner_blob_id: null, user: {} });
+  });
+});
+
+describe("Profile settings layout", () => {
+  const withLayouts = (overrides = {}) => ({ ...pageProps(settings()), profile_layouts_enabled: true, ...overrides });
+  const layoutRadio = (name: string) =>
+    within(screen.getByRole("radiogroup", { name: "Layout" })).getByRole("radio", {
+      name: new RegExp(`^${name}`, "u"),
+    });
+
+  it("hides the layout control while layouts are off", () => {
+    renderDesignTab();
+
+    expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
+  });
+
+  it("hides the layout control when a custom page replaces the profile", () => {
+    openDesignTab(withLayouts({ custom_html_pages_enabled: true, has_custom_landing_page: true }));
+
+    expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
+  });
+
+  it("shows the picked layout in the preview at once and saves only the layout", async () => {
+    openDesignTab(withLayouts());
+    expect(layoutRadio("Classic").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("preview-layout").dataset.layout).toBe("classic");
+
+    fireEvent.click(layoutRadio("Sidebar"));
+
+    expect(layoutRadio("Sidebar").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("preview-layout").dataset.layout).toBe("sidebar");
+    page.state.reloadProps = withLayouts({ profile_settings: settings({ profile_layout: "sidebar" }) });
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(request.mock.calls[0]?.[0].data).toMatchObject({ user: {}, seller_profile: { profile_layout: "sidebar" } });
   });
 });
 

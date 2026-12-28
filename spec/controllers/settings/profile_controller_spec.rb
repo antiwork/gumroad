@@ -256,6 +256,37 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "profile_layout" do
+      it "saves the layout and leaves the pages and sections alone" do
+        Feature.activate_user(:profile_layouts, seller)
+        section = create(:seller_profile_products_section, seller:)
+        seller.seller_profile.update!(json_data: { tabs: [{ name: "Books", sections: [section.id] }] })
+
+        expect do
+          put :update, params: { seller_profile: { profile_layout: "sidebar" } }, as: :json
+        end.not_to change { [seller.seller_profile.reload.json_data, seller.seller_profile_sections.pluck(:id, :json_data)] }
+
+        expect(flash[:notice]).to eq("Changes saved!")
+        expect(seller.seller_profile.reload.profile_layout).to eq("sidebar")
+      end
+
+      it "refuses a layout that does not exist" do
+        Feature.activate_user(:profile_layouts, seller)
+
+        put :update, params: { seller_profile: { profile_layout: "masonry" } }, as: :json
+
+        expect(flash[:alert]).to be_present
+        expect(User.find(seller.id).seller_profile.profile_layout).to eq("classic")
+      end
+
+      it "refuses a layout while layouts are off for the seller" do
+        put :update, params: { seller_profile: { profile_layout: "sidebar" } }, as: :json
+
+        expect(flash[:alert]).to eq("Layouts are not available for your profile.")
+        expect(User.find(seller.id).seller_profile.profile_layout).to eq("classic")
+      end
+    end
+
     it "saves tabs and cleans up orphan sections" do
       section1 = create(:seller_profile_products_section, seller:)
       section2 = create(:seller_profile_posts_section, seller:)
