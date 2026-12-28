@@ -133,7 +133,7 @@ const getStatus = ({ paused, affiliate_offer }: Upsell) =>
 
 const getAffiliateOfferMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status" | "seller_name">) =>
   ({
-    active: `${seller_name} makes the sale, and you earn your affiliate commission.`,
+    active: `Sold by ${seller_name}. You earn your affiliate commission.`,
     pending: `This upsell will appear at checkout once ${seller_name} approves your request.`,
     declined: `${seller_name} declined your request, so this upsell won't appear at checkout.`,
     unavailable: `This upsell won't appear at checkout. Ask ${seller_name} if you're still an affiliate for this product.`,

@@ -101,12 +101,12 @@ class RequestAffiliateCrossSellService
       return "You can't offer this product because you already earn a share of it as a collaborator." if seller.collaborator_for?(found)
       return "Calls cannot be offered as upsells." if found.native_type == Link::NATIVE_TYPE_CALL
       return "This seller can't have affiliates. Paste the link to another seller's product." if found.user.has_brazilian_stripe_connect_account?
-      return "Affiliate commissions aren't available for your Stripe account's country." if seller.has_brazilian_stripe_connect_account?
+      return "You can't offer other sellers' products with a Brazilian Stripe account. Choose one of your own." if seller.has_brazilian_stripe_connect_account?
 
       declined = AffiliateRequest.where(requester: seller, product: found).last&.ignored?
       return unless declined && !seller.products_to_cross_sell_as_affiliate.exists?(found.id)
 
-      "#{found.user.display_name} declined your request for this product. They can still add you as an affiliate themselves."
+      "#{found.user.display_name} declined your request for this product. Paste the link to another product."
     end
 
     def daily_limit_reached?

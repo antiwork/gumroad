@@ -59,7 +59,7 @@ describe RequestAffiliateCrossSellService do
 
       expect(service.product).to be_nil
       request = service.tap(&:product)
-      expect(request.error).to eq("Owner declined your request for this product. They can still add you as an affiliate themselves.")
+      expect(request.error).to eq("Owner declined your request for this product. Paste the link to another product.")
 
       create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [product])
       expect(service.product).to eq(product)
