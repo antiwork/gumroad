@@ -4699,7 +4699,8 @@ describe Purchase::CreateService, :vcr do
     end
   end
 
-  it "allows a purchase above $5,000 in a non-USD currency from an unverified seller" do
+  it "allows a purchase above $5,000 in a non-USD currency from an unverified seller",
+     vcr: { cassette_name: "Purchase_CreateService/when_max_price_in_non-USD/allows_verified_purchase_over_1000" } do
     price_cents = (get_rate("gbp").to_f * 6_000_00).floor
     user.update!(verified: false)
     product.update!(price_currency_type: "gbp", price_cents:)
