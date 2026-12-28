@@ -2487,7 +2487,10 @@ class Purchase < ApplicationRecord
   def printed_edition?
     return true if is_printed_edition_purchase?
 
-    new_record? && !is_bundle_product_purchase && variant_attributes.any?(&:ships_as_printed_edition?)
+    # Later charges copy the first sale's flag, so only a checkout may read the live switch.
+    return false unless new_record? && !is_preorder_charge? && !is_recurring_subscription_charge
+
+    !is_bundle_product_purchase && variant_attributes.any?(&:ships_as_printed_edition?)
   end
 
   def gross_amount_refunded_cents

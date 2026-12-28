@@ -53,6 +53,24 @@ describe "Printed editions of a digital product" do
     expect(Purchase.find(digital.id).required_delivery_at_checkout?).to eq(false)
   end
 
+  it "does not let a later preorder or installment charge read the live switch" do
+    preorder_charge = purchase_of(paperback, preorder: Preorder.new, is_preorder_authorization: false)
+    installment_charge = purchase_of(paperback, subscription: build(:subscription), is_original_subscription_purchase: false)
+
+    expect([preorder_charge, installment_charge].map(&:printed_edition?)).to eq([false, false])
+  end
+
+  it "copies what checkout decided onto later installment charges" do
+    product.update!(price_cents: 3_000)
+    create(:product_installment_plan, link: product)
+    subscription = create(:subscription, link: product, is_installment_plan: true)
+    create(:installment_plan_purchase, link: product, subscription:, variant_attributes: [paperback], **address)
+
+    paperback.update!(is_printed_edition: false)
+
+    expect(subscription.reload.build_purchase.is_printed_edition_purchase?).to eq(true)
+  end
+
   it "records the printed edition on both sides of a gift" do
     product.update!(price_cents: 0)
     paperback
