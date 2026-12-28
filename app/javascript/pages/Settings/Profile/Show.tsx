@@ -27,6 +27,7 @@ import { ProfileLandingPagePreview } from "$app/components/Profile/LandingPagePr
 import { Layout as ProfileLayout } from "$app/components/Profile/Layout";
 import { ProfileSectionsForm } from "$app/components/Profile/SectionsForm";
 import { BannerInput } from "$app/components/Profile/Settings/BannerInput";
+import { LayoutInput } from "$app/components/Profile/Settings/LayoutInput";
 import { LogoInput } from "$app/components/Profile/Settings/LogoInput";
 import { showAlert } from "$app/components/server-components/Alert";
 import { ToggleSettingRow } from "$app/components/SettingRow";
@@ -87,6 +88,7 @@ type ProfilePageProps = {
   username: string;
   email_confirmation?: EmailConfirmation | null;
   profile_banner_enabled: boolean;
+  profile_layouts_enabled: boolean;
 } & ProfileProps;
 
 export default function SettingsPage() {
@@ -103,6 +105,7 @@ export default function SettingsPage() {
     username,
     email_confirmation,
     profile_banner_enabled,
+    profile_layouts_enabled,
     banner_url,
   } = cast<ProfilePageProps>(usePage().props);
   const loggedInUser = useLoggedInUser();
@@ -396,6 +399,9 @@ export default function SettingsPage() {
               <ProfileLayout
                 creatorProfile={previewCreatorProfile}
                 hideFollowForm={!previewSectionCount || profileSettings.hide_follow_form}
+                layout={profileSettings.profile_layout}
+                bio={profileSettings.bio}
+                bannerUrl={bannerUrl}
               >
                 <EditProfile
                   {...editableProfile}
@@ -525,6 +531,13 @@ export default function SettingsPage() {
                   Your custom profile page uses its own design. This preview shows the theme used on your product pages
                   and other Gumroad surfaces.
                 </Alert>
+              ) : null}
+              {profile_layouts_enabled && !customLandingPageActive ? (
+                <LayoutInput
+                  value={profileSettings.profile_layout}
+                  onChange={(value) => updateProfileSettings({ profile_layout: value })}
+                  disabled={!canUpdate}
+                />
               ) : null}
               {profile_banner_enabled && !customLandingPageActive ? (
                 <BannerInput

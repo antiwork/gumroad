@@ -1,3 +1,4 @@
+import { ProfileLayoutName } from "$app/parsers/profile";
 import { getAccessibleAccent, getContrastColor, hexToRgb } from "$app/utils/color";
 
 export type ProfileSettingsForm = {
@@ -8,6 +9,7 @@ export type ProfileSettingsForm = {
   highlight_color: string;
   border_radius: string;
   button_hover: string;
+  profile_layout: ProfileLayoutName;
   profile_picture_blob_id: string | null;
   banner_blob_id: string | null;
   product_page_storefront_enabled: boolean;
@@ -44,6 +46,7 @@ export const changedProfileSettings = (
   if (current.highlight_color !== baseline.highlight_color) changes.highlight_color = current.highlight_color;
   if (current.border_radius !== baseline.border_radius) changes.border_radius = current.border_radius;
   if (current.button_hover !== baseline.button_hover) changes.button_hover = current.button_hover;
+  if (current.profile_layout !== baseline.profile_layout) changes.profile_layout = current.profile_layout;
   if (current.product_page_storefront_enabled !== baseline.product_page_storefront_enabled) {
     changes.product_page_storefront_enabled = current.product_page_storefront_enabled;
   }
@@ -76,6 +79,8 @@ export const rebaseProfileSettings = (
   border_radius:
     current.border_radius === previousBaseline.border_radius ? incoming.border_radius : current.border_radius,
   button_hover: current.button_hover === previousBaseline.button_hover ? incoming.button_hover : current.button_hover,
+  profile_layout:
+    current.profile_layout === previousBaseline.profile_layout ? incoming.profile_layout : current.profile_layout,
   product_page_storefront_enabled:
     current.product_page_storefront_enabled === previousBaseline.product_page_storefront_enabled
       ? incoming.product_page_storefront_enabled

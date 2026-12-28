@@ -142,6 +142,7 @@ describe ProfilePresenter do
             username: seller.username,
           },
           banner_url: nil,
+          profile_layout: "classic",
         }
       )
     end
@@ -300,6 +301,26 @@ describe ProfilePresenter do
     end
   end
 
+  describe "layout" do
+    before { seller.seller_profile.update!(profile_layout: "sidebar") }
+
+    it "serves the saved layout to visitors and the editor while the flag is on" do
+      Feature.activate_user(:profile_layouts, seller)
+
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(profile_layout: "sidebar")
+      settings_props = presenter.profile_settings_props(request:)
+      expect(settings_props).to include(profile_layouts_enabled: true)
+      expect(settings_props[:profile_settings]).to include(profile_layout: "sidebar")
+    end
+
+    it "serves the classic layout while the flag is off" do
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(profile_layout: "classic")
+      settings_props = presenter.profile_settings_props(request:)
+      expect(settings_props).to include(profile_layouts_enabled: false)
+      expect(settings_props[:profile_settings]).to include(profile_layout: "classic")
+    end
+  end
+
   describe "#profile_settings_props" do
     it "returns profile settings props object" do
       Link.import(force: true, refresh: true)
@@ -315,6 +336,7 @@ describe ProfilePresenter do
             highlight_color: seller.seller_profile.highlight_color,
             border_radius: "small",
             button_hover: "lift",
+            profile_layout: "classic",
             profile_picture_blob_id: nil,
             banner_blob_id: nil,
             product_page_storefront_enabled: seller.product_page_storefront_enabled?,
@@ -336,12 +358,14 @@ describe ProfilePresenter do
           email_confirmation: nil,
           profile_banner_enabled: false,
           banner_url: nil,
+          profile_layouts_enabled: false,
           custom_html_pages_enabled: false,
           has_custom_landing_page: false,
           username: seller.username,
           # seller_analytics is only added to the public profile_props — the settings
           # editor never boots visitor tracking.
-          **described_class.new(pundit_user: SellerContext.logged_out, seller:).profile_props(request:, seller_custom_domain_url: nil).except(:seller_analytics),
+          # profile_layout is in profile_settings, where the editor changes it.
+          **described_class.new(pundit_user: SellerContext.logged_out, seller:).profile_props(request:, seller_custom_domain_url: nil).except(:seller_analytics, :profile_layout),
         }
       )
       expect(props[:profile_settings]).not_to have_key(:username)

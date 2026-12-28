@@ -46,6 +46,10 @@ class Settings::ProfileController < Settings::BaseController
       end
     end
 
+    if permitted_params[:seller_profile]&.has_key?(:profile_layout) && !current_seller.seller_profile.layouts_enabled?
+      return respond_error("Layouts are not available for your profile.")
+    end
+
     removed_avatar_blob = nil
     begin
       current_seller.with_locked_seller_profile do |seller_profile|
