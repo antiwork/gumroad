@@ -38,7 +38,10 @@ class User < ApplicationRecord
   has_one :meta_conversions_setting, dependent: :destroy
   has_one :tiktok_identity, class_name: "UserTiktokIdentity", dependent: :destroy
 
-  stripped_fields :name, :facebook_meta_tag, :google_analytics_id, :username, :email, :support_email
+  # The colon rule runs only when the name changes. Stripping a stored legacy name on another save
+  # counts as a change, and the rule would then reject a save that never touched the name.
+  stripped_fields :name, if: :will_save_change_to_name?
+  stripped_fields :facebook_meta_tag, :google_analytics_id, :username, :email, :support_email
 
   # Minimum tags count to show tags section on user profile page
   MIN_TAGS_TO_SHOW_TAGS = 2
@@ -289,6 +292,17 @@ class User < ApplicationRecord
 
   def review_reminder_message=(value)
     set_json_data_for_attr("review_reminder_message", value.to_s.strip.presence)
+  end
+
+  # Seller setting: takes the "Request a refund" link off receipts and stops new requests from the
+  # links already sent. Read it through `takes_buyer_refund_requests?`.
+  def disable_buyer_refund_requests
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("disable_buyer_refund_requests", default: false))
+  end
+  alias_method :disable_buyer_refund_requests?, :disable_buyer_refund_requests
+
+  def disable_buyer_refund_requests=(value)
+    set_json_data_for_attr("disable_buyer_refund_requests", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
   def disable_buyer_local_currency
@@ -1785,6 +1799,12 @@ class User < ApplicationRecord
     return false if account_level_refund_policy_delayed?
 
     refund_policy_enabled?
+  end
+
+  # The setting has no effect while a refund policy is enforced for a high dispute rate: buyers who
+  # find no way to ask for a refund go to their bank, which is what the enforcement is there to stop.
+  def takes_buyer_refund_requests?
+    refund_policy_enforced? || !disable_buyer_refund_requests?
   end
 
   # Read-only when either account-level policies are off (account_level_refund_policy_enabled?

@@ -1203,7 +1203,7 @@ const Form = ({
                             />
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
                               Enter a code from {affiliateOffer.seller_name} for this product. It must work for every
-                              buyer and version, with no minimum purchase.
+                              buyer, version and payment, with no minimum purchase.
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>

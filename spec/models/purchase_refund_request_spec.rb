@@ -171,6 +171,19 @@ describe PurchaseRefundRequest do
     end
   end
 
+  describe ".buyer_ineligibility" do
+    it "adds the seller's choice, after any reason that comes from the purchase" do
+      expect(described_class.buyer_ineligibility(purchase)).to be_nil
+
+      purchase.seller.update!(disable_buyer_refund_requests: true)
+      expect(described_class.buyer_ineligibility(purchase)).to eq("seller_disabled")
+      expect(described_class.ineligibility(purchase)).to be_nil
+
+      purchase.update!(stripe_refunded: true)
+      expect(described_class.buyer_ineligibility(purchase)).to eq("refunded")
+    end
+  end
+
   describe "seller approval hold" do
     let(:product) { purchase.link }
 
