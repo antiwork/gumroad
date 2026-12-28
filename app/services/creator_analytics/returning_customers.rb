@@ -14,6 +14,9 @@ class CreatorAnalytics::ReturningCustomers
   # Every row is held in memory at once, so this stops well before CreatorAnalytics::Pagination would.
   MAX_ORDER_PAGES = 5
   EMAILS_PER_QUERY = 10_000
+  # Grouping by the plain field uses global ordinals: Elasticsearch numbers every email address in
+  # the index again after each refresh, which takes 5-10 seconds for any seller. A script skips that.
+  EMAIL_SOURCE = { email: { terms: { field: "email.raw", script: { source: "_value", lang: "painless" } } } }.freeze
 
   Order = Struct.new(:day, :product_id, :cents)
 
@@ -87,7 +90,7 @@ class CreatorAnalytics::ReturningCustomers
           field: :created_at, start_date:, end_date: end_date + RETURN_WINDOWS_IN_DAYS.max, timezone: seller.timezone
         )
         sources = [
-          { email: { terms: { field: "email.raw" } } },
+          EMAIL_SOURCE,
           { day: { date_histogram: { field: "created_at", calendar_interval: "day", time_zone: seller.timezone_id, format: "yyyy-MM-dd" } } },
           { product_id: { terms: { field: "product_id" } } },
         ]
@@ -110,7 +113,7 @@ class CreatorAnalytics::ReturningCustomers
         before = CreatorAnalytics::DateQuery.before_day(field: :created_at, date: start_date, timezone: seller.timezone)
         orders_in_range.keys.each_slice(EMAILS_PER_QUERY).with_object(Set.new) do |emails, result|
           filters = [before, { terms: { "email.raw" => emails } }]
-          each_bucket(filters:, sources: [{ email: { terms: { field: "email.raw" } } }]) { result << _1["key"]["email"] }
+          each_bucket(filters:, sources: [EMAIL_SOURCE]) { result << _1["key"]["email"] }
         end
       end
     end
