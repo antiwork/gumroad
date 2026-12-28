@@ -3,6 +3,8 @@
 class Checkout::UpsellsController < Sellers::BaseController
   include Pagy::Backend
 
+  enable_mobile_app_web_view only: :index
+
   PER_PAGE = 20
 
   layout "inertia", only: [:index]

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class TaxCenterController < Sellers::BaseController
+  enable_mobile_app_web_view only: :index
+
   layout "inertia", only: [:index]
 
   before_action :ensure_tax_center_enabled

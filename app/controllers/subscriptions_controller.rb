@@ -2,6 +2,9 @@
 
 class SubscriptionsController < ApplicationController
   include PageMeta::Product
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: :manage
 
   PUBLIC_ACTIONS = %i[manage unsubscribe_by_user].freeze
   before_action :authenticate_user!, except: PUBLIC_ACTIONS

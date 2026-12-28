@@ -2,21 +2,23 @@
 
 # Signs the mobile app's embedded WebView into a web session using the OAuth
 # bearer token the app appends to its first request, and shares
-# is_mobile_app_web_view so pages can hide web-only chrome like the nav.
-# Callers pick which actions accept the token via enable_mobile_app_web_view.
+# is_mobile_app_web_view so pages can hide web-only chrome like the nav. Every
+# action of an including controller shares the prop; callers pick which actions
+# accept the token via enable_mobile_app_web_view.
 module MobileAppWebView
   extend ActiveSupport::Concern
 
-  class_methods do
-    def enable_mobile_app_web_view(only: nil)
-      prepend_before_action :authenticate_mobile_app_web_view!, only: only
-      before_action :persist_mobile_app_web_view, only: only
+  included do
+    inertia_share { { is_mobile_app_web_view: mobile_app_web_view? } }
+  end
 
-      inertia_share do
-        {
-          is_mobile_app_web_view: params[:display] == "mobile_app" || session[:mobile_app_web_view] == true
-        }
-      end
+  class_methods do
+    # Prepended so both run (sign-in first) before any filter that needs a signed-in
+    # seller or redirects to another page. Call it after the controller's own
+    # prepend_before_action lines.
+    def enable_mobile_app_web_view(only: nil)
+      prepend_before_action :persist_mobile_app_web_view, only: only
+      prepend_before_action :authenticate_mobile_app_web_view!, only: only
     end
   end
 

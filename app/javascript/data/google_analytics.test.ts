@@ -48,6 +48,12 @@ describe("sanitizedPageLocation", () => {
     ).toBe("https://gumroad.com/some/page?utm_source=email");
   });
 
+  it("strips the mobile app's sign-in", () => {
+    expect(
+      sanitizedPageLocation("https://gumroad.com/payouts?display=mobile_app&access_token=SECRET1&mobile_token=SECRET2"),
+    ).toBe("https://gumroad.com/payouts?display=mobile_app");
+  });
+
   it("strips a secret that a redirect nested inside another parameter", () => {
     expect(
       sanitizedPageLocation(

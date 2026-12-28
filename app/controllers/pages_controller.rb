@@ -12,6 +12,8 @@ class PagesController < Sellers::BaseController
   include CurrencyHelper
   include PageMeta::User
 
+  enable_mobile_app_web_view only: %i[index new edit]
+
   layout "inertia"
 
   SEO_MAX_LENGTHS = { title: Page::MAX_SEO_TITLE_LENGTH, description: Page::MAX_SEO_DESCRIPTION_LENGTH }.freeze

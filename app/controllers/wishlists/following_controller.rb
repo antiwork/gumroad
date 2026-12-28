@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class Wishlists::FollowingController < ApplicationController
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: :index
+
   before_action :authenticate_user!
   after_action :verify_authorized
 

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Checkout::FlashSalesController < Sellers::BaseController
+  enable_mobile_app_web_view only: :new
+
   layout "inertia", only: [:new]
 
   before_action :authorize_flash_sale

@@ -3,6 +3,8 @@
 class AffiliatesController < Sellers::BaseController
   include Pagy::Backend
 
+  enable_mobile_app_web_view only: %i[index onboarding new edit]
+
   PUBLIC_ACTIONS = %i[subscribe_posts unsubscribe_posts].freeze
   skip_before_action :authenticate_user!, only: PUBLIC_ACTIONS
   after_action :verify_authorized, except: PUBLIC_ACTIONS

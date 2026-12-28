@@ -8,6 +8,9 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
 
   include CsrfTokenInjector
   include Impersonate
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: :edit
 
   before_action :authenticate_user!
   before_action :set_application_params, only: %i[create update]
