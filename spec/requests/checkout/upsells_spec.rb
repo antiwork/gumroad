@@ -852,6 +852,10 @@ describe("Checkout upsells page", type: :system, js: true) do
       find_field("Product URL").send_keys(:tab)
       expect(page).to have_text("Font bundle by Sample Works.")
 
+      fill_in "Your commission", with: "90"
+      click_on "Save"
+      expect(page).to have_alert(text: "Enter a commission between 1% and 75%.")
+
       fill_in "Your commission", with: "30"
       click_on "Save"
       expect(page).to have_unchecked_field("Ask Sample Works to make me an affiliate for this product")
@@ -869,6 +873,26 @@ describe("Checkout upsells page", type: :system, js: true) do
 
       request.approve!
       visit checkout_upsells_path
+      expect(page).to have_selector(:table_row, { "Upsell" => "Font upsell", "Status" => "Live" })
+    end
+
+    it "says the upsell is live when the owner approves affiliates automatically" do
+      other_product = create(:product, user: create(:user, name: "Sample Works"), name: "Font bundle", price_cents: 2000)
+      create(:self_service_affiliate_product, enabled: true, seller: other_product.user, product: other_product, affiliate_basis_points: 1500)
+      Feature.activate_user(:auto_approve_affiliates, other_product.user)
+
+      visit checkout_upsells_path
+      click_on "New upsell"
+      choose "Add another product to the cart"
+      fill_in "Name", with: "Font upsell"
+      fill_in "Offer text", with: "Add the matching fonts"
+      select_combo_box_option search: "Product 1", from: "Apply to these products"
+      fill_in "Product URL", with: other_product.long_url, fill_options: { rapid: false }
+      find_field("Product URL").send_keys(:tab)
+      check "Ask Sample Works to make me an affiliate for this product"
+      click_on "Save"
+
+      expect(page).to have_alert(text: "Upsell saved. It now appears at checkout.")
       expect(page).to have_selector(:table_row, { "Upsell" => "Font upsell", "Status" => "Live" })
     end
 

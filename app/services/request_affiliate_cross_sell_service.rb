@@ -53,11 +53,10 @@ class RequestAffiliateCrossSellService
   # Call inside the transaction that saves the upsell, so neither exists without the other and the
   # owner is only emailed once both do.
   def request!
-    return if affiliated?
-
-    # Two saves at once must not send the owner two requests or pass the daily limit.
+    # Two saves at once must not send the owner two requests or pass the daily limit. The lock has to
+    # be the transaction's first read: an earlier one would hide what the other save committed.
     User.lock.find(seller.id)
-    return if open_request
+    return if affiliated? || open_request
     return @error = "You can send up to #{DAILY_REQUEST_LIMIT} affiliate requests a day. Please try again tomorrow." if daily_limit_reached?
 
     basis_points = owner_basis_points || requested_basis_points
@@ -76,8 +75,10 @@ class RequestAffiliateCrossSellService
   end
 
   # Call after that transaction. An owner who approves every request agreed to their own published
-  # rate, not to a rate the requester picked.
+  # rate, not to a rate the requester picked, nor to take back an affiliate they removed. A product
+  # taken off a live affiliate leaves no trace, so any past affiliation waits for the owner.
   def approve_automatically
+    return if product.nil? || product.user.direct_affiliates.exists?(affiliate_user: seller)
     return unless request&.persisted? && owner_basis_points && Feature.active?(:auto_approve_affiliates, product.user)
 
     request.approve!
@@ -97,7 +98,7 @@ class RequestAffiliateCrossSellService
       return "We couldn't find a product at this URL. Paste the link to its Gumroad product page." if found.nil? || !found.published? || found.archived? || !found.user&.account_active?
       return "This is your own product. Choose it from the list instead." if found.user_id == seller.id
       return "Calls cannot be offered as upsells." if found.native_type == Link::NATIVE_TYPE_CALL
-      return "This product can't have affiliates because of where its seller is paid." if found.user.has_brazilian_stripe_connect_account?
+      return "This seller can't have affiliates. Paste the link to another seller's product." if found.user.has_brazilian_stripe_connect_account?
       return "Affiliate commissions aren't available for your Stripe account's country." if seller.has_brazilian_stripe_connect_account?
 
       declined = AffiliateRequest.where(requester: seller, product: found).last&.ignored?

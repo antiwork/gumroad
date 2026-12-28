@@ -110,6 +110,15 @@ describe RequestAffiliateCrossSellService do
       expect { service.request! }.not_to change(AffiliateRequest, :count)
     end
 
+    it "locks the seller before any other read, so it sees what a concurrent save committed" do
+      request = service
+      reads = []
+      subscriber = ->(*, payload) { reads << payload[:sql] if payload[:sql].start_with?("SELECT") }
+      ActiveSupport::Notifications.subscribed(subscriber, "sql.active_record") { request.request! }
+
+      expect(reads.first).to match(/FROM `users`.*FOR UPDATE/)
+    end
+
     it "stops at the daily limit" do
       stub_const("#{described_class}::DAILY_REQUEST_LIMIT", 1)
       service(url: create(:product).long_url).request!
@@ -131,6 +140,22 @@ describe RequestAffiliateCrossSellService do
       service.tap(&:request!).approve_automatically
       expect(AffiliateRequest.last).to be_approved
       expect(seller.products_to_cross_sell_as_affiliate).to eq([product])
+    end
+
+    it "leaves the owner to answer a seller whose affiliation they ended or narrowed" do
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
+      service.tap(&:request!).approve_automatically
+      affiliate = owner.direct_affiliates.sole
+
+      affiliate.product_affiliates.destroy_all
+      service.tap(&:request!).approve_automatically
+      expect(AffiliateRequest.last).to be_created
+
+      AffiliateRequest.last.destroy!
+      affiliate.mark_deleted!
+      service.tap(&:request!).approve_automatically
+      expect(AffiliateRequest.last).to be_created
+      expect(seller.products_to_cross_sell_as_affiliate).to be_empty
     end
 
     it "leaves a rate the seller proposed for the owner to answer" do

@@ -146,8 +146,17 @@ const getFoundProductMessage = ({ product, status, commission_percentage }: Affi
   return commission_percentage === null ? null : `The commission is ${commission_percentage}%.`;
 };
 
-const getSavedMessage = ({ affiliateRequest }: UpsellPayload, message: string) =>
-  affiliateRequest ? "Upsell saved. It will appear at checkout once the product's owner approves." : message;
+const getSavedMessage = (
+  { affiliateRequest, productId, paused }: UpsellPayload,
+  upsells: Upsell[],
+  message: string,
+) => {
+  if (!affiliateRequest || paused) return message;
+  // An owner can approve every request at once, so the saved upsell says whether this one still waits.
+  const status = upsells.find(({ product }) => product.id === productId)?.affiliate_offer?.status;
+  if (status === "active") return "Upsell saved. It now appears at checkout.";
+  return status === "pending" ? "Upsell saved. It will appear at checkout once the product's owner approves." : message;
+};
 
 const MIN_COMMISSION_PERCENTAGE = 1;
 const MAX_COMMISSION_PERCENTAGE = 75;
@@ -228,10 +237,11 @@ const UpsellsPage = (props: UpsellsPageProps) => {
   const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload) => {
     try {
       setIsLoading(true);
-      setState(await createUpsell(upsellPayload));
+      const updatedData = await createUpsell(upsellPayload);
+      setState(updatedData);
       setView("list");
       setSelectedUpsellId(null);
-      showAlert(getSavedMessage(upsellPayload, "Successfully created upsell!"), "success");
+      showAlert(getSavedMessage(upsellPayload, updatedData.upsells, "Successfully created upsell!"), "success");
     } catch (e) {
       assertResponseError(e);
       showAlert(e.message, "error");
@@ -243,10 +253,11 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     if (!selectedUpsellId) return;
     try {
       setIsLoading(true);
-      setState(await updateUpsell(selectedUpsellId, upsellPayload));
+      const updatedData = await updateUpsell(selectedUpsellId, upsellPayload);
+      setState(updatedData);
       setView("list");
       setSelectedUpsellId(null);
-      showAlert(getSavedMessage(upsellPayload, "Successfully updated upsell!"), "success");
+      showAlert(getSavedMessage(upsellPayload, updatedData.upsells, "Successfully updated upsell!"), "success");
     } catch (e) {
       assertResponseError(e);
       showAlert(e.message, "error");
@@ -813,7 +824,12 @@ const Form = ({
 
       if (discount) setDiscount({ ...discount, error: discount.value === null });
       if (discountCode) setDiscountCode({ ...discountCode, error: enteredDiscountCode === "" });
-      showAlert("Please complete all required fields.", "error");
+      showAlert(
+        hasInvalidCommission && requestedCommission.value !== null
+          ? `Enter a commission between ${MIN_COMMISSION_PERCENTAGE}% and ${MAX_COMMISSION_PERCENTAGE}%.`
+          : "Please complete all required fields.",
+        "error",
+      );
       return;
     }
 
