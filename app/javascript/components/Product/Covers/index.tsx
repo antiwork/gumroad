@@ -269,14 +269,16 @@ const CoverItem = ({
       ref={containerRef}
       role="tabpanel"
       id={cover.id}
-      // h-full lets a cover fill the (possibly height-capped) frame instead of
-      // overflowing it: a portrait cover's natural height is far greater than the cap,
-      // and without this the cover would spill past the bottom of the figure. It is
-      // only applied when the frame has a definite height to fill; in an unshaped frame
-      // it would resolve to auto and collapse the panel.
+      // Stretching the panel lets a cover fill the (possibly height-capped) frame instead
+      // of overflowing it: a portrait cover's natural height is far greater than the cap,
+      // and without this the cover would spill past the bottom of the figure. Not h-full:
+      // when the figure takes its height from the frame (beside the details), Safari
+      // resolves that percentage against the height before the cap. It is only applied
+      // when the frame has a definite height to fill; an unshaped frame keeps the panel's
+      // own height, centered.
       className={classNames(
         "mt-0! flex min-h-[1px] flex-[1_0_100%] snap-start items-center justify-center border-0! p-0!",
-        frameIsShaped && "h-full",
+        frameIsShaped && "self-stretch",
       )}
     >
       {coverComponent}
