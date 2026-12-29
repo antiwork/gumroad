@@ -62,6 +62,7 @@ import {
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
 import { EmbeddedCheckoutFrame, tellParentOfPurchase } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
+import { rememberNewSubscriptions, restoreNewSubscriptions } from "$app/components/Checkout/newSubscriptionStore";
 import {
   BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
   hasExpiredBuyerCurrencyQuote,
@@ -262,7 +263,13 @@ const CheckoutIndexPage = () => {
       url,
       documentReferrer: document.referrer,
     });
-    // A reload of this tab gets back the restart intent its arrival was given (a read, no side effect).
+    // A reload of this tab gets back the buyer's new membership choice and the restart intent its arrival
+    // was given (reads, no side effects). The choice goes first: a line that has it takes no restart intent.
+    restoreNewSubscriptions(
+      computed.cart,
+      add_products.map(({ product }) => product.permalink),
+      sessionStorageOrNull(),
+    );
     restoreRestartIntents(computed.cart, sessionStorageOrNull());
     initialCheckoutRef.current = computed;
   }
@@ -1129,6 +1136,7 @@ const CheckoutIndexPage = () => {
   });
   React.useEffect(() => {
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
+    rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull());
     debouncedSaveCartState();
   }, [cartForm.data.cart]);
   React.useEffect(() => {
