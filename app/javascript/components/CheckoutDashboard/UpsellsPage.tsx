@@ -468,8 +468,6 @@ const UpsellDrawer = ({
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
   const status = getStatus(selectedUpsell);
-  // A copy needs what the original needed: the affiliation, or a request the owner has not answered.
-  const canDuplicate = ["active", "pending"].includes(selectedUpsell.affiliate_offer?.status ?? "active");
   return (
     <Sheet open onOpenChange={onClose}>
       <SheetHeader>{selectedUpsell.name}</SheetHeader>
@@ -603,11 +601,9 @@ const UpsellDrawer = ({
         </Card>
       )}
       <section className="grid auto-cols-fr grid-flow-row gap-4 sm:grid-flow-col">
-        {canDuplicate ? (
-          <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
-            Duplicate
-          </Button>
-        ) : null}
+        <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
+          Duplicate
+        </Button>
         <Button onClick={onEdit} disabled={isLoading || isReadOnly}>
           Edit
         </Button>
