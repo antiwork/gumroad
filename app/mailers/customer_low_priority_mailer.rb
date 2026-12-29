@@ -288,7 +288,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
     mail(
       to: authorization_purchase.email,
       from: "Gumroad <noreply@#{CUSTOMERS_MAIL_DOMAIN}>",
-      reply_to: [@product.user.email, "Gumroad <noreply@#{CUSTOMERS_MAIL_DOMAIN}>"],
+      reply_to: [@product.user.support_or_form_email, "Gumroad <noreply@#{CUSTOMERS_MAIL_DOMAIN}>"],
       subject: "Could not charge your credit card for #{@product.name}",
       delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: authorization_purchase.email)
     )

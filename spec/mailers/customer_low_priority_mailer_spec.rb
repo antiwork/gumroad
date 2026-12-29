@@ -766,6 +766,16 @@ describe CustomerLowPriorityMailer do
   end
 
   describe "preorder_card_declined" do
+    it "sends replies to the seller's support email when one is set" do
+      product = create(:product, user: create(:user, support_email: "help@example.com"))
+      preorder = create(:preorder_link, link: product).build_preorder(create(:preorder_authorization_purchase, link: product))
+      preorder.save!
+
+      mail = CustomerLowPriorityMailer.preorder_card_declined(preorder.id)
+
+      expect(mail.reply_to).to eq ["help@example.com", "noreply@#{CUSTOMERS_MAIL_DOMAIN}"]
+    end
+
     it "notifies the customer that the preorder charge was declined" do
       product = create(:product)
       preorder_link = create(:preorder_link, link: product)
