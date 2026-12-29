@@ -43,6 +43,10 @@ class PurchasePreview
     price_cents == 0 && shipping_cents == 0
   end
 
+  def without_unowed_tax(listed_cents)
+    listed_cents
+  end
+
   # The receipt template uses a lot of fields of `purchase`
   # in different pieces of business logic that are not relevant to our preview need.
   # For them it's fine to return `nil` instead of trying to add fields

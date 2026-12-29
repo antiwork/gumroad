@@ -51,15 +51,31 @@ class Upsell < ApplicationRecord
     product.present? && product.user_id != seller_id
   end
 
-  def offerable?
-    !offers_affiliated_product? || affiliation.present?
+  def self.checkout_affiliates(offers)
+    affiliated = offers.select(&:offers_affiliated_product?)
+    return {} if affiliated.empty?
+
+    # Only load the products in this cart. The same affiliate may sell the owner's whole catalog.
+    pairs = affiliated.map { [_1.product.user_id, _1.seller_id] }.uniq
+    DirectAffiliate.alive.joins(:affiliate_user).merge(User.not_suspended)
+      .where([:seller_id, :affiliate_user_id] => pairs)
+      .eager_load(:products).where(links: { id: affiliated.map(&:product_id) })
+      .preload(:seller, :affiliate_user).index_by { [_1.seller_id, _1.affiliate_user_id] }
   end
 
-  def affiliation
+  def offerable?(affiliates: nil)
+    !offers_affiliated_product? || affiliation(affiliates:).present?
+  end
+
+  def available_for_checkout?(product, affiliates: nil)
+    alive? && !paused? && product_id == product.id && offerable?(affiliates:)
+  end
+
+  def affiliation(affiliates: nil)
     return unless offers_affiliated_product? && cross_sell? && not_is_content_upsell?
     return unless Feature.active?(:affiliate_cross_sells, seller) && product.user&.account_active?
 
-    affiliate = direct_affiliate
+    affiliate = affiliates ? affiliates[[product.user_id, seller_id]] : direct_affiliate
     affiliate if affiliate&.eligible_for_purchase_credit?(product:)
   end
 

@@ -496,15 +496,15 @@ export type State = {
     | { type: "offering" }
     | { type: "validating" }
     | { type: "starting" }
-    // `challengeFallback` marks the second pass through the CAPTCHA step after the server refused
+    // `challengeOffer` marks the second pass through the CAPTCHA step after the server refused
     // the order on risk score alone: the token comes from the challenge key rather than the score
-    // key, and the order request says so (see "retry-recaptcha-challenge").
-    | { type: "captcha"; paymentMethod: PurchasePaymentMethod; challengeFallback?: boolean }
+    // key, and the order request sends the offer back (see "retry-recaptcha-challenge").
+    | { type: "captcha"; paymentMethod: PurchasePaymentMethod; challengeOffer?: string }
     | {
         type: "finished";
         recaptchaResponse?: string;
         paymentMethod: PurchasePaymentMethod;
-        challengeFallback?: boolean;
+        challengeOffer?: string;
       };
   payLabel?: string;
   recaptchaKey: string | null;
@@ -573,7 +573,7 @@ type PublicAction =
   // The order was refused because the score key scored the session as risky. Send the buyer back
   // through the CAPTCHA step against the challenge key, which can ask them to prove humanity
   // instead of only scoring them (gumroad-private#1590).
-  | { type: "retry-recaptcha-challenge" }
+  | { type: "retry-recaptcha-challenge"; offer: string }
   | { type: "set-payment-method"; paymentMethod: PurchasePaymentMethod }
   | { type: "acknowledge-email-typo"; email: string }
   | {
@@ -707,7 +707,7 @@ export function canUsePaypalOneTimeOrder(state: State): boolean {
   if (state.surcharges.type !== "loaded") return false;
   // The order charges the product's price and nothing else. Sales tax is split between Gumroad
   // and the seller by the purchase, so a taxed sale keeps the agreement flow.
-  if (state.surcharges.result.tax_cents > 0) return false;
+  if (state.surcharges.result.tax_cents > 0 || state.surcharges.result.tax_included_cents > 0) return false;
   const total = getChargeTodayPrice(state);
   // A free cart has nothing to charge and keeps the flow it has today.
   return total !== null && total > 0 && total === product.price;
@@ -1126,12 +1126,13 @@ function getDirectListedPaymentElementAmount(state: State) {
     return directListedAllocations.reduce((sum, allocation) => sum + allocation.total_cents, 0);
 
   const taxUsd = state.surcharges.result.tax_cents;
+  const removedTaxUsd = state.surcharges.result.tax_removed_cents ?? 0;
   const shippingUsd = state.surcharges.result.shipping_rate_cents;
   // Charge time converts each purchase's tax and shipping separately, so converting the USD
   // aggregate once here can disagree by a cent on a multi-line cart. Both listed lanes ask for
   // per-line allocations (see loadSurcharges); until they arrive, mount nothing rather than an
   // amount the deferred intent will not match.
-  if (taxUsd !== 0 || shippingUsd !== 0) return null;
+  if (taxUsd !== 0 || removedTaxUsd !== 0 || shippingUsd !== 0) return null;
 
   const linePrices = getListedLinePrices(state);
   const lineTotal = linePrices.reduce<number>((sum, line) => sum + line.price, 0);
@@ -2020,15 +2021,15 @@ function applyCheckoutAction(state: State, action: Action) {
       // Only from "finished" — the refused pay attempt — and only once. A fallback attempt that is
       // refused again is terminal, so a buyer can't be bounced through challenges indefinitely;
       // the server withholds the offer there too.
-      if (state.status.type !== "finished" || state.status.challengeFallback) return;
-      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeFallback: true };
+      if (state.status.type !== "finished" || state.status.challengeOffer) return;
+      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeOffer: action.offer };
       break;
     case "remint-recaptcha-for-duplicate-retry":
       // Only from the refused duplicate's `finished` status — the one holding the token the
       // refused submit already spent. The retry goes through the CAPTCHA step exactly like a first
       // attempt, against the buyer's normal key: a challenge-fallback pass has spent its one offer
       // server-side, and the score refusal it answers cannot recur without the server issuing a new
-      // offer, so the fallback flag is deliberately not carried over.
+      // offer, so the spent offer is deliberately not carried over.
       if (state.status.type !== "finished") return;
       state.status = { type: "captcha", paymentMethod: state.status.paymentMethod };
       break;

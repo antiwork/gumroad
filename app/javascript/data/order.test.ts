@@ -1800,13 +1800,13 @@ describe("startOrderCreation", () => {
       jsonResponse({
         success: false,
         error_message: "Sorry, we could not complete this purchase",
-        recaptcha_challenge_available: true,
+        recaptcha_challenge_offer: "an-offer",
       }),
     );
 
     const result = await startOrderCreation(requestData);
 
-    expect(result.recaptchaChallengeAvailable).toBe(true);
+    expect(result.recaptchaChallengeOffer).toBe("an-offer");
     // The refusal is still reported per line item, so a client that ignores the offer behaves as before.
     expect(result.lineItems["product-a "]).toMatchObject({ success: false });
   });
@@ -1816,7 +1816,7 @@ describe("startOrderCreation", () => {
 
     const result = await startOrderCreation(requestData);
 
-    expect(result.recaptchaChallengeAvailable).toBe(false);
+    expect(result.recaptchaChallengeOffer).toBeNull();
   });
 
   it("resumes confirm_order before pending when setup succeeded but a later browser error aborts", async () => {
@@ -1998,13 +1998,13 @@ describe("startOrderCreation", () => {
     expect(stripe.confirmCardSetup).toHaveBeenCalledTimes(2);
   });
 
-  it("sends the challenge-fallback marker when resubmitting with a challenge token", async () => {
+  it("sends the offer back when resubmitting with a challenge token", async () => {
     requestMock.mockResolvedValueOnce(jsonResponse({ success: false, error_message: "Try again." }));
 
     await startOrderCreation({
       ...requestData,
       recaptchaResponse: "challenge-token",
-      recaptchaChallengeFallback: true,
+      recaptchaChallengeOffer: "an-offer",
     });
 
     expect(requestMock).toHaveBeenCalledWith(
@@ -2012,19 +2012,19 @@ describe("startOrderCreation", () => {
         url: "/orders",
         data: expect.objectContaining({
           "g-recaptcha-response": "challenge-token",
-          recaptcha_challenge_fallback: true,
+          recaptcha_challenge_offer: "an-offer",
         }),
       }),
     );
   });
 
-  it("marks an ordinary submission as not a challenge fallback", async () => {
+  it("sends no offer with an ordinary submission", async () => {
     requestMock.mockResolvedValueOnce(jsonResponse({ success: false, error_message: "Try again." }));
 
     await startOrderCreation(requestData);
 
     expect(requestMock).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ recaptcha_challenge_fallback: false }) }),
+      expect.objectContaining({ data: expect.objectContaining({ recaptcha_challenge_offer: null }) }),
     );
   });
 });

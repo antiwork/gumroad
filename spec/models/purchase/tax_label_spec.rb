@@ -6,14 +6,15 @@ describe "Purchase tax labels" do
   # The name of the tax comes from the buyer's country on the applied ZipTaxRate. These specs pin
   # the wording per country, because the receipt is the copy the buyer keeps and it has to agree
   # with what the checkout page told them.
-  def purchase_taxed_in(country, rate: 0.18, tax_excluded_from_price: true)
+  def purchase_taxed_in(country, rate: 0.18, tax_excluded_from_price: true, **attributes)
     zip_tax_rate = create(:zip_tax_rate, country:, state: nil, zip_code: nil, combined_rate: rate)
     build(
       :purchase,
       zip_tax_rate:,
       was_purchase_taxable: true,
       was_tax_excluded_from_price: tax_excluded_from_price,
-      gumroad_tax_cents: 180
+      gumroad_tax_cents: 180,
+      **attributes
     )
   end
 
@@ -51,6 +52,12 @@ describe "Purchase tax labels" do
 
     it "omits the rate when asked" do
       expect(purchase_taxed_in("IN").tax_label(include_tax_rate: false)).to eq("GST")
+    end
+
+    it "says that the tax is inside the listed price" do
+      purchase = purchase_taxed_in("DE", rate: 0.19, tax_excluded_from_price: false, was_priced_tax_inclusive: true)
+      expect(purchase.tax_label).to eq("VAT (19%, included)")
+      expect(purchase.tax_label(include_tax_rate: false)).to eq("VAT")
     end
 
     it "keeps calling US tax sales tax" do

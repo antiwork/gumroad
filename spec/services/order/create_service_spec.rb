@@ -566,7 +566,7 @@ describe Order::CreateService, :vcr do
 
       it "counts an affiliated cross-sell's limited code as savings only for a quantity it covers" do
         Feature.activate_user(:affiliate_cross_sells, seller_2)
-        create(:direct_affiliate, seller: seller_1, affiliate_user: seller_2, products: [product_1])
+        affiliate = create(:direct_affiliate, seller: seller_1, affiliate_user: seller_2, products: [product_1])
         owner_code = create(:offer_code, user: seller_1, products: [product_1], code: "lastone", amount_cents: 2_00, max_purchase_count: 1)
         cross_sell = create(:upsell, seller: seller_2, product: product_1, offer_code: owner_code, cross_sell: true)
         service = Order::CreateService.new(params:)
@@ -576,6 +576,9 @@ describe Order::CreateService, :vcr do
 
         expect(savings.call(1)).to eq(2_00)
         expect(savings.call(2)).to be_nil
+
+        affiliate.mark_deleted!
+        expect(savings.call(1)).to be_nil
       end
 
       it "uses the explicit PPP preference when ordering allocations" do
@@ -1415,7 +1418,7 @@ describe Order::CreateService, :vcr do
       buyer = create(:user, email: "buyer@gumroad.com")
       cart = create(:cart, user: buyer, browser_guid:)
 
-      order, = Order::CreateService.new(params:, buyer:, keep_saved_cart: true).perform
+      order, = Order::CreateService.new(params:, buyer:, embedded: true).perform
 
       expect(order.purchases.map(&:purchase_state).uniq).to eq(["in_progress"])
       expect(cart.reload).to be_alive
@@ -1430,7 +1433,7 @@ describe Order::CreateService, :vcr do
         line_items: [{ uid: "unique-id-0", permalink: product_1.unique_permalink, perceived_price_cents: 0, quantity: 1, discount_code: "firstorder" }]
       }.merge(common_order_params_without_payment).merge(email: "repeat.buyer@example.com")
 
-      _, purchase_responses, _ = Order::CreateService.new(params: guest_params, keep_saved_cart: true).perform
+      _, purchase_responses, _ = Order::CreateService.new(params: guest_params, embedded: true).perform
 
       expect(purchase_responses["unique-id-0"]).to include(success: false, new_customer_offer_code_refused: true)
       expect(purchase_responses["unique-id-0"]).not_to have_key(:cart_retained)

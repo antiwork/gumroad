@@ -280,6 +280,84 @@ describe LaterChargePresentment do
 
       expect(described_class.canonical_price_cents_for(purchase)).to eq(1_000)
     end
+
+    it "keeps the tax inside a price that includes it, whatever the tax rate is" do
+      standard_rate = build(:purchase, total_transaction_cents: 1_000, price_cents: 833, gumroad_tax_cents: 167,
+                                       was_priced_tax_inclusive: true)
+      higher_rate = build(:purchase, total_transaction_cents: 1_000, price_cents: 800, gumroad_tax_cents: 200,
+                                     was_priced_tax_inclusive: true)
+      business_buyer = build(:purchase, total_transaction_cents: 833, price_cents: 833, gumroad_tax_cents: 0,
+                                        was_priced_tax_inclusive: true, business_tax_removed_cents: 167)
+
+      expect([standard_rate, higher_rate, business_buyer].map { described_class.canonical_price_cents_for(_1) })
+        .to eq([1_000, 1_000, 1_000])
+    end
+  end
+
+  describe "fixing a price that includes tax at sign-up" do
+    let(:seller) { create(:user) }
+    let(:product) { create(:membership_product, user: seller, price_cents: 1_000) }
+    let(:subscription) { create(:subscription, link: product, user: create(:user)) }
+    let(:charge_presentment) { create(:charge_presentment, presentment_currency: "eur", fx_rate: 0.8) }
+    let(:purchase) do
+      create(:membership_purchase, link: product, seller:, subscription:, is_original_subscription_purchase: true,
+                                   price_cents: 1_000, was_priced_tax_inclusive: true)
+    end
+
+    it "fixes the price the buyer saw, not the price without tax" do
+      purchase.update!(price_cents: 833, gumroad_tax_cents: 167, total_transaction_cents: 1_000)
+      create(:purchase_presentment, purchase:, charge_presentment:, presentment_currency: "eur",
+                                    presentment_price_cents: 1_041, presentment_gumroad_tax_cents: 209,
+                                    presentment_total_cents: 1_250)
+
+      Purchase::FixLaterChargePresentmentService.new(purchase: purchase.reload).perform
+
+      expect(subscription.current_later_charge_presentment)
+        .to have_attributes(presentment_currency: "eur", presentment_price_cents: 1_250, canonical_price_cents: 1_000)
+    end
+
+    context "when a business with a valid tax ID buys" do
+      before do
+        purchase.update!(price_cents: 833, gumroad_tax_cents: 0, total_transaction_cents: 833, business_tax_removed_cents: 167, business_tax_removed_rate: "0.2")
+      end
+
+      def fixed_price_after_paying(paid_cents, currency: "eur", **charge_attributes)
+        charge_presentment = create(:charge_presentment, presentment_currency: currency, fx_rate: 0.8, **charge_attributes)
+        create(:purchase_presentment, purchase:, charge_presentment:, presentment_currency: currency, presentment_price_cents: paid_cents,
+                                      presentment_gumroad_tax_cents: 0, presentment_total_cents: paid_cents)
+        Purchase::FixLaterChargePresentmentService.new(purchase: purchase.reload).perform
+        expect(subscription.current_later_charge_presentment.canonical_price_cents).to eq(1_000)
+        subscription.current_later_charge_presentment.presentment_price_cents
+      end
+
+      it "fixes the listed price, with the tax that was taken off" do
+        expect(fixed_price_after_paying(1_000)).to eq(1_200)
+      end
+
+      [1_041, 1_042, 1_043].each do |paid_cents|
+        it "fixes a price that gives #{paid_cents} again when the tax comes off" do
+          listed_cents = fixed_price_after_paying(paid_cents)
+
+          expect(listed_cents - purchase.business_tax_removed_from(listed_cents)).to eq(paid_cents)
+        end
+      end
+
+      it "fixes a price that Stripe takes in a currency without cents" do
+        # NT$267 with 20% is NT$320.40.
+        expect(fixed_price_after_paying(267_00, currency: "twd", fx_rate: 0.03)).to eq(320_00)
+      end
+
+      context "when the product is priced in the currency that the business paid in" do
+        let(:product) { create(:membership_product, user: seller, price_currency_type: "eur", price_cents: 8_99) }
+
+        it "fixes exactly the listed price" do
+          purchase.update!(displayed_price_currency_type: "eur", displayed_price_cents: 8_99, rate_converted_to_usd: "0.9", business_tax_removed_rate: "0.19")
+
+          # 7.55 with 19% is 8.98.
+          expect(fixed_price_after_paying(7_55, fx_rate: nil, stripe_fx_quote_id: nil, stripe_fx_quote_expires_at: nil)).to eq(8_99)
+        end
+      end
+    end
   end
 
   # The known gap on gumroad-private#1322, pinned so it is a decision rather than a surprise:

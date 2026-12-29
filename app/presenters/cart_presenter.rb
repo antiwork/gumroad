@@ -5,11 +5,11 @@ class CartPresenter
 
   # `cart:` is the cart the caller already holds (the cart save passes the row it just wrote), so
   # the presenter does not look it up again by a cookie the request may not carry.
-  def initialize(logged_in_user:, ip:, browser_guid:, cart: nil)
+  def initialize(logged_in_user:, ip:, browser_guid:, cart: nil, embedded: false)
     @logged_in_user = logged_in_user
     @ip = ip
     @cart = cart || Cart.fetch_by(user: logged_in_user, browser_guid:)
-    @checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip:)
+    @checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip:, embedded:)
   end
 
   def cart_props
@@ -19,7 +19,7 @@ class CartPresenter
       .preload(
         :option,
         :affiliate,
-        { accepted_offer: :offer_code },
+        { accepted_offer: [:offer_code, :seller, { product: :user }] },
         { product: [
           :user,
           :thumbnail,
@@ -31,6 +31,7 @@ class CartPresenter
         ] }
       ).load
 
+    affiliates = Upsell.checkout_affiliates(cart_products.filter_map(&:accepted_offer))
     discount_products = cart_products.to_h do |cart_product|
       [cart_product.id, {
         permalink: cart_product.product.unique_permalink,
@@ -59,7 +60,7 @@ class CartPresenter
         }
 
         accepted_offer = cart_product.accepted_offer
-        if cart_product.accepted_offer.present? && cart_product.accepted_offer_details.present?
+        if cart_product.accepted_offer_details.present? && accepted_offer&.available_for_checkout?(cart_product.product, affiliates:)
           value[:accepted_offer] = {
             id: accepted_offer.external_id,
             **cart_product.accepted_offer_details.symbolize_keys,

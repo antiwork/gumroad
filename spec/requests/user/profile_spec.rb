@@ -335,7 +335,19 @@ describe "User profile page", type: :system, js: true do
         end
       end
 
-      it "shows the subscribe block when there are no sections" do
+      it "previews the products when there are no sections" do
+        Link.import(force: true, refresh: true)
+        visit profile_path
+        within_profile_editor_preview do
+          expect_product_cards_in_order([@product4, @product3, @product2, @product1])
+          expect(page).to_not have_text "Subscribe to receive email updates from #{seller.name}"
+        end
+        within_profile_section_editor { expect(page).to have_text("Build your profile") }
+      end
+
+      it "shows the subscribe block when there are no sections and no products" do
+        seller.products.alive.each(&:mark_deleted!)
+
         visit profile_path
         expect(page).to have_text "Subscribe to receive email updates from #{seller.name}"
 
@@ -472,6 +484,7 @@ describe "User profile page", type: :system, js: true do
         published_audience_installment = create(:audience_installment, seller:, shown_on_profile: true, published_at: 1.day.ago, name: "Published audience post")
         unpublished_audience_installment = create(:audience_installment, seller:, shown_on_profile: true)
         published_follower_installment = create(:follower_installment, seller:, shown_on_profile: true, published_at: 1.day.ago)
+        Link.import(force: true, refresh: true)
 
         visit profile_path
         within_profile_section_editor do
@@ -499,15 +512,20 @@ describe "User profile page", type: :system, js: true do
         expect(pages[0]).to have_button("Collapse page")
         expect(pages[1]).to have_field("Page name", with: "Hi! I'm page!")
         expect(pages[1]).to have_button("Expand page")
+        # Visitors see no tabs while every page is empty, only the products.
         within_profile_editor_preview do
-          expect(page).to have_tab_button("New page")
-          expect(page).to have_tab_button("Hi! I'm page!")
+          expect(page).to have_product_card(@product1)
+          expect(page).to_not have_tab_button("New page")
         end
         expect(seller.reload.seller_profile&.json_data&.dig("tabs")).to be_blank
         save_changes
         expect(seller.reload.seller_profile.json_data["tabs"]).to eq([{ name: "New page", sections: [] }, { name: "Hi! I'm page!", sections: [] }].as_json)
 
         add_section "Products"
+        within_profile_editor_preview do
+          expect(page).to have_tab_button("New page")
+          expect(page).to have_tab_button("Hi! I'm page!")
+        end
         add_section "Posts"
         expect(page).to have_link(published_audience_installment.name)
         expect(page).to_not have_link(unpublished_audience_installment.name)

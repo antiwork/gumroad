@@ -11,8 +11,10 @@ import * as React from "react";
 import { paymentElementBillingDetailsCollection } from "$app/data/card_payment_method_data";
 import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
+import { mergeStripeAppearance } from "$app/components/Checkout/appearance";
 import {
   getCheckoutThemeColors,
+  useCheckoutAppearance,
   useCheckoutTheme,
   useCheckoutStripeFonts,
   useNeutralCheckoutThemeColors,
@@ -70,6 +72,7 @@ const AccountPaymentElementInput = ({
   setupFutureUsage,
   walletsEnabled,
   flatLayout,
+  tabs,
   applePayOption,
   disabled,
   defaultEmail,
@@ -105,6 +108,8 @@ const AccountPaymentElementInput = ({
   // wallet rows. When false the element is purely an internal card form (tabs layout, tabs
   // hidden) — the pre-flat-list behavior.
   flatLayout: boolean;
+  // The flat list as tabs, for a framed checkout without boxes: Stripe draws no tab for a lone method.
+  tabs?: boolean | undefined;
   // Apple Pay recurring declaration (merchant-token rollout): describes the cart's recurring
   // agreement on the Apple Pay sheet so Apple issues a device-independent merchant token. The
   // caller derives it from cart state (see paymentElementApplePayOption.ts) and memoizes it on
@@ -200,6 +205,7 @@ const AccountPaymentElementInput = ({
             stripeLinkEnabled={elementsOptions.stripe_link_enabled}
             walletsEnabled={walletsEnabled}
             flatLayout={flatLayout}
+            tabs={tabs}
             applePayOption={applePayOption}
             linkPrefillEmail={linkPrefillEmail}
             defaultName={prefillName}
@@ -227,6 +233,7 @@ const PaymentElementControllerInput = ({
   stripeLinkEnabled,
   walletsEnabled,
   flatLayout,
+  tabs,
   applePayOption,
   linkPrefillEmail,
   defaultName,
@@ -243,6 +250,7 @@ const PaymentElementControllerInput = ({
   stripeLinkEnabled: boolean;
   walletsEnabled: boolean;
   flatLayout: boolean;
+  tabs?: boolean | undefined;
   applePayOption?: PaymentElementApplePayOption | undefined;
   // The debounce-frozen email snapshot for Link's prefill (see PaymentElementInput):
   // deliberately stops following checkout's email field once the buyer touches the element,
@@ -312,7 +320,8 @@ const PaymentElementControllerInput = ({
         // local methods — renders as a row). Off the flat list the element is purely an internal
         // card form: it keeps the tabs layout, whose tabs are hidden via the ".Tab" appearance
         // rule in StripePaymentElementProvider — the exact pre-flat-list behavior.
-        layout: flatLayout ? { type: "accordion", radios: false, spacedAccordionItems: true } : { type: "tabs" },
+        layout:
+          flatLayout && !tabs ? { type: "accordion", radios: false, spacedAccordionItems: true } : { type: "tabs" },
         ...(defaultValues ? { defaultValues } : {}),
         // Checkout collects billing details in its own form, so each element field is only shown
         // when checkout does NOT already ask for it — nothing should be asked for twice. The
@@ -426,6 +435,7 @@ const StripePaymentElementProvider = ({
   const initialAmount = creation.amount;
   const font = useFont();
   const checkoutTheme = useCheckoutTheme();
+  const givenAppearance = useCheckoutAppearance()?.stripe ?? null;
   const neutralColors = useNeutralCheckoutThemeColors();
   const colors = React.useMemo(
     () => (checkoutTheme ? getCheckoutThemeColors(checkoutTheme) : neutralColors),
@@ -457,7 +467,7 @@ const StripePaymentElementProvider = ({
         ? { paymentMethodCreation: elementsOptions.payment_method_creation }
         : {}),
       fonts: stripeFonts,
-      appearance: {
+      appearance: mergeStripeAppearance(givenAppearance, {
         variables: {
           fontFamily,
           fontSizeBase: "1rem",
@@ -525,7 +535,7 @@ const StripePaymentElementProvider = ({
             marginBottom: "0.5rem",
           },
         },
-      },
+      }),
     }),
     [
       borderRadius,
@@ -534,6 +544,7 @@ const StripePaymentElementProvider = ({
       elementsOptions,
       flatLayout,
       fontFamily,
+      givenAppearance,
       initialAmount,
       paymentMethodTypes,
       setupFutureUsage,

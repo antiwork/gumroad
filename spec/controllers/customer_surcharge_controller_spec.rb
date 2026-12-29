@@ -38,6 +38,10 @@ describe CustomerSurchargeController, :vcr do
     )
   end
 
+  def taxjar_result(price_cents:, tax_cents:)
+    SalesTaxCalculation.new(price_cents:, tax_cents:, zip_tax_rate: nil, used_taxjar: true, gumroad_is_mpf: true)
+  end
+
   it "responds with 400 when products is a string instead of an array" do
     post "calculate_all", params: { products: "not-an-array" }, as: :json
     expect(response).to have_http_status(:bad_request)
@@ -488,15 +492,7 @@ describe CustomerSurchargeController, :vcr do
       second_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.5")
       tax_results = [first_product, second_product].map do
-        double(
-          business_vat_status: nil,
-          to_hash: { has_vat_id_input: false },
-          tax_cents: 1,
-          price_cents: 10,
-          zip_tax_rate: nil,
-          used_taxjar: true,
-          gumroad_is_mpf: true
-        )
+        taxjar_result(price_cents: 10, tax_cents: 1)
       end
       allow(SalesTaxCalculator).to receive(:new).and_return(*tax_results.map { instance_double(SalesTaxCalculator, calculate: _1) })
 
@@ -533,15 +529,7 @@ describe CustomerSurchargeController, :vcr do
       second_product = create(:product, user: @user, price_currency_type: Currency::EUR, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::EUR).and_return("1.5")
       tax_results = [first_product, second_product].map do
-        double(
-          business_vat_status: nil,
-          to_hash: { has_vat_id_input: false },
-          tax_cents: 1,
-          price_cents: 10,
-          zip_tax_rate: nil,
-          used_taxjar: true,
-          gumroad_is_mpf: true
-        )
+        taxjar_result(price_cents: 10, tax_cents: 1)
       end
       allow(SalesTaxCalculator).to receive(:new).and_return(*tax_results.map { instance_double(SalesTaxCalculator, calculate: _1) })
 
@@ -577,15 +565,7 @@ describe CustomerSurchargeController, :vcr do
       create(:merchant_account, user: @user, currency: Currency::USD)
       eur_product = create(:product, user: @user, price_currency_type: Currency::EUR, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::EUR).and_return("1.5")
-      tax_result = double(
-        business_vat_status: nil,
-        to_hash: { has_vat_id_input: false },
-        tax_cents: 1,
-        price_cents: 10,
-        zip_tax_rate: nil,
-        used_taxjar: true,
-        gumroad_is_mpf: true
-      )
+      tax_result = taxjar_result(price_cents: 10, tax_cents: 1)
       allow(SalesTaxCalculator).to receive(:new).and_return(instance_double(SalesTaxCalculator, calculate: tax_result))
 
       post "calculate_all", params: {
@@ -675,15 +655,7 @@ describe CustomerSurchargeController, :vcr do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 100)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.5")
-      tax_result = double(
-        business_vat_status: nil,
-        to_hash: { has_vat_id_input: false },
-        tax_cents: 1,
-        price_cents: 10,
-        zip_tax_rate: nil,
-        used_taxjar: true,
-        gumroad_is_mpf: true
-      )
+      tax_result = taxjar_result(price_cents: 10, tax_cents: 1)
       allow(SalesTaxCalculator).to receive(:new).and_return(instance_double(SalesTaxCalculator, calculate: tax_result))
 
       post "calculate_all", params: {
@@ -791,20 +763,115 @@ describe CustomerSurchargeController, :vcr do
       )
     end
 
+    it "keeps the converted total at the listed price when the tax is inside it" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      line = { permalink: @product.unique_permalink, price: 11_00, tip_cents: 1_00, quantity: 1 }
+
+      post "calculate_all", params: { products: [line], country: "DE", postal_code: 10115 }, as: :json
+
+      quote_props = response.parsed_body["buyer_currency_quote"]
+      expect(quote_props).to include("canonical_total_cents" => 11_00, "presentment_total_cents" => 13_75)
+      expect(quote_props["line_allocations"].sole).to include(
+        "price_cents" => 12_50,
+        "tip_cents" => 1_25,
+        "tax_cents" => 0,
+        "total_cents" => 13_75,
+        "tax_included_cents" => 2_29
+      )
+    end
+
+    it "shows the price and the tip as listed when the price cannot hold all the tax" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      line = { permalink: @product.unique_permalink, price: 15_00, tip_cents: 14_00, quantity: 1 }
+
+      rows = [nil, "IE6388047V"].map do |vat_id|
+        post "calculate_all", params: { products: [line], country: "DE", postal_code: 10115, vat_id: }, as: :json
+        response.parsed_body["buyer_currency_quote"]["line_allocations"].sole
+      end
+
+      expect(rows).to match([
+                              include("price_cents" => 1_25, "tip_cents" => 17_50, "tax_included_cents" => 3_12, "total_cents" => 18_75),
+                              include("price_cents" => 1_25, "tip_cents" => 17_50, "tax_removed_cents" => 3_12, "total_cents" => 15_63),
+                            ])
+    end
+
+    it "takes the tax off the converted total for a business with a valid tax ID" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      line = { permalink: @product.unique_permalink, price: 10_00, quantity: 1 }
+
+      post "calculate_all", params: { products: [line], country: "DE", postal_code: 10115, vat_id: "IE6388047V" }, as: :json
+
+      quote_props = response.parsed_body["buyer_currency_quote"]
+      expect(quote_props).to include("canonical_total_cents" => 8_33, "presentment_total_cents" => 10_41)
+      allocation = quote_props["line_allocations"].sole
+      expect(allocation).to include("tax_cents" => 0, "total_cents" => 10_41)
+      expect(allocation["price_cents"] - allocation["tax_removed_cents"]).to eq(10_41)
+    end
+
+    it "shows the listed price as the total of a direct listed charge when the tax is inside it" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 10_00)
+      allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.25")
+
+      post "calculate_all", params: {
+        products: [{ permalink: cad_product.unique_permalink, price: 8_00, listed_price_cents: 10_00, quantity: 1 }],
+        country: "DE",
+        postal_code: 10115,
+        payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+        payment_element_mount_currency: Currency::CAD,
+        payment_element_direct_listed_currency: Currency::CAD,
+        payment_method_list_token: listed_payment_method_list_token(cad_product, rate: "1.25"),
+      }, as: :json
+
+      expect(response.parsed_body.fetch("direct_listed_line_allocations").sole).to include(
+        "price_cents" => 10_00,
+        "tax_cents" => 0,
+        "total_cents" => 10_00,
+        "tax_included_cents" => 1_67
+      )
+    end
+
+    it "takes the tax off the listed price of a direct listed charge for a business with a valid tax ID" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 14_00)
+      allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.25")
+
+      post "calculate_all", params: {
+        products: [{ permalink: cad_product.unique_permalink, price: 11_20, listed_price_cents: 14_00, quantity: 1 }],
+        country: "DE",
+        postal_code: 10115,
+        vat_id: "IE6388047V",
+        payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+        payment_element_mount_currency: Currency::CAD,
+        payment_element_direct_listed_currency: Currency::CAD,
+        payment_method_list_token: listed_payment_method_list_token(cad_product, rate: "1.25"),
+      }, as: :json
+
+      # The same CA$2.33 that a consumer sees as the tax in CA$14.00. The split in US dollars, 1.87 of 11.20, would give CA$2.34.
+      expect(response.parsed_body.fetch("direct_listed_line_allocations").sole).to include(
+        "price_cents" => 14_00,
+        "tax_cents" => 0,
+        "total_cents" => 11_67,
+        "tax_removed_cents" => 2_33
+      )
+    end
+
     it "calculates direct-listed tax from the same combined listed price and tip as purchase creation" do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       @user.update!(tipping_enabled: true)
       cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 1_99)
       allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.35")
-      tax_result = double(
-        business_vat_status: nil,
-        to_hash: { has_vat_id_input: false },
-        tax_cents: 9,
-        price_cents: 1_70,
-        zip_tax_rate: nil,
-        used_taxjar: true,
-        gumroad_is_mpf: true
-      )
+      tax_result = taxjar_result(price_cents: 1_70, tax_cents: 9)
       expect(SalesTaxCalculator).to receive(:new)
         .with(hash_including(price_cents: 1_70))
         .and_return(instance_double(SalesTaxCalculator, calculate: tax_result))
@@ -1210,6 +1277,108 @@ describe CustomerSurchargeController, :vcr do
 
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body["shipping_rate_cents"]).to eq(purchase.shipping_cents)
+  end
+
+  context "when the listed price includes tax" do
+    before do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      @product.update!(price_cents: 10_00)
+    end
+
+    def surcharges_for(*products, country: "DE", postal_code: 10115, **params)
+      products = [@product] if products.empty?
+      products = products.map { |product| { permalink: product.unique_permalink, price: product.price_cents, quantity: 1 } } if products.first.is_a?(Link)
+      post "calculate_all", params: { products:, country:, postal_code:, **params }, as: :json
+      response.parsed_body
+    end
+
+    it "takes the tax out of the price and leaves the total at the listed price" do
+      expect(surcharges_for).to include(expected_surcharge_response(has_vat_id_input: true, tax_included_cents: 1_67, subtotal: 10_00))
+    end
+
+    it "adds the tax on top when the feature is off for the seller" do
+      Feature.deactivate_user(TaxInclusivePricing::FEATURE, @user)
+
+      expect(surcharges_for).to include(expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, subtotal: 10_00))
+    end
+
+    it "keeps the total at the listed price where no tax is collected" do
+      expect(surcharges_for(country: "MA", postal_code: nil)).to include(expected_surcharge_response(subtotal: 10_00))
+    end
+
+    it "adds sales tax on top for a buyer in the United States" do
+      allow_any_instance_of(SalesTaxCalculator).to receive(:calculate_with_taxjar).and_return(taxjar_result(price_cents: 10_00, tax_cents: 85))
+
+      expect(surcharges_for(country: "US", postal_code: "98121")).to include(expected_surcharge_response(tax_cents: 85, subtotal: 10_00))
+    end
+
+    it "takes the tax off the price for a business with a valid tax ID" do
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+
+      result = surcharges_for(vat_id: "IE6388047V")
+
+      expect(result).to include(expected_surcharge_response(vat_id_valid: true, subtotal: 8_33))
+      expect(result["tax_removed_cents"]).to eq(1_67)
+    end
+
+    it "keeps each seller's rule in a cart with several sellers" do
+      other_product = create(:product, price_cents: 10_00)
+
+      expect(surcharges_for(@product, other_product)).to include(
+        expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, tax_included_cents: 1_67, subtotal: 20_00)
+      )
+    end
+
+    it "charges the listed price of the first installment now" do
+      create(:product_installment_plan, link: @product, number_of_installments: 3)
+
+      result = surcharges_for({ permalink: @product.unique_permalink, price: 10_00, quantity: 1, pay_in_installments: true })
+
+      expect(result).to include("subtotal" => 10_00, "tax_cents" => 0, "tax_included_cents" => 1_67, "charge_canonical_total_cents" => 3_34)
+    end
+
+    it "splits the listed price of a commission between the deposit and the completion" do
+      @user.update!(created_at: User::MIN_AGE_FOR_SERVICE_PRODUCTS.ago - 1.day)
+      commission = create(:commission_product, user: @user, price_cents: 16_00)
+
+      expect(surcharges_for(commission)).to include(
+        "subtotal" => 16_00,
+        "tax_cents" => 0,
+        "tax_included_cents" => 2_67,
+        "charge_canonical_total_cents" => 8_00,
+        "commission_completion_canonical_total_cents" => 8_00
+      )
+    end
+
+    it "adds shipping on top of the listed price" do
+      @physical_product.shipping_destinations << create(:shipping_destination, country_code: "DE", one_item_rate_cents: 5_00)
+
+      expect(surcharges_for(@physical_product)).to include(
+        expected_surcharge_response(shipping_rate_cents: 5_00, subtotal: @physical_product.price_cents)
+      )
+    end
+
+    context "for a membership that already exists" do
+      let(:product) { create(:membership_product, user: @user, price_cents: 5_00) }
+
+      def surcharges_for_membership_sold(tax_inclusive:)
+        original_purchase = create(:membership_purchase, link: product, price_cents: 5_00, was_priced_tax_inclusive: tax_inclusive)
+        original_purchase.create_purchase_sales_tax_info!(country_code: "DE", ip_country_code: "DE")
+
+        surcharges_for({ permalink: product.unique_permalink, price: 5_00, quantity: 1, subscription_id: original_purchase.subscription.external_id })
+      end
+
+      it "keeps the tax on top when the membership was sold that way" do
+        expect(surcharges_for_membership_sold(tax_inclusive: false)).to include("subtotal" => 5_00, "tax_cents" => 1_00, "tax_included_cents" => 0)
+      end
+
+      it "keeps the tax in the price when the membership was sold that way and the feature is off now" do
+        Feature.deactivate_user(TaxInclusivePricing::FEATURE, @user)
+
+        expect(surcharges_for_membership_sold(tax_inclusive: true)).to include("subtotal" => 5_00, "tax_cents" => 0, "tax_included_cents" => 83)
+      end
+    end
   end
 
   context "for a subscription", :vcr do
