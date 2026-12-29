@@ -229,11 +229,15 @@ describe "Purchase tax-inclusive pricing" do
   describe "a tip" do
     before { seller.update!(tipping_enabled: true) }
 
-    def buy_with_tip(tip_cents, link: product)
+    def buy_with_tip(tip_cents, link: product, **attributes)
       total_cents = link.price_cents + tip_cents
-      purchase = build(:purchase_in_progress, link:, seller:, country: "United Kingdom", ip_country: "United Kingdom", price_range: total_cents / 100.0, perceived_price_cents: total_cents)
+      purchase = build(:purchase_in_progress, link:, seller:, country: "United Kingdom", ip_country: "United Kingdom", price_range: total_cents / 100.0, perceived_price_cents: total_cents, **attributes)
       purchase.build_tip(value_cents: tip_cents, value_usd_cents: tip_cents)
       price!(purchase)
+    end
+
+    def receipt_rows(purchase)
+      ReceiptPresenter::ItemInfo.new(purchase).props[:general_attributes].to_h { _1.values_at(:label, :value) }
     end
 
     it "keeps its face value, and its tax comes out of the price" do
@@ -252,6 +256,33 @@ describe "Purchase tax-inclusive pricing" do
       expect(purchase.price_cents).to eq(75_83)
       expect(purchase.tip.reload.value_cents).to eq(90_00)
       expect(purchase.tip.value_usd_cents).to eq(75_83)
+    end
+
+    it "keeps its face value on the receipt of a business that pays no tax" do
+      accept_business_tax_id
+
+      purchase = buy_with_tip(2_00, business_vat_id: "GB123456789")
+
+      expect(purchase.total_transaction_cents).to eq(10_00)
+      expect(receipt_rows(purchase)).to include("Product price" => "$8", "Tip" => "$2")
+    end
+
+    it "keeps its face value on the receipt after the tax is refunded" do
+      purchase = buy_with_tip(2_00)
+      expect(receipt_rows(purchase)).to include("Product price" => "$10", "Tip" => "$2")
+
+      create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 2_00, total_transaction_cents: 2_00)
+
+      expect(receipt_rows(purchase.reload)).to include("Product price" => "$8", "Tip" => "$2")
+    end
+
+    it "is never larger on the receipt than what a business paid" do
+      accept_business_tax_id
+
+      purchase = buy_with_tip(10_00, link: create(:product, user: seller, price_cents: 1_00), business_vat_id: "GB123456789")
+
+      expect(purchase.total_transaction_cents).to eq(9_17)
+      expect(receipt_rows(purchase)).to include("Product price" => "$0", "Tip" => "$9.17")
     end
   end
 

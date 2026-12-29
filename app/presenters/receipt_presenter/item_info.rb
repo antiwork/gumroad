@@ -222,7 +222,7 @@ class ReceiptPresenter::ItemInfo
 
       {
         label: "Tip",
-        value: show_buyer_presentment_amounts? ? purchase.formatted_document_tip : format_just_price_in_cents(purchase.tip.value_cents, purchase.displayed_price_currency_type),
+        value: show_buyer_presentment_amounts? ? purchase.formatted_document_tip : format_just_price_in_cents(purchase.tip_without_unowed_tax_cents, purchase.displayed_price_currency_type),
       }
     end
 

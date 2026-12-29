@@ -1946,6 +1946,14 @@ class Purchase < ApplicationRecord
     (listed_cents * (1 - unowed_tax_cents.to_r / listed_usd_cents)).round
   end
 
+  # The tax comes out of the price first and out of the tip only when the price cannot hold it.
+  def tip_without_unowed_tax_cents
+    tip_cents = tip&.value_cents.to_i
+    return tip_cents unless was_priced_tax_inclusive?
+
+    [tip_cents, without_unowed_tax(displayed_price_cents)].min
+  end
+
   # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.
   def document_price_per_unit_cents
     return if document_presentment.nil?
@@ -2046,7 +2054,8 @@ class Purchase < ApplicationRecord
   end
 
   def formatted_total_display_price_per_unit
-    format_price_in_cents(without_unowed_tax(displayed_price_per_unit_cents + (commission&.completion_display_price_cents || 0) - (tip&.value_cents || 0)))
+    listed_cents = displayed_price_per_unit_cents + (commission&.completion_display_price_cents || 0)
+    format_price_in_cents(without_unowed_tax(listed_cents) - tip_without_unowed_tax_cents)
   end
 
   def total_in_purchase_currency
