@@ -29,8 +29,12 @@ describe "Finishing one purchase from two processes at the same time" do
     PaymentOption.where(subscription_id: subscriptions.select(:id)).delete_all
     subscriptions.delete_all
     purchases.delete_all
-    Affiliate.where(seller_id: users.select(:id)).delete_all
-    Price.where(link_id: products.select(:id)).delete_all
+    affiliates = Affiliate.where(seller_id: users.select(:id))
+    ProductAffiliate.where(affiliate_id: affiliates.select(:id)).delete_all
+    affiliates.delete_all
+    RefundPolicy.where(seller_id: users.select(:id)).delete_all
+    UserComplianceInfo.where(user_id: users.select(:id)).delete_all
+    delete_leftovers(user_ids: users.ids, product_ids: products.ids)
     variant_categories = VariantCategory.where(link_id: products.select(:id))
     variants = Variant.where(variant_category_id: variant_categories.select(:id))
     BaseVariantsPurchase.where(base_variant_id: variants.select(:id)).delete_all
