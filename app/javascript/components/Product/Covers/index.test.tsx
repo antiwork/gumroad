@@ -247,14 +247,16 @@ describe("Covers", () => {
   });
 
   // The panel has to fill the frame's capped height, or the cover overflows past the
-  // bottom of the figure — but only when the frame HAS a definite height to fill.
+  // bottom of the figure — but only when the frame HAS a definite height to fill. A
+  // percentage height is not enough: Safari resolves it against the height before the cap.
   it("gives the cover panel the frame's height only when the frame is shaped", () => {
     const { container: shaped } = renderCovers([portrait()]);
-    expect(shaped.querySelector("[role=tabpanel]")?.className).toContain("h-full");
+    expect(shaped.querySelector("[role=tabpanel]")?.className).toContain("self-stretch");
+    expect(shaped.querySelector("[role=tabpanel]")?.className).not.toContain("h-full");
 
     cleanup();
     const { container: unshaped } = renderCovers([cover({ native_width: null, native_height: null })]);
-    expect(unshaped.querySelector("[role=tabpanel]")?.className).not.toContain("h-full");
+    expect(unshaped.querySelector("[role=tabpanel]")?.className).not.toContain("self-stretch");
   });
 
   // Once the frame is shaped, the cover can be narrower than it (the height cap), so
