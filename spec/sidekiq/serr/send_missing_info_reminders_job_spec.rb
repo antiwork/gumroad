@@ -37,6 +37,19 @@ describe Serr::SendMissingInfoRemindersJob do
     expect(ContactingCreatorMailer).to have_received(:serr_missing_info).with(seller_without_phone.id, ["phone"])
   end
 
+  it "stops asking for a missing phone once the seller supplies it after the period" do
+    info = seller_without_phone.alive_user_compliance_info
+    info.update_columns(created_at: Time.utc(2026, 1, 1))
+    allow(ContactingCreatorMailer).to receive(:serr_missing_info).and_call_original
+
+    described_class.new.perform("2026-01-01")
+    expect(ContactingCreatorMailer).to have_received(:serr_missing_info).with(seller_without_phone.id, ["phone"]).once
+
+    info.dup_and_save { |current| current.phone = "0412345678" }
+    described_class.new.perform("2026-01-01")
+    expect(ContactingCreatorMailer).to have_received(:serr_missing_info).once
+  end
+
   it "does not email a seller again when the first job of a run is retried" do
     sale(seller_without_phone, Time.utc(2026, 8, 1))
 
