@@ -88,7 +88,8 @@ export const Covers = ({
   // in which case the cover narrows and whatever is behind it becomes visible for the
   // first time. The decorative tiled artwork is meant for products with no cover at
   // all, and tiling it either side of a cover reads as a rendering glitch, so a shaped
-  // frame uses the plain page background instead. Keyed on "the frame is shaped" rather
+  // frame uses the plain page background instead. An image cover then paints its own
+  // edge colors over that (see EdgeBar). Keyed on "the frame is shaped" rather
   // than "the cap bit" because behind a cover that does fill its frame the backdrop is
   // invisible either way, so the broader condition is a no-op there and stays correct if
   // the cap's shape test changes.
@@ -124,6 +125,7 @@ export const Covers = ({
             cover={cover}
             index={index}
             frameIsShaped={frameIsShaped}
+            frameShape={frameStyle?.aspectRatio}
             productName={productName}
             key={cover.id}
           />
@@ -208,10 +210,25 @@ const PreviewArrow = ({ direction, onClick }: { direction: "previous" | "next"; 
   );
 };
 
+// Less than this is rounding, not a bar.
+const MIN_BAR_SIZE = 0.5;
+
+// The bars `object-contain` leaves beside, or above and below, a cover that has another shape than its panel.
+const getBars = (cover: AssetPreview, panel: { width: number; height: number }) => {
+  if (cover.type !== "image" || !cover.native_width || !cover.native_height) return null;
+  const scale = Math.min(panel.width / cover.native_width, panel.height / cover.native_height);
+  const beside = (panel.width - cover.native_width * scale) / 2;
+  const above = (panel.height - cover.native_height * scale) / 2;
+  if (beside > MIN_BAR_SIZE) return { sides: ["left", "right"] as const, size: beside, length: panel.height };
+  if (above > MIN_BAR_SIZE) return { sides: ["top", "bottom"] as const, size: above, length: panel.width };
+  return null;
+};
+
 const CoverItem = ({
   cover,
   index,
   frameIsShaped,
+  frameShape,
   productName,
 }: {
   cover: AssetPreview;
@@ -219,11 +236,15 @@ const CoverItem = ({
   // up to 15 covers, and every one of them used to be downloaded on page load.
   index: number;
   frameIsShaped: boolean;
+  frameShape: string | undefined;
   productName?: string | undefined;
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const dimensions = useElementDimensions(containerRef);
+  // The frame takes a new shape in the middle of a swipe, with this cover in view.
+  const dimensions = useElementDimensions(containerRef, frameShape);
   const width = dimensions?.width;
+  // Only a shaped frame gives the panel a height of its own to compare the cover with.
+  const bars = frameIsShaped && dimensions ? getBars(cover, dimensions) : null;
 
   let coverComponent: React.ReactNode;
   if (cover.type === "unsplash") {
@@ -254,6 +275,7 @@ const CoverItem = ({
           frameIsShaped={frameIsShaped}
           productName={productName}
           loading={index === 0 ? "eager" : "lazy"}
+          bars={bars}
         />
       );
     } else if (cover.type === "oembed") {
@@ -269,14 +291,18 @@ const CoverItem = ({
       ref={containerRef}
       role="tabpanel"
       id={cover.id}
-      // h-full lets a cover fill the (possibly height-capped) frame instead of
-      // overflowing it: a portrait cover's natural height is far greater than the cap,
-      // and without this the cover would spill past the bottom of the figure. It is
-      // only applied when the frame has a definite height to fill; in an unshaped frame
-      // it would resolve to auto and collapse the panel.
+      // Stretching the panel lets a cover fill the (possibly height-capped) frame instead
+      // of overflowing it: a portrait cover's natural height is far greater than the cap,
+      // and without this the cover would spill past the bottom of the figure. Not h-full:
+      // when the figure takes its height from the frame (beside the details), Safari
+      // resolves that percentage against the height before the cap. It is only applied
+      // when the frame has a definite height to fill; an unshaped frame keeps the panel's
+      // own height, centered.
       className={classNames(
         "mt-0! flex min-h-[1px] flex-[1_0_100%] snap-start items-center justify-center border-0! p-0!",
-        frameIsShaped && "h-full",
+        frameIsShaped && "self-stretch",
+        // The bars sit behind the cover but in front of the frame's own background.
+        bars && "relative isolate",
       )}
     >
       {coverComponent}

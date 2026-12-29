@@ -16,7 +16,7 @@ import { Modal } from "$app/components/Modal";
 import { ProfileProps, TabWithId, tabsWithoutIds, useTabs } from "$app/components/Profile";
 import { ProfileBanner } from "$app/components/Profile/Banner";
 import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
-import { SectionLayout } from "$app/components/Profile/Sections";
+import { Section as PublicSection, SectionLayout } from "$app/components/Profile/Sections";
 import { ImageUploadSettingsContext } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
 import PlainTextStarterKit from "$app/components/TiptapExtensions/PlainTextStarterKit";
@@ -43,6 +43,8 @@ export type ProfileEditorState = Pick<ProfileEditorProps, "sections" | "tabs">;
 export type Props = ProfileEditorProps & {
   controls?: boolean;
   selectedTabIndex?: number;
+  // What visitors see while the profile has no sections. Only drawn in the preview, never edited or saved.
+  defaultSection?: React.ComponentProps<typeof PublicSection>["section"] | null;
   onChange?: (state: ProfileEditorState) => void;
 };
 
@@ -115,7 +117,7 @@ const TabList = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>
 ));
 TabList.displayName = "TabList";
 
-export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...props }: Props) => {
+export const EditProfile = ({ controls = true, selectedTabIndex, defaultSection, onChange, ...props }: Props) => {
   const [sections, setSections] = React.useState(props.sections);
   const { tabs, setTabs, selectedTab: activeTab, setSelectedTab } = useTabs(props.tabs);
   const selectedTab = selectedTabIndex != null ? (tabs[selectedTabIndex] ?? activeTab) : activeTab;
@@ -214,10 +216,14 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
 
   const imageUploadSettings = useSectionImageUploadSettings();
 
+  const previewDefaultSection = !controls && sections.length === 0 ? defaultSection : null;
+  // Without sections the public page ignores saved pages and shows the products alone, with no tabs.
+  const showTabs = controls || (tabs.length > 1 && !previewDefaultSection);
+
   return (
     <SectionReducerContext.Provider value={reducer}>
       {isClassic && props.banner_url ? <ProfileBanner url={props.banner_url} /> : null}
-      {controls || bio || tabs.length > 1 ? (
+      {bio || showTabs ? (
         <header
           className={classNames(
             "relative grid gap-4 border-b border-border px-4 py-8",
@@ -262,7 +268,7 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
                 <AutoLink text={bio} />
               </p>
             ) : null}
-            {controls || tabs.length > 1 ? (
+            {showTabs ? (
               <ProfileTabs>
                 {tabs.map((tab) => (
                   <Tab
@@ -298,6 +304,13 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
             {controls && i === visibleSections.length - 1 ? <AddSectionButton index={i + 1} side="top" /> : null}
           </SectionLayout>
         ))
+      ) : previewDefaultSection ? (
+        <PublicSection
+          section={previewDefaultSection}
+          sections={[previewDefaultSection]}
+          creator_profile={props.creator_profile}
+          currency_code={props.currency_code}
+        />
       ) : (
         <SectionLayout className="grid flex-1">
           {controls ? <AddSectionButton index={0} /> : null}

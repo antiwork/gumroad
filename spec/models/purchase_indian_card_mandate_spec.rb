@@ -703,7 +703,7 @@ describe "Indian card mandate reliability" do
         signup_currency_units_per_usd: BigDecimal("0.8")
       )
     )
-    tax_calculation = instance_double(SalesTaxCalculation, tax_cents: 1_25)
+    tax_calculation = instance_double(SalesTaxCalculation, price_cents: 12_50, tax_cents: 1_25)
     expect(SalesTaxCalculator).to receive(:new).with(
       product:,
       price_cents: 12_50,
@@ -716,7 +716,8 @@ describe "Indian card mandate reliability" do
         ip_address: source_purchase.ip_address,
       },
       buyer_vat_id: nil,
-      from_discover: false
+      from_discover: false,
+      tax_inclusive: false
     ).and_return(instance_double(SalesTaxCalculator, calculate: tax_calculation))
 
     expect(
@@ -738,7 +739,7 @@ describe "Indian card mandate reliability" do
     allow(source_purchase).to receive(:mandate_maximum_displayed_price_cents).and_return(10_00)
     allow(subscription).to receive(:get_rate).with(Currency::EUR).and_return("1.0")
     allow(SalesTaxCalculator).to receive(:new).and_return(
-      instance_double(SalesTaxCalculator, calculate: instance_double(SalesTaxCalculation, tax_cents: 0))
+      instance_double(SalesTaxCalculator, calculate: SalesTaxCalculation.zero_tax(10_00))
     )
 
     expect(

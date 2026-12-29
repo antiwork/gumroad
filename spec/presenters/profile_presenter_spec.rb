@@ -203,6 +203,24 @@ describe ProfilePresenter do
         props = described_class.new(pundit_user:, seller: new_seller).profile_settings_props(request:)
 
         expect(props[:editable_profile][:sections]).to eq([])
+        expect(props[:editable_profile][:tabs]).to eq([])
+      end
+
+      it "gives the profile editor's preview the same section visitors see" do
+        pundit_user = SellerContext.new(user: new_seller, seller: new_seller)
+        settings_props = described_class.new(pundit_user:, seller: new_seller).profile_settings_props(request:)
+        public_props = described_class.new(pundit_user: SellerContext.logged_out, seller: new_seller).profile_props(seller_custom_domain_url: nil, request:)
+
+        expect(settings_props[:default_products_section][:search_results][:products].map { _1[:id] }).to eq([new_seller_product.external_id])
+        expect(settings_props[:default_products_section]).to eq(public_props[:sections].first)
+      end
+
+      it "gives the preview no section when no product can be shown" do
+        new_seller_product.update!(archived: true)
+        pundit_user = SellerContext.new(user: new_seller, seller: new_seller)
+        props = described_class.new(pundit_user:, seller: new_seller).profile_settings_props(request:)
+
+        expect(props[:default_products_section]).to be_nil
       end
     end
 
@@ -347,6 +365,8 @@ describe ProfilePresenter do
             bio: "Bio",
             tabs: encrypted_tabs,
           },
+          # Sent although this seller has saved sections: the preview needs it once the last one is removed.
+          default_products_section: a_hash_including(id: ProfileSectionsPresenter::DEFAULT_PRODUCTS_SECTION_ID, type: "SellerProfileProductsSection"),
           memberships: [ProductPresenter.card_for_web(product: membership_product, show_seller: false)],
           profile_version: a_kind_of(String),
           known_product_id_limit: a_kind_of(Integer),

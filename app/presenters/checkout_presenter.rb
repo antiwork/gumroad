@@ -14,11 +14,13 @@ class CheckoutPresenter
   include PreorderHelper
   include CardParamsHelper
 
-  attr_reader :logged_in_user, :ip
+  attr_reader :logged_in_user, :ip, :embedded
 
-  def initialize(logged_in_user:, ip:)
+  # `embedded`: the checkout is in a frame on the seller's own site.
+  def initialize(logged_in_user:, ip:, embedded: false)
     @logged_in_user = logged_in_user
     @ip = ip
+    @embedded = embedded
   end
 
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
@@ -66,7 +68,7 @@ class CheckoutPresenter
   # edit, so the configuration the browser holds always describes the cart the buyer is looking
   # at. Bundling it into checkout_props would either make it stale after a cart edit or force a
   # refresh to recompute every unrelated checkout prop (country lists, GeoIP, wishlists).
-  def checkout_payment_props(params:, cart: nil, embedded: false)
+  def checkout_payment_props(params:, cart: nil)
     user = params[:username] && User.find_by_username(params[:username])
     # Mirrors what checkout_props seeds the page's cart with: the items being added by this
     # request's params (the "buy now" links land on checkout before the cart is persisted) on top
@@ -232,7 +234,7 @@ class CheckoutPresenter
       quantity: cart_item[:quantity],
       call_start_time: cart_item[:call_start_time],
       pay_in_installments: cart_item[:pay_in_installments],
-      force_new_subscription: logged_in_user.present? && (cart_item[:force_new_subscription] || false),
+      force_new_subscription: (logged_in_user.present? || embedded) && (cart_item[:force_new_subscription] || false),
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
