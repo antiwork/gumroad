@@ -14,7 +14,7 @@ export const Input = ({ row = false, className, ...props }: ComponentProps<typeo
       selectionColor={Platform.OS === "ios" ? foreground : undefined}
       className={cn(
         "min-h-12 px-4 py-3 font-sans text-base text-foreground",
-        !row && "rounded-media bg-secondary",
+        row ? "py-4" : "rounded-media bg-secondary",
         className,
       )}
       {...props}

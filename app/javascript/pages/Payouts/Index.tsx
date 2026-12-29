@@ -119,8 +119,8 @@ const Period = ({
 
   return (
     <section aria-label="Payout period">
-      <div className="flex items-center gap-4 max-sm:flex-wrap max-sm:gap-y-2">
-        <div className="flex grow basis-36 flex-wrap items-center gap-x-4 gap-y-1 sm:contents">
+      <div className="flex items-center gap-4 max-sm:flex-wrap max-sm:gap-y-2 mobile-app:max-sm:gap-y-0.5">
+        <div className="flex grow basis-36 flex-wrap items-center gap-x-4 gap-y-1 sm:contents mobile-app:gap-y-0.5">
           {payoutPeriodData.status === "completed" ? <span>{heading}</span> : <h2>{heading}</h2>}
           {"type" in payoutPeriodData && payoutPeriodData.type === "instant" ? <Pill size="small">Instant</Pill> : null}
         </div>
@@ -139,7 +139,7 @@ const Period = ({
           </Button>
         ) : null}
       </div>
-      <Card style={{ marginTop: "var(--spacer-4)" }}>
+      <Card className="mobile-app:mt-2!" style={{ marginTop: "var(--spacer-4)" }}>
         <CardContent>
           <h4 className="grow font-bold">Sales</h4>
           <div>{formatDollarAmount(payoutPeriodData.sales_cents)}</div>
@@ -644,7 +644,7 @@ export default function PayoutsIndex() {
           </Tabs>
         ) : null}
       </PageHeader>
-      <div className="space-y-8 p-4 md:p-8">
+      <div className="space-y-8 p-4 md:p-8 mobile-app:space-y-4">
         {scheduled_payout ? (
           <Alert variant="info" role="status">
             <p>
@@ -711,7 +711,7 @@ export default function PayoutsIndex() {
                 available for instant payout:
               </b>{" "}
               No need to wait—get paid now!
-              <div style={{ marginTop: "var(--spacer-3)" }}>
+              <div className="mobile-app:mt-4!" style={{ marginTop: "var(--spacer-3)" }}>
                 {instant_payout.payable_balances.some(
                   (balance) => balance.amount_cents > MAXIMUM_INSTANT_PAYOUT_AMOUNT_CENTS,
                 ) ? (
@@ -839,7 +839,7 @@ export default function PayoutsIndex() {
               </b>{" "}
               Instant payout will be available here as soon as at least $1 of that balance clears, usually within a few
               days.
-              <div style={{ marginTop: "var(--spacer-3)" }}>
+              <div className="mobile-app:mt-4!" style={{ marginTop: "var(--spacer-3)" }}>
                 <Button size="sm" color="primary" aria-label="Get paid now" disabled>
                   Get paid!
                 </Button>
@@ -977,7 +977,7 @@ export default function PayoutsIndex() {
         {past_payout_period_data.length > 0 ? (
           <>
             <section>
-              <h2>Past payouts</h2>
+              <h2 className="mobile-app:mb-2">Past payouts</h2>
               <section className="flex flex-col gap-4">
                 {past_payout_period_data.map((payoutPeriodData, idx) => (
                   <Period key={idx} payoutPeriodData={payoutPeriodData} />

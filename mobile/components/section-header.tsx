@@ -1,15 +1,18 @@
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
+import { cn } from "@/lib/utils";
 import { View } from "react-native";
 
 export const SectionHeader = ({
   title,
   action,
+  className,
 }: {
   title: string;
   action?: { label: string; onPress: () => void };
+  className?: string;
 }) => (
-  <View className="flex-row items-center justify-between px-4 pt-5 pb-2">
+  <View className={cn("flex-row items-center justify-between px-4 pt-4 pb-2", className)}>
     <Text accessibilityRole="header" className="text-xl font-bold">
       {title}
     </Text>

@@ -71,8 +71,8 @@ export const CoverEditor = ({
   };
 
   return (
-    <section className="grid gap-8 border-t border-border p-4 md:p-8">
-      <header>
+    <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+      <header className="mobile-app:-mb-2">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2>Cover</h2>
           <a href="/help/article/60-adding-a-cover-image" target="_blank" rel="noreferrer">

@@ -824,7 +824,7 @@ export default function VideoPlayerScreen() {
       accessibilityRole="radio"
       accessibilityState={{ checked: item.isSelected }}
       className={cn(
-        "gap-3 px-4 py-3",
+        "gap-3 px-4 py-4",
         fullscreen && "active:bg-player-foreground/10",
         item.isSelected && (fullscreen ? "bg-player-foreground/10" : "bg-secondary"),
       )}
@@ -1133,7 +1133,7 @@ export default function VideoPlayerScreen() {
         />
         {externalFullscreenOpen ? null : renderVideoSurface(false)}
         <Sheet open={captionSheetOpen} onOpenChange={setCaptionSheetOpen}>
-          <SheetHeader onClose={() => setCaptionSheetOpen(false)}>
+          <SheetHeader className="pb-0" onClose={() => setCaptionSheetOpen(false)}>
             <SheetTitle>Captions</SheetTitle>
           </SheetHeader>
           <SheetContent>

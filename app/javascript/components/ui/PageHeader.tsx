@@ -83,7 +83,7 @@ export const PageHeader = React.forwardRef<
       <div
         className={classNames(
           // On a phone the actions go under the title when the two do not fit side by side.
-          "flex flex-wrap items-center justify-between gap-x-2 gap-y-3 sm:min-h-8 sm:flex-nowrap",
+          "flex flex-wrap items-center justify-between gap-x-2 gap-y-3 sm:min-h-8 sm:flex-nowrap mobile-app:gap-y-4",
           titleInHeader && "lg:ml-auto",
         )}
       >
@@ -117,7 +117,7 @@ export const PageHeader = React.forwardRef<
               aria-label="Page actions"
               className={classNames(
                 ACTIONS,
-                "border-t border-border bg-body px-4 py-3 sm:justify-end md:px-8",
+                "border-t border-border bg-body px-4 py-3 sm:justify-end md:px-8 mobile-app:py-4",
                 hiddenWhileEmpty,
               )}
             >

@@ -1058,7 +1058,11 @@ const Form = ({
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
                               {typeof discountCode.error === "string"
                                 ? discountCode.error
+<<<<<<< Updated upstream
                                 : `Ask ${affiliateOffer.seller_name} for a code with no minimum purchase or other conditions.`}
+=======
+                                : `Ask ${affiliateOffer.seller_name} for a code that works for every customer, version and membership payment, with no minimum purchase. We'll check it when you save.`}
+>>>>>>> Stashed changes
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>

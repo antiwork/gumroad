@@ -25,7 +25,7 @@ export const ProfileSectionsEditor = ({
   };
 
   return (
-    <section className="grid gap-8 border-t border-border p-4 md:p-8">
+    <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
       <header>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <h2>Profile</h2>
@@ -36,7 +36,7 @@ export const ProfileSectionsEditor = ({
         Choose the sections where you want this product to be displayed on your profile.
       </header>
       {profileSections.length ? (
-        <Fieldset>
+        <Fieldset className="mobile-app:gap-4">
           {profileSections.map((section) => {
             const items = section.product_names.slice(0, 2).join(", ");
             return (

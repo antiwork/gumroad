@@ -90,6 +90,7 @@ export const SearchResults = ({
         renderSectionHeader={({ section }) =>
           isPreview || pages.length > 0 ? (
             <SectionHeader
+              className={section.id === listedSections[0]?.id ? "pb-0" : "pt-0 pb-0"}
               title={section.title}
               action={
                 section.id !== "pages" && section.totalCount > section.data.length

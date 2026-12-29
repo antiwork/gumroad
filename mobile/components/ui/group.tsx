@@ -38,7 +38,7 @@ export const Group = ({
   testID?: string;
   children: ReactNode;
 }) => (
-  <View testID={testID} className="gap-1.5">
+  <View testID={testID} className="gap-2">
     {title ? (
       <View className="flex-row items-center justify-between gap-3 px-4">
         <Text
@@ -64,7 +64,7 @@ export const Group = ({
 
 export const GroupRow = ({ className, ...props }: ViewProps) => (
   <View
-    className={cn(GROUP_ROW_HEIGHT, "flex-row items-center justify-between gap-3 px-4 py-3", className)}
+    className={cn(GROUP_ROW_HEIGHT, "flex-row items-center justify-between gap-3 px-4 py-4", className)}
     {...props}
   />
 );
@@ -83,7 +83,7 @@ export const GroupAction = ({
   onPress: () => void;
 }) => (
   <PressableRow
-    className={cn(GROUP_ROW_HEIGHT, "justify-center px-4 py-3")}
+    className={cn(GROUP_ROW_HEIGHT, "justify-center px-4 py-4")}
     disabled={disabled || isBusy}
     onPress={onPress}
   >

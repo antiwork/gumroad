@@ -102,8 +102,11 @@ If the gumroad CLI isn't installed: brew install antiwork/cli/gumroad (or curl -
   };
 
   return (
-    <section className="grid gap-8 border-t border-border p-4 md:p-8">
-      <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+    <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+      <header
+        className="mobile-app:-mb-2"
+        style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
+      >
         <h2>Landing page</h2>
         <a href="/api#custom-html" target="_blank" rel="noreferrer">
           Learn more

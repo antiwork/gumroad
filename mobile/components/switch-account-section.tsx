@@ -20,11 +20,11 @@ export const SwitchAccountSection = () => {
           testID={`switch-account-${account.accountId}`}
           accessibilityLabel={`Switch to ${account.name}`}
           disabled={isSwitchingAccount}
-          className="min-h-14 gap-3 px-4 py-2.5"
+          className="min-h-14 gap-3 px-4 py-4"
           onPress={() => void switchAccount(account.accountId)}
         >
           <Avatar name={account.name} url={account.avatarUrl} />
-          <View className="min-w-0 flex-1">
+          <View className="min-w-0 flex-1 gap-0.5">
             <Text numberOfLines={1}>{account.name}</Text>
             {account.username ? (
               <Text numberOfLines={1} className="text-sm text-muted">
@@ -35,7 +35,7 @@ export const SwitchAccountSection = () => {
         </PressableRow>
       ))}
       {isSwitchingAccount ? (
-        <View className="items-center py-3">
+        <View className="items-center py-4">
           <LoadingSpinner testID="switch-account-progress" size="small" />
         </View>
       ) : null}

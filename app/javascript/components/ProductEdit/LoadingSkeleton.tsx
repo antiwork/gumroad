@@ -28,7 +28,7 @@ export const ProductEditLoadingSkeleton = ({ title }: { title?: string | null })
     />
 
     <div className="lg:grid lg:grid-cols-[1fr_30vw]">
-      <div className="flex flex-col gap-6 p-4 md:p-8">
+      <div className="flex flex-col gap-6 p-4 md:p-8 mobile-app:gap-4">
         {/* Name, pricing, description: the three sections at the top of the Product tab. */}
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-16" />

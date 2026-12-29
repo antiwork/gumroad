@@ -44,7 +44,7 @@ const MaterialTabs = <Value extends string>({ options, value, onChange }: TabsPr
 // Which view of a screen is shown: iOS has the segmented control for that, Android has tabs.
 export const Tabs = <Value extends string>(props: TabsProps<Value>) =>
   Platform.OS === "ios" ? (
-    <View className="px-4 py-2">
+    <View className="px-4 pt-4">
       <SegmentedControl {...props} />
     </View>
   ) : (

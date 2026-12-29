@@ -443,7 +443,7 @@ const DiscountsPage = ({
     >
       <section className="p-4 md:p-8">
         {show_black_friday_banner && !offerCodes.some((offerCode) => offerCode.code === black_friday_code) ? (
-          <Alert className="mb-8" role="status" variant="accent">
+          <Alert className="mb-8 mobile-app:mb-4" role="status" variant="accent">
             <div className="flex items-center gap-4">
               <img src={blackFridayIllustration} alt="Black Friday" className="size-12" />
               <div className="flex-1 text-sm md:text-base">
@@ -491,7 +491,7 @@ const DiscountsPage = ({
                       onClick={() => setSelectedOfferCodeId(offerCode.id)}
                     >
                       <TableCell hideLabel>
-                        <div className="grid gap-2">
+                        <div className="grid gap-2 mobile-app:gap-0.5">
                           <div>
                             <Pill size="small" className="mr-2" aria-label="Offer code">
                               {offerCode.code.toUpperCase()}
@@ -637,9 +637,9 @@ const DiscountsPage = ({
           </Placeholder>
         )}
         {flash_sale_enabled ? (
-          <Alert className="mt-8" variant="info" role="status">
+          <Alert className="mt-8 mobile-app:mt-4" variant="info" role="status">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="grid gap-1">
+              <div className="grid gap-1 mobile-app:gap-0.5">
                 <strong>Run a flash sale</strong>
                 <span>Put every product on sale for 48 hours and email your audience when it starts.</span>
               </div>
@@ -1424,7 +1424,7 @@ const Form = ({
       />
       <form>
         <FormSection
-          className="p-8!"
+          className="p-8! mobile-app:max-md:p-4!"
           header={
             <div className="flex flex-col gap-4">
               <div>
@@ -1825,12 +1825,12 @@ const Form = ({
                 />
               </DetailsToggle>
               <Dropdown>
-                <Fieldset className="gap-3">
-                  <div className="flex flex-col gap-2">
+                <Fieldset className="gap-3 mobile-app:gap-4">
+                  <div className="flex flex-col gap-2 mobile-app:gap-4">
                     {tiers.map((tier, index) => (
                       <div
                         key={tier.id}
-                        className="rounded border border-border p-3 text-sm sm:flex sm:flex-wrap sm:items-center sm:gap-1"
+                        className="rounded border border-border p-3 text-sm sm:flex sm:flex-wrap sm:items-center sm:gap-1 mobile-app:py-4"
                       >
                         <div className="flex items-start justify-between gap-2 sm:contents">
                           <span className="sm:text-muted-foreground text-base font-semibold whitespace-nowrap tabular-nums sm:w-[5.5rem] sm:text-sm sm:font-normal">

@@ -44,7 +44,7 @@ export const ContentPageNav = ({
         <PressableRow
           accessibilityHint="Opens the table of contents"
           onPress={() => setSheetOpen(true)}
-          className="flex-1 gap-2 px-4"
+          className="flex-1 gap-2 px-4 py-4"
         >
           <LineIcon name="list-ul" size={20} className="text-foreground" />
           <Text className="shrink text-sm font-bold" numberOfLines={1}>
@@ -52,19 +52,19 @@ export const ContentPageNav = ({
           </Text>
         </PressableRow>
 
-        <PressableRow onPress={() => onPageChange(safeIndex - 1)} disabled={!hasPrevious} className="gap-1 px-3">
+        <PressableRow onPress={() => onPageChange(safeIndex - 1)} disabled={!hasPrevious} className="gap-1 px-3 py-4">
           <LineIcon name="chevron-left" size={20} className="text-foreground" />
           <Text className="text-sm">Previous</Text>
         </PressableRow>
 
-        <PressableRow onPress={() => onPageChange(safeIndex + 1)} disabled={!hasNext} className="gap-1 px-3">
+        <PressableRow onPress={() => onPageChange(safeIndex + 1)} disabled={!hasNext} className="gap-1 px-3 py-4">
           <Text className="text-sm">Next</Text>
           <LineIcon name="chevron-right" size={20} className="text-foreground" />
         </PressableRow>
       </View>
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetHeader onClose={() => setSheetOpen(false)}>
+        <SheetHeader className="pb-0" onClose={() => setSheetOpen(false)}>
           <SheetTitle>Table of contents</SheetTitle>
         </SheetHeader>
         <SheetContent>
@@ -81,7 +81,7 @@ export const ContentPageNav = ({
                     onPageChange(index);
                     setSheetOpen(false);
                   }}
-                  className={cn("gap-3 px-4 py-3", isActive && "bg-secondary")}
+                  className={cn("gap-3 px-4 py-4", isActive && "bg-secondary")}
                 >
                   <LineIcon
                     name={PAGE_ICON_COMPONENTS[item.icon] ?? "file-detail"}

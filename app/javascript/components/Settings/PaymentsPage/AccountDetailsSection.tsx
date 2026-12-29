@@ -425,7 +425,7 @@ const AccountDetailsSection = ({
   ) : null;
 
   return (
-    <section className="grid gap-8">
+    <section className="grid gap-8 mobile-app:gap-4">
       {showAccountTypeSection ? (
         <section>
           <Fieldset>
@@ -481,8 +481,9 @@ const AccountDetailsSection = ({
         </section>
       ) : null}
       {complianceInfo.is_business ? (
-        <section className="grid gap-8">
+        <section className="grid gap-8 mobile-app:gap-4">
           <div
+            className="mobile-app:gap-y-4!"
             style={{
               display: "grid",
               gap: "var(--spacer-5)",
@@ -533,7 +534,7 @@ const AccountDetailsSection = ({
             </Fieldset>
           </div>
           {complianceInfo.business_country === "JP" ? (
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               <Fieldset state={errorFieldNames.has("business_name_kanji") ? "danger" : undefined}>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-business-name-kanji`}>Business Name (Kanji)</Label>
@@ -569,7 +570,7 @@ const AccountDetailsSection = ({
           ) : null}
           {complianceInfo.business_country === "JP" ? (
             <>
-              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col md:items-end">
+              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col md:items-end mobile-app:gap-y-4">
                 <Fieldset state={errorFieldNames.has("business_building_number") ? "danger" : undefined}>
                   <FieldsetTitle>
                     <Label htmlFor={`${uid}-business-building-number`}>Block / Building number</Label>
@@ -603,7 +604,7 @@ const AccountDetailsSection = ({
                   />
                 </Fieldset>
               </div>
-              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                 <Fieldset state={errorFieldNames.has("business_street_address_kanji") ? "danger" : undefined}>
                   <FieldsetTitle>
                     <Label htmlFor={`${uid}-business-street-address-kanji`}>Business town/Cho-me (Kanji)</Label>
@@ -637,7 +638,7 @@ const AccountDetailsSection = ({
                   />
                 </Fieldset>
               </div>
-              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                 <Fieldset state={errorFieldNames.has("business_city") ? "danger" : undefined}>
                   <FieldsetTitle>
                     <Label htmlFor={`${uid}-business-city-kanji`}>Business city/Ward (Kanji)</Label>
@@ -689,6 +690,7 @@ const AccountDetailsSection = ({
             </Fieldset>
           )}
           <div
+            className="mobile-app:gap-y-4!"
             style={{
               display: "grid",
               gap: "var(--spacer-5)",
@@ -864,8 +866,8 @@ const AccountDetailsSection = ({
           </Fieldset>
         </section>
       ) : null}
-      <section className="grid gap-8">
-        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+      <section className="grid gap-8 mobile-app:gap-4">
+        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
           <Fieldset state={errorFieldNames.has("first_name") ? "danger" : undefined}>
             <FieldsetTitle>
               <Label htmlFor={`${uid}-creator-first-name`}>First name</Label>
@@ -898,7 +900,7 @@ const AccountDetailsSection = ({
         </div>
         {complianceInfo.country === "JP" ? (
           <>
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               <Fieldset state={errorFieldNames.has("first_name_kanji") ? "danger" : undefined}>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-creator-first-name-kanji`}>First name / 名 (Kanji)</Label>
@@ -934,7 +936,7 @@ const AccountDetailsSection = ({
                 {renderFieldErrorMessage("last_name_kanji")}
               </Fieldset>
             </div>
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               <Fieldset state={errorFieldNames.has("first_name_kana") ? "danger" : undefined}>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-creator-first-name-kana`}>First name / メイ (Kana)</Label>
@@ -970,7 +972,7 @@ const AccountDetailsSection = ({
         ) : null}
         {complianceInfo.country === "JP" ? (
           <>
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col md:items-end">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col md:items-end mobile-app:gap-y-4">
               <Fieldset state={errorFieldNames.has("building_number") ? "danger" : undefined}>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-creator-building-number`}>Block / Building number</Label>
@@ -1004,7 +1006,7 @@ const AccountDetailsSection = ({
                 />
               </Fieldset>
             </div>
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               <Fieldset state={errorFieldNames.has("street_address_kanji") ? "danger" : undefined}>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-creator-street-address-kanji`}>Town/Cho-me (Kanji)</Label>
@@ -1038,7 +1040,7 @@ const AccountDetailsSection = ({
                 />
               </Fieldset>
             </div>
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               <Fieldset state={errorFieldNames.has("city") ? "danger" : undefined}>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-creator-city-kanji`}>City/Ward (Kanji)</Label>
@@ -1093,6 +1095,7 @@ const AccountDetailsSection = ({
       </section>
       {complianceInfo.country === "JP" ? (
         <div
+          className="mobile-app:gap-y-4!"
           style={{
             display: "grid",
             gap: "var(--spacer-5)",
@@ -1139,6 +1142,7 @@ const AccountDetailsSection = ({
         </div>
       ) : (
         <div
+          className="mobile-app:gap-y-4!"
           style={{
             display: "grid",
             gap: "var(--spacer-5)",
@@ -1240,7 +1244,7 @@ const AccountDetailsSection = ({
             Why does Gumroad need this information?
           </a>
         </FieldsetTitle>
-        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
           <Fieldset state={errorFieldNames.has("dob_month") ? "danger" : undefined}>
             <Select
               id={`${uid}-creator-dob-month`}

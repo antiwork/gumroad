@@ -35,7 +35,7 @@ export const ListRow = ({
     <PressableRow className={cn("gap-3 px-4", className)} {...props}>
       <Thumbnail url={thumbnailUrl} icon={icon} />
       {isLargeText ? (
-        <View className="min-h-20 min-w-0 flex-1 justify-center gap-0.5 py-3">
+        <View className="min-h-22 min-w-0 flex-1 justify-center gap-0.5 py-4">
           <View className="flex-row flex-wrap items-center gap-x-2 gap-y-0.5">
             <Text className="shrink font-bold" numberOfLines={2}>
               {title}
@@ -49,7 +49,7 @@ export const ListRow = ({
           </View>
         </View>
       ) : (
-        <View className="min-h-20 min-w-0 flex-1 justify-center gap-0.5 py-3">
+        <View className="min-h-22 min-w-0 flex-1 justify-center gap-0.5 py-4">
           <View className="flex-row items-center gap-3">
             <View className="min-w-0 flex-1 flex-row items-center gap-2">
               <Text className="shrink font-bold" numberOfLines={1}>

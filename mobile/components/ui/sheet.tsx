@@ -50,7 +50,7 @@ const closeIcon = <LineIcon name="x" size={24} className="text-foreground" />;
 const SheetHeader = ({ children, className, onClose }: SheetHeaderProps) => (
   <View
     className={cn(
-      "items-center gap-2 px-4 py-3",
+      "items-center gap-2 px-4 py-4",
       Platform.OS === "android" ? "flex-row-reverse pl-1" : "flex-row",
       className,
     )}

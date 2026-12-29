@@ -27,7 +27,7 @@ interface LegendItemProps {
 }
 
 const LegendItem = ({ color, label, value }: LegendItemProps) => (
-  <View className="mb-1 flex-row items-center justify-between">
+  <View className="flex-row items-center justify-between">
     <View className="flex-row items-center">
       <View style={{ backgroundColor: color }} className="mr-2 size-3 rounded-full" />
       <Text className="text-sm text-foreground">{label}</Text>
@@ -135,18 +135,18 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
   const salesReferrerColors = getReferrerColors(sales.data);
 
   return (
-    <View className="px-4" onLayout={handleLayout}>
+    <View className="gap-4 px-4" onLayout={handleLayout}>
       <ChartContainer
         title="Revenue"
         selectedDate={selectedDate}
         showChart={hasData && totalRevenue > 0}
         emptyMessage="No referral revenue... yet"
       >
-        <View className="mb-1 flex-row items-baseline justify-between">
+        <View className="flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatCurrency(totalRevenue)}</Text>
           {activeIndex !== null && <Text className="text-lg text-foreground">{formatCurrency(selectedRevenue)}</Text>}
         </View>
-        <View>
+        <View className="mt-4">
           {activeIndex !== null && <SelectionOverlay activeIndex={activeIndex} barWidth={barWidth} spacing={spacing} />}
           <ChartGestureHandler
             barWidth={barWidth}
@@ -166,6 +166,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
               disableScroll
               yAxisThickness={0}
               yAxisLabelWidth={0}
+              xAxisLabelsHeight={0}
               xAxisThickness={1}
               xAxisColor={colors.separator}
               highlightEnabled={activeIndex !== null}
@@ -175,7 +176,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
             />
           </ChartGestureHandler>
         </View>
-        <View>
+        <View className="mt-4 gap-0.5">
           {revenue.topReferrers.map((name) => (
             <LegendItem
               key={name}
@@ -193,7 +194,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
         showChart={hasData && totalSales > 0}
         emptyMessage="No referral sales... yet"
       >
-        <View className="mb-1 flex-row items-baseline justify-between">
+        <View className="flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatNumber(totalSales)}</Text>
           {activeIndex !== null && (
             <Text className="text-lg text-foreground">
@@ -201,7 +202,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
             </Text>
           )}
         </View>
-        <View>
+        <View className="mt-4">
           {activeIndex !== null && <SelectionOverlay activeIndex={activeIndex} barWidth={barWidth} spacing={spacing} />}
           <ChartGestureHandler
             barWidth={barWidth}
@@ -221,6 +222,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
               disableScroll
               yAxisThickness={0}
               yAxisLabelWidth={0}
+              xAxisLabelsHeight={0}
               xAxisThickness={1}
               xAxisColor={colors.separator}
               highlightEnabled={activeIndex !== null}
@@ -230,7 +232,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
             />
           </ChartGestureHandler>
         </View>
-        <View>
+        <View className="mt-4 gap-0.5">
           {sales.topReferrers.map((name) => (
             <LegendItem
               key={name}
@@ -248,7 +250,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
         showChart={hasData && totalVisits > 0}
         emptyMessage="No visits... yet"
       >
-        <View className="mb-1 flex-row items-baseline justify-between">
+        <View className="flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatNumber(totalVisits)}</Text>
           {activeIndex !== null && (
             <Text className="text-lg text-foreground">
@@ -256,7 +258,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
             </Text>
           )}
         </View>
-        <View>
+        <View className="mt-4">
           {activeIndex !== null && <SelectionOverlay activeIndex={activeIndex} barWidth={barWidth} spacing={spacing} />}
           <ChartGestureHandler
             barWidth={barWidth}
@@ -276,6 +278,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
               disableScroll
               yAxisThickness={0}
               yAxisLabelWidth={0}
+              xAxisLabelsHeight={0}
               xAxisThickness={1}
               xAxisColor={colors.separator}
               highlightEnabled={activeIndex !== null}
@@ -285,7 +288,7 @@ export const TrafficTab = ({ timeRange }: TrafficTabProps) => {
             />
           </ChartGestureHandler>
         </View>
-        <View>
+        <View className="mt-4 gap-0.5">
           {visits.topReferrers.map((name) => (
             <LegendItem
               key={name}

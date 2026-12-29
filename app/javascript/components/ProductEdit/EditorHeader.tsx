@@ -17,7 +17,7 @@ export const EditorHeader = ({
 }) => (
   <>
     {title ? (
-      <h1 className="px-4 pt-3 pb-2 text-lg md:sr-only">
+      <h1 className="px-4 pt-3 pb-2 text-lg md:sr-only mobile-app:pt-4 mobile-app:pb-0">
         <span className="line-clamp-2 wrap-anywhere">{title}</span>
       </h1>
     ) : null}
@@ -26,7 +26,7 @@ export const EditorHeader = ({
       role="region"
       tabIndex={-1}
       aria-label="Product editor controls"
-      className="@container sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border bg-body px-4 py-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] md:gap-4 md:px-8 dark:border-foreground/50"
+      className="@container sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-border bg-body px-4 py-2 md:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] md:gap-4 md:px-8 dark:border-foreground/50 mobile-app:gap-y-4 mobile-app:py-4"
     >
       <span aria-hidden="true" className="hidden truncate text-base font-bold md:block" title={title}>
         {title}

@@ -242,7 +242,7 @@ const ApplicationForm = ({ application }: { application?: Application }) => {
                   disabled={isGeneratingToken}
                   aria-describedby={`${uid}-tokenAccess-${option.value}`}
                 />
-                <span className="grid gap-1">
+                <span className="grid gap-1 mobile-app:gap-0.5">
                   {option.label}
                   <small id={`${uid}-tokenAccess-${option.value}`} className="text-muted">
                     {option.description}

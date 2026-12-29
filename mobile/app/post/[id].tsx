@@ -261,14 +261,17 @@ export default function PostScreen() {
   return (
     <Screen className="bg-background">
       <Stack.Screen options={{ title: "" }} />
-      <ScrollView className="flex-1" contentContainerStyle={{ paddingBottom: bottom + 16 }}>
-        <View className="px-4 py-6">
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: post.files_data?.length ? bottom : bottom + 16 }}
+      >
+        <View className="gap-4 px-4 pt-4">
           <Text accessibilityRole="header" className="text-2xl font-bold">
             {post.name}
           </Text>
           <Pressable
             accessibilityRole="button"
-            className="mt-3 mb-2 flex-row items-center gap-3 active:opacity-60"
+            className="flex-row items-center gap-3 active:opacity-60"
             onPress={handleCreatorPress}
           >
             {post.creator_profile_picture_url ? (
@@ -277,14 +280,14 @@ export default function PostScreen() {
                 className="size-8 rounded-full bg-secondary"
               />
             ) : null}
-            <View className="flex-1">
+            <View className="flex-1 gap-0.5">
               <Text className="text-sm font-bold">{post.creator_name}</Text>
               <Text className="text-sm text-muted">{formatDate(post.published_at)}</Text>
             </View>
           </Pressable>
 
           {htmlContent && (
-            <View style={{ height: bodyHeight, marginTop: 16 }}>
+            <View style={{ height: bodyHeight }}>
               <BaseWebView
                 // react-native-webview@14 types the component as a plain FunctionComponent, so its
                 // imperative ref is missing from the types even though the runtime provides it.
@@ -310,7 +313,7 @@ export default function PostScreen() {
           )}
 
           {post.call_to_action_text && post.call_to_action_url && (
-            <Button variant="primary" className="mt-4" onPress={handleCtaPress}>
+            <Button variant="primary" onPress={handleCtaPress}>
               <Text>{post.call_to_action_text}</Text>
             </Button>
           )}
@@ -322,11 +325,11 @@ export default function PostScreen() {
               const [fileName, extension] = file.name.split(/\.(?=[^.]+$)/);
               const mediaType = getMediaType(file);
               return (
-                <View key={file.id} className="gap-3 p-4">
+                <View key={file.id} className="gap-4 p-4">
                   {index > 0 ? <View className="absolute top-0 right-4 left-13 h-px bg-separator" /> : null}
                   <View className="flex-row items-center gap-3">
                     <LineIcon name={fileIconName(mediaType)} size={24} className="text-foreground" />
-                    <View className="min-w-0 flex-1">
+                    <View className="min-w-0 flex-1 gap-0.5">
                       <Text numberOfLines={1}>{fileName}</Text>
                       {extension ? <Text className="text-sm text-muted">{extension.toUpperCase()}</Text> : null}
                     </View>

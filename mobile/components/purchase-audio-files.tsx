@@ -29,7 +29,7 @@ export const PurchaseAudioFiles = ({
       <PressableRow
         testID="purchase-audio-files"
         onPress={() => setOpen(true)}
-        className="gap-2 border-t border-separator bg-body-bg px-4"
+        className="gap-2 border-t border-separator bg-body-bg px-4 py-4"
         accessibilityLabel={`${files.length} audio files`}
       >
         <LineIcon name="music-alt" size={20} className="text-foreground" />
@@ -39,7 +39,7 @@ export const PurchaseAudioFiles = ({
         <LineIcon name="chevron-up" size={20} className="text-muted" />
       </PressableRow>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetHeader onClose={() => setOpen(false)}>
+        <SheetHeader className="pb-0" onClose={() => setOpen(false)}>
           <SheetTitle>Audio files</SheetTitle>
         </SheetHeader>
         <SheetContent>
@@ -56,7 +56,7 @@ export const PurchaseAudioFiles = ({
                     onPlay(item.id);
                     setOpen(false);
                   }}
-                  className={cn("gap-3 px-4 py-3", isActive && "bg-secondary")}
+                  className={cn("gap-3 px-4 py-4", isActive && "bg-secondary")}
                   accessibilityState={{ selected: isActive }}
                   accessibilityLabel={item.name ?? "Audio file"}
                 >

@@ -28,6 +28,7 @@ We use Uniwind/Tailwind for styling. It works roughly like Nativewind but with d
 - Pink (`accent`) is a fill with black on it, never the colour of text or an icon. Gray fills are `bg-secondary`, second lines of text are `text-muted`.
 - The app ships two weights of ABC Favorit, Regular and Bold: use `font-bold` or nothing.
 - Text follows the text size of the system: give a row a minimum height, never a fixed one. Where a row has texts side by side, stack them when `useLargeText()` from `lib/text-size` is true, as `ListRow` does.
+- Vertical space is 16, the same as the space at the sides: between stacked blocks, and above and below what is in a card, row, sheet header or docked bar. Count it once, not as the padding of two neighbours. Only a title to its own box (8) and lines of text that belong together (2) are closer.
 - Labels are sentence case.
 - Where the system has the control (segmented control, menu, toolbar button, switch, alert), use the system's.
 

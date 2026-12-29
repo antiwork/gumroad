@@ -74,7 +74,7 @@ const MiniAudioPlayerBase = ({
         <View className={cn("flex-row items-center gap-1 pr-4", !isDocked && "flex-1")}>
           <Pressable
             testID="open-audio-player"
-            className={cn("flex-1 flex-row items-center gap-3 self-stretch pl-4", isDocked && "py-2")}
+            className={cn("flex-1 flex-row items-center gap-3 self-stretch pl-4", isDocked && "py-4")}
             accessibilityRole="button"
             onPress={() => setFullPlayerVisible(true)}
           >

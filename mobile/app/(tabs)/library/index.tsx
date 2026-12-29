@@ -40,7 +40,7 @@ import ContextMenu from "react-native-context-menu-view";
 const RecentPurchase = ({ purchase, onPress }: { purchase: Purchase; onPress: () => void }) => (
   <TouchableOpacity accessibilityRole="button" onPress={onPress} className="w-36 gap-2">
     <Thumbnail url={purchase.thumbnail_url} className="size-36" />
-    <View>
+    <View className="gap-0.5">
       <Text className="text-sm font-bold" numberOfLines={1}>
         {purchase.name}
       </Text>
@@ -162,7 +162,7 @@ export default function Library() {
                   </ScrollView>
                 </>
               )}
-              <SectionHeader title={totalCount === 1 ? "1 product" : `${totalCount} products`} />
+              <SectionHeader className="pb-0" title={totalCount === 1 ? "1 product" : `${totalCount} products`} />
             </>
           )
         }

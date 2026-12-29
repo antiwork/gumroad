@@ -82,7 +82,7 @@ export const ReadAloudControls = ({
       accessibilityLiveRegion="polite"
       className="flex-row items-center self-stretch pl-4"
     >
-      <Text className="flex-1 py-3 text-sm">{PROBLEM_MESSAGES[problem]}</Text>
+      <Text className="flex-1 py-4 text-sm">{PROBLEM_MESSAGES[problem]}</Text>
       <IconButton accessibilityLabel="Dismiss message" onPress={onDismissProblem}>
         <LineIcon name="x" size={24} className="text-foreground" />
       </IconButton>
@@ -136,7 +136,7 @@ export const ReadAloudControls = ({
           <View className="flex-row items-center rounded-full bg-secondary">{buttons}</View>
         </View>
         {problemMessage ? (
-          <View className="absolute bottom-full mb-2" style={{ left: left + EDGE_MARGIN, right: right + EDGE_MARGIN }}>
+          <View className="absolute bottom-full mb-4" style={{ left: left + EDGE_MARGIN, right: right + EDGE_MARGIN }}>
             {problemMessage}
           </View>
         ) : null}
@@ -147,7 +147,7 @@ export const ReadAloudControls = ({
   return (
     <View
       pointerEvents="box-none"
-      className="absolute items-end gap-2"
+      className="absolute items-end gap-4"
       style={{ left: left + EDGE_MARGIN, right: right + EDGE_MARGIN, bottom: bottom + BOTTOM_MARGIN }}
     >
       {problemMessage}

@@ -73,7 +73,7 @@ export default function Dashboard() {
           !hasBeenOpened || isAuthLoading || isCreator === false ? undefined : (
             <>
               <Tabs options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
-              <View className="min-h-28 justify-center px-4 pt-5 pb-3">
+              <View className="min-h-24.5 justify-center gap-4 px-4 pt-4">
                 {totals.isLoading ? (
                   <LoadingSpinner size="small" />
                 ) : totals.isLoadingError ? (
@@ -82,10 +82,12 @@ export default function Dashboard() {
                   )
                 ) : (
                   <>
-                    <Text className="text-5xl leading-14 font-bold">{totals.data?.formatted_revenue ?? "$0"}</Text>
-                    <Text className="text-muted">
-                      from {salesCount.toLocaleString()} sale{salesCount !== 1 ? "s" : ""}
-                    </Text>
+                    <View className="gap-0.5">
+                      <Text className="text-5xl leading-14 font-bold">{totals.data?.formatted_revenue ?? "$0"}</Text>
+                      <Text className="text-muted">
+                        from {salesCount.toLocaleString()} sale{salesCount !== 1 ? "s" : ""}
+                      </Text>
+                    </View>
                     {hasFailedToRefresh ? (
                       <HeaderRetry message="Couldn't refresh." onRetry={() => void onRefresh()} />
                     ) : null}

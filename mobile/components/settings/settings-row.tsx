@@ -24,7 +24,7 @@ export const SettingsRow = ({
       accessibilityRole={opens === "browser" ? "link" : "button"}
       accessibilityLabel={label}
       onPress={onPress}
-      className={cn(GROUP_ROW_HEIGHT, "gap-3 px-4 py-3")}
+      className={cn(GROUP_ROW_HEIGHT, "gap-3 px-4 py-4")}
     >
       <LineIcon name={icon} size={24} className={color} />
       <Text className={cn("flex-1", color)}>{label}</Text>

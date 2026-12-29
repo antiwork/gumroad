@@ -166,7 +166,7 @@ const DurationEditor = ({
       </RowActions>
       {isOpen ? (
         <RowDetails asChild>
-          <Drawer className="grid gap-6">
+          <Drawer className="grid gap-6 mobile-app:gap-4">
             <Fieldset>
               <FieldsetTitle>
                 <Label htmlFor={`${uid}-duration`}>Duration</Label>

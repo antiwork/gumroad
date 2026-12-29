@@ -90,7 +90,7 @@ const PageThumbnail = memo(
           {isCurrent ? <View className="absolute inset-0 rounded-media border-2 border-accent" /> : null}
         </View>
       </View>
-      <Text className={cn("mt-1 text-center text-xs", isCurrent ? "font-bold" : "text-muted")}>{page}</Text>
+      <Text className={cn("mt-0.5 text-center text-xs", isCurrent ? "font-bold" : "text-muted")}>{page}</Text>
     </Pressable>
   ),
 );
@@ -226,7 +226,7 @@ export const PdfNavigationSheet = ({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetHeader onClose={handleClose}>
+      <SheetHeader className="pb-0" onClose={handleClose}>
         {hasToc ? (
           <SegmentedControl options={TABS} value={activeTab} onChange={setActiveTab} />
         ) : (
@@ -246,7 +246,7 @@ export const PdfNavigationSheet = ({
                   onPageSelect(item.pageIdx + 1);
                   handleClose();
                 }}
-                className="py-3 pr-4"
+                className="py-4 pr-4"
                 style={{ paddingLeft: TOC_INDENT * (item.depth + 1) }}
               >
                 <Text className="flex-1" numberOfLines={2}>
@@ -268,8 +268,8 @@ export const PdfNavigationSheet = ({
             numColumns={THUMBNAIL_COLUMNS}
             keyExtractor={(item) => String(item)}
             onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
-            contentContainerStyle={{ padding: THUMBNAIL_GAP, paddingBottom: bottom }}
-            columnWrapperStyle={{ gap: THUMBNAIL_GAP, marginBottom: THUMBNAIL_GAP }}
+            contentContainerStyle={{ paddingHorizontal: THUMBNAIL_GAP, paddingTop: 16, paddingBottom: bottom }}
+            columnWrapperStyle={{ gap: THUMBNAIL_GAP, marginBottom: 16 }}
             initialNumToRender={THUMBNAIL_BATCH_SIZE}
             maxToRenderPerBatch={THUMBNAIL_BATCH_SIZE}
             windowSize={5}

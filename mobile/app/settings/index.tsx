@@ -36,7 +36,7 @@ export default function Settings() {
             {user ? (
               <>
                 <Avatar name={user.name} url={user.profile_picture_url} className="size-14" />
-                <View className="min-w-0 flex-1">
+                <View className="min-w-0 flex-1 gap-0.5">
                   <Text className="text-lg font-bold" numberOfLines={1}>
                     {user.name}
                   </Text>

@@ -70,7 +70,7 @@ const AttributeField = ({
   // A Switch carries its own label, so wrapping it in a Label would nest two labels for one control.
   if (attribute.value_type === "boolean") {
     return (
-      <div className="grid gap-1">
+      <div className="grid gap-1 mobile-app:gap-0.5">
         <Switch
           checked={value === true || value === "true"}
           onChange={(event) => onChange(event.target.checked)}

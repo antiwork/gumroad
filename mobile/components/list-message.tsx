@@ -32,7 +32,7 @@ export const ListMessage = ({
 );
 
 export const ListRetry = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
-  <View className="items-center gap-3 py-4">
+  <View className="items-center gap-4 pb-4">
     <Text className="text-center text-muted">{message}</Text>
     <Button onPress={onRetry}>
       <Text>Retry</Text>
@@ -47,7 +47,7 @@ export const ListLoading = () => (
 );
 
 export const ListLoadingMore = () => (
-  <View className="items-center py-4">
+  <View className="items-center pb-4">
     <LoadingSpinner size="small" />
   </View>
 );

@@ -181,7 +181,7 @@ const VersionEditor = ({
       </RowActions>
       {isOpen ? (
         <RowDetails asChild>
-          <Drawer className="grid gap-6">
+          <Drawer className="grid gap-6 mobile-app:gap-4">
             <Fieldset>
               <Label htmlFor={`${uid}-name`}>Name</Label>
               <InputGroup>
@@ -233,7 +233,7 @@ const VersionEditor = ({
             ) : null}
             {canPrintWithLulu && version.is_printed_edition ? <LuluEditionEditor /> : null}
             {integrations.length > 0 ? (
-              <Fieldset>
+              <Fieldset className="mobile-app:gap-4">
                 <FieldsetTitle>Integrations</FieldsetTitle>
                 {integrations.map((integration) => (
                   <Switch

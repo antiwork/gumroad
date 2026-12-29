@@ -155,7 +155,7 @@ const ChannelRow = ({
     <Row role="listitem" aria-label={channel.label}>
       <RowContent className="items-start gap-3">
         {Icon ? <Icon className="mt-0.5 size-5 shrink-0" aria-hidden="true" /> : null}
-        <div className="grid gap-1">
+        <div className="grid gap-1 mobile-app:gap-0.5">
           <div className="font-bold">{channel.label}</div>
           <FieldsetDescription role="status">{status}</FieldsetDescription>
         </div>

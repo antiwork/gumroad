@@ -17,7 +17,9 @@ export const FormSection = ({
       className,
     )}
   >
-    {header ? <header className="grid content-start gap-3 lg:col-span-1">{header}</header> : null}
+    {header ? (
+      <header className="grid content-start gap-3 lg:col-span-1 mobile-app:max-md:gap-0.5">{header}</header>
+    ) : null}
     <div className="grid gap-8 lg:col-start-2 lg:mb-8 mobile-app:max-md:gap-4">{children}</div>
   </section>
 );

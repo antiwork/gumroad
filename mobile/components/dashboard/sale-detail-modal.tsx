@@ -109,8 +109,8 @@ const PromptModal = ({ config, onClose }: { config: PromptConfig | null; onClose
           className="absolute inset-0 bg-scrim"
           onPress={onClose}
         />
-        <View accessibilityViewIsModal className="w-full max-w-md gap-4 rounded-surface bg-card p-5">
-          <View className="gap-1">
+        <View accessibilityViewIsModal className="w-full max-w-md gap-4 rounded-surface bg-card p-4">
+          <View className="gap-0.5">
             <Text accessibilityRole="header" className="text-lg font-bold">
               {config?.title}
             </Text>
@@ -173,7 +173,7 @@ const InfoRow = ({
     <PressableRow
       accessibilityRole={icon === "arrow-up-right" ? "link" : "button"}
       accessibilityState={isExpanded === undefined ? undefined : { expanded: isExpanded }}
-      className="gap-3 px-4 py-3"
+      className="gap-3 px-4 py-4"
       onPress={onPress}
     >
       {content}
@@ -185,7 +185,7 @@ const InfoRow = ({
 };
 
 const LinkRow = ({ label, onPress }: { label: string; onPress: () => void }) => (
-  <PressableRow accessibilityRole="link" className="gap-3 px-4 py-3" onPress={onPress}>
+  <PressableRow accessibilityRole="link" className="gap-3 px-4 py-4" onPress={onPress}>
     <Text className="flex-1" numberOfLines={2}>
       {label}
     </Text>
@@ -250,7 +250,7 @@ const EmailCard = ({
           {customer?.email ?? sale.purchase_email}
         </Text>
         {customer && !customer.is_existing_user && (
-          <Button size="sm" onPress={editEmail}>
+          <Button size="sm" className="-my-1.5" onPress={editEmail}>
             <Text>Edit</Text>
           </Button>
         )}
@@ -260,6 +260,7 @@ const EmailCard = ({
         <GroupRow>
           <Text className="min-w-0 flex-1">Receives emails</Text>
           <Switch
+            style={{ marginVertical: -4 }}
             accessibilityLabel="Receives emails"
             value={canContact}
             disabled={action.isBusy}
@@ -307,7 +308,7 @@ const GifteeCard = ({
         <Text selectable className="min-w-0 flex-1">
           {customer.giftee_email}
         </Text>
-        <Button size="sm" onPress={editGiftee}>
+        <Button size="sm" className="-my-1.5" onPress={editGiftee}>
           <Text>Edit</Text>
         </Button>
       </GroupRow>
@@ -376,7 +377,7 @@ const OrderCard = ({
               <PressableRow
                 key={option.id}
                 accessibilityState={{ selected: isCurrent }}
-                className="gap-3 py-3 pr-4 pl-8"
+                className="gap-3 py-4 pr-4 pl-8"
                 onPress={() => {
                   setShowOptions(false);
                   if (!isCurrent) {
@@ -434,7 +435,7 @@ const ContentCard = ({
       {productPurchases.map((productPurchase) => (
         <PressableRow
           key={productPurchase.id}
-          className="gap-3 px-4 py-3"
+          className="gap-3 px-4 py-4"
           onPress={() => onSelectSale(productPurchase.id)}
         >
           <Text className="flex-1 font-bold" numberOfLines={1}>
@@ -459,6 +460,7 @@ const fileRows = (
       </Text>
       <Button
         size="sm"
+        className="-my-1.5"
         onPress={() =>
           action.run(
             async (token) => {
@@ -589,7 +591,7 @@ const ChargesCard = ({ charges, action }: { charges: SaleCharge[]; action: SaleA
                 <Text>Partially refunded</Text>
               </Badge>
             ) : parseFloat(charge.amount_refundable) > 0 ? (
-              <Button size="sm" onPress={() => refundCharge(charge)}>
+              <Button size="sm" className="-my-1.5" onPress={() => refundCharge(charge)}>
                 <Text>Refund</Text>
               </Button>
             ) : null}
@@ -628,7 +630,7 @@ const EmailsCard = ({ sale, emails, action }: { sale: SaleDetail; emails: SaleEm
               {email.state_at ? ` · ${formatDate(email.state_at)}` : ""}
             </Text>
           </View>
-          <Button size="sm" onPress={() => resend(email)}>
+          <Button size="sm" className="-my-1.5" onPress={() => resend(email)}>
             <Text>Resend</Text>
           </Button>
         </GroupRow>
@@ -667,7 +669,7 @@ const MissedPostsCard = ({ sale, action }: { sale: SaleDetail; action: SaleActio
           {sentPostIds.includes(post.id) ? (
             <Text className="text-muted">Sent</Text>
           ) : (
-            <Button size="sm" onPress={() => send(post)}>
+            <Button size="sm" className="-my-1.5" onPress={() => send(post)}>
               <Text>Send</Text>
             </Button>
           )}
@@ -761,7 +763,7 @@ const ShippingCard = ({
         </>
       ) : (
         <GroupRow className="items-start">
-          <View className="min-w-0 flex-1">
+          <View className="min-w-0 flex-1 gap-0.5">
             <Text className="font-bold">{address.full_name}</Text>
             <Text>{address.street_address}</Text>
             <Text>
@@ -769,7 +771,7 @@ const ShippingCard = ({
             </Text>
             <Text>{address.country}</Text>
           </View>
-          <Button size="sm" onPress={() => setEditing(true)}>
+          <Button size="sm" className="-my-1.5" onPress={() => setEditing(true)}>
             <Text>Edit</Text>
           </Button>
         </GroupRow>
@@ -941,7 +943,7 @@ const ReviewCard = ({
 
   return (
     <Group title="Review">
-      <GroupRow className="flex-col items-stretch justify-center gap-1">
+      <GroupRow className="flex-col items-stretch justify-center gap-0.5">
         <Text className="font-bold">
           {"★".repeat(review.rating)}
           {"☆".repeat(Math.max(0, 5 - review.rating))}
@@ -953,7 +955,11 @@ const ReviewCard = ({
           <Text className="min-w-0 flex-1">Video review ({video.approval_status.replace(/_/g, " ")})</Text>
           <View className="flex-row gap-2">
             {video.can_approve && (
-              <Button size="sm" onPress={() => action.run((token) => saleActions.approveReviewVideo(video.id, token))}>
+              <Button
+                size="sm"
+                className="-my-1.5"
+                onPress={() => action.run((token) => saleActions.approveReviewVideo(video.id, token))}
+              >
                 <Text>Approve</Text>
               </Button>
             )}
@@ -961,6 +967,7 @@ const ReviewCard = ({
               <Button
                 variant="destructive"
                 size="sm"
+                className="-my-1.5"
                 onPress={() => action.run((token) => saleActions.rejectReviewVideo(video.id, token))}
               >
                 <Text>Reject</Text>
@@ -1017,7 +1024,11 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
             <LoadingSpinner size="large" />
           </View>
         ) : sale ? (
-          <ScrollView key={currentSaleId} className="flex-1" contentContainerStyle={groupedContentStyle(insets.bottom)}>
+          <ScrollView
+            key={currentSaleId}
+            className="flex-1"
+            contentContainerStyle={[groupedContentStyle(insets.bottom), { paddingTop: 0 }]}
+          >
             <StatusBadges sale={sale} customer={customer} />
 
             <EmailCard sale={sale} customer={customer} action={action} prompt={prompt} />
