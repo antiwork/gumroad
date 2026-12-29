@@ -58,6 +58,7 @@
   -d "license_key=XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" \
   -X POST</pre>
   <h3 id="api-example">API response example</h3>
+  <p><code>price</code> does not include the tax Gumroad collects. To check that a buyer paid the listed price, compare <code>price_including_listed_tax_cents</code>, not <code>price</code>. Both are in USD cents.</p>
   <p>If the verification is successful, you will receive a response similar to this:</p>
   <pre>{
   "success": true,
@@ -70,6 +71,8 @@
     "product_permalink": "https://sahil.gumroad.com/l/pencil",
     "email": "customer@example.com",
     "price": 0,
+    "price_including_listed_tax_cents": 0,
+    "tax_cents": 0,
     "gumroad_fee": 0,
     "currency": "usd",
     "quantity": 1,
