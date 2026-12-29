@@ -299,20 +299,36 @@ class Serr::SellerRecords
     end
 
     # The account the seller was last paid to in the period, falling back to the most recent one
-    # before it, then to what is on file now.
+    # before it, then to their own connected Stripe account live in the period (its sales are paid
+    # straight to the seller, so Gumroad makes no payout), then to what is on file now.
     def financial_account(user)
       payment = user.payments.where(state: "completed").where("created_at <= ?", @period_end.end_of_day).order(:created_at).last
       if payment&.processor == PayoutProcessorType::PAYPAL && payment.payment_address.present?
         online_account(user, payment.payment_address)
+      elsif payment && paid_to_bank?(user, payment)
+        bank_account(payment.bank_account)
       elsif payment&.stripe_connect_account_id.present?
         online_account(user, payment.stripe_connect_account_id)
-      elsif payment&.bank_account
-        bank_account(payment.bank_account)
+      elsif (connected_account_id = connected_stripe_account_id(user))
+        online_account(user, connected_account_id)
       elsif user.active_bank_account
         bank_account(user.active_bank_account)
       elsif user.payment_address.present?
         online_account(user, user.payment_address)
       end
+    end
+
+    # Every Stripe payout names a Stripe account. Unless it is the seller's own connected account,
+    # Gumroad manages it and the money goes on to the bank account of the payout. A debit card has
+    # only a masked number, which identifies no account.
+    def paid_to_bank?(user, payment)
+      return false if payment.bank_account.nil? || payment.bank_account.is_a?(CardBankAccount)
+
+      !user.merchant_accounts.stripe_connect.exists?(charge_processor_merchant_id: payment.stripe_connect_account_id)
+    end
+
+    def connected_stripe_account_id(user)
+      live_in_period(user.merchant_accounts.stripe_connect).order(:created_at, :id).last&.charge_processor_merchant_id
     end
 
     def online_account(user, identifier)
