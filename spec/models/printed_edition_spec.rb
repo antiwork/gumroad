@@ -123,7 +123,13 @@ describe "Printed editions of a digital product" do
   describe "the rules of a physical product" do
     let(:physical_product) { create(:physical_product, user: product.user) }
 
-    before { physical_product.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 5_00, multiple_items_rate_cents: 2_00) }
+    # No outside tax quote: these examples compare the inputs, not TaxJar's answer.
+    before do
+      allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+        "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+      )
+      physical_product.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 5_00, multiple_items_rate_cents: 2_00)
+    end
 
     def priced(link, variant: nil, **attributes)
       build(:purchase, link:, seller: link.user, variant_attributes: [variant].compact, quantity: 2, **address, **attributes).tap do |purchase|
@@ -164,7 +170,7 @@ describe "Printed editions of a digital product" do
       create(:product_installment_plan, link: product)
       subscription = create(:subscription, link: product, is_installment_plan: true)
       create(:installment_plan_purchase, link: product, subscription:, variant_attributes: [paperback], shipping_cents: 5_00, **address)
-      product.shipping_destinations.alive.each(&:mark_deleted!)
+      product.shipping_destinations.alive.each { _1.update!(deleted_at: Time.current) }
 
       later = subscription.reload.build_purchase
       later.send(:calculate_shipping)
@@ -186,14 +192,14 @@ describe "Printed editions of a digital product" do
 
     it "collects UK VAT on both versions and none of the digital-only taxes on the printed one" do
       create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false)
-      create(:zip_tax_rate, country: "JP", state: nil, zip_code: nil, combined_rate: 0.10, is_seller_responsible: false)
-      Feature.activate(:collect_tax_jp)
+      create(:zip_tax_rate, country: "KR", state: nil, zip_code: nil, combined_rate: 0.10, is_seller_responsible: false)
+      Feature.activate(:collect_tax_kr)
       tax = lambda do |country, link, printed|
         SalesTaxCalculator.new(product: link, price_cents: 10_00, buyer_location: { country: }, printed_edition: printed).calculate.tax_cents.to_i
       end
 
       expect([tax.("GB", product, true), tax.("GB", product, false), tax.("GB", physical_product, false)]).to eq([2_00, 2_00, 2_00])
-      expect([tax.("JP", product, true), tax.("JP", product, false), tax.("JP", physical_product, false)]).to eq([0, 1_00, 0])
+      expect([tax.("KR", product, true), tax.("KR", product, false), tax.("KR", physical_product, false)]).to eq([0, 1_00, 0])
     end
 
     it "lets the seller mark only the printed copy as shipped" do
@@ -249,7 +255,8 @@ describe "Printed editions of a digital product" do
     it "asks for the same standing as a physical product" do
       allow(product.user).to receive(:can_create_physical_products?).and_return(false)
 
-      expect { save!(options) }.to raise_error(Link::LinkInvalid, /can't sell printed editions yet/)
+      expect { save!(options) }.to raise_error(Link::LinkInvalid)
+      expect(product.errors.full_messages.first).to include("can't sell printed editions yet")
       expect(ebook.reload.is_printed_edition?).to eq(false)
 
       allow(product.user).to receive(:can_create_physical_products?).and_return(true)
@@ -273,7 +280,8 @@ describe "Printed editions of a digital product" do
 
       row.variant = ebook
       row.save!
-      expect { save!(options) }.to raise_error(Link::LinkInvalid, /part of a bundle/)
+      expect { save!(options) }.to raise_error(Link::LinkInvalid)
+      expect(product.errors.full_messages.first).to include("part of a bundle")
       card = BundlePresenter.bundle_product(product:)
       expect(card[:has_printed_edition]).to eq(true)
       expect(card[:variants][:list].map { _1[:name] }).to eq(["Ebook"])
@@ -283,7 +291,7 @@ describe "Printed editions of a digital product" do
       paperback
       expect { product.enforce_shipping_destinations_presence! }.to_not raise_error
 
-      product.shipping_destinations.alive.each(&:mark_deleted!)
+      product.shipping_destinations.alive.each { _1.update!(deleted_at: Time.current) }
       expect { product.reload.enforce_shipping_destinations_presence! }.to raise_error(Link::LinkInvalid, "Your printed edition needs at least one country it can ship to.")
     end
   end

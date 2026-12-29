@@ -1240,8 +1240,8 @@ class Link < ApplicationRecord
 
     # Cannot empty out shipping destinations for a published physical product
     if alive? && (shipping_destinations.empty? || shipping_destinations.first == "")
-      errors.add(:base, "The product needs to be shippable to at least one destination.")
-      raise LinkInvalid, "The product needs to be shippable to at least one destination."
+      errors.add(:base, no_shipping_destination_message)
+      raise LinkInvalid, no_shipping_destination_message
     end
 
     shipping_destinations.each do |destination|
@@ -1345,10 +1345,8 @@ class Link < ApplicationRecord
 
     message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
       "#{printed_edition ? "Printed editions" : "Physical products"} can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
-    elsif printed_edition
-      "Your printed edition needs at least one country it can ship to."
     else
-      "The product needs to be shippable to at least one destination."
+      no_shipping_destination_message
     end
     errors.add(:base, message)
     raise LinkInvalid, message
@@ -2318,6 +2316,12 @@ class Link < ApplicationRecord
     end
 
   private
+    def no_shipping_destination_message
+      return "The product needs to be shippable to at least one destination." if is_physical
+
+      "Your printed edition needs at least one country it can ship to."
+    end
+
     def with_bundle_content_access(purchases)
       purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded.not_is_access_revoked
     end

@@ -29,6 +29,7 @@ class Product::VariantCategoryUpdaterService
     duration_in_minutes
     apply_price_changes_to_existing_memberships
     closed_to_new_purchases
+    is_printed_edition
     variant_category
     product_files
   ].freeze
