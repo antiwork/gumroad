@@ -627,6 +627,7 @@ export const Product = ({
               className={classNames(
                 "flex min-w-0 flex-wrap items-center gap-2 px-6 py-4 outline outline-offset-0 outline-border",
                 !hasRatings && "sm:col-span-full",
+                isCentered && "justify-center",
               )}
             >
               {product.collaborating_user ? (
@@ -648,6 +649,7 @@ export const Product = ({
               className={classNames(
                 "flex items-center px-6 py-4 outline outline-offset-0 outline-border",
                 !sellerByline && "sm:col-span-full",
+                isCentered && "justify-center",
               )}
             >
               <RatingsSummary ratings={product.ratings} />
