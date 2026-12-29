@@ -6462,7 +6462,7 @@ class Purchase < ApplicationRecord
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
-      elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: new_sale ? variant_attributes : [])
+      elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: variant_attributes, new_sale:)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
       elsif new_sale && quantity.positive? && shipping_cents_for_new_sale.nil?

@@ -1340,13 +1340,13 @@ class Link < ApplicationRecord
     shippable
   end
 
-  # Where a buyer of this product can live now. A version's own limit is in its option, but a bundle has no
+  # Where a new buyer of this product can live. A version's own limit is in its option, but a bundle has no
   # option for its printed copies. Publishing does not ask this, because the limit goes away while Lulu checks a new file.
-  def buyer_country_codes(**)
+  def buyer_country_codes
     printed_copies = printed_bundle_products
-    return shippable_country_codes(**) if printed_copies.empty?
+    return shippable_country_codes if printed_copies.empty?
 
-    printed_copies.map { _1.variant.shippable_country_codes(**) }.reduce(:&)
+    printed_copies.map { _1.variant.shippable_country_codes }.reduce(:&)
   end
 
   # Asks the database, because the editor saves versions and shipping in the same request.
@@ -1398,12 +1398,13 @@ class Link < ApplicationRecord
     destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
-  def ships_to?(country_code, printed_edition: false, versions: [])
+  # new_sale - Lulu's limits are for new sales only. A sale already made keeps shipping where it was sold.
+  def ships_to?(country_code, printed_edition: false, versions: [], new_sale: true)
     printed_copies = printed_edition ? printed_bundle_products : []
     if printed_copies.any?
-      return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true, versions: [_1.variant]) }
+      return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true, versions: [_1.variant], new_sale:) }
     end
-    return false unless versions.filter_map(&:current_lulu_edition).all? { country_code.in?(_1.shippable_country_codes) }
+    return false if new_sale && !versions.filter_map(&:current_lulu_edition).all? { country_code.in?(_1.shippable_country_codes) }
 
     ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:).present?
   end

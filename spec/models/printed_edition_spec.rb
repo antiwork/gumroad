@@ -205,6 +205,21 @@ describe "Printed editions of a digital product" do
       props = CheckoutPresenter.new(logged_in_user: nil, ip: nil).checkout_product(bundle, bundle.cart_item({}), {})[:product]
       expect(props[:shippable_country_codes]).to match_array(%w[US CA])
     end
+
+    it "keeps a bundle that was sold shipping where it was sold" do
+      bundle = create(:product, :bundle, user: product.user, price_cents: 5_000)
+      bundle.bundle_products.each(&:mark_deleted!)
+      create(:bundle_product, bundle:, product:, variant: paperback)
+      bundle.reload
+      edition.update!(shipping_cents_by_destination: nil)
+      sale = ->(**attributes) { build(:purchase, link: bundle, seller: bundle.user, **address, **attributes) }
+
+      expect(errors_of(sale.call)).to eq(["The creator cannot ship the product to the country you have selected."])
+      expect(errors_of(sale.call(is_gift_receiver_purchase: true))).to eq([])
+      codes = ->(**options) { CheckoutPresenter.new(logged_in_user: nil, ip: nil).send(:product_common, bundle, recommended_by: nil, **options)[:shippable_country_codes] }
+      expect(codes.call).to eq([])
+      expect(codes.call(restrict_shipping_countries: false)).to match_array(%w[US CA DE])
+    end
   end
 
   describe "the rules of a physical product" do

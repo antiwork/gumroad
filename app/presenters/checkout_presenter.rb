@@ -614,7 +614,7 @@ class CheckoutPresenter
     def product_common(product, recommended_by:, restrict_shipping_countries: true)
       paypal_account = product.user.merchant_account(PaypalChargeProcessor.charge_processor_id)
       buyer_currency_display = buyer_currency_display_props(product:, price_cents: product.price_cents, ip:)
-      shippable_country_codes = product.buyer_country_codes(restrict_to_supported_countries: restrict_shipping_countries)
+      shippable_country_codes = restrict_shipping_countries ? product.buyer_country_codes : product.shippable_country_codes(restrict_to_supported_countries: false)
 
       {
         permalink: product.unique_permalink,
