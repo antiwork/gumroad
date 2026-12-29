@@ -58,7 +58,6 @@
   -d "license_key=XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" \
   -X POST</pre>
   <h3 id="api-example">API response example</h3>
-  <p><code>price</code> does not include the tax Gumroad collects. To check that a buyer paid the listed price, compare <code>price_including_listed_tax_cents</code>, not <code>price</code>. Both are in USD cents.</p>
   <p>If the verification is successful, you will receive a response similar to this:</p>
   <pre>{
   "success": true,
@@ -108,6 +107,7 @@
     "subscription_failed_at": null # we were unable to charge the subscriber's card
   }
 }</pre>
+  <p>To check that a buyer paid the listed price, compare <code>price_including_listed_tax_cents</code>, not <code>price</code>. <code>price</code> does not include the tax Gumroad collects. Both are in USD cents.</p>
   <p>You will receive a 404 response code with an error message if verification fails.</p>
   <h3 id="Managing-licenses-and-subscriptions-iiiW4">Managing licenses and subscriptions</h3>
   <br>

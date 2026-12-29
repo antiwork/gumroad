@@ -318,7 +318,7 @@ export const SALE_FIELDS: FieldDefinition[] = [
     name: "price_including_listed_tax_cents",
     type: "number",
     description:
-      "Price plus any tax that was inside the listed price, in USD cents. Includes that tax when a business with a valid tax ID did not pay it. Equal to price when tax was added on top",
+      "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
   },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   {
@@ -595,7 +595,7 @@ export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
     name: "price_including_listed_tax_cents",
     type: "number",
     description:
-      "Price plus any tax that was inside the listed price, in USD cents. Includes that tax when a business with a valid tax ID did not pay it. Equal to price when tax was added on top",
+      "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
   },
   { name: "tax_cents", type: "number", description: "Tax amount in cents" },
   {

@@ -32,7 +32,7 @@ const PING_PARAMETERS: PingParameter[] = [
   { name: "price", description: "The price paid, in USD cents, without the tax Gumroad collects. To check that a buyer paid the listed price, compare price_including_listed_tax_cents, not price" },
   {
     name: "price_including_listed_tax_cents",
-    description: "Price plus any tax that was inside the listed price, in USD cents. Includes that tax when a business with a valid tax ID did not pay it. Equal to price when tax was added on top",
+    description: "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
   },
   { name: "tax_cents", description: "The tax on the sale, in USD cents" },
   { name: "tax_included_in_price", description: "Whether the tax was inside the listed price. Omitted on a sale without tax" },
@@ -55,7 +55,7 @@ const PING_PARAMETERS: PingParameter[] = [
   { name: "gift_price", description: "The price paid by the gifter, in USD cents" },
   {
     name: "gift_price_including_listed_tax_cents",
-    description: "gift_price plus any tax that was inside the listed price. To check what a gifter paid, compare this",
+    description: "gift_price plus any tax that was inside the listed price. To check that a gifter paid the listed price, compare this, not gift_price",
   },
   { name: "refunded", description: "true if this sale has been refunded, false otherwise" },
   { name: "discover_fee_charged", description: "true if this sale was subject to Gumroad Discover fees, false otherwise" },
