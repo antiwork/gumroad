@@ -423,6 +423,26 @@ it("keeps the automatic owner discount off a gift through submission and quote r
   expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({ products: [{ price: 1000 }] });
 });
 
+it.each([false, true])("sends the CAPTCHA offer back with the second try (client-confirm=%s)", async (client) => {
+  mocks.props.checkout_payment = config(client);
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  const order = client ? mocks.clientOrder : mocks.order;
+  order.mockResolvedValueOnce({
+    lineItems: { "test-product ": { success: false } },
+    offerCodes: [],
+    recaptchaChallengeOffer: "an-offer",
+  });
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+
+  expect(order.mock.calls.map(([request]) => request)).toMatchObject([
+    { recaptchaResponse: "token-1", recaptchaChallengeOffer: null },
+    { recaptchaResponse: "token-2", recaptchaChallengeOffer: "an-offer" },
+  ]);
+});
+
 describe.each([false, true])("checkout expired quote (client-confirm=%s)", (client) => {
   it("refreshes before order creation and only submits the changed quote after another buyer click", async () => {
     mocks.props.checkout_payment = config(client);
