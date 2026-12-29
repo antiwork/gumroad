@@ -136,8 +136,8 @@ const getCommissionMessage = ({ commission_percentage }: Pick<AffiliateOffer, "c
 const getHiddenReason = ({ status, seller_name }: AffiliateOffer) =>
   ({
     active: null,
-    ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${seller_name} adds you back.`,
-    unavailable: "This product can't be offered right now, so this upsell won't appear at checkout.",
+    ended: `This upsell won't appear at checkout because you're no longer an affiliate for the offered product. Ask ${seller_name} to add you back.`,
+    unavailable: "This upsell won't appear at checkout because the offered product isn't available right now.",
   })[status];
 
 // Why a copy of the upsell can't be saved with the same product.
@@ -278,9 +278,10 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setIsLoading(true);
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
-        const hiddenReason = selectedUpsell.affiliate_offer && getHiddenReason(selectedUpsell.affiliate_offer);
         showAlert(
-          hiddenReason ? `Upsell resumed. ${hiddenReason}` : "Upsell resumed and will appear at checkout.",
+          (selectedUpsell.affiliate_offer?.status ?? "active") === "active"
+            ? "Upsell resumed and will appear at checkout."
+            : "Upsell resumed, but it won't appear at checkout.",
           "success",
         );
       } else {
@@ -1057,7 +1058,7 @@ const Form = ({
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
                               {typeof discountCode.error === "string"
                                 ? discountCode.error
-                                : `Ask ${affiliateOffer.seller_name} for a code that works for every customer, version and membership payment, with no minimum purchase. We'll check it when you save.`}
+                                : `Ask ${affiliateOffer.seller_name} for a code with no minimum purchase or other conditions.`}
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>
