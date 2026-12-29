@@ -12,7 +12,7 @@ const Errors = ({ errors, label }: ErrorsProps) => {
   return (
     errors &&
     errors.length > 0 && (
-      <ul className="list-none pl-0 text-red">
+      <ul className="list-none pl-0 text-danger-text">
         {errors.map((error, index) => (
           <li key={`${label}-${index}`}>
             {label} {error}

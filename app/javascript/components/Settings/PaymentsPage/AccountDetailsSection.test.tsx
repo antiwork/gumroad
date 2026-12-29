@@ -421,7 +421,7 @@ describe("AccountDetailsSection Pakistan CNIC field", () => {
     );
 
     const help = screen.getByText("13 digits, dashes optional");
-    expect(help.classList.contains("text-danger")).toBe(true);
+    expect(help.classList.contains("text-danger-text")).toBe(true);
     expect(help.classList.contains("text-foreground")).toBe(false);
   });
 
