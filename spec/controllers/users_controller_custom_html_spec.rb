@@ -278,10 +278,10 @@ describe UsersController, :vcr, type: :controller do
       expect(response.body).not_to include("gumroad-landing-frame")
     end
 
-    it "leaves the purchase-confirmation redirect ahead of the custom page" do
+    it "sends a buyer who just paid to the standard coffee page" do
       get :coffee, params: { purchase_email: "buyer@example.com" }
 
-      expect(response).to redirect_to("/coffee")
+      expect(response).to redirect_to("/coffee?native=true")
     end
 
     it "renders the standard coffee page when the custom_html_pages feature is off", inertia: true do

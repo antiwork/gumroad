@@ -104,19 +104,21 @@ class UsersController < ApplicationController
   end
 
   def coffee
+    product = @user.products.visible_and_not_archived.find_by(native_type: Link::NATIVE_TYPE_COFFEE)
+
     if params[:purchase_email].present?
       flash[:notice] = if params[:purchase_free] == "true"
         "You signed up with #{@user.name_or_username} for free. We emailed the details to #{params[:purchase_email]}."
       else
         "Your purchase was successful! We sent a receipt to #{params[:purchase_email]}."
       end
-      return redirect_to request.path
+      # The custom page has no place for the notice, so the buyer lands on the standard page.
+      return redirect_to(product_custom_html_visible?(product) ? "#{request.path}?native=true" : request.path)
     end
 
+    e404 if product.nil?
     set_favicon_meta_tags(@user)
     set_user_page_meta(@user)
-    product = @user.products.visible_and_not_archived.find_by(native_type: Link::NATIVE_TYPE_COFFEE)
-    e404 if product.nil?
 
     # /coffee is a coffee product's canonical URL, so a published landing page has to
     # render here too — otherwise the seller's own product link shows the standard page.
