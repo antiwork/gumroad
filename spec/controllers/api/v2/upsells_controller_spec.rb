@@ -492,7 +492,7 @@ describe Api::V2::UpsellsController do
 
     it "says why the owner's discount code is refused" do
       put :update, params: @params.merge(offer_code: { code: "nope" })
-      expect(response.parsed_body).to eq("success" => false, "message" => "Discount code not found. Enter one from Owner for this product.")
+      expect(response.parsed_body).to eq("success" => false, "message" => "Discount code not found. Enter one from Owner for this product, with no minimum purchase and no limits on customers, versions or membership payments.")
 
       create(:offer_code, user: owner, products: [affiliated_product], code: "bulk", minimum_quantity: 2)
       put :update, params: @params.merge(offer_code: { code: "bulk" })
