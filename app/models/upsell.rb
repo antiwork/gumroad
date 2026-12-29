@@ -174,7 +174,7 @@ class Upsell < ApplicationRecord
       # An affiliation can end at any time, and its upsell must still pause, edit and delete.
       return if persisted? && !product_id_changed? && !seller_id_changed? && !cross_sell_changed?
 
-      errors.add(:base, "You can't offer this product. Choose another one.")
+      errors.add(:base, "You can't offer this product. Choose another one.", field: :product_id)
     end
 
     def variant_belongs_to_product

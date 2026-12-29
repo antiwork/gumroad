@@ -806,7 +806,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Offer text", with: "Add the matching posters"
       select_combo_box_option search: "Product 1", from: "Apply to these products"
       select_combo_box_option search: "Poster pack", from: "Product to offer"
-      expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
+      expect(page).to have_text("You earn 30% commission.")
 
       check "Add a discount code from Example Studio"
       fill_in "Discount code", with: "nope"
@@ -845,6 +845,14 @@ describe("Checkout upsells page", type: :system, js: true) do
         choose "Paused"
         expect(page).not_to have_text("You're no longer an affiliate for this product")
       end
+      click_on "Cancel"
+
+      find(:table_row, { "Upsell" => "Poster upsell" }).click
+      click_on "Duplicate"
+      expect(page).to have_text("You're no longer an affiliate for this product. Choose another one.")
+      click_on "Save"
+      expect(page).to have_alert(text: "Please choose another product to offer.")
+      expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)
     end
   end
 end

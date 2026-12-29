@@ -8,7 +8,8 @@ import {
   getCartItem,
   getPagedUpsells,
   getStatistics,
-  InvalidDiscountCodeError,
+  InvalidUpsellField,
+  InvalidUpsellFieldError,
   pauseUpsell,
   resumeUpsell,
   updateUpsell,
@@ -127,8 +128,8 @@ const AFFILIATE_OFFER_STATUS_LABELS = {
 const getStatus = ({ paused, affiliate_offer }: Upsell) =>
   paused ? "Paused" : AFFILIATE_OFFER_STATUS_LABELS[affiliate_offer?.status ?? "active"];
 
-const getSellerMessage = ({ seller_name, commission_percentage }: Omit<AffiliateOffer, "status">) =>
-  `Sold by ${seller_name}.${commission_percentage === null ? "" : ` You earn ${commission_percentage}% commission.`}`;
+const getCommissionMessage = ({ commission_percentage }: Pick<AffiliateOffer, "commission_percentage">) =>
+  commission_percentage === null ? null : `You earn ${commission_percentage}% commission.`;
 
 // Why checkout hides a live upsell.
 const getHiddenReason = ({ status, seller_name }: AffiliateOffer) =>
@@ -137,6 +138,10 @@ const getHiddenReason = ({ status, seller_name }: AffiliateOffer) =>
     ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${seller_name} adds you back.`,
     unavailable: "This product can't be offered right now, so this upsell won't appear at checkout.",
   })[status];
+
+// Why a copy of the upsell can't be saved with the same product.
+const getRefusal = ({ status }: AffiliateOffer) =>
+  status === "ended" ? "You're no longer an affiliate for this product. Choose another one." : null;
 
 // Revenue is in dollars, whatever currency the product is listed in.
 const formatRevenue = (revenueCents: number) =>
@@ -214,18 +219,18 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     setSelectedUpsellId(null);
   };
 
-  const handleSaveError = (e: unknown, onInvalidDiscountCode: OnInvalidDiscountCode) => {
+  const handleSaveError = (e: unknown, onInvalidField: OnInvalidField) => {
     assertResponseError(e);
-    if (e instanceof InvalidDiscountCodeError) {
+    if (e instanceof InvalidUpsellFieldError) {
       // The form explains the reason next to the input. Repeating it here would cover Save on a phone.
-      onInvalidDiscountCode(e.message);
-      showAlert("Please check the discount code.", "error");
+      onInvalidField(e.field, e.message);
+      showAlert(INVALID_FIELD_ALERTS[e.field], "error");
     } else {
       showAlert(e.message, "error");
     }
   };
 
-  const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => {
+  const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidField: OnInvalidField) => {
     try {
       setIsLoading(true);
       setState(await createUpsell(upsellPayload));
@@ -233,12 +238,12 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setSelectedUpsellId(null);
       showAlert("Successfully created upsell!", "success");
     } catch (e) {
-      handleSaveError(e, onInvalidDiscountCode);
+      handleSaveError(e, onInvalidField);
     }
     setIsLoading(false);
   });
 
-  const handleUpdate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => {
+  const handleUpdate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidField: OnInvalidField) => {
     if (!selectedUpsellId) return;
     try {
       setIsLoading(true);
@@ -247,7 +252,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setSelectedUpsellId(null);
       showAlert("Successfully updated upsell!", "success");
     } catch (e) {
-      handleSaveError(e, onInvalidDiscountCode);
+      handleSaveError(e, onInvalidField);
     }
     setIsLoading(false);
   });
@@ -403,6 +408,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       title="Create an upsell"
       products={props.products}
       upsell={selectedUpsell ? { ...selectedUpsell, name: `${selectedUpsell.name} (copy)` } : undefined}
+      isCopy={!!selectedUpsell}
       onCancel={handleCancel}
       onSave={handleCreate}
       isLoading={isLoading}
@@ -548,7 +554,12 @@ const UpsellDrawer = ({
                 {selectedUpsell.offer_matching_version ? (
                   <p>Offers the version the buyer selected, matched by name.</p>
                 ) : null}
-                {selectedUpsell.affiliate_offer ? <p>{getSellerMessage(selectedUpsell.affiliate_offer)}</p> : null}
+                {selectedUpsell.affiliate_offer ? (
+                  <p>
+                    Sold by {selectedUpsell.affiliate_offer.seller_name}.{" "}
+                    {getCommissionMessage(selectedUpsell.affiliate_offer)}
+                  </p>
+                ) : null}
               </div>
             </CardContent>
           </section>
@@ -587,11 +598,17 @@ const UpsellDrawer = ({
   );
 };
 
-type OnInvalidDiscountCode = (message: string) => void;
+type OnInvalidField = (field: InvalidUpsellField, message: string) => void;
+
+const INVALID_FIELD_ALERTS: Record<InvalidUpsellField, string> = {
+  offer_code: "Please check the discount code.",
+  product_id: "Please choose another product to offer.",
+};
 
 const Form = ({
   title,
   upsell,
+  isCopy = false,
   onSave,
   products,
   onCancel,
@@ -599,7 +616,8 @@ const Form = ({
 }: {
   title: string;
   upsell?: Upsell | undefined;
-  onSave: (upsell: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => void;
+  isCopy?: boolean;
+  onSave: (upsell: UpsellPayload, onInvalidField: OnInvalidField) => void;
   products: Product[];
   onCancel: () => void;
   isLoading: boolean;
@@ -668,7 +686,7 @@ const Form = ({
   const selectedOptions = products.filter(({ id }) => selectedProductIds.value.includes(id));
   const selectedProducts = selectedProductIds.value.flatMap((id) => cartItems[id] ?? []);
 
-  const [offeredProductId, setOfferedProductId] = React.useState<{ value: null | string; error?: boolean }>({
+  const [offeredProductId, setOfferedProductId] = React.useState<{ value: null | string; error?: boolean | string }>({
     value: upsell?.cross_sell ? upsell.product.id : null,
   });
   // Once an affiliation ends, its product is missing from `products` but its upsell can still be edited.
@@ -687,8 +705,13 @@ const Form = ({
   ].filter(({ id }) => id !== offeredProductId.value);
   const affiliateOffer = isCrossSell ? offeredOption?.affiliate_offer : undefined;
   const isSavedProduct = offeredProductId.value === upsell?.product.id;
-  const hiddenReason =
-    isCrossSell && isSavedProduct && upsell.affiliate_offer ? getHiddenReason(upsell.affiliate_offer) : null;
+  const savedOffer = isCrossSell && isSavedProduct ? upsell.affiliate_offer : undefined;
+  const refusal = savedOffer && isCopy ? getRefusal(savedOffer) : null;
+  const hiddenReason = savedOffer && !refusal ? getHiddenReason(savedOffer) : null;
+  const offeredProductMessage =
+    refusal ??
+    (typeof offeredProductId.error === "string" ? offeredProductId.error : null) ??
+    (affiliateOffer ? getCommissionMessage(affiliateOffer) : null);
   const enteredDiscountCode = discountCode?.value.trim();
 
   const [offeredVariantId, setOfferedVariantId] = React.useState<{ value: null | string; error?: boolean }>({
@@ -697,6 +720,15 @@ const Form = ({
   const offeredVariant = offeredProduct?.options.find(({ id }) => id === offeredVariantId.value);
 
   const hasMissingDiscount = affiliateOffer ? enteredDiscountCode === "" : discount?.value === null;
+
+  // A refused save moves to the first input to fix, which can be far from Save on a phone.
+  const formRef = React.useRef<HTMLFormElement>(null);
+  const [refusedSaves, setRefusedSaves] = React.useState(0);
+  React.useEffect(() => {
+    const input = formRef.current?.querySelector<HTMLInputElement>("[aria-invalid=true]");
+    input?.scrollIntoView({ behavior: "smooth", block: "center" });
+    input?.focus({ preventScroll: true });
+  }, [refusedSaves]);
 
   const handleSubmit = () => {
     if (
@@ -730,6 +762,7 @@ const Form = ({
 
       if (discount) setDiscount({ ...discount, error: discount.value === null });
       if (discountCode) setDiscountCode({ ...discountCode, error: enteredDiscountCode === "" });
+      setRefusedSaves((count) => count + 1);
       showAlert("Please complete all required fields.", "error");
       return;
     }
@@ -757,7 +790,11 @@ const Form = ({
       offerMatchingVersion: isCrossSell && offerMatchingVersion && (offeredProduct?.options.length ?? 0) > 0,
       paused,
     };
-    onSave(payload, (error) => setDiscountCode((discountCode) => discountCode && { ...discountCode, error }));
+    onSave(payload, (field, error) => {
+      if (field === "offer_code") setDiscountCode((discountCode) => discountCode && { ...discountCode, error });
+      else setOfferedProductId((offeredProductId) => ({ ...offeredProductId, error }));
+      setRefusedSaves((count) => count + 1);
+    });
   };
 
   const previewCartItem: CartItem = {
@@ -805,7 +842,7 @@ const Form = ({
         }
       />
       <WithPreviewSidebar className="flex-1">
-        <form>
+        <form ref={formRef}>
           <section className="grid gap-8 p-4! md:p-8!">
             <p>
               When a customer clicks "Pay", offer a version upgrade or another product with or without a discount.{" "}
@@ -943,10 +980,13 @@ const Form = ({
                     }}
                     isMulti={false}
                     isClearable
-                    aria-invalid={offeredProductId.error}
+                    aria-invalid={!!offeredProductId.error}
+                    aria-errormessage={offeredProductMessage ? `${uid}offeredProductMessage` : undefined}
                   />
-                  {affiliateOffer && affiliateOffer.commission_percentage !== null ? (
-                    <FieldsetDescription>{getSellerMessage(affiliateOffer)}</FieldsetDescription>
+                  {offeredProductMessage ? (
+                    <FieldsetDescription id={`${uid}offeredProductMessage`}>
+                      {offeredProductMessage}
+                    </FieldsetDescription>
                   ) : null}
                 </Fieldset>
                 {offeredProduct && offeredProduct.options.length > 0 ? (
