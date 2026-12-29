@@ -6,15 +6,14 @@ import { Children, Fragment, isValidElement, type ReactElement, type ReactNode }
 import { View, type ViewProps } from "react-native";
 
 const PAGE_PADDING = 16;
-const GROUP_GAP = 32;
 export const GROUP_ROW_HEIGHT = "ios:min-h-13 android:min-h-14";
 // As in a system list, a line between two rows starts where the text of the rows starts.
 const SEPARATOR_INSET = { edge: "mx-4", icon: "mr-4 ml-13", avatar: "mr-4 ml-16" };
 
 export const groupedContentStyle = (bottomInset: number) => ({
   padding: PAGE_PADDING,
-  paddingBottom: bottomInset + GROUP_GAP,
-  gap: GROUP_GAP,
+  paddingBottom: bottomInset + PAGE_PADDING,
+  gap: PAGE_PADDING,
 });
 
 const rowsOf = (children: ReactNode, keyPrefix = ""): { key: string; row: ReactElement }[] =>

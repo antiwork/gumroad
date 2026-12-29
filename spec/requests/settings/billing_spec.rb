@@ -7,6 +7,15 @@ describe("Billing Settings Scenario", type: :system, js: true) do
 
   before { login_as buyer }
 
+  it "matches the gaps between fields to the page padding in the phone app", :mobile_view do
+    visit settings_billing_path(display: "mobile_app")
+
+    section = find("section", text: "Billing details")
+    padding = section.style("padding-left").fetch("padding-left")
+    expect(section.style("row-gap").fetch("row-gap")).to eq(padding)
+    expect(section.find(":scope > div").style("row-gap").fetch("row-gap")).to eq(padding)
+  end
+
   describe "saving billing details" do
     it "lets a buyer enter and save their legal business billing details" do
       visit settings_billing_path

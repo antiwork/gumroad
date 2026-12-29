@@ -63,6 +63,16 @@ describe("Settings", () => {
     mockUseUser.mockReturnValue({ data: { name: "Member", email: "member@example.com" }, isLoading: false });
   });
 
+  it("spaces the groups as far apart as they are from the screen edges", () => {
+    render(<Settings />);
+
+    expect(screen.getByTestId("settings-scroll-view").props.contentContainerStyle).toMatchObject({
+      padding: 16,
+      gap: 16,
+      paddingBottom: 16,
+    });
+  });
+
   it("puts every settings section, including all switchable accounts, inside a scroll view", () => {
     render(<Settings />);
 
