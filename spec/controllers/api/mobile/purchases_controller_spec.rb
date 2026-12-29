@@ -708,6 +708,30 @@ describe Api::Mobile::PurchasesController do
       expect(response.parsed_body[:purchases].map { _1[:file_data].size }).to all(eq(1))
     end
 
+    it "does not run download grant queries per row" do
+      create_purchase_with_stream_only_file = lambda do
+        product = create(:product)
+        file = create(:streamable_video, stream_only: true, link: product)
+        url_redirect = create(:url_redirect, link: product, purchase: create(:purchase, purchaser: @purchaser, link: product))
+        create(:product_file_download_grant, url_redirect:, product_file: file)
+      end
+      count_grant_queries = lambda do
+        queries = []
+        counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].to_s.include?("product_file_download_grants") }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { get :search, params: @params }
+        queries.size
+      end
+      2.times { create_purchase_with_stream_only_file.call }
+      baseline = count_grant_queries.call
+      expect(baseline).to be <= 2
+
+      2.times { create_purchase_with_stream_only_file.call }
+
+      expect(count_grant_queries.call).to eq(baseline)
+      expect(response.parsed_body[:purchases].size).to eq(4)
+      expect(response.parsed_body[:purchases].map { _1[:file_data].first[:download_url] }).to all(be_present)
+    end
+
     it "does not run thumbnail Active Storage queries per row" do
       count_thumbnail_storage_queries = lambda do
         queries = []

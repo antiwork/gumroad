@@ -95,6 +95,7 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
     is_multiseat_license: false,
     is_licensed: false,
     hide_sold_out_variants: product.hide_sold_out_variants,
+    product_layout: product.product_layout ?? "classic",
     waitlist: showsWaitlist ? { recaptcha_site_key: null, count: null } : null,
     sales_count: product.should_show_sales_count ? successfulSalesCount : null,
     custom_button_text_option: product.custom_button_text_option,

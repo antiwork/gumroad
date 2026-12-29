@@ -162,6 +162,56 @@ describe CheckoutPresenter do
       end
     end
 
+    context "when the link asks for an empty cart" do
+      let(:product) { create(:product) }
+      let(:params) { { product: product.unique_permalink, clear_cart: "true" } }
+
+      before { Feature.activate(:checkout_link_clear_cart) }
+
+      it "replaces the saved cart, and the payment setup ignores the saved lines too" do
+        cart = create(:cart, user: nil, browser_guid:)
+        create(:cart_product, cart:)
+
+        expect(@instance.checkout_props(params:, browser_guid:)).to include(
+          clear_cart: true, add_products: [a_hash_including(product: a_hash_including(permalink: product.unique_permalink))]
+        )
+        expect(Checkout::StripePaymentPresenter).to receive(:new).with(a_hash_including(cart:, clear_cart: true)).and_call_original
+        @instance.checkout_payment_props(params:, cart:)
+      end
+
+      it "keeps the saved cart without the parameter, or with any other value" do
+        expect(@instance.checkout_props(params: params.except(:clear_cart), browser_guid:)).to include(clear_cart: false)
+        expect(@instance.checkout_props(params: params.merge(clear_cart: "false"), browser_guid:)).to include(clear_cart: false)
+      end
+
+      it "keeps the saved cart when the link adds nothing" do
+        membership = create(:membership_product)
+        membership.tiers.first.update!(max_purchase_count: 0)
+
+        [{}, { product: "no-such-product" }, { product: membership.unique_permalink }].each do |link|
+          expect(@instance.checkout_props(params: { clear_cart: "true", **link }, browser_guid:)).to include(clear_cart: false, add_products: [])
+        end
+      end
+
+      it "keeps the saved cart when nothing in the link can be bought" do
+        sold_out = create(:product, max_purchase_count: 0)
+        sold_out_versions = create(:product_with_digital_versions)
+        sold_out_versions.alive_variants.each { _1.update!(max_purchase_count: 0) }
+        unpublished = create(:product, purchase_disabled_at: Time.current)
+
+        [sold_out, sold_out_versions, unpublished].each do |link|
+          expect(@instance.checkout_props(params: { clear_cart: "true", product: link.unique_permalink }, browser_guid:)).to include(clear_cart: false)
+        end
+        expect(@instance.checkout_props(params: { clear_cart: "true", product: [sold_out, product].map(&:unique_permalink) }, browser_guid:)).to include(clear_cart: true)
+      end
+
+      it "keeps the saved cart while the feature is off" do
+        Feature.deactivate(:checkout_link_clear_cart)
+
+        expect(@instance.checkout_props(params:, browser_guid:)).to include(clear_cart: false)
+      end
+    end
+
     it "does not show paused upsells" do
       product = create(:product_with_digital_versions, user: create(:named_user))
       upsell = create(:upsell, seller: product.user, product:)
@@ -1176,6 +1226,30 @@ describe CheckoutPresenter do
 
     it "returns nothing without a cart" do
       expect(instance.owned_products_in_cart(cart: nil)).to eq([])
+    end
+  end
+
+  describe "#embeddable?" do
+    let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
+    let(:seller) { create(:user) }
+    let(:product) { create(:product, user: seller) }
+    let(:other_product) { create(:product) }
+
+    before { Feature.activate_user(:embedded_checkout, seller) }
+
+    it "needs the flag on the seller of every product in the link" do
+      expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "is false for a link without a known product and for a wishlist" do
+      expect(instance.embeddable?(params: {})).to be(false)
+      expect(instance.embeddable?(params: { product: "no-such-product" })).to be(false)
+      expect(instance.embeddable?(params: { product: product.unique_permalink, wishlist: "abc" })).to be(false)
+      expect(instance.embeddable?(params: { product: product.unique_permalink, gift_wishlist_product: "abc" })).to be(false)
     end
   end
 

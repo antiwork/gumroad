@@ -12,6 +12,9 @@ class Api::Internal::ReceiptPreviewsController < Api::Internal::BaseController
 
     @product.custom_receipt_text = scalar_param(:custom_receipt_text)
     @product.custom_view_content_button_text = scalar_param(:custom_view_content_button_text)
+    if Feature.active?(:bundle_combined_receipt, current_seller) && params.key?(:combined_receipt_enabled)
+      @product.combined_receipt_enabled = scalar_param(:combined_receipt_enabled) == "true"
+    end
     purchase_preview = build_purchase_preview
 
     unless purchase_preview.valid?
@@ -75,12 +78,34 @@ class Api::Internal::ReceiptPreviewsController < Api::Internal::BaseController
         external_id_for_invoice: "preview_order_id"
       )
 
-      purchase_preview.unbundled_purchases = [purchase_preview]
+      purchase_preview.product_purchases = build_product_purchase_previews(purchase_preview)
+      purchase_preview.unbundled_purchases = purchase_preview.product_purchases.presence || [purchase_preview]
       purchase_preview.successful_purchases = [purchase_preview]
       purchase_preview.orderable = purchase_preview
       purchase_preview.purchase_refund_policy = build_purchase_refund_policy
 
       purchase_preview
+    end
+
+    # A bundle's receipt is made of the free purchases of its products.
+    def build_product_purchase_previews(bundle_purchase)
+      return [] unless @product.is_bundle?
+
+      @product.bundle_products.alive.in_order.includes(:product, :variant).map do |bundle_product|
+        PurchasePreview.new(
+          link: bundle_product.product,
+          seller: @product.user,
+          created_at: bundle_purchase.created_at,
+          quantity: bundle_product.quantity,
+          custom_fields: [],
+          shipping_cents: 0,
+          displayed_price_cents: 0,
+          url_redirect: bundle_purchase.url_redirect,
+          variant_names: [bundle_product.variant&.name].compact,
+          is_bundle_product_purchase: true,
+          bundle_purchase:
+        )
+      end
     end
 
     # Mirrors Purchase::CreateService so the preview shows the policy the buyer's receipt will.

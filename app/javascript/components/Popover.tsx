@@ -62,6 +62,7 @@ export const PopoverContent = React.forwardRef<
       >
         {children}
         <PopoverPrimitive.Arrow
+          data-slot="popover-arrow"
           width={16}
           height={8}
           className={classNames("fill-black dark:fill-foreground/35", arrowClassName)}

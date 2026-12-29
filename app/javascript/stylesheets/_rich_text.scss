@@ -222,6 +222,13 @@
         }
       }
 
+      // A media embed with its title and link hidden is only the player, with no row below it.
+      &:only-child {
+        margin-bottom: -1 * spacer(4);
+        border-bottom: 0;
+        border-radius: border-radius(1);
+      }
+
       > .video-size-toggle {
         display: none;
         position: absolute;

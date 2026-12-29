@@ -19,6 +19,7 @@ export type StripeConnect = {
   stripe_connect_account_id: string | null;
   stripe_connect_routing_active: boolean;
   blocks_managed_account: boolean;
+  show_account_details: boolean;
   stripe_disconnect_allowed: boolean;
   supported_countries_help_text: string;
 };

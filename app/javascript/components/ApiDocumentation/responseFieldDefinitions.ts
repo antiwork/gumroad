@@ -308,7 +308,18 @@ export const SALE_FIELDS: FieldDefinition[] = [
   { name: "created_at", type: "string", description: "ISO 8601 timestamp of when the sale was created" },
   { name: "product_name", type: "string", description: "Name of the purchased product" },
   { name: "product_has_variants", type: "boolean", description: "Whether the product has variants" },
-  { name: "price", type: "number", description: "Price paid in cents" },
+  {
+    name: "price",
+    type: "number",
+    description:
+      "Price paid in cents, without the tax Gumroad collects. To check that a buyer paid the listed price, compare price_including_listed_tax_cents, not price",
+  },
+  {
+    name: "price_including_listed_tax_cents",
+    type: "number",
+    description:
+      "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
+  },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   {
     name: "tip_cents",
@@ -328,7 +339,7 @@ export const SALE_FIELDS: FieldDefinition[] = [
   {
     name: "tax_included_in_price",
     type: "boolean",
-    description: "Whether tax was included in the sale price",
+    description: "Whether the price the buyer saw included the tax",
     condition: "omitted when the purchase was not taxable",
   },
   {
@@ -574,7 +585,25 @@ export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "permalink", type: "string", description: "Short permalink slug" },
   { name: "product_permalink", type: "string", description: "Full product URL" },
   { name: "email", type: "string", description: "Email address of the buyer" },
-  { name: "price", type: "number", description: "Price paid in cents" },
+  {
+    name: "price",
+    type: "number",
+    description:
+      "Price paid in cents, without the tax Gumroad collects. To check that a buyer paid the listed price, compare price_including_listed_tax_cents, not price",
+  },
+  {
+    name: "price_including_listed_tax_cents",
+    type: "number",
+    description:
+      "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
+  },
+  { name: "tax_cents", type: "number", description: "Tax amount in cents" },
+  {
+    name: "tax_included_in_price",
+    type: "boolean",
+    description: "Whether tax was included in the sale price",
+    condition: "omitted when the purchase was not taxable",
+  },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   { name: "currency", type: "string", description: "ISO currency code" },
   { name: "quantity", type: "number", description: "Number of units purchased" },
@@ -601,6 +630,12 @@ export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "ip_country", type: "string", description: "Country name based on buyer's IP address" },
   { name: "recurrence", type: "string | null", description: "Subscription billing interval if applicable" },
   { name: "is_gift_receiver_purchase", type: "boolean", description: "Whether this purchase was received as a gift" },
+  {
+    name: "gift_price_including_listed_tax_cents",
+    type: "number",
+    description: "The gifter's price plus any tax that was inside the listed price, in cents",
+    condition: "present on a gift recipient's purchase",
+  },
   { name: "refunded", type: "boolean", description: "Whether the purchase has been refunded" },
   { name: "disputed", type: "boolean", description: "Whether a dispute has been filed" },
   { name: "dispute_won", type: "boolean", description: "Whether the dispute was won by the seller" },

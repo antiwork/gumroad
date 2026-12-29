@@ -83,6 +83,19 @@ describe Purchase::PaypalChargeCurrencySnapshot do
     end
   end
 
+  context "with several copies of a product whose listed price includes the tax that Gumroad collects" do
+    let(:purchase) do
+      create(:purchase, link: product, seller:, quantity: 3, price_cents: 25_00, gumroad_tax_cents: 5_00,
+                        total_transaction_cents: 30_00, was_purchase_taxable: true, was_priced_tax_inclusive: true,
+                        charge_processor_id: PaypalChargeProcessor.charge_processor_id, merchant_account:)
+    end
+    let(:unit) { purchase_unit(total: "27.00", item_total: "22.50", tax: "4.50", items: [[product.unique_permalink, 1, "22.50"]]) }
+
+    it "reads the one item that stands for all copies" do
+      expect(amounts).to include("price_cents" => 22_50, "gumroad_tax_cents" => 4_50, "total_cents" => 27_00)
+    end
+  end
+
   context "when the price includes the seller's tax" do
     let(:purchase) do
       create(:purchase, link: product, seller:, price_cents: 60_00, tax_cents: 10_00, was_purchase_taxable: true,
@@ -103,6 +116,21 @@ describe Purchase::PaypalChargeCurrencySnapshot do
 
     it "carves the tip out of the line at the USD ratio" do
       expect(amounts).to include("price_cents" => 46_80, "tip_cents" => 5_20, "total_cents" => 52_00)
+    end
+  end
+
+  context "with a tip that has part of the included tax inside it" do
+    let(:purchase) do
+      create(:purchase, link: product, seller:, price_cents: 12_50, displayed_price_cents: 15_00, gumroad_tax_cents: 2_50,
+                        total_transaction_cents: 15_00, was_purchase_taxable: true, was_priced_tax_inclusive: true,
+                        charge_processor_id: PaypalChargeProcessor.charge_processor_id, merchant_account:)
+    end
+    let(:unit) { purchase_unit(total: "13.50", item_total: "11.25", tax: "2.25", items: [[product.unique_permalink, 1, "11.25"]]) }
+
+    before { create(:tip, purchase:, value_cents: 14_00, value_usd_cents: 12_50) }
+
+    it "gives the whole line to the tip" do
+      expect(amounts).to include("price_cents" => 0, "tip_cents" => 11_25, "gumroad_tax_cents" => 2_25, "total_cents" => 13_50)
     end
   end
 

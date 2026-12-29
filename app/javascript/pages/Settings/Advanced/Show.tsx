@@ -7,6 +7,7 @@ import { cast } from "$app/utils/cast";
 import AccountDeletionSection from "$app/components/Settings/AdvancedPage/AccountDeletionSection";
 import ApplicationsSection, { type Application } from "$app/components/Settings/AdvancedPage/ApplicationsSection";
 import BlockEmailsSection from "$app/components/Settings/AdvancedPage/BlockEmailsSection";
+import CheckoutWebsitesSection from "$app/components/Settings/AdvancedPage/CheckoutWebsitesSection";
 import CustomDomainSection from "$app/components/Settings/AdvancedPage/CustomDomainSection";
 import NotificationEndpointSection, {
   type PingDelivery,
@@ -22,6 +23,7 @@ type AdvancedPageProps = {
   blocked_customer_emails: string;
   custom_domain_verification_status: { success: boolean; message: string } | null;
   custom_domain_name: string;
+  embedded_checkout_sites: string | null;
   applications: Application[];
   allow_deactivation: boolean;
   formatted_balance_to_forfeit_on_account_deletion: string | null;
@@ -31,6 +33,7 @@ export default function AdvancedPage() {
   const props = cast<AdvancedPageProps>(usePage().props);
   const form = useForm({
     domain: props.custom_domain_name,
+    embedded_checkout_sites: props.embedded_checkout_sites,
     blocked_customer_emails: props.blocked_customer_emails,
     user: {
       notification_endpoint: props.notification_endpoint,
@@ -60,6 +63,13 @@ export default function AdvancedPage() {
           customDomain={form.data.domain}
           setCustomDomain={(value) => form.setData("domain", value)}
         />
+
+        {props.embedded_checkout_sites !== null ? (
+          <CheckoutWebsitesSection
+            sites={form.data.embedded_checkout_sites ?? ""}
+            setSites={(value) => form.setData("embedded_checkout_sites", value)}
+          />
+        ) : null}
 
         <BlockEmailsSection
           blockedEmails={form.data.blocked_customer_emails}

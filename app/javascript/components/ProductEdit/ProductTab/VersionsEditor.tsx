@@ -141,7 +141,7 @@ const VersionEditor = ({
   onDelete: () => void;
 }) => {
   const uid = React.useId();
-  const { product, currencyType } = useProductEditContext();
+  const { product, currencyType, canSetPrintedEditions } = useProductEditContext();
 
   const [isOpen, setIsOpen] = React.useState(true);
 
@@ -215,6 +215,13 @@ const VersionEditor = ({
                 </NumberInput>
               </Fieldset>
             </section>
+            {canSetPrintedEditions ? (
+              <Switch
+                checked={version.is_printed_edition === true}
+                onChange={(e) => updateVersion({ is_printed_edition: e.target.checked })}
+                label="Printed edition: ask buyers for a shipping address"
+              />
+            ) : null}
             {integrations.length > 0 ? (
               <Fieldset>
                 <FieldsetTitle>Integrations</FieldsetTitle>

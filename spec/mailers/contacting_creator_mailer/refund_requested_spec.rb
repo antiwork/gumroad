@@ -22,6 +22,38 @@ describe ContactingCreatorMailer do
       expect(body).to include("customers/sale/#{purchase.external_id}")
     end
 
+    it "copies nobody when the seller has no support email" do
+      expect(described_class.refund_requested(refund_request.id).cc).to be_blank
+    end
+
+    it "copies the seller's support email" do
+      purchase.seller.update!(support_email: "help@example.com")
+
+      mail = described_class.refund_requested(refund_request.id)
+
+      expect(mail.to).to eq([purchase.seller.email])
+      expect(mail.cc).to eq(["help@example.com"])
+    end
+
+    it "copies the product's support email instead of the seller's when both are set" do
+      purchase.seller.update!(support_email: "help@example.com")
+      purchase.link.update!(support_email: "product-help@example.com")
+
+      mail = described_class.refund_requested(refund_request.id)
+
+      expect(mail.to).to eq([purchase.seller.email])
+      expect(mail.cc).to eq(["product-help@example.com"])
+    end
+
+    it "sends one copy when the support email is the account email" do
+      purchase.seller.update_columns(email: "owner@example.com", support_email: "Owner@example.com")
+
+      mail = described_class.refund_requested(refund_request.id)
+
+      expect(mail.to).to eq(["owner@example.com"])
+      expect(mail.cc).to be_blank
+    end
+
     it "gives the seller the date to respond by" do
       travel_to(Time.utc(2026, 11, 6, 12)) do # Friday
         body = described_class.refund_requested(refund_request.id).body.encoded

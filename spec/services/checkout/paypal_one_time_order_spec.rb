@@ -72,6 +72,14 @@ describe Checkout::PaypalOneTimeOrder do
       expect(PaypalChargeProcessor).to have_received(:create_order).once
     end
 
+    it "refuses an order above the $60,000 PayPal maximum" do
+      expect(PaypalChargeProcessor).not_to receive(:create_order)
+
+      expect do
+        described_class.new(product:, price_cents: 60_000_01, quantity: 1, buyer_location:).create!
+      end.to raise_error(described_class::NotEligible, /PayPal maximum/)
+    end
+
     it "accepts full payment for a product that also offers installments" do
       create(:product_installment_plan, link: product)
       allow(PaypalChargeProcessor).to receive(:create_order).and_return({ "id" => "PAYPAL-ORDER-1" })

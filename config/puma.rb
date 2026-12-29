@@ -56,6 +56,9 @@ if env != "development"
   # pool, so re-establishing hands `connection_class` back to ActiveRecord::Base and
   # mysql2_proxy stops honoring ApplicationRecord.connected_to(role: :writing).
 
+  # Runs once in the master, after the app is preloaded and before the workers are forked.
+  before_fork { WebWorkerWarmup.run }
+
   # Some deploys see the container outlive its 30 s kill timeout after "Gracefully shutting
   # down workers...". These two lines show whether a worker's server, a worker's exit, or the
   # master is what waits.

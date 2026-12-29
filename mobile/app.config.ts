@@ -4,7 +4,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Gumroad",
   slug: "gumroad",
-  version: "2026.12.25",
+  version: "2026.12.28",
   orientation: "default",
   icon: "./assets/images/icon.png",
   scheme: "gumroadmobile",

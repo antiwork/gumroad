@@ -248,6 +248,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
     deletedFileIds,
     hasWebBuilds,
     webBuildPlayerEnabled,
+    mediaEmbedDisplaySettingsEnabled,
   } = useProductEditContext();
   const [webAppHistoryOpen, setWebAppHistoryOpen] = React.useState(false);
   const uid = React.useId();
@@ -568,6 +569,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
   const contentEditorExtensions = extensions(id, [
     FileEmbedGroup.configure({ getConfig: () => fileEmbedGroupConfig.current }),
     FileEmbed.configure({ getConfig: () => fileEmbedConfig.current }),
+    ExternalMediaFileEmbed.configure({ displaySettingsEnabled: mediaEmbedDisplaySettingsEnabled ?? false }),
   ]);
   const editor = useRichTextEditor({
     ariaLabel: "Content editor",

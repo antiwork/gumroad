@@ -349,6 +349,30 @@ describe("PDF reader teardown", () => {
     expect(mocks.trackMediaLocationChanged).toHaveBeenLastCalledWith(expect.objectContaining({ location: 2 }));
   });
 
+  it("shows the page count when the browser replaced the counter's text before the PDF loaded", async () => {
+    render(<Read />);
+    await waitFor(() => expect(mocks.getDocument).toHaveBeenCalled());
+
+    // What an in-page translator does: the text on screen is no longer the node React updates.
+    const counter = document.querySelector(".pagination");
+    if (!counter) throw new Error("page counter is missing");
+    expect(counter.textContent).toBe("1 of 0");
+    const walker = document.createTreeWalker(counter, NodeFilter.SHOW_TEXT);
+    let lastText = walker.nextNode();
+    for (let node = lastText; node; node = walker.nextNode()) lastText = node;
+    lastText?.parentNode?.replaceChild(lastText.cloneNode(), lastText);
+
+    await act(async () => {
+      pdf.resolve();
+      await Promise.resolve();
+    });
+    act(() => mocks.emitPdf("pagesinit"));
+    expect(document.querySelector(".pagination")?.textContent).toBe("1 of 3");
+
+    act(() => mocks.navigatePdf(2));
+    expect(document.querySelector(".pagination")?.textContent).toBe("2 of 3");
+  });
+
   it.each([null, 2, 3])("initializes and saves server resume page %s once", async (location) => {
     mocks.usePage.mockReturnValue({
       props: readerProps({

@@ -69,6 +69,7 @@ module Product::Searchable
 
   MAX_PARTIAL_SEARCH_RESULTS = 5
   MAX_RESULT_WINDOW = 10_000
+  PAGE_LAYOUT_WEIGHT_STEP = 1_000_000
   DEFAULT_SALES_VOLUME_RECENTNESS = 3.months
   HOT_AND_NEW_PRODUCT_RECENTNESS = 90.days
   TOP_CREATORS_SIZE = 6
@@ -234,7 +235,7 @@ module Product::Searchable
 
             if params[:ids].present?
               must do
-                terms "_id" => params[:ids]
+                terms "_id" => Array(params[:ids])
               end
             elsif params[:section].is_a? SellerProfileSection
               must do
@@ -424,8 +425,7 @@ module Product::Searchable
       search_options[:query][:bool][:must] << params[:search] if params[:search].is_a?(Hash)
 
       if (params[:ids].present? || params[:section].is_a?(SellerProfileSection)) && params[:sort] == ProductSortKey::PAGE_LAYOUT
-        product_ids = Array(params[:ids] || params[:section].shown_products)
-        search_options[:query] = id_ordered_query(search_options[:query], product_ids) if product_ids.any?
+        order_by_page_layout!(search_options, Array(params[:ids] || params[:section].shown_products))
       end
 
       if params[:curated_product_ids].present? && params[:sort] == ProductSortKey::CURATED
@@ -442,17 +442,53 @@ module Product::Searchable
     # the ids in the requested order by score. A doc matching no filter gets the default weight 1,
     # so the weights start at 2 (n - i + 1): a hits' base score plus its weight is always above
     # any doc the id filters did not match, and the list order is never broken by a tie.
-    def id_ordered_query(query, product_ids)
+    def id_ordered_query(query, product_ids, weight_step: 1)
       {
         function_score: {
           query:,
-          functions: product_ids.each_with_index.map { |id, i| { filter: { term: { _id: { value: id } } }, weight: product_ids.size - i + 1 } },
+          functions: product_ids.each_with_index.map { |id, i| { filter: { term: { _id: { value: id } } }, weight: (product_ids.size - i + 1) * weight_step } },
           score_mode: "sum",
           boost_mode: "sum",
         }
       }
     end
     private :id_ordered_query
+
+    # One `function_score` filter per shown product costs CPU on every shard for each of them: a
+    # section with thousands held every search node busy for seconds. So find the ids of the
+    # requested page with a plain filter first, and order only those.
+    def order_by_page_layout!(search_options, product_ids)
+      from = search_options[:from]
+      size = search_options[:size]
+      return if product_ids.empty? || size <= 0
+
+      page_ids = page_layout_page_ids(search_options[:query], product_ids.map(&:to_i).uniq, from:, size:)
+      return if page_ids.empty?
+
+      # The weights outweigh any text score, so the page stays on top and in layout order. `total`
+      # and the aggregations still cover every match.
+      search_options[:query] = id_ordered_query(search_options[:query], page_ids, weight_step: PAGE_LAYOUT_WEIGHT_STEP)
+      search_options[:from] = 0
+      search_options[:size] = page_ids.size
+    end
+    private :order_by_page_layout!
+
+    def page_layout_page_ids(query, product_ids, from:, size:)
+      matching = []
+      product_ids.each_slice(MAX_RESULT_WINDOW) do |ids|
+        response = __elasticsearch__.search(
+          query: { bool: { filter: [query, { terms: { _id: ids } }] } },
+          _source: false,
+          size: ids.size,
+          sort: ["_doc"]
+        )
+        found = response.response["hits"]["hits"].to_set { _1["_id"].to_i }
+        matching.concat(ids.select { found.include?(_1) })
+        break if matching.size >= from + size
+      end
+      matching[from, size].to_a
+    end
+    private :page_layout_page_ids
 
     def price_filter_cents(value, rounding:)
       value = value.to_s
@@ -463,7 +499,7 @@ module Product::Searchable
     private :price_filter_cents
 
     def filetype_options(params)
-      filetype_search_options = search_options(params.except(:filetypes))
+      filetype_search_options = search_options(params.except(:filetypes, :sort))
       Elasticsearch::DSL::Search.search do
         query filetype_search_options[:query]
 
@@ -477,7 +513,7 @@ module Product::Searchable
     end
 
     def taxonomy_attribute_options(params)
-      taxonomy_attribute_search_options = search_options(params.except(:taxonomy_attribute_filters))
+      taxonomy_attribute_search_options = search_options(params.except(:taxonomy_attribute_filters, :sort))
       Elasticsearch::DSL::Search.search do
         query taxonomy_attribute_search_options[:query]
 

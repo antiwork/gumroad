@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Workflows::EmailsController < Sellers::BaseController
+  enable_mobile_app_web_view only: :index
+
   before_action :set_workflow
   before_action :authorize_workflow
 

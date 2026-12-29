@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class WorkflowsController < Sellers::BaseController
+  enable_mobile_app_web_view only: %i[index new edit]
+
   before_action :set_workflow, only: %i[edit update destroy]
   before_action :authorize_workflow, only: %i[edit update destroy]
   before_action :fetch_product_and_enforce_ownership, only: %i[create update], if: :product_or_variant_workflow?

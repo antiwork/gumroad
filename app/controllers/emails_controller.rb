@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class EmailsController < Sellers::BaseController
+  enable_mobile_app_web_view only: %i[index published scheduled drafts new edit]
+
   layout "inertia"
 
   before_action :set_installment, only: %i[edit update destroy]

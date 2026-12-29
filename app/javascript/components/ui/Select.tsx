@@ -16,6 +16,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       <div className={classNames("relative inline-grid", wrapperClassName)}>
         <select
           ref={ref}
+          data-slot="select"
           className={classNames(
             baseInputStyles,
             // 44px clears the 20px chevron at `right-4`, with a gap before it.

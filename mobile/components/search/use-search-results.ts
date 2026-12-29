@@ -12,9 +12,11 @@ export type SearchResult =
   | { kind: "sale"; sale: SalePurchase }
   | { kind: "purchase"; purchase: Purchase };
 
-export const useSearchResults = (query: string, scope: SearchScope) => {
+export const useSearchResults = (query: string, scope: SearchScope, isDebouncing = false) => {
   const { isCreator } = useAuth();
-  const sectionsInScope = searchSectionsFor(isCreator).filter(({ id }) => scope === "all" || scope === id);
+  const sectionsInScope = searchSectionsFor(isCreator).filter(
+    ({ id }) => !isDebouncing && (scope === "all" || scope === id),
+  );
   const isInScope = (id: SearchSectionId) => sectionsInScope.some((section) => section.id === id);
 
   const products = useProducts(query, isInScope("products"));
@@ -48,15 +50,16 @@ export const useSearchResults = (query: string, scope: SearchScope) => {
 
   return {
     sections: sectionsInScope
+      .filter(({ id }) => !queries[id].isPlaceholderData && results[id].length > 0)
       .map(({ id, title }) => ({
         id,
         title,
         totalCount: queries[id].totalCount,
         data: isPreview ? results[id].slice(0, PREVIEW_COUNT) : results[id],
-      }))
-      .filter(({ data }) => data.length > 0),
+      })),
     isPreview,
-    isSearching: queriesInScope.some(({ isFetching, isFetchingNextPage }) => isFetching && !isFetchingNextPage),
+    isSearching:
+      isDebouncing || queriesInScope.some(({ isFetching, isFetchingNextPage }) => isFetching && !isFetchingNextPage),
     isFetchingNextPage: queriesInScope.some(({ isFetchingNextPage }) => isFetchingNextPage),
     hasFailed: failedQueries.length > 0,
     fetchNextPage,

@@ -8,6 +8,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
   ({ className, readOnly, ...props }, ref) => (
     <textarea
       ref={ref}
+      data-slot="textarea"
       readOnly={readOnly}
       className={classNames(
         baseInputStyles,

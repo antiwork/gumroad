@@ -56,6 +56,18 @@ describe("Search", () => {
     expect(lastSearch()).toMatchObject({ query: "zine", scope: "all" });
   });
 
+  it("hides previous results immediately when the search text changes", () => {
+    render(<Search />);
+    type("ada");
+    waitForPause();
+
+    type("ben");
+    expect(lastSearch()).toMatchObject({ isDebouncing: true });
+
+    waitForPause();
+    expect(lastSearch()).toMatchObject({ query: "ben", isDebouncing: false });
+  });
+
   it("narrows the search to the section that was picked and puts the cursor in the field", () => {
     render(<Search />);
 

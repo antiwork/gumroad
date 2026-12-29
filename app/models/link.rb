@@ -94,6 +94,8 @@ class Link < ApplicationRecord
     self.const_set("NATIVE_TYPE_#{native_type.upcase}", native_type)
   end
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
+  # "classic" is the layout every product page had before sellers could choose one.
+  PRODUCT_LAYOUT_CHOICES = %w[classic side centered].freeze
 
   NEW_PAYPAL_SELLER_PERIOD = 30.days
   MISSING_DELIVERABLE_MESSAGE = "Add a file or text for buyers on the Content tab before you publish."
@@ -263,6 +265,7 @@ class Link < ApplicationRecord
   validate :max_purchase_count_is_greater_than_or_equal_to_inventory_sold
   validate :free_trial_only_enabled_if_recurring_billing
   validates :native_type, inclusion: { in: NATIVE_TYPES }
+  validates :product_layout, inclusion: { in: PRODUCT_LAYOUT_CHOICES }
   validates :discover_fee_per_thousand, inclusion: { in: [100, *(300..1000)], message: "must be between 30% and 100%" }
   validates :free_trial_duration_unit, presence: true, if: :free_trial_enabled?
   # Only allow "1 week" and "1 month" free trials for now
@@ -351,9 +354,11 @@ class Link < ApplicationRecord
   attr_json_data_accessor :main_section_index, default: -> { 0 }
   attr_json_data_accessor :custom_view_content_button_text
   attr_json_data_accessor :custom_receipt_text
+  attr_json_data_accessor :combined_receipt_enabled, default: -> { false }
   attr_json_data_accessor :receipt_upsell_product_id
   attr_json_data_accessor :receipt_upsell_text
   attr_json_data_accessor :custom_failed_payment_text
+  attr_json_data_accessor :product_layout, default: "classic"
   attr_json_data_accessor :content_moderation_disabled, default: -> { false }
   alias_method :content_moderation_disabled?, :content_moderation_disabled
 
@@ -859,6 +864,16 @@ class Link < ApplicationRecord
     [NATIVE_TYPE_MEMBERSHIP, NATIVE_TYPE_CALL].exclude?(native_type)
   end
 
+  # Coffee products have a page of their own, which has no parts to move.
+  def layouts_enabled?
+    native_type != NATIVE_TYPE_COFFEE && Feature.active?(:product_layouts, user)
+  end
+
+  # Whether a bundle's receipt shows the bundle as one item instead of one item per product.
+  def combined_receipt?
+    !!combined_receipt_enabled && Feature.active?(:bundle_combined_receipt, user)
+  end
+
   # Whether buyers should be offered a per-seat quantity for this product's license.
   # Calls are excluded even when the is_multiseat_license flag is set (which can happen
   # via the API or data that predates the editor hiding the toggle for calls): a call
@@ -1225,8 +1240,8 @@ class Link < ApplicationRecord
 
     # Cannot empty out shipping destinations for a published physical product
     if alive? && (shipping_destinations.empty? || shipping_destinations.first == "")
-      errors.add(:base, "The product needs to be shippable to at least one destination.")
-      raise LinkInvalid, "The product needs to be shippable to at least one destination."
+      errors.add(:base, no_shipping_destination_message)
+      raise LinkInvalid, no_shipping_destination_message
     end
 
     shipping_destinations.each do |destination|
@@ -1307,7 +1322,7 @@ class Link < ApplicationRecord
   # its exclusions. Digital products have no shipping surface. `restrict_to_supported_countries:
   # false` keeps an existing subscriber's country on the manage page, where they update their card.
   def shippable_country_codes(restrict_to_supported_countries: true)
-    return [] unless is_physical
+    return [] unless is_physical || sells_printed_editions?
 
     included = shipping_destinations.alive.flat_map { |shipping_destination| shipping_destination.country_or_countries.keys }
     shippable = included.uniq - shipping_excluded_country_codes
@@ -1315,6 +1330,26 @@ class Link < ApplicationRecord
       shippable &= Product::Shipping::SUPPORTED_COUNTRY_CODES
     end
     shippable
+  end
+
+  # Asks the database, because the editor saves versions and shipping in the same request.
+  def sells_printed_editions?
+    BaseVariant.printed_editions_allowed?(self) && alive_variants.is_printed_edition.exists?
+  end
+
+  def enforce_shipping_destinations_presence!
+    printed_edition = !is_physical && sells_printed_editions?
+    return unless is_physical || printed_edition
+    # Not just destinations: a destination the product excludes still leaves nothing to ship to.
+    return if shippable_country_codes.present?
+
+    message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
+      "#{printed_edition ? "Printed editions" : "Physical products"} can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
+    else
+      no_shipping_destination_message
+    end
+    errors.add(:base, message)
+    raise LinkInvalid, message
   end
 
   def save_default_sku!(sku_id, custom_sku)
@@ -2243,20 +2278,6 @@ class Link < ApplicationRecord
       raise LinkInvalid, message
     end
 
-    def enforce_shipping_destinations_presence!
-      return unless is_physical
-      # Not just destinations: a destination the product excludes still leaves nothing to ship to.
-      return if shippable_country_codes.present?
-
-      message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
-        "Physical products can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
-      else
-        "The product needs to be shippable to at least one destination."
-      end
-      errors.add(:base, message)
-      raise LinkInvalid, message
-    end
-
     def enforce_merchant_account_exits_for_new_users!
       return if publishable?
 
@@ -2295,6 +2316,12 @@ class Link < ApplicationRecord
     end
 
   private
+    def no_shipping_destination_message
+      return "The product needs to be shippable to at least one destination." if is_physical
+
+      "Your printed edition needs at least one country it can ship to."
+    end
+
     def with_bundle_content_access(purchases)
       purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded.not_is_access_revoked
     end

@@ -144,6 +144,12 @@ describe ProductDuplicatorService do
     expect(duplicate_product.product_refund_policy.fine_print).to eq(product.product_refund_policy.fine_print)
   end
 
+  it "keeps the layout of the original" do
+    product.update!(product_layout: "centered")
+
+    expect(described_class.new(product.id).duplicate.product_layout).to eq("centered")
+  end
+
   describe "profile sections" do
     it "duplicates the product's own profile sections and repoints `sections` at the new rows" do
       other_product = create(:product, user: seller)

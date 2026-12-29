@@ -532,12 +532,36 @@ describe "Product::Searchable - Search scenarios" do
         assert_equal @products.map(&:unique_permalink), records.map(&:unique_permalink)
       end
 
-      it "does not add one bool should clause per shown product to the search options" do
-        section = build(:seller_profile_products_section, seller: @creator, shown_products: Array.new(1500) { |i| 888_000_000 + i })
-        options = Link.search_options({ user_id: @creator.id, section:, sort: "page_layout" }).to_hash
+      it "orders only the ids of the requested page, however many products the section has" do
+        padding = Array.new(1500) { |i| 888_000_000 + i }
+        section = build(:seller_profile_products_section, seller: @creator, shown_products: padding + @products.map(&:id))
+        options = Link.search_options({ user_id: @creator.id, section:, sort: "page_layout", size: 2, from: 3 }).to_hash
 
         expect(options.dig(:query, :bool, :should)).to be_nil
-        expect(options.dig(:query, :function_score, :functions).size).to eq(1500)
+        expect(options.dig(:query, :function_score, :functions).map { _1.dig(:filter, :term, :_id, :value) }).to eq(@products.last(2).map(&:id))
+      end
+
+      it "pages through the layout order and keeps the total of the whole section" do
+        section = create(:seller_profile_products_section, seller: @creator, shown_products: @products.map(&:id))
+        pages = [1, 4, 7].map do |from|
+          Link.search(Link.search_options({ user_id: @creator.id, section:, sort: "page_layout", size: 3, from:, track_total_hits: true }))
+        end
+
+        expect(pages.map { |page| page.records.map(&:id) }).to eq([@products.first(3).map(&:id), [@products.last.id], []])
+        expect(pages.map { _1.results.total }).to eq([4, 4, 4])
+      end
+
+      it "keeps the layout order when a text query scores a later product higher" do
+        products = @products.map(&:id)
+        @products.first.update!(description: "guide")
+        @products.last.update!(name: "guide guide guide")
+        @products[1].update!(description: "guide")
+        Link.import(refresh: true, force: true)
+        section = create(:seller_profile_products_section, seller: @creator, shown_products: products)
+
+        records = Link.search(Link.search_options({ user_id: @creator.id, section:, sort: "page_layout", query: "guide", size: 2 })).records
+
+        expect(records.map(&:id)).to eq(products.first(2))
       end
 
       it "keeps the filetype and taxonomy aggregations searchable for a large section" do

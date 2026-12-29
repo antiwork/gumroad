@@ -924,10 +924,12 @@ class Order::PreparePaymentIntentService
       end
 
       expected = actual_allocations.map do |allocation|
+        tip_cents = allocation.purchase.tip&.value_cents.to_i
         {
           "permalink" => allocation.purchase.link.unique_permalink,
-          "price_cents" => allocation.presentment_price_cents,
-          "tip_cents" => allocation.presentment_tip_cents,
+          # The listed price, because the allocation holds a tax-inclusive price without its tax.
+          "price_cents" => allocation.purchase.displayed_price_cents - tip_cents,
+          "tip_cents" => tip_cents,
           "shipping_cents" => allocation.presentment_shipping_cents,
         }
       end
@@ -1486,7 +1488,7 @@ class Order::PreparePaymentIntentService
       return false if purchase.is_installment_payment? || purchase.link.installment_plan.present?
       return false if purchase.is_free_trial_purchase? || purchase.is_preorder_authorization?
       return false if purchase.is_gift_sender_purchase?
-      return false if purchase.link.is_physical || purchase.link.require_shipping?
+      return false if purchase.link.is_physical || purchase.require_shipping?
       return false if purchase.link.native_type == Link::NATIVE_TYPE_COMMISSION
       return false unless purchase.link.price_currency_type.to_s.downcase == Currency::INR
       return false unless purchase.quantity.to_i == 1

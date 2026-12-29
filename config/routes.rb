@@ -1011,6 +1011,7 @@ Rails.application.routes.draw do
         resource :content, only: [:edit, :update], controller: "content" do
           post :update_purchases_content
         end
+        resource :receipt, only: [:edit, :update], controller: "receipt"
         resource :share, only: [:edit, :update], controller: "share"
       end
 
@@ -1206,6 +1207,7 @@ Rails.application.routes.draw do
     get "/analytics/data/by_referral", to: "analytics#data_by_referral", as: "analytics_data_by_referral"
     get "/analytics/data/by_file", to: "analytics#data_by_file", as: "analytics_data_by_file"
     get "/analytics/data/by_checkout", to: "analytics#data_by_checkout", as: "analytics_data_by_checkout"
+    get "/analytics/data/by_customer", to: "analytics#data_by_customer", as: "analytics_data_by_customer"
     post "/analytics/data/by_checkout", to: "analytics#data_by_checkout", constraints: { format: "csv" }, as: nil
 
     # audience

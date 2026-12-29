@@ -8,6 +8,7 @@ export const Label = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <label
     ref={ref}
+    data-slot="label"
     className={classNames(
       "inline-flex cursor-pointer gap-2 font-normal has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-30",
       className,

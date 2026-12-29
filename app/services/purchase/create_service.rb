@@ -340,7 +340,13 @@ class Purchase::CreateService < Purchase::BaseService
     end
 
     def should_check_for_restartable_subscription?
-      product.is_recurring_billing && !is_gift? && !(buyer.present? && @force_new_subscription)
+      product.is_recurring_billing && !is_gift? && !(@force_new_subscription && new_subscription_allowed?)
+    end
+
+    # Nobody is signed in to a checkout in a frame. The site around it knows its customer, so there
+    # a guest may ask for a second membership too.
+    def new_subscription_allowed?
+      buyer.present? || (params[:embedded] && Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, product.user))
     end
 
     def handle_existing_subscription(inventory_locked: false)
@@ -429,7 +435,7 @@ class Purchase::CreateService < Purchase::BaseService
           return nil, "You weren't charged for this membership. Check your email to review the price and restart."
         end
 
-        return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
+        return nil, "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership."
       end
 
       result = Subscription::RestartAtCheckoutService.new(
@@ -506,6 +512,8 @@ class Purchase::CreateService < Purchase::BaseService
     # Records nothing unless the consent applied to this sale, whatever the client sent.
     def record_withdrawal_consent
       return unless product.requires_withdrawal_consent?
+      # The consent is about giving up the 14 days for digital content. A printed copy keeps them.
+      return if purchase.printed_edition?
       return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
 
       # Only the final price reflects this product's share of a cart discount. A tip alone needs no consent.
@@ -623,7 +631,8 @@ class Purchase::CreateService < Purchase::BaseService
       # referred the sale (vetted by OrdersController#fetch_affiliates) is kept as a second credit.
       referring_affiliate = purchase.affiliate
       purchase.affiliate = product.collaborator if product.collaborator.present?
-      should_ship = product.is_physical || product.require_shipping
+      should_ship = product.is_physical || product.require_shipping ||
+        Array(params[:variants]).any? { product.current_base_variants.find_by_external_id(_1)&.ships_as_printed_edition? }
       purchase.country = nil unless should_ship
       purchase.country ||= ISO3166::Country[params_for_purchase[:sales_tax_country_code_election]]&.common_name
       set_purchaser_for(purchase, params_for_purchase[:email])
@@ -642,8 +651,6 @@ class Purchase::CreateService < Purchase::BaseService
       purchase.is_free_trial_purchase = product.free_trial_enabled? && !is_gift?
       purchase.should_exclude_product_review = product.free_trial_enabled? && !is_gift?
 
-      Shipment.create(purchase:) if should_ship
-
       if params[:variants].present?
         params[:variants].each do |external_id|
           variant = product.current_base_variants.find_by_external_id(external_id)
@@ -659,6 +666,9 @@ class Purchase::CreateService < Purchase::BaseService
       elsif product.is_physical && product.skus.is_default_sku.present?
         purchase.variant_attributes << product.skus.is_default_sku.first
       end
+
+      # After the variants: a printed edition is what makes a digital product's purchase shippable.
+      Shipment.create(purchase:) if should_ship
 
       if product.native_type == Link::NATIVE_TYPE_CALL
         start_time = Time.zone.parse(params[:call_start_time] || "")

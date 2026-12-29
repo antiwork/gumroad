@@ -159,11 +159,12 @@ class LinksController < ApplicationController
     if @product.native_type == Link::NATIVE_TYPE_COFFEE
       # /coffee renders the product's custom landing page when it has one, so carry the two
       # flags that opt out of it: ?wanted=true (the custom page's buy button) and
-      # ?native=true (the standard-page escape).
+      # ?native=true (the standard-page escape). ?clear_cart=true goes along because the coffee
+      # page passes it on to checkout.
       # _url carrying PROTOCOL for the same reason as AffiliateRequestsController#create: a bare
       # path comes back http:// behind the custom-domain edge, whose http->https 301 drops these
       # flags with the rest of the query string.
-      return redirect_to custom_domain_coffee_url(**params.permit(:wanted, :native).to_h.symbolize_keys,
+      return redirect_to custom_domain_coffee_url(**params.permit(:wanted, :native, :clear_cart).to_h.symbolize_keys,
                                                  host: request.host_with_port, protocol: PROTOCOL)
     end
     # Force a preload of all association data used in rendering
@@ -760,6 +761,7 @@ class LinksController < ApplicationController
 
         Product::SaveIntegrationsService.perform(@product, product_permitted_params[:integrations], contract: product_save_contract)
         update_variants
+        save_printed_edition_shipping
         # The caps come back in the payload (the editor serves them from the SKU row now), so
         # this only fires for a page served before that change, which submitted "∞" for a
         # colour that was in fact capped. The sold counts never appear in the payload at all.
@@ -1193,6 +1195,8 @@ class LinksController < ApplicationController
         snapshot_variants_params.each { |variant| normalize_page_descriptions!(variant[:rich_content]) }
         permitted = params.permit(policy(@product).product_permitted_attributes)
         permitted.delete(:custom_html) unless Feature.active?(:custom_html_pages, @product.user)
+        # Dropped, not refused: an editor opened before the flag went off must still save the rest.
+        permitted.delete(:product_layout) unless @product.layouts_enabled?
         sanitize_product_param_shapes!(permitted)
       end
     end
@@ -1519,8 +1523,8 @@ class LinksController < ApplicationController
       problem = case violation
                 when :below_minimum
                   "below the #{@product.min_price_formatted} minimum"
-                when :above_unverified_maximum
-                  "worth more than the #{MoneyFormatter.format(@product.user.max_product_price, :usd, no_cents_if_whole: true, symbol: true)} USD limit for your account"
+                when :above_maximum
+                  "worth more than the #{MoneyFormatter.format(StripeChargeProcessor::MAX_CHARGE_USD_CENTS, :usd, no_cents_if_whole: true, symbol: true)} USD limit"
                 else
                   "which is too high"
       end
@@ -2017,6 +2021,18 @@ class LinksController < ApplicationController
       current = @product.file_info_for_product_page.keys.map(&:to_s)
       updated = (product_permitted_params[:file_attributes] || []).map { _1[:name] }
       @product.add_removed_file_info_attributes(current - updated)
+    end
+
+    # After the versions, because one of them being a printed copy is what makes a digital product ship.
+    # Switching the last one off keeps the stored destinations, so switching it on again brings them back.
+    def save_printed_edition_shipping
+      return if @product.is_physical || !@product.sells_printed_editions?
+
+      @product.save_shipping_destinations!(product_permitted_params[:shipping_destinations]) if product_permitted_params.key?(:shipping_destinations)
+      if product_permitted_params.key?(:shipping_excluded_country_codes)
+        @product.save_shipping_exclusions!(product_permitted_params[:shipping_excluded_country_codes])
+      end
+      @product.enforce_shipping_destinations_presence! if @product.alive?
     end
 
     def update_variants

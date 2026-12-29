@@ -14,6 +14,7 @@ export const Checkbox = React.forwardRef<
     <span className={classNames("relative inline-flex shrink-0 items-center justify-center", wrapperClassName)}>
       <input
         ref={ref}
+        data-slot="checkbox"
         type="checkbox"
         className={classNames(
           "appearance-none",

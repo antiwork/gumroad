@@ -28,10 +28,12 @@ const resultKey = (result: ListedResult, index: number) => {
 
 export const SearchResults = ({
   query,
+  isDebouncing,
   scope,
   onScopeChange,
 }: {
   query: string;
+  isDebouncing?: boolean;
   scope: SearchScope;
   onScopeChange: (scope: SearchScope) => void;
 }) => {
@@ -39,6 +41,7 @@ export const SearchResults = ({
   const { sections, isPreview, isSearching, isFetchingNextPage, hasFailed, fetchNextPage, retry } = useSearchResults(
     query,
     scope,
+    isDebouncing,
   );
   const editProduct = useEditProduct();
   const openPurchase = useOpenPurchase();

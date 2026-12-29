@@ -145,7 +145,15 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const Comp = asChild ? Slot : "button";
 
     return (
-      <Comp className={classes} ref={ref} disabled={disabled} type={asChild ? undefined : "button"} {...props}>
+      <Comp
+        data-slot="button"
+        data-color={color}
+        className={classes}
+        ref={ref}
+        disabled={disabled}
+        type={asChild ? undefined : "button"}
+        {...props}
+      >
         {children}
       </Comp>
     );

@@ -5,6 +5,8 @@ class Settings::ProfileController < Settings::BaseController
   private_constant :StaleProfileError
   STALE_PROFILE_MESSAGE = "Your profile was changed somewhere else. Please reload the page and try again."
   private_constant :STALE_PROFILE_MESSAGE
+  BANNER_UPLOAD_MISSING_MESSAGE = "The banner could not be found. Please upload it again."
+  private_constant :BANNER_UPLOAD_MISSING_MESSAGE
 
   before_action :authorize
 
@@ -33,6 +35,19 @@ class Settings::ProfileController < Settings::BaseController
 
     if permitted_params[:profile_picture_blob_id].present? && ActiveStorage::Blob.find_signed(permitted_params[:profile_picture_blob_id]).nil?
       return respond_error("The logo is already removed. Please refresh the page and try again.")
+    end
+
+    if permitted_params.has_key?(:banner_blob_id)
+      return respond_error("Banners are not available for your profile.") unless current_seller.seller_profile.banner_enabled?
+
+      if permitted_params[:banner_blob_id].present?
+        banner_blob = ActiveStorage::Blob.find_signed(permitted_params[:banner_blob_id])
+        return respond_error(BANNER_UPLOAD_MISSING_MESSAGE) if banner_blob.nil?
+      end
+    end
+
+    if permitted_params[:seller_profile]&.has_key?(:profile_layout) && !current_seller.seller_profile.layouts_enabled?
+      return respond_error("Layouts are not available for your profile.")
     end
 
     removed_avatar_blob = nil
@@ -89,6 +104,8 @@ class Settings::ProfileController < Settings::BaseController
           raise ActiveRecord::RecordInvalid.new(current_seller)
         end
         seller_profile.assign_attributes(permitted_params[:seller_profile]) if permitted_params[:seller_profile].present?
+        # Assigned rather than attached, so a save refused by validation keeps the old banner.
+        seller_profile.banner = banner_blob if permitted_params.has_key?(:banner_blob_id)
         seller_profile.save!
         current_seller.update!(permitted_params[:user]) if permitted_params[:user]
         current_seller.clear_products_cache if permitted_params[:profile_picture_blob_id].present?
@@ -98,6 +115,9 @@ class Settings::ProfileController < Settings::BaseController
       respond_success
     rescue StaleProfileError, SellerProfileSections::SaveService::StaleProductsListError
       respond_error(STALE_PROFILE_MESSAGE)
+    rescue ActiveStorage::FileNotFoundError
+      # Assigning a blob reads its stored bytes, which an interrupted upload never wrote.
+      respond_error(BANNER_UPLOAD_MISSING_MESSAGE)
     rescue ActiveRecord::RecordInvalid => e
       respond_error(e.record.errors.full_messages.to_sentence)
     rescue ActiveRecord::SubclassNotFound

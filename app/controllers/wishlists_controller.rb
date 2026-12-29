@@ -4,6 +4,9 @@ class WishlistsController < ApplicationController
   include CustomDomainConfig, DiscoverCuratedProducts
   include PageMeta::Favicon
   include PageMeta::Wishlist
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: :index
 
   self.buyer_currency_footer_actions = %w[show].freeze
 

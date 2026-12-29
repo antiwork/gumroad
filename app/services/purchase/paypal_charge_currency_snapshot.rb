@@ -72,20 +72,21 @@ class Purchase::PaypalChargeCurrencySnapshot
       @_purchases ||= purchase.charge.present? ? purchase.charge.purchases.order(:id).to_a : [purchase]
     end
 
-    # One item per purchase, each matching its purchase's product and quantity; anything else
-    # means the order was not minted from these purchases as expected.
+    # One item per purchase, each matching its purchase's product and the quantity we put on the
+    # order; anything else means the order was not minted from these purchases as expected.
     def item_line_cents
       items = Array(purchase_unit["items"])
       return unless items.size == purchases.size
 
       items.zip(purchases).map do |item, line_purchase|
+        quantity = PaypalChargeProcessor.order_item_quantity(line_purchase)
         return nil unless item["sku"].to_s == line_purchase.link.unique_permalink.to_s
-        return nil unless item["quantity"].to_i == line_purchase.quantity.to_i
+        return nil unless item["quantity"].to_i == quantity
 
         unit = to_units(item.dig("unit_amount", "value"))
         return nil if unit.nil?
 
-        unit * line_purchase.quantity.to_i
+        unit * quantity
       end
     end
 
@@ -109,7 +110,8 @@ class Purchase::PaypalChargeCurrencySnapshot
     # leaves stays in the price so the parts add up to what was charged.
     def build(line_cents, shipping_cents, order_tax_cents)
       line_usd = PaypalChargeProcessor.price_cents(purchase).to_i
-      tip_cents = proportion(line_cents, tip_usd_cents, line_usd)
+      # The line has no Gumroad tax in it, so it can be less than a tip that has some of that tax inside it.
+      tip_cents = proportion(line_cents, [tip_usd_cents, line_usd].min, line_usd)
       included_tax_cents = tax_included_in_price? ? proportion(line_cents, purchase.tax_cents.to_i, line_usd) : 0
       return if tip_cents + included_tax_cents > line_cents
 

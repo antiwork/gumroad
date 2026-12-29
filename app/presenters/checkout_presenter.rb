@@ -2,6 +2,8 @@
 
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
+  CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
+  EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments price quantity call_start_time force_new_subscription accepted_offer_id].freeze
 
   include Rails.application.routes.url_helpers
@@ -12,11 +14,13 @@ class CheckoutPresenter
   include PreorderHelper
   include CardParamsHelper
 
-  attr_reader :logged_in_user, :ip
+  attr_reader :logged_in_user, :ip, :embedded
 
-  def initialize(logged_in_user:, ip:)
+  # `embedded`: the checkout is in a frame on the seller's own site.
+  def initialize(logged_in_user:, ip:, embedded: false)
     @logged_in_user = logged_in_user
     @ip = ip
+    @embedded = embedded
   end
 
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
@@ -78,16 +82,15 @@ class CheckoutPresenter
       clear_cart: add_products[:clear_cart] || false,
       saved_credit_card: CheckoutPresenter.saved_card(logged_in_user&.credit_card),
       ip:,
-      buyer: logged_in_user
+      buyer: logged_in_user,
+      embedded:
     ).props
   end
 
   def checkout_arrival_props(params:, user: checkout_user(params))
     {
       clear_cart: false,
-      **add_url_products_props(params:, user:),
-      **checkout_wishlist_props(params:),
-      **checkout_wishlist_gift_props(params:),
+      **params_add_products(params:, user:),
     }
   end
 
@@ -123,6 +126,17 @@ class CheckoutPresenter
     end
     { message:, url: product.long_url }
   end
+
+  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
+  # products of sellers the link does not name, so it never opens there.
+  def embeddable?(params:)
+    return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
+
+    sellers = url_sellers(params)
+    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
+  end
+
+  def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))
 
   # Gift-wishlist arrivals replace the saved cart; all other URL products extend it.
   def checkout_seller_context(arrival_props:)
@@ -220,7 +234,7 @@ class CheckoutPresenter
       quantity: cart_item[:quantity],
       call_start_time: cart_item[:call_start_time],
       pay_in_installments: cart_item[:pay_in_installments],
-      force_new_subscription: logged_in_user.present? && (cart_item[:force_new_subscription] || false),
+      force_new_subscription: (logged_in_user.present? || embedded) && (cart_item[:force_new_subscription] || false),
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
@@ -431,12 +445,30 @@ class CheckoutPresenter
     # by checkout_props (which renders them) and checkout_payment_props (which needs the same set
     # to decide the payment lane), so the two can never disagree about what the cart holds.
     def params_add_products(params:, user:)
-      {
+      props = {
         add_products: [],
         **add_url_products_props(params:, user:),
         **checkout_wishlist_props(params:),
         **checkout_wishlist_gift_props(params:),
       }
+      props[:clear_cart] = true if link_replaces_cart?(params, props[:add_products])
+      props
+    end
+
+    # `clear_cart=true` makes a seller's link start from an empty cart. The link must bring something
+    # the buyer can buy: a sold-out or unpublished product still arrives as a line, and a dead link
+    # must never cost the buyer their saved cart.
+    def link_replaces_cart?(params, add_products)
+      return false unless params[:clear_cart] == "true" && Feature.active?(CLEAR_CART_LINK_FEATURE)
+
+      in_stock = add_products.compact.select { arrival_in_stock?(_1) }
+      Link.alive.where(unique_permalink: in_stock.map { _1.dig(:product, :permalink) }).any?(&:published?)
+    end
+
+    def arrival_in_stock?(add_product)
+      product = add_product[:product]
+      option = product[:options].find { _1[:id] == add_product[:option_id] }
+      product[:quantity_remaining] != 0 && option&.dig(:quantity_left) != 0
     end
 
     def add_url_products_props(params:, user:)
@@ -512,6 +544,8 @@ class CheckoutPresenter
     def checkout_user(params)
       params[:username] && User.find_by_username(params[:username])
     end
+
+    def url_sellers(params) = url_products(params).map(&:user).uniq
 
     # `product` is one permalink, or a list of them (one link that fills the cart). Unknown and
     # deleted permalinks are skipped, and the list stops at what a cart can hold.

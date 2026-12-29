@@ -23,6 +23,7 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
     return (
       <input
         ref={ref}
+        data-slot={isInsideInputGroup ? "input-group-control" : "input"}
         readOnly={readOnly}
         className={classNames(
           baseInputStyles,

@@ -58,9 +58,10 @@ class ShippingDestination < ApplicationRecord
     Destinations.shipping_countries[country_code]
   end
 
-  def self.for_product_and_country_code(product: nil, country_code: nil)
+  # printed_edition - whether the version being bought is a printed copy, which ships although its product is digital.
+  def self.for_product_and_country_code(product: nil, country_code: nil, printed_edition: false)
     return nil if country_code.nil? || product.nil?
-    return nil unless product.is_physical
+    return nil unless product.is_physical || printed_edition
     return nil if product.excludes_shipping_to?(country_code)
 
     virtual_countries = Destinations.virtual_countries_for_country_code(country_code)

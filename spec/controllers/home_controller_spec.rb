@@ -254,6 +254,19 @@ describe HomeController do
       expect(document.at_css("#comparison")).to be_nil
     end
 
+    it "says next to each amount a seller keeps that VAT and GST come out of the price outside the US and Canada" do
+      Feature.activate(:alternative_pages)
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+      expect(Nokogiri::HTML(response.body).at_css("#fees").text).to include("outside the US and Canada comes out of the price")
+
+      get :alternative, params: { competitor: "patreon" }
+      expect(Nokogiri::HTML(response.body).text).to include("outside the US and Canada comes out of the price")
+
+      get :saas
+      expect(Nokogiri::HTML(response.body).at_css("[data-saas-calc-result-panel]").text).to include("outside the US and Canada comes out of the price")
+    end
+
     it "counts down the days until Lemon Squeezy stops payments" do
       Feature.activate(:alternative_pages)
 

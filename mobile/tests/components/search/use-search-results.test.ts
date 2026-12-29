@@ -60,6 +60,42 @@ describe("useSearchResults", () => {
     ]);
   });
 
+  it("waits for the new search instead of showing results from the previous text", () => {
+    mockQueries({ sales: query({ sales: items(1), totalCount: 1 }) });
+
+    const { result } = renderHook(() => useSearchResults("ada", "sales", true));
+
+    expect(result.current.sections).toEqual([]);
+    expect(result.current.isSearching).toBe(true);
+    expect(useSales).toHaveBeenCalledWith("ada", false);
+  });
+
+  it("shows only sections with results for the current query, even during a refresh", () => {
+    const previous = { isPlaceholderData: true, isFetching: true, totalCount: 12 };
+    mockQueries({
+      products: query({ products: items(5), ...previous }),
+      sales: query({ sales: items(1), isFetching: true, totalCount: 1 }),
+      library: query({ purchases: items(2), ...previous }),
+    });
+
+    const { result } = renderHook(() => useSearchResults("zine", "all"));
+
+    expect(result.current.sections.map(({ id }) => id)).toEqual(["sales"]);
+  });
+
+  it("hides the previous buyer's sales while loading an empty search", () => {
+    mockQueries({ sales: query({ sales: items(5), totalCount: 5, isPlaceholderData: true, isFetching: true }) });
+    const { result, rerender } = renderHook(() => useSearchResults("ben", "sales"));
+
+    expect(result.current.isSearching).toBe(true);
+    expect(result.current.sections).toEqual([]);
+
+    mockQueries({});
+    rerender(undefined);
+    expect(result.current.isSearching).toBe(false);
+    expect(result.current.sections).toEqual([]);
+  });
+
   it("shows all loaded results and loads more when narrowed to one section", () => {
     const sales = query({ sales: items(20), totalCount: 45, hasNextPage: true });
     mockQueries({ sales });

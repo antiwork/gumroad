@@ -17,6 +17,7 @@ class CustomerSurchargeController < ApplicationController
     shipping_rate = 0
     tax_rate = 0
     tax_included_rate = 0
+    tax_removed_cents = 0
     subtotal = 0
     commission_completion_cents = 0
     quote_line_items = []
@@ -40,6 +41,7 @@ class CustomerSurchargeController < ApplicationController
         surcharge_price_cents,
         subscription_id: item[:subscription_id],
         recommended_by: item[:recommended_by],
+        option_id: item[:option_id],
         rate: rates_by_listed_currency.fetch(listed_currency) { signed_direct_listed_rate(listed_currency) || :unset }
       )
       unless surcharges
@@ -55,11 +57,14 @@ class CustomerSurchargeController < ApplicationController
       # and sum(convert) disagree by a cent under non-integer FX rates.
       shipping_usd_cents = surcharges[:shipping_rate]
       shipping_rate += shipping_usd_cents
-      tax_cents = tax_result.tax_cents
-      if tax_cents > 0
-        tax_rate += tax_cents
+      included_tax_cents = tax_result.included_tax_cents
+      added_tax_cents = tax_result.tax_cents - included_tax_cents
+      if added_tax_cents > 0
+        tax_rate += added_tax_cents
       end
-      subtotal += tax_result.price_cents
+      tax_included_rate += included_tax_cents
+      tax_removed_cents += tax_result.removed_tax_cents
+      subtotal += tax_result.price_cents + included_tax_cents
       charge_details = buyer_currency_charge_details(product:, item:, surcharges:)
       unless charge_details
         all_lines_quotable = false
@@ -160,6 +165,9 @@ class CustomerSurchargeController < ApplicationController
       shipping_rate_cents: shipping_rate,
       tax_cents: tax_rate.round.to_i,
       tax_included_cents: tax_included_rate.round.to_i,
+      # Tax inside the listed prices that a business with a valid tax ID does not pay. The subtotal
+      # is already without it.
+      tax_removed_cents: tax_removed_cents.round.to_i,
       subtotal: subtotal.round.to_i,
       # Unlike the agreement total above, this includes only the tax due on an installment's
       # first payment. Payment surfaces must use the amount the charge path will create now.
@@ -217,13 +225,18 @@ class CustomerSurchargeController < ApplicationController
         # line itself) so the visible lines sum to the locked total and match the amounts
         # later persisted on the purchases' presentment rows.
         line_allocations: quote.line_allocations.map do |allocation|
+          tip_cents = allocation.presentment_listed_tip_cents
           {
             permalink: allocation.permalink,
-            price_cents: allocation.presentment_price_cents,
-            tip_cents: allocation.presentment_tip_cents,
-            tax_cents: allocation.presentment_seller_tax_cents + allocation.presentment_gumroad_tax_cents,
+            price_cents: allocation.presentment_listed_price_cents + allocation.presentment_tip_cents - tip_cents,
+            tip_cents:,
+            tax_cents: allocation.presentment_added_tax_cents,
             shipping_cents: allocation.presentment_shipping_cents,
             total_cents: allocation.presentment_total_cents,
+            **tax_in_listed_price(
+              tax_included_cents: allocation.presentment_included_tax_cents,
+              tax_removed_cents: allocation.presentment_removed_tax_cents
+            ),
           }
         end,
       }
@@ -244,10 +257,17 @@ class CustomerSurchargeController < ApplicationController
         listed_tip_cents = numeric_cents(item[:listed_tip_cents]) || 0
         return nil if listed_price_cents.nil?
 
+        # As Charge::DirectListedPresentment splits them at charge time.
+        tax_included_cents, tax_removed_cents = [
+          [line_item.charge_included_tax_cents, line_item.included_tax_rate],
+          [line_item.charge_removed_tax_cents, line_item.removed_tax_rate],
+        ].map do |usd_tax_cents, tax_rate|
+          usd_tax_cents.to_i.positive? ? TaxInclusivePricing.tax_cents_in(listed_price_cents + listed_tip_cents, tax_rate) : 0
+        end
         tax_cents = usd_cents_to_currency(currency, line_item.charge_seller_tax_cents.to_i, rate) +
-          usd_cents_to_currency(currency, line_item.charge_gumroad_tax_cents.to_i, rate)
+          usd_cents_to_currency(currency, line_item.charge_gumroad_tax_cents.to_i - line_item.charge_included_tax_cents.to_i, rate)
         shipping_cents = usd_cents_to_currency(currency, line_item.charge_shipping_cents.to_i, rate)
-        total_cents = listed_price_cents + listed_tip_cents + tax_cents + shipping_cents
+        total_cents = listed_price_cents + listed_tip_cents + tax_cents + shipping_cents - tax_removed_cents
         {
           permalink: line_item.permalink.to_s,
           price_cents: listed_price_cents,
@@ -255,10 +275,16 @@ class CustomerSurchargeController < ApplicationController
           tax_cents:,
           shipping_cents:,
           total_cents:,
+          **tax_in_listed_price(tax_included_cents:, tax_removed_cents:),
         }
       end
 
       allocations
+    end
+
+    # Left out when zero, so a checkout that adds its tax on top gets the response it always got.
+    def tax_in_listed_price(tax_included_cents:, tax_removed_cents:)
+      { tax_included_cents:, tax_removed_cents: }.reject { |_name, cents| cents.zero? }
     end
 
     # The Element displays every cart line, including free lines, while prepare compares only
@@ -329,7 +355,7 @@ class CustomerSurchargeController < ApplicationController
 
     def buyer_currency_charge_details(product:, item:, surcharges:)
       tax_result = surcharges.fetch(:sales_tax_result)
-      full_price_cents = tax_result.price_cents.to_i
+      full_price_cents = tax_result.listed_price_cents.to_i
       tip_cents = item[:tip_cents]
       tip_cents = tip_cents.is_a?(String) || tip_cents.is_a?(Numeric) ? tip_cents.to_i : 0
       tip_cents = tip_cents.clamp(0, [full_price_cents, 0].max)
@@ -359,6 +385,7 @@ class CustomerSurchargeController < ApplicationController
         charge_base_price_cents + charge_tip_cents,
         subscription_id: item[:subscription_id],
         recommended_by: item[:recommended_by],
+        option_id: item[:option_id],
         rate: surcharges[:rate]
       )
       return if charge_surcharges.blank?
@@ -416,7 +443,8 @@ class CustomerSurchargeController < ApplicationController
           charge_surcharges
         else
           calculate_surcharges(product, item[:quantity], completion_price_cents,
-                               subscription_id: item[:subscription_id], recommended_by: item[:recommended_by], rate:)
+                               subscription_id: item[:subscription_id], recommended_by: item[:recommended_by],
+                               option_id: item[:option_id], rate:)
         end
       return if completion_surcharges.blank?
 
@@ -433,7 +461,7 @@ class CustomerSurchargeController < ApplicationController
       offer_code.present? && offer_code.is_cents? && offer_code.once_per_cart?
     end
 
-    def calculate_surcharges(product, quantity, price, subscription_id: nil, recommended_by: nil, rate: :unset)
+    def calculate_surcharges(product, quantity, price, subscription_id: nil, recommended_by: nil, option_id: nil, rate: :unset)
       # Clients that serialize numbers as strings send quantity as "3"; the shipping and tax math
       # below compares and multiplies it, so normalize it the same way item[:price] is.
       quantity = quantity.to_i if quantity.is_a?(String)
@@ -460,7 +488,20 @@ class CustomerSurchargeController < ApplicationController
         from_discover = recommended_by.present?
       end
 
-      shipping_destination = ShippingDestination.for_product_and_country_code(product:, country_code: params[:country])
+      # A subscription keeps the terms it was sold on.
+      tax_inclusive = if subscription.present?
+        subscription.original_purchase.was_priced_tax_inclusive?
+      else
+        TaxInclusivePricing.applies_to?(seller: product.user, country_code: buyer_location[:country])
+      end
+
+      printed_edition = if subscription.present?
+        subscription.original_purchase.printed_edition?
+      else
+        printed_edition_option?(product, option_id)
+      end
+
+      shipping_destination = ShippingDestination.for_product_and_country_code(product:, country_code: params[:country], printed_edition:)
       # Pass the product's listed currency so each rate term is converted the same way the
       # charge path does in Purchase#calculate_shipping. Calling this with the USD default and
       # converting the summed listed cents afterward is not equivalent under rounding.
@@ -484,9 +525,17 @@ class CustomerSurchargeController < ApplicationController
                                                 quantity:,
                                                 buyer_location:,
                                                 buyer_vat_id:,
-                                                from_discover:).calculate
+                                                from_discover:,
+                                                tax_inclusive:,
+                                                printed_edition:).calculate
 
       { sales_tax_result:, shipping_rate:, rate: }
+    end
+
+    def printed_edition_option?(product, option_id)
+      return false unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
+
+      !!product.current_base_variants.find_by_external_id(option_id)&.ships_as_printed_edition?
     end
 
     def available_buyer_currencies(line_items)

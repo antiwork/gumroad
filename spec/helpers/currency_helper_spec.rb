@@ -160,6 +160,22 @@ describe CurrencyHelper do
       expect(string_to_price_cents(:usd, "")).to eq 0
       expect(string_to_price_cents(:usd, "abc")).to eq 0
     end
+
+    it "drops a minus that is not a leading sign instead of raising" do
+      expect(string_to_price_cents(:usd, "100-")).to eq 10_000
+      expect(string_to_price_cents(:usd, "5.00-")).to eq 500
+      expect(string_to_price_cents(:usd, "5-")).to eq 500
+    end
+
+    it "keeps a leading minus sign" do
+      expect(string_to_price_cents(:usd, "-5")).to eq(-500)
+      expect(string_to_price_cents(:usd, "-5-")).to eq(-500)
+    end
+
+    it "drops characters a price cannot hold instead of raising" do
+      expect(string_to_price_cents(:usd, "10x")).to eq 1_000
+      expect(string_to_price_cents(:usd, "1e")).to eq 100
+    end
   end
 
   describe "#unit_scaling_factor" do

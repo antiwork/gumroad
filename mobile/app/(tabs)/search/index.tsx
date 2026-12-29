@@ -11,7 +11,8 @@ export default function Search() {
   const field = useRef<SearchFieldHandle>(null);
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("all");
-  const query = useDebouncedValue(text.trim());
+  const searchText = text.trim();
+  const query = useDebouncedValue(searchText);
   const navigation = useNavigation();
 
   // A second tap on the Search tab goes to the field.
@@ -42,8 +43,8 @@ export default function Search() {
         onChangeText={setText}
         onCancel={cancel}
       />
-      {query ? (
-        <SearchResults query={query} scope={scope} onScopeChange={setScope} />
+      {searchText && query ? (
+        <SearchResults query={query} isDebouncing={searchText !== query} scope={scope} onScopeChange={setScope} />
       ) : (
         <SearchSuggestions onSelect={searchIn} />
       )}
