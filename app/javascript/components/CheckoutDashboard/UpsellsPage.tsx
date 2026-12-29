@@ -1057,7 +1057,7 @@ const Form = ({
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
                               {typeof discountCode.error === "string"
                                 ? discountCode.error
-                                : `Ask ${affiliateOffer.seller_name} for a code with no minimum purchase and no limits on customers, versions or membership payments. We'll check it when you save.`}
+                                : `Ask ${affiliateOffer.seller_name} for a code that works for every customer, version and membership payment, with no minimum purchase. We'll check it when you save.`}
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>
