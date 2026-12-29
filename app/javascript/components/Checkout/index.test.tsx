@@ -1303,6 +1303,173 @@ describe("Checkout order summary decimals", () => {
   });
 });
 
+describe("Checkout order summary with the tax in the listed price", () => {
+  const cart: CartState = { items: [cartItem()], discountCodes: [] };
+  const germanBuyer = { country: "DE", countries: { DE: "Germany", US: "United States" } };
+  const surcharges = (overrides: Partial<SurchargesResponse> = {}): SurchargesResponse => ({
+    vat_id_valid: false,
+    has_vat_id_input: false,
+    shipping_rate_cents: 0,
+    tax_cents: 0,
+    tax_included_cents: 0,
+    subtotal: 1_000,
+    buyer_currency_quote: null,
+    ...overrides,
+  });
+  const summaryRows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("h4"), (title) => [
+      title.textContent,
+      title.nextElementSibling?.textContent ?? null,
+    ]).filter(([title]) => title !== "Product");
+  const cadQuote = (
+    allocation: Partial<
+      NonNullable<NonNullable<SurchargesResponse["buyer_currency_quote"]>["line_allocations"]>[number]
+    >,
+    totals: { canonical: number; presentment: number },
+  ): NonNullable<SurchargesResponse["buyer_currency_quote"]> => ({
+    token: "quote-token",
+    currency: "cad",
+    canonical_total_cents: totals.canonical,
+    presentment_total_cents: totals.presentment,
+    rate: 1.25,
+    subunit_to_unit: 100,
+    expires_at: "2999-01-01T00:00:00Z",
+    line_allocations: [
+      {
+        permalink: "prod",
+        price_cents: 1_250,
+        tip_cents: 0,
+        tax_cents: 0,
+        shipping_cents: 0,
+        total_cents: totals.presentment,
+        ...allocation,
+      },
+    ],
+  });
+
+  it("names the tax inside the price and leaves the total at the listed price", () => {
+    const { container } = renderCheckout(
+      buildState({ ...germanBuyer, surcharges: { type: "loaded", result: surcharges({ tax_included_cents: 167 }) } }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$10.00"],
+      ["VAT (included)", "US$1.67"],
+      ["Total", "US$10.00"],
+    ]);
+  });
+
+  it("tells the tax inside one seller's price from the tax added to another's", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        surcharges: {
+          type: "loaded",
+          result: surcharges({ subtotal: 2_000, tax_included_cents: 167, tax_cents: 200 }),
+        },
+      }),
+      {
+        items: [cartItem(), cartItem({ product: cartProduct({ id: "other-product-id", permalink: "other" }) })],
+        discountCodes: [],
+      },
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$20.00"],
+      ["VAT (included)", "US$1.67"],
+      ["VAT (added)", "US$2.00"],
+      ["Total", "US$22.00"],
+    ]);
+  });
+
+  it("takes the tax off the listed price when a business tax ID removes it", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        surcharges: {
+          type: "loaded",
+          result: surcharges({ vat_id_valid: true, subtotal: 833, tax_removed_cents: 167 }),
+        },
+      }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$10.00"],
+      ["VAT removed", "US$-1.67"],
+      ["Total", "US$8.33"],
+    ]);
+  });
+
+  it("shows no tax row when no tax is collected in the buyer's country", () => {
+    const { container } = renderCheckout(
+      buildState({
+        country: "BR",
+        countries: { BR: "Brazil" },
+        surcharges: { type: "loaded", result: surcharges() },
+      }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$10"],
+      ["Total", "US$10"],
+    ]);
+  });
+
+  it("shows the server's split of the included tax in the buyer's currency", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        buyerCurrency: "cad",
+        surcharges: {
+          type: "loaded",
+          result: surcharges({
+            tax_included_cents: 167,
+            detected_buyer_currency: "cad",
+            buyer_currency_quote: cadQuote({ tax_included_cents: 208 }, { canonical: 1_000, presentment: 1_250 }),
+          }),
+        },
+      }),
+      cart,
+    );
+
+    // Converting the US$1.67 again would show CA$2.09.
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "CA$12.50"],
+      ["VAT (included)", "CA$2.08"],
+      ["Total", "CA$12.50"],
+    ]);
+  });
+
+  it("takes the server's split of the removed tax off the total in the buyer's currency", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        buyerCurrency: "cad",
+        surcharges: {
+          type: "loaded",
+          result: surcharges({
+            vat_id_valid: true,
+            subtotal: 833,
+            tax_removed_cents: 167,
+            detected_buyer_currency: "cad",
+            buyer_currency_quote: cadQuote({ tax_removed_cents: 208 }, { canonical: 833, presentment: 1_042 }),
+          }),
+        },
+      }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "CA$12.50"],
+      ["VAT removed", "-CA$2.08"],
+      ["Total", "CA$10.42"],
+    ]);
+  });
+});
+
 describe("Checkout currency picker", () => {
   const quotedSurcharges: SurchargesResponse = {
     vat_id_valid: false,

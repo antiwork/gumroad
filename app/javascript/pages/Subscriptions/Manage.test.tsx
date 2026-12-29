@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getSurcharges } from "$app/data/customer_surcharge";
 import { getReusablePaymentMethodResult } from "$app/data/payment_method_result";
 import SubscriptionsManage from "$app/pages/Subscriptions/Manage";
 
@@ -332,6 +333,32 @@ describe("SubscriptionsManage saved payment method", () => {
     renderManage(pageProps({ subscription: subscription({ alive: false, is_overdue_for_charge: true }) }));
     expect(await screen.findByText(/charged .*5.* today/u)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restart membership" })).toBeTruthy();
+  });
+
+  it.each([
+    ["added to the price", { subtotal: 500, tax_cents: 100 }, "US$6", "US$1"],
+    ["inside the price", { subtotal: 500, tax_included_cents: 83 }, "US$5", "US$0.83"],
+  ])("names the tax in today's charge when it is %s", async (_case, amounts, total, tax) => {
+    vi.mocked(getSurcharges).mockResolvedValueOnce({
+      vat_id_valid: false,
+      has_vat_id_input: false,
+      shipping_rate_cents: 0,
+      tax_cents: 0,
+      tax_included_cents: 0,
+      buyer_currency_quote: null,
+      ...amounts,
+    });
+    renderManage(
+      pageProps({
+        subscription: subscription({ alive: false, is_overdue_for_charge: true }),
+        contact_info: { ...pageProps().contact_info, country: "DE" },
+        countries: { DE: "Germany", US: "United States" },
+      }),
+    );
+
+    expect(
+      await screen.findByText(`You'll be charged ${total} today, including ${tax} for VAT in Germany.`),
+    ).toBeTruthy();
   });
 
   it("opens on the saved PayPal account, labelled with its payer email", () => {

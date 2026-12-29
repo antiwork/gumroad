@@ -1460,7 +1460,7 @@ class Subscription < ApplicationRecord
 
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
-  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, pre_discount_unit_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
+  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, pre_discount_unit_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil, tax_inclusive_pricing: nil)
     raise Subscription::UpdateFailed, "Installment plans cannot be updated." if is_installment_plan?
     raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length? && !is_applying_plan_change
 
@@ -1495,6 +1495,7 @@ class Subscription < ApplicationRecord
         new_purchase.is_purchasing_power_parity_discounted = true
         new_purchase.purchasing_power_parity_country = purchasing_power_parity_country
       end
+      new_purchase.tax_inclusive_pricing_at_restart = tax_inclusive_pricing
       new_purchase.price_range = perceived_price_cents.present? ? perceived_price_cents / (link.single_unit_currency? ? 1 : 100.0) : nil
       new_purchase.business_vat_id = business_vat_id.presence || original_purchase.purchase_sales_tax_info&.business_vat_id
       new_purchase.quantity = new_quantity if new_quantity.present?

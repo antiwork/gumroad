@@ -648,7 +648,7 @@ const CheckoutIndexPage = () => {
         },
         embed: embedded,
         recaptchaResponse: state.status.recaptchaResponse ?? null,
-        recaptchaChallengeFallback: state.status.challengeFallback ?? false,
+        recaptchaChallengeOffer: state.status.challengeOffer ?? null,
         buyerCurrencyQuote:
           configuredDirectListedCurrency || recurringUpiRegistration || !canDisplayBuyerCurrencyQuote(state)
             ? null
@@ -772,8 +772,8 @@ const CheckoutIndexPage = () => {
       // can act on — so run the challenge key instead and resubmit with its token
       // (gumroad-private#1590). No alert: the challenge is the next step, and the offer is
       // single-use server-side, so it cannot loop.
-      if (result.recaptchaChallengeAvailable) {
-        dispatch({ type: "retry-recaptcha-challenge" });
+      if (result.recaptchaChallengeOffer) {
+        dispatch({ type: "retry-recaptcha-challenge", offer: result.recaptchaChallengeOffer });
         return;
       }
 

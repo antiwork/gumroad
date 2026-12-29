@@ -103,7 +103,7 @@ class Subscription::UpdaterService
     seller_price_changed = is_resubscribing && price_changed?
     plan_or_price_changed = !same_plan_and_price? || seller_price_changed
     original_discount = subscription.original_purchase.purchase_offer_code_discount
-    discount_changed = if params[:once_per_cart_discount_allocation].present? || purchasing_power_parity_restart?
+    discount_changed = if params[:once_per_cart_discount_allocation].present? || purchasing_power_parity_restart? || tax_inclusive_pricing_changed?
       true
     elsif params[:clear_discount]
       true
@@ -182,6 +182,7 @@ class Subscription::UpdaterService
             pre_discount_unit_price_cents: params[:pre_discount_unit_price_cents],
             once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
             purchasing_power_parity_country: (params[:purchasing_power_parity_country] if purchasing_power_parity_restart?),
+            tax_inclusive_pricing: params[:tax_inclusive_pricing],
           )
           subscription.reload
 
@@ -404,6 +405,12 @@ class Subscription::UpdaterService
 
       country_code = Compliance::Countries.find_by_name(params[:purchasing_power_parity_country])&.alpha2
       PurchasingPowerParityService.new.get_factor(country_code, product.user) < 1
+    end
+
+    # Only a restart at checkout sends this. A restart on the Manage page keeps the rule the membership was sold under.
+    def tax_inclusive_pricing_changed?
+      is_resubscribing && !params[:tax_inclusive_pricing].nil? &&
+        params[:tax_inclusive_pricing] != original_purchase.was_priced_tax_inclusive?
     end
 
     def should_clear_original_discount?

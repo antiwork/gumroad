@@ -442,7 +442,7 @@ class OrdersController < ApplicationController
 
       # Verify reCAPTCHA response
       if !skip_recaptcha? && !valid_checkout_recaptcha?
-        render_error(recaptcha_failure_message, recaptcha_challenge_available: offer_recaptcha_challenge_fallback?)
+        render_error(recaptcha_failure_message, recaptcha_challenge_offer: issue_recaptcha_challenge_offer)
       end
     end
 
@@ -455,45 +455,43 @@ class OrdersController < ApplicationController
     end
 
     # The buyer is resubmitting with a token from the challenge key after being refused on score
-    # alone, so verify against that key instead (gumroad-private#1590). The marker is only honoured
-    # against an offer this server issued and has not yet spent: :checkout carries no score
-    # threshold, so a marker taken on trust would let any cohort buyer opt out of the score gate on
-    # their FIRST attempt. Also ignored when the challenge key is unconfigured — verifying against a
-    # blank key lands on the infrastructure-error path, which fails OPEN for :checkout.
+    # alone, so verify against that key instead (gumroad-private#1590). Only an offer this server
+    # issued and has not yet spent counts: :checkout carries no score threshold, so anything taken on
+    # trust would let any cohort buyer opt out of the score gate on their FIRST attempt. Also ignored
+    # when the challenge key is unconfigured — verifying against a blank key lands on the
+    # infrastructure-error path, which fails OPEN for :checkout.
     def recaptcha_challenge_fallback?
       return @recaptcha_challenge_fallback if defined?(@recaptcha_challenge_fallback)
 
       @recaptcha_challenge_fallback =
-        ActiveModel::Type::Boolean.new.cast(params[:recaptcha_challenge_fallback]).present? &&
-        CheckoutRecaptcha.challenge_site_key.present? &&
-        redeem_recaptcha_challenge_offer?
+        CheckoutRecaptcha.challenge_site_key.present? && redeem_recaptcha_challenge_offer?
     end
 
     # One redemption per issued offer. DEL returning 1 means this request is the one that spent it,
     # so concurrent submissions cannot both ride the same offer.
     def redeem_recaptcha_challenge_offer?
-      browser_guid = cookies[:_gumroad_guid]
-      return false if browser_guid.blank?
+      offer = params[:recaptcha_challenge_offer]
+      return false if offer.blank?
 
-      $redis.del(RedisKey.recaptcha_challenge_offer(browser_guid)) == 1
+      $redis.del(RedisKey.recaptcha_challenge_offer(offer)) == 1
     end
 
     # Offered once per order attempt, and only to the cohort whose key cannot render a challenge —
     # everyone else already checks out against the challenge key, so there is nothing to fall back
-    # to. Recorded server-side because the marker on the next request is only trustworthy if we
-    # issued it. A request that already spent an offer and still failed is terminal.
-    def offer_recaptcha_challenge_fallback?
+    # to. A request that already spent an offer and still failed is terminal.
+    #
+    # The page sends the offer back with the retry. It cannot hang on a cookie: a checkout in a frame
+    # on a seller's site keeps none, so the retry would come from what looks like another browser.
+    def issue_recaptcha_challenge_offer
       # Without a challenge key the client would be told a challenge is available but handed no
       # key to render it with — advertising the offer would be a dead end all over again.
-      return false if CheckoutRecaptcha.challenge_site_key.blank?
-      return false unless CheckoutRecaptcha.score_based?(logged_in_user)
-      return false unless recaptcha_failed_on_score_only? && !recaptcha_challenge_fallback?
+      return if CheckoutRecaptcha.challenge_site_key.blank?
+      return unless CheckoutRecaptcha.score_based?(logged_in_user)
+      return unless recaptcha_failed_on_score_only? && !recaptcha_challenge_fallback?
 
-      browser_guid = cookies[:_gumroad_guid]
-      return false if browser_guid.blank?
-
-      $redis.set(RedisKey.recaptcha_challenge_offer(browser_guid), "1", ex: RECAPTCHA_CHALLENGE_OFFER_TTL.to_i)
-      true
+      offer = SecureRandom.urlsafe_base64(32)
+      $redis.set(RedisKey.recaptcha_challenge_offer(offer), "1", ex: RECAPTCHA_CHALLENGE_OFFER_TTL.to_i)
+      offer
     end
 
     def skip_recaptcha?
@@ -575,11 +573,11 @@ class OrdersController < ApplicationController
       end
     end
 
-    def render_error(error_message, purchase: nil, recaptcha_challenge_available: false)
+    def render_error(error_message, purchase: nil, recaptcha_challenge_offer: nil)
       response = error_response(error_message, purchase:)
       # Only sent when the client actually has a next step, so an ordinary failure keeps today's
       # response shape byte for byte.
-      response[:recaptcha_challenge_available] = true if recaptcha_challenge_available
+      response[:recaptcha_challenge_offer] = recaptcha_challenge_offer if recaptcha_challenge_offer
       render json: response
     end
 

@@ -131,6 +131,17 @@ describe Library::TransfersController, type: :controller, inertia: true do
       expect(props[:transfer][:memberships]).to match([{ name: membership.link.name, price: "$3 a month", renews_on: membership.subscription.end_time_of_subscription.to_date.to_fs(:long) }])
     end
 
+    it "shows a business membership at the price without the tax that it does not pay" do
+      membership = create(:membership_purchase, price_cents: 10_00, purchaser: sender, email: sender.email)
+      membership.update!(was_priced_tax_inclusive: true, business_tax_removed_rate: "0.25")
+      membership.subscription.update!(user: sender)
+      sign_in recipient
+
+      get :show, params: { token: offer(purchase: membership).token }
+
+      expect(props[:transfer][:memberships]).to match([a_hash_including(price: "$8 a month")])
+    end
+
     it "shows nothing about the offer to anyone else" do
       token = offer.token
 

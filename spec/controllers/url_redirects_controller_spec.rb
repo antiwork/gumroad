@@ -551,6 +551,29 @@ describe UrlRedirectsController, inertia: true do
           end
         end
 
+        context "when the seller made a test purchase of their own bundle" do
+          let(:purchase) do
+            bundle = create(:product, :bundle)
+            create(:purchase, link: bundle, purchaser: bundle.user, is_bundle_purchase: true, purchase_state: "in_progress")
+          end
+
+          before do
+            purchase.mark_test_successful!
+            sign_in purchase.purchaser
+          end
+
+          it "lists every product, because the Library shows no test purchase" do
+            get :download_page, params: { id: purchase.url_redirect.token }
+
+            expect(response).to have_http_status(:ok)
+            expect(purchase.product_purchases.map(&:purchaser_id).uniq).to eq([purchase.purchaser_id])
+            bundle_products = inertia.props.dig(:content, :bundle_products)
+            expect(bundle_products).to be_present
+            expect(bundle_products.map { _1[:url] })
+              .to match_array(purchase.product_purchases.map { _1.url_redirect.download_page_url })
+          end
+        end
+
         context "when only the bundle parent was attached" do
           let(:purchase) { create(:purchase, link: create(:product, :bundle), is_bundle_purchase: true) }
 
