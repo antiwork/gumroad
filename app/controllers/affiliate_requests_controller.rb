@@ -99,7 +99,7 @@ class AffiliateRequestsController < ApplicationController
     begin
       perform_action_if_permitted(AffiliateRequest::ACTION_IGNORE) do
         @affiliate_request.ignore!
-        @message = "Ignored #{@affiliate_request.name}'s affiliate request."
+        @message = "#{@affiliate_request.product ? "Declined" : "Ignored"} #{@affiliate_request.name}'s affiliate request."
       end
     rescue ActiveRecord::RecordInvalid => e
       @message = "An error encountered while ignoring #{@affiliate_request.name}'s affiliate request - #{e.message}."
