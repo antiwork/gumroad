@@ -151,7 +151,7 @@ const EditProductScreen = () => {
   }
 
   return (
-    <Screen>
+    <Screen avoidKeyboard>
       <StyledWebView
         key={`${webViewKey}-${reloadKey}`}
         ref={webViewRef}

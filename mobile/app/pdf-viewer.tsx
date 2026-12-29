@@ -20,6 +20,7 @@ import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Pdf, { PdfRef, TableContent } from "react-native-pdf";
+import { useCSSVariable } from "uniwind";
 import { safeOpenURL } from "@/lib/open-url";
 
 const STALE_BLOB_ERROR = "Unable to resolve data for blob:";
@@ -38,6 +39,7 @@ export default function PdfViewerScreen() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
   const pdfRef = useRef<PdfRef>(null);
+  const backgroundColor = useCSSVariable("--color-body-bg") as string;
   const cancelDownloadRef = useRef<(() => void) | null>(null);
   const [currentPage, setCurrentPage] = useState(initialPage ? Number(initialPage) : 1);
   const currentPageRef = useRefToLatest(currentPage);
@@ -218,7 +220,8 @@ export default function PdfViewerScreen() {
           key={`${viewMode}-${pdfKey}`}
           ref={pdfRef}
           source={{ uri: cachedUri }}
-          style={styles.pdf}
+          // The viewer is light gray by default, and Android paints white behind the page when this is transparent.
+          style={[styles.pdf, { backgroundColor }]}
           trustAllCerts={false}
           fitPolicy={0}
           enablePaging={viewMode === "single"}
@@ -283,7 +286,5 @@ const styles = StyleSheet.create({
   pdf: {
     // Fills Screen's rail-inset content box; window dimensions would run under the rail.
     flex: 1,
-    // The viewer is light gray by default, which glares around the page in dark mode.
-    backgroundColor: "transparent",
   },
 });

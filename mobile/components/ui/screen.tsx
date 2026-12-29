@@ -1,3 +1,4 @@
+import { useKeyboardOverlap } from "@/components/use-keyboard-overlap";
 import { cn } from "@/lib/utils";
 import { View, ViewProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,6 +13,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
  *
  * Screens that paint edge-to-edge video or a full-bleed canvas opt out and handle insets themselves.
  *
+ * `avoidKeyboard` ends the content above the Android keyboard. Web page forms need it: without it the field you type in
+ * is behind the keys.
+ *
  * `collapsable={false}` keeps the scroll view inside this view in the native tree. Without it React
  * Native mounts the background as an empty sibling in front of the content, UIKit no longer finds the
  * scroll view, and large titles and the tab bar stop reacting to scrolling.
@@ -19,14 +23,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 export const Screen = ({
   children,
   railSafe = true,
+  avoidKeyboard = false,
   className,
   style,
   ...props
-}: ViewProps & { railSafe?: boolean }) => {
+}: ViewProps & { railSafe?: boolean; avoidKeyboard?: boolean }) => {
   const insets = useSafeAreaInsets();
+  const keyboardOverlap = useKeyboardOverlap(avoidKeyboard);
 
   return (
-    <View {...props} collapsable={false} style={style} className={cn("flex-1 bg-body-bg", className)}>
+    <View
+      {...props}
+      collapsable={false}
+      style={[avoidKeyboard && { paddingBottom: keyboardOverlap }, style]}
+      className={cn("flex-1 bg-body-bg", className)}
+    >
       {railSafe ? (
         <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>{children}</View>
       ) : (

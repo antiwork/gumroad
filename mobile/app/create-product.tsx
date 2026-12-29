@@ -150,7 +150,7 @@ const CreateProductScreen = () => {
   if (isLoading || url === null) return <PageLoading />;
 
   return (
-    <Screen>
+    <Screen avoidKeyboard>
       <StyledWebView
         key={`${webViewKey}-${reloadKey}`}
         ref={webViewRef}

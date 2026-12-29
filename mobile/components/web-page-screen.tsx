@@ -245,7 +245,7 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
   }
 
   return (
-    <Screen>
+    <Screen avoidKeyboard>
       <Stack.Screen
         options={{
           title,
