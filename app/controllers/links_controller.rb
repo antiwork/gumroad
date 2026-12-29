@@ -1193,6 +1193,8 @@ class LinksController < ApplicationController
         snapshot_variants_params.each { |variant| normalize_page_descriptions!(variant[:rich_content]) }
         permitted = params.permit(policy(@product).product_permitted_attributes)
         permitted.delete(:custom_html) unless Feature.active?(:custom_html_pages, @product.user)
+        # Dropped, not refused: an editor opened before the flag went off must still save the rest.
+        permitted.delete(:product_layout) unless @product.layouts_enabled?
         sanitize_product_param_shapes!(permitted)
       end
     end

@@ -1,13 +1,11 @@
 import * as React from "react";
 
 import { ProfileLayoutName } from "$app/parsers/profile";
-import { classNames } from "$app/utils/classNames";
-import { selectAdjacentRadio } from "$app/utils/radioGroupKeyboard";
 
-import { Button } from "$app/components/Button";
+import { LayoutChoice, LayoutPicker } from "$app/components/LayoutPicker";
 import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 
-const LAYOUTS: { value: ProfileLayoutName; name: string; description: string; drawing: React.ReactNode }[] = [
+const LAYOUTS: LayoutChoice<ProfileLayoutName>[] = [
   {
     value: "classic",
     name: "Classic",
@@ -61,45 +59,7 @@ export const LayoutInput = ({
 }) => (
   <Fieldset>
     <FieldsetTitle>Layout</FieldsetTitle>
-    <div
-      className="grid grid-cols-1 gap-4 sm:grid-cols-3"
-      role="radiogroup"
-      aria-label="Layout"
-      onKeyDown={selectAdjacentRadio}
-    >
-      {LAYOUTS.map((layout) => {
-        const isSelected = layout.value === value;
-        return (
-          <Button
-            role="radio"
-            key={layout.value}
-            aria-checked={isSelected}
-            tabIndex={isSelected ? 0 : -1}
-            onClick={() => onChange(layout.value)}
-            disabled={disabled}
-            className={classNames(
-              "items-start! justify-start! gap-4! text-left sm:flex-col sm:gap-3!",
-              isSelected && "border-accent! ring-1 ring-accent",
-            )}
-          >
-            <svg
-              aria-hidden
-              viewBox="0 0 120 68"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              className="w-24 shrink-0 rounded-sm border border-border sm:w-full"
-            >
-              {layout.drawing}
-            </svg>
-            <div>
-              <h4 className="font-bold">{layout.name}</h4>
-              {layout.description}
-            </div>
-          </Button>
-        );
-      })}
-    </div>
+    <LayoutPicker layouts={LAYOUTS} value={value} onChange={onChange} disabled={disabled} />
     <FieldsetDescription>
       Changes how your profile looks, not what's on it. You can switch back any time.
     </FieldsetDescription>

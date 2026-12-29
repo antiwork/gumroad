@@ -1956,6 +1956,9 @@ describe SendPostBlastEmailsJob, :freeze_time do
     let(:slot_key) { RedisKey.seller_large_blast_quota(@seller.id, Date.current) }
 
     before do
+      # Only blasts requested on the same UTC day compete for the slot. Just after midnight,
+      # "2 minutes ago" is yesterday, so these examples run at noon.
+      travel_to Time.current.middle_of_day
       # Two followers, so a threshold of 2 makes every blast of this seller "large".
       $redis.set(RedisKey.seller_large_blast_threshold, 2)
       create_list(:active_follower, 2, user: @seller)

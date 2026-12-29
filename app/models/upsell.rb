@@ -59,21 +59,24 @@ class Upsell < ApplicationRecord
     return unless offers_affiliated_product? && cross_sell? && not_is_content_upsell?
     return unless Feature.active?(:affiliate_cross_sells, seller) && product.user&.account_active?
 
-    affiliate = DirectAffiliate.valid_for_product(product).find_by(seller_id: product.user_id, affiliate_user_id: seller_id)
+    affiliate = direct_affiliate
     affiliate if affiliate&.eligible_for_purchase_credit?(product:)
   end
 
   # What this seller earns on the offered product. "pending" and "declined" are the owner's answer
   # to this seller's request to become an affiliate, with the commission the request asks for.
+  # "ended" means the owner no longer has this seller as an affiliate for the product, "unavailable"
+  # that the owner does but it can't sell right now.
   def affiliate_offer_terms
-    affiliate = affiliation
+    affiliate = affiliation if product.alive?
     return { status: "active", commission_percentage: affiliate.basis_points(product_id:) / 100 } if affiliate
+    return { status: "unavailable", commission_percentage: nil } if direct_affiliate
 
     request = affiliate_request
     case request&.state
     when "created" then { status: "pending", commission_percentage: request.affiliate_percentage }
     when "ignored" then { status: "declined", commission_percentage: request.affiliate_percentage }
-    else { status: "unavailable", commission_percentage: nil }
+    else { status: "ended", commission_percentage: nil }
     end
   end
 
@@ -151,6 +154,10 @@ class Upsell < ApplicationRecord
   end
 
   private
+    def direct_affiliate
+      DirectAffiliate.valid_for_product(product).find_by(seller_id: product.user_id, affiliate_user_id: seller_id)
+    end
+
     # Mirrors `Link#options`: checkout only offers versions from the first variant category,
     # under their displayed name.
     def offerable_versions
@@ -203,7 +210,7 @@ class Upsell < ApplicationRecord
       return if persisted? && !product_id_changed? && !offer_code_id_changed?
       return if shareable_offer_code?
 
-      errors.add(:base, "This discount code can't be used in an upsell. Ask #{product.user.display_name} for one that works for every buyer, version and payment, with no minimum purchase.")
+      errors.add(:base, "This discount code can't be used in an upsell. Ask #{product.user.display_name} for one with no minimum purchase and no limits on customers, versions or membership payments.", field: :offer_code)
     end
 
     # A code with conditions prices differently per cart or per buyer, which an upsell cannot show

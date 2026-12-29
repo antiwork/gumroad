@@ -10,6 +10,7 @@ import {
   getCartItem,
   getPagedUpsells,
   getStatistics,
+  InvalidDiscountCodeError,
   pauseUpsell,
   resumeUpsell,
   updateUpsell,
@@ -93,7 +94,7 @@ export type Upsell = {
 };
 
 type AffiliateOffer = {
-  status: "active" | "pending" | "declined" | "unavailable";
+  status: "active" | "pending" | "declined" | "ended" | "unavailable";
   seller_name: string;
   commission_percentage: number | null;
 };
@@ -103,7 +104,7 @@ export type Product = {
   name: string;
   has_multiple_versions: boolean;
   native_type: ProductNativeType;
-  affiliate_offer?: { seller_name: string };
+  affiliate_offer?: { seller_name: string; commission_percentage: number | null };
 };
 
 export type SortKey = "name" | "revenue" | "uses" | "status";
@@ -125,33 +126,28 @@ const AFFILIATE_OFFER_STATUS_LABELS = {
   active: "Live",
   pending: "Waiting for approval",
   declined: "Declined",
+  ended: "Unavailable",
   unavailable: "Unavailable",
 };
 
 const getStatus = ({ paused, affiliate_offer }: Upsell) =>
   paused ? "Paused" : AFFILIATE_OFFER_STATUS_LABELS[affiliate_offer?.status ?? "active"];
 
-const getSellerMessage = ({ status, seller_name, commission_percentage }: AffiliateOffer) => {
-  if (commission_percentage !== null)
-    return `Sold by ${seller_name}. You ${status === "active" ? "earn" : "asked for"} ${commission_percentage}% commission.`;
-  return `Sold by ${seller_name}.${status === "active" ? " You earn your affiliate commission." : ""}`;
-};
+const getSellerMessage = ({ status, seller_name, commission_percentage }: AffiliateOffer) =>
+  `Sold by ${seller_name}.${
+    commission_percentage === null
+      ? ""
+      : ` You ${status === "active" ? "earn" : "asked for"} ${commission_percentage}% commission.`
+  }`;
 
 const getAffiliateOfferMessage = (offer: AffiliateOffer) =>
   ({
     active: getSellerMessage(offer),
     pending: `This upsell will appear at checkout once ${offer.seller_name} approves your request.`,
     declined: `${offer.seller_name} declined your request, so this upsell won't appear at checkout. Choose another product to offer.`,
-    unavailable: `This upsell won't appear at checkout. Ask ${offer.seller_name} if you're still an affiliate for this product.`,
+    ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${offer.seller_name} adds you back.`,
+    unavailable: "This product can't be offered right now, so this upsell won't appear at checkout.",
   })[offer.status];
-
-const getResumedMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status" | "seller_name">) =>
-  ({
-    active: "Upsell resumed and will appear at checkout.",
-    pending: `Upsell resumed. It will appear at checkout once ${seller_name} approves your request.`,
-    declined: `Upsell resumed, but it won't appear at checkout because ${seller_name} declined your request.`,
-    unavailable: `Upsell resumed, but it won't appear at checkout. Ask ${seller_name} if you're still an affiliate for this product.`,
-  })[status];
 
 const getFoundProductMessage = ({ product, status, commission_percentage }: AffiliateProduct) => {
   if (status === "affiliated") return `You're already an affiliate and earn ${commission_percentage}% commission.`;
@@ -252,7 +248,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     setSelectedUpsellId(null);
   };
 
-  const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload) => {
+  const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => {
     try {
       setIsLoading(true);
       const updatedData = await createUpsell(upsellPayload);
@@ -262,12 +258,13 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       showAlert(getSavedMessage(upsellPayload, updatedData.upsells, "Successfully created upsell!"), "success");
     } catch (e) {
       assertResponseError(e);
+      if (e instanceof InvalidDiscountCodeError) onInvalidDiscountCode(e.message);
       showAlert(e.message, "error");
     }
     setIsLoading(false);
   });
 
-  const handleUpdate = asyncVoid(async (upsellPayload: UpsellPayload) => {
+  const handleUpdate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => {
     if (!selectedUpsellId) return;
     try {
       setIsLoading(true);
@@ -278,6 +275,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       showAlert(getSavedMessage(upsellPayload, updatedData.upsells, "Successfully updated upsell!"), "success");
     } catch (e) {
       assertResponseError(e);
+      if (e instanceof InvalidDiscountCodeError) onInvalidDiscountCode(e.message);
       showAlert(e.message, "error");
     }
     setIsLoading(false);
@@ -304,7 +302,12 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
         const { affiliate_offer } = selectedUpsell;
-        showAlert(getResumedMessage(affiliate_offer ?? { status: "active", seller_name: "" }), "success");
+        showAlert(
+          affiliate_offer && affiliate_offer.status !== "active"
+            ? `Upsell resumed. ${getAffiliateOfferMessage(affiliate_offer)}`
+            : "Upsell resumed and will appear at checkout.",
+          "success",
+        );
       } else {
         await pauseUpsell(selectedUpsell.id);
         showAlert("Upsell paused and will not appear at checkout.", "success");
@@ -378,6 +381,9 @@ const UpsellsPage = (props: UpsellsPageProps) => {
                       </TableCell>
                       <TableCell aria-busy={!statistics}>
                         {statistics ? formatRevenue(statistics.revenue_cents) : <Skeleton className="w-16" />}
+                        {statistics && upsell.affiliate_offer ? (
+                          <FieldsetDescription>Commission</FieldsetDescription>
+                        ) : null}
                       </TableCell>
                       <TableCell aria-busy={!statistics}>
                         {statistics ? statistics.uses.total : <Skeleton className="w-16" />}
@@ -467,7 +473,6 @@ const UpsellDrawer = ({
 }) => {
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
-  const status = getStatus(selectedUpsell);
   return (
     <Sheet open onOpenChange={onClose}>
       <SheetHeader>{selectedUpsell.name}</SheetHeader>
@@ -514,7 +519,7 @@ const UpsellDrawer = ({
           ) : null}
           <CardContent>
             <h5 className="grow font-bold">Status</h5>
-            <span>{status}</span>
+            <span>{getStatus(selectedUpsell)}</span>
             {!selectedUpsell.paused &&
             selectedUpsell.affiliate_offer &&
             selectedUpsell.affiliate_offer.status !== "active" ? (
@@ -571,13 +576,15 @@ const UpsellDrawer = ({
               <h3>Offered product</h3>
             </CardContent>
             <CardContent>
-              <h5 className="grow font-bold">
-                {formatOfferedProductName(selectedUpsell.product.name, selectedUpsell.product.variant?.name)}
-              </h5>
-              {selectedUpsell.offer_matching_version ? (
-                <p>Offers the version the buyer selected, matched by name.</p>
-              ) : null}
-              {selectedUpsell.affiliate_offer ? <p>{getSellerMessage(selectedUpsell.affiliate_offer)}</p> : null}
+              <div className="grow">
+                <h5 className="font-bold">
+                  {formatOfferedProductName(selectedUpsell.product.name, selectedUpsell.product.variant?.name)}
+                </h5>
+                {selectedUpsell.offer_matching_version ? (
+                  <p>Offers the version the buyer selected, matched by name.</p>
+                ) : null}
+                {selectedUpsell.affiliate_offer ? <p>{getSellerMessage(selectedUpsell.affiliate_offer)}</p> : null}
+              </div>
             </CardContent>
           </section>
         </Card>
@@ -615,6 +622,8 @@ const UpsellDrawer = ({
   );
 };
 
+type OnInvalidDiscountCode = (message: string) => void;
+
 const Form = ({
   title,
   upsell,
@@ -626,7 +635,7 @@ const Form = ({
 }: {
   title: string;
   upsell?: Upsell | undefined;
-  onSave: (upsell: UpsellPayload) => void;
+  onSave: (upsell: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => void;
   products: Product[];
   canOfferOtherSellersProducts: boolean;
   onCancel: () => void;
@@ -660,7 +669,7 @@ const Form = ({
       : null,
   );
   const savedDiscountCode = upsell?.affiliate_offer?.discount_code;
-  const [discountCode, setDiscountCode] = React.useState<null | { value: string; error?: boolean }>(
+  const [discountCode, setDiscountCode] = React.useState<null | { value: string; error?: boolean | string }>(
     savedDiscountCode ? { value: savedDiscountCode } : null,
   );
 
@@ -829,7 +838,7 @@ const Form = ({
       return;
     }
 
-    onSave({
+    const payload: UpsellPayload = {
       name: name.value,
       text: offerText.value,
       description: offerDescription,
@@ -858,7 +867,8 @@ const Form = ({
               commissionPercentage: foundProduct.commission_percentage ?? requestedCommission.value,
             }
           : null,
-    });
+    };
+    onSave(payload, (error) => setDiscountCode((discountCode) => discountCode && { ...discountCode, error }));
   };
 
   const previewCartItem: CartItem = {
@@ -1042,11 +1052,7 @@ const Form = ({
                   {affiliateOffer && !foundProduct ? (
                     <FieldsetDescription>
                       {getAffiliateOfferMessage(
-                        (isSavedProduct && upsell.affiliate_offer) || {
-                          status: "active",
-                          seller_name: affiliateOffer.seller_name,
-                          commission_percentage: null,
-                        },
+                        (isSavedProduct && upsell.affiliate_offer) || { status: "active", ...affiliateOffer },
                       )}
                     </FieldsetDescription>
                   ) : null}
@@ -1205,12 +1211,13 @@ const Form = ({
                               id={`${uid}discountCode`}
                               value={discountCode.value}
                               onChange={(evt) => setDiscountCode({ value: evt.target.value })}
-                              aria-invalid={discountCode.error}
+                              aria-invalid={!!discountCode.error}
                               aria-describedby={`${uid}discountCodeDescription`}
                             />
                             <FieldsetDescription id={`${uid}discountCodeDescription`}>
-                              Enter a code from {affiliateOffer.seller_name} for this product. It must work for every
-                              buyer, version and payment, with no minimum purchase.
+                              {typeof discountCode.error === "string"
+                                ? discountCode.error
+                                : `Ask ${affiliateOffer.seller_name} for a code with no minimum purchase and no limits on customers, versions or membership payments. We'll check it when you save.`}
                             </FieldsetDescription>
                           </Fieldset>
                         </Dropdown>

@@ -351,7 +351,7 @@ describe Upsell do
     it "is offerable while the owner keeps the seller as an affiliate for the product" do
       expect(upsell).to be_offerable
       expect(upsell.affiliation).to eq(affiliate)
-      expect(upsell.as_json[:affiliate_offer]).to eq(status: "active", commission_percentage: 30, seller_name: "Owner", discount_code: "half")
+      expect(upsell.as_json[:affiliate_offer]).to eq(status: "active", seller_name: "Owner", commission_percentage: 30, discount_code: "half")
     end
 
     it "tells the seller the commission for this product while the offer is live" do
@@ -359,7 +359,18 @@ describe Upsell do
       expect(upsell.as_json[:affiliate_offer]).to include(status: "active", commission_percentage: 15)
 
       affiliate.mark_deleted!
-      expect(Upsell.find(upsell.id).as_json[:affiliate_offer]).to include(status: "unavailable", commission_percentage: nil)
+      expect(Upsell.find(upsell.id).as_json[:affiliate_offer]).to include(status: "ended", commission_percentage: nil)
+    end
+
+    it "tells an affiliate whose product can't be sold right now apart from one who was removed" do
+      affiliated_product.unpublish!
+      expect(Upsell.find(upsell.id).affiliate_offer_terms).to eq(status: "unavailable", commission_percentage: nil)
+
+      affiliated_product.publish!
+      expect(Upsell.find(upsell.id).affiliate_offer_terms).to eq(status: "active", commission_percentage: 30)
+
+      Feature.deactivate_user(:affiliate_cross_sells, seller)
+      expect(Upsell.find(upsell.id).affiliate_offer_terms).to eq(status: "unavailable", commission_percentage: nil)
     end
 
     it "is invalid when the feature is off" do
@@ -424,7 +435,7 @@ describe Upsell do
 
       upsell = build(:upsell, seller:, product: membership, cross_sell: true, offer_code: first_payment)
       expect(upsell).not_to be_valid
-      expect(upsell.errors.full_messages).to eq(["This discount code can't be used in an upsell. Ask #{owner.display_name} for one that works for every buyer, version and payment, with no minimum purchase."])
+      expect(upsell.errors.full_messages).to eq(["This discount code can't be used in an upsell. Ask #{owner.display_name} for one with no minimum purchase and no limits on customers, versions or membership payments."])
 
       upsell.offer_code = every_payment
       expect(upsell).to be_valid
@@ -480,7 +491,7 @@ describe Upsell do
       expect(terms).to eq(status: "active", commission_percentage: 15)
 
       affiliate.mark_deleted!
-      expect(terms).to eq(status: "unavailable", commission_percentage: nil)
+      expect(terms).to eq(status: "ended", commission_percentage: nil)
     end
 
     it "is declined when the owner ignores the request, and the upsell stays editable" do

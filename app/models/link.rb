@@ -94,6 +94,8 @@ class Link < ApplicationRecord
     self.const_set("NATIVE_TYPE_#{native_type.upcase}", native_type)
   end
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
+  # "classic" is the layout every product page had before sellers could choose one.
+  PRODUCT_LAYOUT_CHOICES = %w[classic side centered].freeze
 
   NEW_PAYPAL_SELLER_PERIOD = 30.days
   MISSING_DELIVERABLE_MESSAGE = "Add a file or text for buyers on the Content tab before you publish."
@@ -263,6 +265,7 @@ class Link < ApplicationRecord
   validate :max_purchase_count_is_greater_than_or_equal_to_inventory_sold
   validate :free_trial_only_enabled_if_recurring_billing
   validates :native_type, inclusion: { in: NATIVE_TYPES }
+  validates :product_layout, inclusion: { in: PRODUCT_LAYOUT_CHOICES }
   validates :discover_fee_per_thousand, inclusion: { in: [100, *(300..1000)], message: "must be between 30% and 100%" }
   validates :free_trial_duration_unit, presence: true, if: :free_trial_enabled?
   # Only allow "1 week" and "1 month" free trials for now
@@ -354,6 +357,7 @@ class Link < ApplicationRecord
   attr_json_data_accessor :receipt_upsell_product_id
   attr_json_data_accessor :receipt_upsell_text
   attr_json_data_accessor :custom_failed_payment_text
+  attr_json_data_accessor :product_layout, default: "classic"
   attr_json_data_accessor :content_moderation_disabled, default: -> { false }
   alias_method :content_moderation_disabled?, :content_moderation_disabled
 
@@ -857,6 +861,11 @@ class Link < ApplicationRecord
 
   def can_enable_quantity?
     [NATIVE_TYPE_MEMBERSHIP, NATIVE_TYPE_CALL].exclude?(native_type)
+  end
+
+  # Coffee products have a page of their own, which has no parts to move.
+  def layouts_enabled?
+    native_type != NATIVE_TYPE_COFFEE && Feature.active?(:product_layouts, user)
   end
 
   # Whether buyers should be offered a per-seat quantity for this product's license.
