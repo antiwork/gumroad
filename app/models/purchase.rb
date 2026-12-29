@@ -1930,6 +1930,11 @@ class Purchase < ApplicationRecord
     gumroad_tax_cents.to_i + business_tax_removed_cents.to_i
   end
 
+  # What `price_cents` would be without taking the listed tax out of it. Sellers compare this with the listed price.
+  def price_including_listed_tax_cents
+    price_cents + tax_in_listed_price_cents
+  end
+
   # Nil when the tax is not in the price the buyer saw.
   def included_tax_rate
     zip_tax_rate&.combined_rate if was_priced_tax_inclusive?
@@ -5237,6 +5242,7 @@ class Purchase < ApplicationRecord
         utm_content: utm_link&.utm_content,
         tip_cents: tip&.value_usd_cents,
         tax_cents: web_csv_tax_cents,
+        price_including_listed_tax_cents:,
         shipping_cents:,
         tax_label: (tax_label(include_tax_rate: false) if has_tax_label?),
         tax_included_in_price:,

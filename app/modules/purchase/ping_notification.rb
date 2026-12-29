@@ -13,6 +13,8 @@ module Purchase::PingNotification
       short_product_id: link.unique_permalink,
       email:,
       price: price_cents,
+      price_including_listed_tax_cents:,
+      tax_cents: web_csv_tax_cents,
       gumroad_fee: fee_cents,
       currency: link.price_currency_type,
       quantity:,
@@ -30,6 +32,7 @@ module Purchase::PingNotification
       }
     }
 
+    payload[:tax_included_in_price] = tax_included_in_price unless tax_included_in_price.nil?
     payload[:order_number] = external_id_numeric
     payload[:sale_id] = ObfuscateIds.encrypt(id)
     payload[:sale_timestamp] = created_at.as_json
@@ -62,6 +65,7 @@ module Purchase::PingNotification
 
     if is_gift_receiver_purchase?
       payload[:gift_price] = gift.gifter_purchase.price_cents
+      payload[:gift_price_including_listed_tax_cents] = gift.gifter_purchase.price_including_listed_tax_cents
       payload[:gifter_email] = gift.gifter_purchase.email
     end
 
