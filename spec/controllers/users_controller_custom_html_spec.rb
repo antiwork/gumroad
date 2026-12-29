@@ -252,6 +252,12 @@ describe UsersController, :vcr, type: :controller do
       expect(response.body).not_to include("Live coffee landing page")
     end
 
+    it "carries ?clear_cart=true to checkout" do
+      get :coffee, params: { clear_cart: "true" }
+
+      expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{coffee.unique_permalink}?wanted=true\\u0026clear_cart=true"))
+    end
+
     it "canonicalizes to the coffee URL rather than the short link" do
       get :coffee
 
