@@ -41,6 +41,7 @@ class CustomerSurchargeController < ApplicationController
         surcharge_price_cents,
         subscription_id: item[:subscription_id],
         recommended_by: item[:recommended_by],
+        option_id: item[:option_id],
         rate: rates_by_listed_currency.fetch(listed_currency) { signed_direct_listed_rate(listed_currency) || :unset }
       )
       unless surcharges
@@ -384,6 +385,7 @@ class CustomerSurchargeController < ApplicationController
         charge_base_price_cents + charge_tip_cents,
         subscription_id: item[:subscription_id],
         recommended_by: item[:recommended_by],
+        option_id: item[:option_id],
         rate: surcharges[:rate]
       )
       return if charge_surcharges.blank?
@@ -441,7 +443,8 @@ class CustomerSurchargeController < ApplicationController
           charge_surcharges
         else
           calculate_surcharges(product, item[:quantity], completion_price_cents,
-                               subscription_id: item[:subscription_id], recommended_by: item[:recommended_by], rate:)
+                               subscription_id: item[:subscription_id], recommended_by: item[:recommended_by],
+                               option_id: item[:option_id], rate:)
         end
       return if completion_surcharges.blank?
 
@@ -458,7 +461,7 @@ class CustomerSurchargeController < ApplicationController
       offer_code.present? && offer_code.is_cents? && offer_code.once_per_cart?
     end
 
-    def calculate_surcharges(product, quantity, price, subscription_id: nil, recommended_by: nil, rate: :unset)
+    def calculate_surcharges(product, quantity, price, subscription_id: nil, recommended_by: nil, option_id: nil, rate: :unset)
       # Clients that serialize numbers as strings send quantity as "3"; the shipping and tax math
       # below compares and multiplies it, so normalize it the same way item[:price] is.
       quantity = quantity.to_i if quantity.is_a?(String)
@@ -492,7 +495,13 @@ class CustomerSurchargeController < ApplicationController
         TaxInclusivePricing.applies_to?(seller: product.user, country_code: buyer_location[:country])
       end
 
-      shipping_destination = ShippingDestination.for_product_and_country_code(product:, country_code: params[:country])
+      printed_edition = if subscription.present?
+        subscription.original_purchase.printed_edition?
+      else
+        printed_edition_option?(product, option_id)
+      end
+
+      shipping_destination = ShippingDestination.for_product_and_country_code(product:, country_code: params[:country], printed_edition:)
       # Pass the product's listed currency so each rate term is converted the same way the
       # charge path does in Purchase#calculate_shipping. Calling this with the USD default and
       # converting the summed listed cents afterward is not equivalent under rounding.
@@ -517,9 +526,16 @@ class CustomerSurchargeController < ApplicationController
                                                 buyer_location:,
                                                 buyer_vat_id:,
                                                 from_discover:,
-                                                tax_inclusive:).calculate
+                                                tax_inclusive:,
+                                                printed_edition:).calculate
 
       { sales_tax_result:, shipping_rate:, rate: }
+    end
+
+    def printed_edition_option?(product, option_id)
+      return false unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
+
+      !!product.current_base_variants.find_by_external_id(option_id)&.ships_as_printed_edition?
     end
 
     def available_buyer_currencies(line_items)

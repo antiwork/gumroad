@@ -130,7 +130,7 @@ class Order < ApplicationRecord
     end
 
     def reminder_email_delay
-      return ProductReview::REVIEW_REMINDER_PHYSICAL_DELAY if purchases.all? { _1.link.require_shipping }
+      return ProductReview::REVIEW_REMINDER_PHYSICAL_DELAY if purchases.all?(&:require_shipping?)
       ProductReview::REVIEW_REMINDER_DELAY
     end
 end

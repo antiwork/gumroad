@@ -1237,6 +1237,24 @@ describe CustomerSurchargeController, :vcr do
     expect(response.parsed_body).to include(expected_surcharge_response(shipping_rate_cents: 20, tax_cents: 32, subtotal: 300))
   end
 
+  it "quotes shipping for the printed edition of a digital product and not for the ebook" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    Feature.activate_user(:printed_editions, @user)
+    category = create(:variant_category, link: @product)
+    ebook = create(:variant, variant_category: category, name: "Ebook")
+    paperback = create(:variant, variant_category: category, name: "Paperback", is_printed_edition: true)
+    @product.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 20)
+    quote = lambda do |variant|
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: variant.external_id, price: 100, quantity: 1 }], postal_code: 98039, country: "US" }, as: :json
+      response.parsed_body
+    end
+
+    expect(quote.call(paperback)["shipping_rate_cents"]).to eq(20)
+    expect(quote.call(ebook)["shipping_rate_cents"]).to eq(0)
+  end
+
   it "converts each non-USD shipping rate term the same way the charge path does" do
     # Purchase#calculate_shipping calls calculate_shipping_rate with the product currency
     # (sum of per-term conversions). The surcharge path used to convert the summed listed

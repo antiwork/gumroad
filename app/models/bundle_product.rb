@@ -12,6 +12,7 @@ class BundleProduct < ApplicationRecord
   validate :product_belongs_to_bundle_seller
   validate :versioned_product_has_variant
   validate :variant_belongs_to_product
+  validate :variant_is_not_printed_edition
   validate :product_is_not_bundle
   validate :product_is_not_subscription
   validate :product_is_not_call
@@ -54,6 +55,14 @@ class BundleProduct < ApplicationRecord
       if variant.present? && variant.link != product
         errors.add(:base, "The bundle product's variant must belong to its product")
       end
+    end
+
+    # A bundle's checkout asks for no address, so a printed copy inside it would never ship.
+    def variant_is_not_printed_edition
+      return if deleted?
+      return unless variant.present? ? variant.ships_as_printed_edition? : product.sells_printed_editions?
+
+      errors.add(:base, "A printed edition can't be added to a bundle yet. Choose another version of \"#{product.name}\".")
     end
 
     def product_is_not_bundle

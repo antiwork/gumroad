@@ -124,7 +124,7 @@ class ReceiptPresenter::ItemInfo
     end
 
     def physical_product_note
-      return unless purchase.link.is_physical
+      return unless purchase.ships_physical_good?
       return if purchase.is_gift_sender_purchase
 
       if purchase.is_preorder_authorization

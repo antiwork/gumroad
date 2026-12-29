@@ -55,7 +55,7 @@ module Purchase::PingNotification
     payload[:license_key] = license_key if license_key.present?
     payload[:is_multiseat_license] = is_multiseat_license? if license_key.present?
     payload[:ip_country] = ip_country if ip_country.present?
-    payload[:shipping_rate] = shipping_cents if link.is_physical
+    payload[:shipping_rate] = shipping_cents if ships_physical_good?
     payload[:recurrence] = subscription.recurrence if subscription.present?
     payload[:affiliate] = affiliate.affiliate_user.form_email if affiliate.present?
     payload[:is_gift_receiver_purchase] = is_gift_receiver_purchase?

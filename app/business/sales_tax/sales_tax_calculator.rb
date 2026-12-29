@@ -10,7 +10,7 @@ class SalesTaxCalculator
 
   attr_accessor :tax_rate, :product, :price_cents, :shipping_cents, :quantity, :buyer_location, :buyer_vat_id, :tax_inclusive, :state, :is_us_taxable_state, :is_ca_taxable, :is_quebec
 
-  def initialize(product:, price_cents:, shipping_cents: 0, quantity: 1, buyer_location:, buyer_vat_id: nil, from_discover: false, tax_inclusive: false)
+  def initialize(product:, price_cents:, shipping_cents: 0, quantity: 1, buyer_location:, buyer_vat_id: nil, from_discover: false, tax_inclusive: false, printed_edition: false)
     @tax_rate = nil
     @product = product
     @price_cents = price_cents
@@ -18,6 +18,8 @@ class SalesTaxCalculator
     @quantity = quantity
     @buyer_location = buyer_location
     @buyer_vat_id = buyer_vat_id
+    # The version decides, not the product: the ebook sold beside a printed copy is still digital.
+    @printed_edition = printed_edition
     validate
     @tax_inclusive = tax_inclusive && Compliance::Countries.listed_price_includes_tax?(buyer_location[:country])
     @state = if buyer_location[:country] == Compliance::Countries::USA.alpha2
@@ -77,6 +79,8 @@ class SalesTaxCalculator
   end
 
   private
+    attr_reader :printed_edition
+
     def tax_cents_in_listed_price
       calculate_with_lookup_table
       return 0 if tax_rate.nil? || !tax_eligible?
@@ -105,7 +109,8 @@ class SalesTaxCalculator
         state:
       }
 
-      product_tax_code = product.taxjar_product_tax_code
+      # No code means a physical good, taxed at the full rate.
+      product_tax_code = product.taxjar_product_tax_code unless printed_edition
 
       unit_price_dollars = price_cents / 100.0 / quantity
       shipping_dollars = shipping_cents / 100.0
@@ -287,7 +292,7 @@ class SalesTaxCalculator
     # A mixed bundle keeps collecting: excluding it would drop VAT we do owe on the digital half, and
     # taxing only that half needs an apportionment rule we do not have anywhere yet.
     def entirely_physical_shipment?
-      return product.is_physical? unless product.is_bundle
+      return ships_physical_good? unless product.is_bundle
 
       components = product.bundle_products.alive.includes(:product).to_a
       components.any? && components.all? { |bundle_product| bundle_product.product.is_physical? }
@@ -296,7 +301,7 @@ class SalesTaxCalculator
     def tax_eligible?
       return false if eu_import_vat_unremittable?
 
-      product_tax_eligible = product.is_physical && tax_rate.country == Compliance::Countries::USA.alpha2
+      product_tax_eligible = ships_physical_good? && tax_rate.country == Compliance::Countries::USA.alpha2
       product_tax_eligible ||= Compliance::Countries::EU_VAT_APPLICABLE_COUNTRY_CODES.include?(tax_rate.country)
       product_tax_eligible ||= tax_rate.country == Compliance::Countries::AUS.alpha2
       product_tax_eligible ||= tax_rate.country == Compliance::Countries::SGP.alpha2
@@ -307,12 +312,16 @@ class SalesTaxCalculator
       end
 
       Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS.each do |country_code|
-        product_tax_eligible ||= tax_rate.country == country_code && !product.is_physical && Feature.active?("collect_tax_#{country_code.downcase}")
+        product_tax_eligible ||= tax_rate.country == country_code && !ships_physical_good? && Feature.active?("collect_tax_#{country_code.downcase}")
       end
 
       product_tax_eligible ||= is_us_taxable_state
       product_tax_eligible ||= is_ca_taxable
       product_tax_eligible || tax_rate.user_id.present?
+    end
+
+    def ships_physical_good?
+      product.is_physical? || printed_edition
     end
 
     def seller

@@ -6,6 +6,8 @@ export type GetSurchargesRequest = {
   products: {
     permalink: string;
     uid?: string | undefined;
+    // The chosen version: a printed copy is shipped and taxed as a physical good, the ebook beside it is not.
+    option_id?: string | null | undefined;
     quantity: number;
     price: number;
     // The share of the buyer's tip included in `price`, so the server can carve it back out

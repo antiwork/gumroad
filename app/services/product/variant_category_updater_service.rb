@@ -29,6 +29,7 @@ class Product::VariantCategoryUpdaterService
     duration_in_minutes
     apply_price_changes_to_existing_memberships
     closed_to_new_purchases
+    is_printed_edition
     variant_category
     product_files
   ].freeze
@@ -432,7 +433,22 @@ class Product::VariantCategoryUpdaterService
       printed = ActiveModel::Type::Boolean.new.cast(option[:is_printed_edition])
       return {} if printed.nil? || !BaseVariant.printed_editions_allowed?(product)
 
+      ensure_can_become_printed_edition!(option) if printed
       { is_printed_edition: printed }
+    end
+
+    # Only switching a version on is checked, so a seller who already sells a printed copy keeps it.
+    def ensure_can_become_printed_edition!(option)
+      stored_variant = product.variants.find_by_external_id(option[:id]) if option[:id].present?
+      return if stored_variant&.is_printed_edition?
+
+      unless product.user.can_create_physical_products?
+        raise Link::LinkInvalid, "Your account can't sell printed editions or physical products yet. To save your changes, turn off \"Printed edition\"."
+      end
+      bundle = BundleProduct.alive.where(variant: stored_variant, bundle: Link.visible).first&.bundle if stored_variant
+      if bundle
+        raise Link::LinkInvalid, "Bundles can't include printed editions yet. Remove \"#{stored_variant.name}\" from the bundle \"#{bundle.name}\" first."
+      end
     end
 
     def closing_tiers_enabled?

@@ -54,7 +54,7 @@ class CreateCanadaMonthlySalesReportJob
               purchase.created_at.strftime("%m/%d/%Y"),
               ISO3166::Country["CA"].subdivisions[purchase.state]&.name,
               purchase.link.native_type,
-              taxjar_product_tax_code_for(purchase.link),
+              taxjar_product_tax_code_for(purchase),
               taxjar_info&.gst_tax_rate,
               taxjar_info&.pst_tax_rate,
               taxjar_info&.qst_tax_rate,
@@ -99,7 +99,7 @@ class CreateCanadaMonthlySalesReportJob
               refund.created_at.strftime("%m/%d/%Y"),
               ISO3166::Country["CA"].subdivisions[purchase.state]&.name,
               purchase.link.native_type,
-              taxjar_product_tax_code_for(purchase.link),
+              taxjar_product_tax_code_for(purchase),
               taxjar_info&.gst_tax_rate,
               taxjar_info&.pst_tax_rate,
               taxjar_info&.qst_tax_rate,
@@ -173,9 +173,12 @@ class CreateCanadaMonthlySalesReportJob
   private
     # The product tax code for a reported row. The software-and-plugins subtree is resolved once
     # for the whole run: per-link resolution would add an ancestry query per purchase.
-    def taxjar_product_tax_code_for(link)
+    def taxjar_product_tax_code_for(purchase)
+      # A printed copy is a physical good, and those have no code.
+      return if purchase.printed_edition?
+
       @software_and_plugins_taxonomy_ids ||= Taxonomy.software_and_plugins_subtree_ids
-      link.taxjar_product_tax_code(software_and_plugins_taxonomy_ids: @software_and_plugins_taxonomy_ids)
+      purchase.link.taxjar_product_tax_code(software_and_plugins_taxonomy_ids: @software_and_plugins_taxonomy_ids)
     end
 
     # Walks a leg in primary-key batches, yielding one preloaded batch at a time. Each batch is
@@ -228,7 +231,7 @@ class CreateCanadaMonthlySalesReportJob
         event_date.strftime("%m/%d/%Y"),
         ISO3166::Country["CA"].subdivisions[purchase.state]&.name,
         purchase.link.native_type,
-        taxjar_product_tax_code_for(purchase.link),
+        taxjar_product_tax_code_for(purchase),
         taxjar_info&.gst_tax_rate,
         taxjar_info&.pst_tax_rate,
         taxjar_info&.qst_tax_rate,
