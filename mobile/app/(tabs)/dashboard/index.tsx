@@ -16,7 +16,6 @@ import { usePullToRefresh } from "@/components/use-pull-to-refresh";
 import { useAuth } from "@/lib/auth-context";
 import { useEffect, useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
-import { useCSSVariable } from "uniwind";
 
 const TIME_RANGES: { label: string; value: TimeRange }[] = [
   { label: "Today", value: "day" },
@@ -40,7 +39,6 @@ export default function Dashboard() {
   const totals = useSalesAnalytics({ enabled: hasBeenOpened && isCreator !== false });
   const isAllRange = totals.timeRange === "all";
   const allSales = useSales("", isCreator !== false && isAllRange);
-  const accentColor = useCSSVariable("--color-accent") as string;
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -48,7 +46,7 @@ export default function Dashboard() {
   }, [hasBeenOpened, isCreator, refreshCreatorStatus]);
 
   const refetch = () => Promise.all([totals.refetch(), isAllRange ? allSales.refetch() : null]);
-  const { refreshing, onRefresh } = usePullToRefresh(refetch);
+  const { onRefresh, refreshControlProps } = usePullToRefresh(refetch);
 
   const salesCount = totals.data?.sales_count ?? 0;
   const sales = isAllRange ? allSales.sales : (totals.data?.purchases ?? []);
@@ -65,7 +63,7 @@ export default function Dashboard() {
         ItemSeparatorComponent={ListSeparator}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
+        refreshControl={<RefreshControl {...refreshControlProps} />}
         onEndReached={() => {
           if (isAllRange && allSales.hasNextPage && !allSales.isFetchingNextPage && !allSales.isFetchNextPageError)
             void allSales.fetchNextPage();

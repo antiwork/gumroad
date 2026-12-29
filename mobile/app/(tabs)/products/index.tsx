@@ -12,17 +12,15 @@ import { useAuth } from "@/lib/auth-context";
 import { useFocusEffect } from "expo-router";
 import { useCallback } from "react";
 import { Alert, FlatList, RefreshControl } from "react-native";
-import { useCSSVariable } from "uniwind";
 
 export default function Products() {
   const { isLoading: isAuthLoading } = useAuth();
   const hasBeenOpened = useHasBeenOpened();
   const { products, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } =
     useProducts("", hasBeenOpened);
-  const { refreshing, onRefresh } = usePullToRefresh(refetch);
+  const { refreshControlProps } = usePullToRefresh(refetch);
   const deleteProduct = useDeleteProduct();
   const editProduct = useEditProduct();
-  const accentColor = useCSSVariable("--color-accent") as string;
 
   useFocusEffect(
     useCallback(() => {
@@ -57,7 +55,7 @@ export default function Products() {
         ItemSeparatorComponent={ListSeparator}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
+        refreshControl={<RefreshControl {...refreshControlProps} />}
         onEndReached={() => {
           if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) void fetchNextPage();
         }}
