@@ -5,7 +5,7 @@ class Order::CreateService
 
   LISTED_CURRENCY_RATE_EXPIRED_MESSAGE = "The listed-currency price changed or expired. Please refresh the page and try again."
 
-  attr_accessor :params, :buyer, :order, :manage_cookie_verifier
+  attr_accessor :params, :buyer, :order, :manage_cookie_verifier, :keep_saved_cart
 
   PARAM_TO_ATTRIBUTE_MAPPINGS = {
     friend: :friend_actions,
@@ -24,10 +24,11 @@ class Order::CreateService
   # giftee purchase that could not be created — rather than only the one the current code paths
   # produce, so that a change elsewhere cannot quietly start destroying carts. See the comment at
   # the cart-cleanup branch in `perform` for which of these are reachable today.
-  def initialize(params:, buyer: nil, manage_cookie_verifier: nil)
+  def initialize(params:, buyer: nil, manage_cookie_verifier: nil, keep_saved_cart: false)
     @params = params
     @buyer = buyer
     @manage_cookie_verifier = manage_cookie_verifier
+    @keep_saved_cart = keep_saved_cart
   end
 
   def perform
@@ -203,7 +204,9 @@ class Order::CreateService
       end
     end
 
-    if (cart = Cart.fetch_by(user: buyer, browser_guid: params[:browser_guid]))
+    # A checkout in a frame on the seller's site is not the buyer's saved cart, so it leaves it alone.
+    cart = Cart.fetch_by(user: buyer, browser_guid: params[:browser_guid]) unless keep_saved_cart
+    if cart
       # The cart is emptied once the checkout got far enough that the buyer has something to show
       # for it, and kept otherwise so they can retry without rebuilding it by hand.
       #

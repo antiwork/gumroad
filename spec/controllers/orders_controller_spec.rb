@@ -14,9 +14,9 @@ describe OrdersController, :vcr do
   end
 
   describe "permitted order params" do
-    # The reCAPTCHA check reads its two fields from the request, and only #prepare uses the amount token.
-    # `cc_zipcode_required` was already dropped before this spec.
-    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_fallback direct_listed_amount_token cc_zipcode_required] }
+    # The reCAPTCHA check reads its two fields from the request, only #prepare uses the amount token, and
+    # only #create reads `embed`. `cc_zipcode_required` was already dropped before this spec.
+    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_fallback direct_listed_amount_token embed cc_zipcode_required] }
 
     it "keeps every field the checkout page sends" do
       page = Rails.root.join("app/javascript/data/purchase.ts").read[/^export const createPurchasesRequestData = .*?^};$/m]
@@ -128,6 +128,22 @@ describe OrdersController, :vcr do
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["success"]).to be(true)
+    end
+
+    it "empties the buyer's saved cart, but not for a checkout in a frame on the seller's site" do
+      product_1.update!(price_range: "0+")
+      cookies[:_gumroad_guid] = browser_guid = SecureRandom.uuid
+      cart = create(:cart, :guest, browser_guid:)
+      order_params = {
+        line_items: [{ uid: "unique-id-0", permalink: product_1.unique_permalink, perceived_price_cents: 0, price_range: "0", quantity: 1 }]
+      }.merge(common_purchase_params_without_payment)
+
+      { true => :alive, false => :deleted }.each do |embed, state|
+        post :create, params: order_params.merge(embed:, email: "#{state}@gumroad.com"), as: :json
+
+        expect(response.parsed_body["line_items"]["unique-id-0"]["success"]).to be(true)
+        expect(cart.reload.public_send("#{state}?")).to be(true), "expected the saved cart to be #{state} with embed: #{embed}"
+      end
     end
 
     context "single purchase" do
@@ -1292,7 +1308,8 @@ describe OrdersController, :vcr do
               stripe_setup_intent_id: "seti_123",
               line_items: contain_exactly(hash_including(uid: "unique-id-0"))
             ),
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything,
+            keep_saved_cart: false
           ).and_return(create_service)
           allow(Order::ChargeService).to receive(:new).and_return(charge_service)
 

@@ -2,6 +2,7 @@
 
 class BundlePresenter
   include Rails.application.routes.url_helpers
+  include MailerHelper
 
   attr_reader :bundle
 
@@ -71,6 +72,17 @@ class BundlePresenter
       # page is live and offers Remove — so the HTML itself never leaves the server.
       custom_html_pages_enabled: Feature.active?(:custom_html_pages, bundle.user),
       has_custom_landing_page: bundle.custom_html.present?,
+    )
+  end
+
+  def edit_receipt_props
+    shared_props.merge(
+      combined_receipt_enabled: !!bundle.combined_receipt_enabled,
+      custom_view_content_button_text: bundle.custom_view_content_button_text,
+      custom_view_content_button_text_max_length: Product::Validations::MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH,
+      custom_receipt_text: bundle.custom_receipt_text,
+      custom_receipt_text_max_length: Product::Validations::MAX_CUSTOM_RECEIPT_TEXT_LENGTH,
+      receipt_email_from: from_address_with_name(bundle.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
     )
   end
 
@@ -186,6 +198,8 @@ class BundlePresenter
       }.tap do |props|
         # Keeps the editor preview the same as the public bundle page.
         props[:bundle][:hide_bundle_item_strikethrough] = true if Feature.active?(:hide_bundle_item_strikethrough, bundle.user)
+        # The editor offers the Receipt tab only when it gets this key.
+        props[:bundle][:receipt_tab_enabled] = true if Feature.active?(:bundle_combined_receipt, bundle.user)
       end
     end
 end

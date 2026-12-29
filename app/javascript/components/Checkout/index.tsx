@@ -286,6 +286,8 @@ export const Checkout = ({
   soldOutArrival,
   ownedInCart = [],
   shareUrl = null,
+  embedded = false,
+  refusal = null,
 }: {
   discoverUrl: string;
   cart: CartState;
@@ -300,6 +302,10 @@ export const Checkout = ({
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
   // What the in-app browser notice's "Copy link" copies; the current address when null.
   shareUrl?: string | null;
+  // In a frame on the seller's site, which has its own header and its own way out.
+  embedded?: boolean;
+  // Why the last payment in a frame was refused.
+  refusal?: string | null;
 }) => {
   const ownedLines = cart.items.flatMap((item) => {
     const owned = ownedInCart.find(
@@ -393,6 +399,8 @@ export const Checkout = ({
     const code = url.searchParams.get("code");
     if (code) {
       void applyDiscount(code, true);
+      // The frame keeps its address, so a reload opens the same checkout.
+      if (embedded) return;
       url.searchParams.delete("code");
       window.history.replaceState(window.history.state, "", url.toString());
     }
@@ -720,12 +728,25 @@ export const Checkout = ({
       <div className="order-2 min-h-96 @[64rem]:hidden" aria-hidden data-testid="recommendations-placeholder" />
     ) : null;
 
+  // Seats are given to people in the seller's own app, which a frame belongs to.
+  const canGiveAsGift = !(embedded && cart.items.some((item) => item.product.is_multiseat_license));
   const giftForm =
-    state.products.length === 1 && state.products[0]?.canGift && !state.products[0]?.payInInstallments ? (
+    canGiveAsGift &&
+    state.products.length === 1 &&
+    state.products[0]?.canGift &&
+    !state.products[0]?.payInInstallments ? (
       <div className="border-t border-border p-4">
         <GiftForm isMembership={state.products[0].nativeType === "membership"} />
       </div>
     ) : null;
+  // Without its only line a checkout in a frame has nothing to show and no way to another product.
+  const canRemoveItems = !embedded || cart.items.length > 1;
+  // A sold-out line has quantity 0: a price of 0 and a button that buys nothing.
+  const soldOut =
+    embedded &&
+    cart.items.every(
+      (item) => item.quantity === 0 && item.product.options.every((option) => option.quantity_left === 0),
+    );
   const restart =
     !isGift &&
     cart.items.find(
@@ -748,7 +769,9 @@ export const Checkout = ({
             <NavigationButton color="accent" href={restart.product.restart_url}>
               Review membership
             </NavigationButton>
-            <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
+            {canRemoveItems ? (
+              <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
+            ) : null}
           </div>
           {giftForm}
         </CartItemList>
@@ -760,16 +783,20 @@ export const Checkout = ({
     // data-checkout-scope bounds PaymentForm's scroll-to-first-error scan: wide enough to reach
     // the tip and gift fields above it, narrow enough to ignore the rest of the page.
     <div className="@container mx-auto w-full max-w-400" data-checkout-scope>
-      <PageHeader
-        className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
-        title="Checkout"
-        actions={
-          <NavigationButton className="hidden @[64rem]:inline-flex" href={cart.returnUrl ?? discoverUrl}>
-            Continue shopping
-          </NavigationButton>
-        }
-        showTitleOnMobile
-      />
+      {embedded ? (
+        <h1 className="sr-only">Checkout</h1>
+      ) : (
+        <PageHeader
+          className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
+          title="Checkout"
+          actions={
+            <NavigationButton className="hidden @[64rem]:inline-flex" href={cart.returnUrl ?? discoverUrl}>
+              Continue shopping
+            </NavigationButton>
+          }
+          showTitleOnMobile
+        />
+      )}
       {/* In flow, not a floating toast: on a narrow viewport a toast sits on top of the heading
           above it, and the buyer loses the page title right when the message needs context. */}
       {soldOutArrival ? (
@@ -785,12 +812,14 @@ export const Checkout = ({
       {ownedNames.length > 0 ? (
         <div className="px-4 pt-4 md:px-16 md:pt-8">
           <Alert variant="warning">
-            You already own {joinNames(ownedNames)}.{secondChargeNotice} Remove {ownedNames.length > 1 ? "them" : "it"}{" "}
-            from your cart if you don't want to buy again.
+            You already own {joinNames(ownedNames)}.{secondChargeNotice}
+            {canRemoveItems
+              ? ` Remove ${ownedNames.length > 1 ? "them" : "it"} from your cart if you don't want to buy again.`
+              : null}
           </Alert>
         </div>
       ) : null}
-      {isOpenTuple(cart.items, 1) ? (
+      {isOpenTuple(cart.items, 1) && !soldOut ? (
         <div className="grid gap-8 p-4 md:p-8 md:px-16">
           <div
             className={classNames(
@@ -814,6 +843,7 @@ export const Checkout = ({
                     discountedPrice={linePrices[index]?.isDiscounted ? linePrices[index].price : null}
                     noCentsIfWhole={noCentsIfWhole}
                     updateCart={updateCart}
+                    canRemove={canRemoveItems}
                   />
                 ))}
                 {giftForm}
@@ -1054,22 +1084,29 @@ export const Checkout = ({
             <PayRecapContext.Provider value={payRecap}>
               <PaymentForm
                 shareUrl={shareUrl}
+                refusal={refusal}
                 className={classNames(
                   recommendations && "@[64rem]:row-span-2",
                   recommendationsAbovePaymentForm && "order-3 @[64rem]:order-none",
                 )}
               />
             </PayRecapContext.Provider>
-            <NavigationButton
-              className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
-              href={cart.returnUrl ?? discoverUrl}
-            >
-              Continue shopping
-            </NavigationButton>
+            {embedded ? null : (
+              <NavigationButton
+                className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
+                href={cart.returnUrl ?? discoverUrl}
+              >
+                Continue shopping
+              </NavigationButton>
+            )}
             {recommendations}
             {recommendationsPlaceholder}
           </div>
         </div>
+      ) : embedded ? (
+        soldOutArrival ? null : (
+          <p className="p-4 text-center md:p-8">This product isn't available right now.</p>
+        )
       ) : (
         <div className="p-4 md:p-8">
           <Placeholder>
@@ -1270,6 +1307,7 @@ const CartItemComponent = ({
   presentmentPriceCents,
   discountedPrice = null,
   noCentsIfWhole,
+  canRemove,
 }: {
   item: CartItemProps;
   cart: CartState;
@@ -1285,6 +1323,7 @@ const CartItemComponent = ({
   // The line's price after discounts, already formatted in the displayed currency; null when no discount applies.
   discountedPrice?: string | null;
   noCentsIfWhole: boolean;
+  canRemove: boolean;
 }) => {
   const [editPopoverOpen, setEditPopoverOpen] = React.useState(false);
   const [selection, setSelection] = React.useState<PriceSelection>({
@@ -1502,9 +1541,11 @@ const CartItemComponent = ({
                 </PopoverContent>
               </Popover>
             ) : null}
-            <Button className={cartActionButtonClasses} onClick={() => removeCartItem(cart, item, updateCart)}>
-              Remove
-            </Button>
+            {canRemove ? (
+              <Button className={cartActionButtonClasses} onClick={() => removeCartItem(cart, item, updateCart)}>
+                Remove
+              </Button>
+            ) : null}
           </CartItemActions>
         </CartItemFooter>
       </CartItemMain>

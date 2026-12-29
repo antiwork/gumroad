@@ -2190,11 +2190,14 @@ export const PaymentForm = ({
   showCustomFields = true,
   borderless = false,
   shareUrl = null,
+  refusal = null,
 }: React.HTMLAttributes<HTMLDivElement> & {
   notice?: string | null;
   showCustomFields?: boolean;
   borderless?: boolean;
   shareUrl?: string | null;
+  // HTML from the server, like the message of a refused line on the receipt.
+  refusal?: string | null;
 }) => {
   const [state, dispatch] = useState();
   const loggedInUser = useLoggedInUser();
@@ -2245,6 +2248,16 @@ export const PaymentForm = ({
   React.useEffect(() => {
     if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
   }, [state.paymentFailedCount]);
+
+  const refusalRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
+  const refusalAlert = refusal ? (
+    <Alert ref={refusalRef} variant="danger">
+      <div dangerouslySetInnerHTML={{ __html: refusal }} />
+    </Alert>
+  ) : null;
 
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
@@ -2301,6 +2314,7 @@ export const PaymentForm = ({
               <StripeElementsProvider>
                 <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
               </StripeElementsProvider>
+              {refusalAlert}
             </div>
           </CardContent>
           {notice ? (
@@ -2319,6 +2333,7 @@ export const PaymentForm = ({
             <div className="flex grow flex-col gap-4">
               <SharedInputs awaitingFreeQuote={!isFreePurchase} />
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
+              {refusalAlert}
             </div>
           </CardContent>
         </Card>

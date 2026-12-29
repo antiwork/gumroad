@@ -1436,6 +1436,31 @@ describe Order::CreateService, :vcr do
       expect(cart.reload).to be_alive
     end
 
+    it "leaves the saved cart alone when the checkout is in a frame on the seller's site" do
+      buyer = create(:user, email: "buyer@gumroad.com")
+      cart = create(:cart, user: buyer, browser_guid:)
+
+      order, = Order::CreateService.new(params:, buyer:, keep_saved_cart: true).perform
+
+      expect(order.purchases.map(&:purchase_state).uniq).to eq(["in_progress"])
+      expect(cart.reload).to be_alive
+      expect(cart.order).to be_nil
+    end
+
+    it "offers no way back to the saved cart when a framed checkout refuses a new-customer code" do
+      create(:offer_code, :for_new_customers, user: seller_1, products: [product_1], code: "firstorder", amount_cents: nil, amount_percentage: 100)
+      create(:free_purchase, link: product_2, purchaser: nil, email: "repeat.buyer@example.com")
+      create(:cart, user: nil, browser_guid:)
+      guest_params = {
+        line_items: [{ uid: "unique-id-0", permalink: product_1.unique_permalink, perceived_price_cents: 0, quantity: 1, discount_code: "firstorder" }]
+      }.merge(common_order_params_without_payment).merge(email: "repeat.buyer@example.com")
+
+      _, purchase_responses, _ = Order::CreateService.new(params: guest_params, keep_saved_cart: true).perform
+
+      expect(purchase_responses["unique-id-0"]).to include(success: false, new_customer_offer_code_refused: true)
+      expect(purchase_responses["unique-id-0"]).not_to have_key(:cart_retained)
+    end
+
     # The paid line is still being charged when the cart is decided, so the cart goes even if that
     # charge later fails and every line ends up refused or declined.
     it "offers no way back to the cart when a paid line in the same order is still being charged" do

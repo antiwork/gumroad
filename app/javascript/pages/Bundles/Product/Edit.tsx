@@ -47,6 +47,7 @@ import { Switch } from "$app/components/ui/Switch";
 
 type ProductPageProps = {
   bundle: {
+    receipt_tab_enabled?: boolean;
     name: string;
     description: string;
     custom_permalink: string | null;
@@ -300,6 +301,7 @@ export default function BundlesProductEdit() {
       isPublished={bundle.is_published}
       publishSchedule={bundle.publish_schedule ?? null}
       canCreatePublishSchedule={bundle.can_create_publish_schedule ?? false}
+      receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       publicFiles={publicFiles}
       preview={
         <ProductPreview

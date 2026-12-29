@@ -147,6 +147,8 @@ export type StartCartPurchaseRequestPayload = {
   // Server-confirm same-currency membership: the listed currency the Payment Element mounted in
   // and the signed rate token it was issued with. Null on every other order.
   serverConfirmDirectListed?: { mountCurrency: string; methodListToken: string } | null;
+  // Paid in a frame on the seller's site, so the server leaves the buyer's saved cart alone.
+  embed?: boolean;
 };
 
 export type PaymentDetailsSource = "card_element" | "payment_element" | "payment_request" | "saved_payment_method";
@@ -292,6 +294,7 @@ export const createPurchasesRequestData = (
     recaptcha_challenge_fallback: payload.recaptchaChallengeFallback ?? false,
     buyer_currency_quote: payload.buyerCurrencyQuote || "",
     direct_listed_amount_token: payload.directListedAmountToken,
+    embed: payload.embed ?? false,
     purchase,
     line_items: payload.lineItems.map((lineItem) => ({
       uid: lineItem.uid,

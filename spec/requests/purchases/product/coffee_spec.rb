@@ -54,6 +54,26 @@ describe "Coffee", type: :system, js: true do
       expect(purchase.variant_attributes).to eq([])
     end
 
+    it "runs the seller's receipt code once after checkout, and not again after a reload" do
+      create(:third_party_analytic, user: seller, link: coffee, location: "receipt")
+
+      visit coffee.long_url
+      click_on "Donate"
+      fill_checkout_form(coffee)
+      click_on "Pay"
+
+      expect(page).to have_alert(text: "Your purchase was successful!")
+      expect(page).to have_selector("iframe[aria-label='Third-party analytics'][src*='location=receipt']", count: 1, visible: :all)
+
+      # The back button rebuilds the page from this saved state.
+      expect(page.evaluate_script("history.state.page.props.finished_purchase")).to be_nil
+      expect(page.evaluate_script("'finished_purchase' in history.state.page.props")).to be(true)
+
+      visit current_url
+      expect(page).to have_field("Name a fair price")
+      expect(page).to have_no_selector("iframe[aria-label='Third-party analytics'][src*='location=receipt']", visible: :all)
+    end
+
     it "rejects zero price" do
       visit coffee.long_url
       fill_in "Name a fair price", with: "0"
