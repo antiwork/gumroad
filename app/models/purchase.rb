@@ -2000,8 +2000,15 @@ class Purchase < ApplicationRecord
     format_price_in_cents(displayed_price_per_unit_cents)
   end
 
+  # The tip is for the whole purchase, so it comes off before dividing by the quantity.
   def formatted_total_display_price_per_unit
-    format_price_in_cents(displayed_price_per_unit_cents + (commission&.completion_display_price_cents || 0) - (tip&.value_cents || 0))
+    total_cents = commission&.total_display_price_cents || displayed_price_cents
+    format_price_in_cents((total_cents - total_tip_cents) / quantity)
+  end
+
+  # Each payment of a commission has its own part of the tip. This is the tip of both.
+  def total_tip_cents
+    commission&.total_tip_value_cents || tip&.value_cents.to_i
   end
 
   def total_in_purchase_currency
