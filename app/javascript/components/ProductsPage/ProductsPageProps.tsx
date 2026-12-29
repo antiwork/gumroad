@@ -17,4 +17,6 @@ export type ProductsPageProps = {
   };
   can_create_product: boolean;
   query: string | null;
+  tag_filter_enabled: boolean;
+  tag: string | null;
 };
