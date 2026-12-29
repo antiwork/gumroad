@@ -329,6 +329,13 @@ describe AffiliatesController, type: :controller, inertia: true do
           expect(response.header["Content-Type"]).to include "text/csv"
           expect(response.body.to_s).to include(affiliate.affiliate_user.email)
         end
+
+        it "sends the file when Ruby frees memory before the download starts" do
+          get :export
+          GC.start
+
+          expect(response.body.to_s).to include(affiliate.affiliate_user.email)
+        end
       end
 
       context "when export is asynchronous" do
