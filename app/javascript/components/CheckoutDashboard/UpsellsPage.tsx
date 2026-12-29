@@ -832,6 +832,18 @@ const Form = ({
     input?.focus({ preventScroll: true });
   }, [refusedSaves]);
 
+  // Says what is wrong with the first input to fix, because the form moves to it.
+  const getRefusedSaveAlert = () => {
+    const hasEmptyInputAbove =
+      name.value === "" || offerText.value === "" || (!universal && selectedProductIds.value.length === 0);
+    if (isCrossSell && !hasEmptyInputAbove) {
+      if (productLookup.error) return "Please check the product URL.";
+      if (hasInvalidCommission && requestedCommission.value !== null)
+        return `Enter a commission between ${MIN_COMMISSION_PERCENTAGE}% and ${MAX_COMMISSION_PERCENTAGE}%.`;
+    }
+    return "Please complete all required fields.";
+  };
+
   const handleSubmit = () => {
     if (
       name.value === "" ||
@@ -872,12 +884,7 @@ const Form = ({
       if (discount) setDiscount({ ...discount, error: discount.value === null });
       if (discountCode) setDiscountCode({ ...discountCode, error: enteredDiscountCode === "" });
       setRefusedSaves((count) => count + 1);
-      showAlert(
-        hasInvalidCommission && requestedCommission.value !== null
-          ? `Enter a commission between ${MIN_COMMISSION_PERCENTAGE}% and ${MAX_COMMISSION_PERCENTAGE}%.`
-          : "Please complete all required fields.",
-        "error",
-      );
+      showAlert(getRefusedSaveAlert(), "error");
       return;
     }
 

@@ -864,6 +864,13 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Name", with: "Font upsell"
       fill_in "Offer text", with: "Add the matching fonts"
       select_combo_box_option search: "Product 1", from: "Apply to these products"
+      fill_in "Product URL", with: "#{other_product.long_url}-typo", fill_options: { rapid: false }
+      find_field("Product URL").send_keys(:tab)
+      expect(page).to have_text("We couldn't find a product at this URL. Paste the link to its Gumroad product page.")
+      click_on "Save"
+      expect(page).to have_alert(text: "Please check the product URL.")
+      expect(page).to have_field("Product URL", aria: { invalid: true }, focused: true)
+
       fill_in "Product URL", with: other_product.long_url, fill_options: { rapid: false }
       find_field("Product URL").send_keys(:tab)
       expect(page).to have_text("Font bundle by Sample Works.")
