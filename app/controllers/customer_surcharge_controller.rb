@@ -499,10 +499,12 @@ class CustomerSurchargeController < ApplicationController
         TaxInclusivePricing.applies_to?(seller: product.user, country_code: buyer_location[:country])
       end
 
-      printed_edition = if subscription.present?
-        subscription.original_purchase.printed_edition?
+      if subscription.present?
+        printed_edition = subscription.original_purchase.printed_edition?
+        versions = subscription.original_purchase.variant_attributes
       else
-        printed_edition_option?(product, option_id)
+        versions = [printed_edition_option(product, option_id)].compact
+        printed_edition = versions.any? || product.printed_bundle_products.any?
       end
 
       # Pass the product's listed currency so each rate term is converted the same way the
@@ -516,7 +518,7 @@ class CustomerSurchargeController < ApplicationController
       # refresh and disagree with an earlier one even within a single request.
       rate = get_rate(product.price_currency_type) if rate == :unset
       rate = nil if product.price_currency_type.to_s.downcase == Currency::USD
-      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:) || 0
+      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:, versions:, zip_code: params[:postal_code]) || 0
 
       sales_tax_result = SalesTaxCalculator.new(product:,
                                                 price_cents: price,
@@ -531,11 +533,10 @@ class CustomerSurchargeController < ApplicationController
       { sales_tax_result:, shipping_rate:, rate: }
     end
 
-    def printed_edition_option?(product, option_id)
-      return true if product.printed_bundle_products.any?
-      return false unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
+    def printed_edition_option(product, option_id)
+      return unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
 
-      !!product.current_base_variants.find_by_external_id(option_id)&.ships_as_printed_edition?
+      product.current_base_variants.find_by_external_id(option_id)&.then { _1 if _1.ships_as_printed_edition? }
     end
 
     def available_buyer_currencies(line_items)

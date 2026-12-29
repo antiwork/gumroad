@@ -1,0 +1,62 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+describe Lulu::ShippingRates do
+  let(:edition) { create(:lulu_edition, pod_package_id: "0850X1100.FC.STD.CW.060UW444.MXX", page_count: 700) }
+  let(:product) { edition.base_variant.owning_product }
+
+  before do
+    Feature.activate_user(:printed_editions, product.user)
+    Feature.activate_user(:lulu_printing, product.user)
+  end
+
+  # A heavy book: Lulu's cheapest mail in the US stops at two copies of it.
+  it "asks Lulu for each place and quantity, until the parcel is too heavy", vcr: { match_requests_on: %i[method uri body] } do
+    rates = described_class.new(edition).quote
+
+    expect(rates["shipping_cents_by_destination"]).to match("US" => [be_positive] * 2, "US_REMOTE" => [be_positive] * 2, "CA" => [be_positive] * 10, "GB" => [be_positive] * 10)
+    expect(rates["cost_cents_by_country"].keys).to eq(%w[US US_REMOTE CA GB])
+    edition.update!(rates)
+    expect(Lulu::LowestPrice.new(edition).cents).to be > rates["cost_cents_by_country"].values.max
+  end
+
+  describe "with what Lulu answers" do
+    let(:api) { instance_double(Lulu::Api) }
+
+    before { allow(Lulu::Api).to receive(:new).and_return(api) }
+
+    def calculation(shipping:, tax:)
+      {
+        "currency" => "USD",
+        "line_item_costs" => [{ "total_cost_excl_tax" => "7.00" }],
+        "shipping_cost" => { "total_cost_excl_tax" => shipping, "total_tax" => tax },
+        "fulfillment_cost" => { "total_cost_excl_tax" => "0.75" },
+        "total_tax" => (BigDecimal(tax) + BigDecimal("0.50")).to_s,
+        "total_cost_incl_tax" => (BigDecimal(shipping) + BigDecimal(tax) + BigDecimal("8.25")).to_s,
+      }
+    end
+
+    it "saves the shipping with its tax, apart from the cost of the print" do
+      allow(api).to receive(:cost_calculation).and_return(calculation(shipping: "5.69", tax: "0.60"))
+
+      rates = described_class.new(edition).quote
+
+      expect(rates["shipping_cents_by_destination"]).to eq(%w[US US_REMOTE CA GB].index_with([629] * 10))
+      expect(rates["cost_cents_by_country"]).to eq(%w[US US_REMOTE CA GB].index_with(825))
+    end
+
+    it "raises when Lulu refuses one copy" do
+      allow(api).to receive(:cost_calculation).and_raise(Lulu::Api::InvalidRequest, "No shipping option found")
+
+      expect { described_class.new(edition).quote }.to raise_error(Lulu::Api::InvalidRequest)
+    end
+
+    it "raises when Lulu is down, instead of saving fewer quantities" do
+      answers = [calculation(shipping: "5.69", tax: "0.60")]
+      allow(api).to receive(:cost_calculation) { answers.shift || raise(Lulu::Api::TemporaryError) }
+
+      expect { described_class.new(edition).quote }.to raise_error(Lulu::Api::TemporaryError)
+    end
+  end
+end

@@ -23,6 +23,10 @@ describe Lulu::CheckEditionService do
   def step = described_class.new(edition.reload, edition.revision).perform
 
   describe "with Lulu", vcr: { match_requests_on: %i[method uri body] } do
+    let(:rates) { { "cost_cents_by_country" => { "US" => 855 }, "shipping_cents_by_destination" => { "US" => [629, 767] } } }
+
+    before { allow(Lulu::ShippingRates).to receive(:new).and_return(instance_double(Lulu::ShippingRates, quote: rates)) }
+
     def check_all
       sleep 4 while step && VCR.current_cassette.recording?
       nil while step
@@ -35,8 +39,9 @@ describe Lulu::CheckEditionService do
       expect(check_all).to have_attributes(
         interior_status: "passed", interior_error: nil, interior_md5: Digest::MD5.hexdigest(contents), page_count: 200,
         cover_status: "passed", cover_error: nil, cover_md5: Digest::MD5.hexdigest(contents),
-        cover_width_points: 919, cover_height_points: 666, cost_cents_by_country: { "US" => 855, "GB" => 774 }
+        cover_width_points: 919, cover_height_points: 666, **rates.symbolize_keys
       )
+      expect(Lulu::ShippingRates).to have_received(:new).with(edition, page_count: 200)
     end
 
     it "saves Lulu's reason for a cover that does not fit" do
@@ -57,6 +62,20 @@ describe Lulu::CheckEditionService do
 
       expect(check_all).to have_attributes(interior_status: "failed", interior_error: described_class::FILE_NOT_FOUND)
     end
+  end
+
+  it "tells the seller when Lulu can't mail the book to a buyer" do
+    edition.change!(interior_url: upload("int200.pdf"))
+    edition.update_columns(interior_validation_id: "1")
+    allow(Lulu::Api).to receive(:new).and_return(instance_double(
+      Lulu::Api, interior_validation: { "status" => "NORMALIZED", "page_count" => 200 }, cover_dimensions: { "width" => "919", "height" => "666", "unit" => "pt" }
+    ))
+    rates = instance_double(Lulu::ShippingRates)
+    allow(rates).to receive(:quote).and_raise(Lulu::Api::InvalidRequest, "No shipping option found")
+    allow(Lulu::ShippingRates).to receive(:new).and_return(rates)
+
+    expect(step).to eq(false)
+    expect(edition.reload).to have_attributes(interior_status: "failed", interior_error: described_class::FORMAT_REFUSED, shipping_cents_by_destination: nil)
   end
 
   describe "without asking Lulu" do

@@ -1,0 +1,1618 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:19 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '18'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3272181b9cb2-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:19 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"Seattle","state_code":"WA","postcode":"98101","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:19 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '254'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3272e9108186-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Seattle","postcode":"98101","phone_number":"+1
+        202 555 0100","state":"WA","country":"US","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"US","state_code":"WA","postcode":"98101","city":"Seattle","street1":"Not
+        provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"5.31","tax_rate":"0.105500","quantity":1,"total_cost_excl_tax":"50.32","total_cost_excl_discounts":"50.32","total_cost_incl_tax":"55.63","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"5.69","total_cost_incl_tax":"6.29","total_tax":"0.60","tax_rate":"0.11"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.83","total_tax":"0.08","tax_rate":"0.11"},"total_tax":"5.99","total_cost_excl_tax":"56.76","total_cost_incl_tax":"62.75","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:19 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":2}],"shipping_address":{"street1":"Not
+        provided","city":"Seattle","state_code":"WA","postcode":"98101","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:19 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '197'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3275ed25da06-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Seattle","postcode":"98101","phone_number":"+1
+        202 555 0100","state":"WA","country":"US","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"US","state_code":"WA","postcode":"98101","city":"Seattle","street1":"Not
+        provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"10.62","tax_rate":"0.105500","quantity":2,"total_cost_excl_tax":"100.64","total_cost_excl_discounts":"100.64","total_cost_incl_tax":"111.26","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"6.94","total_cost_incl_tax":"7.67","total_tax":"0.73","tax_rate":"0.11"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.83","total_tax":"0.08","tax_rate":"0.11"},"total_tax":"11.43","total_cost_excl_tax":"108.33","total_cost_incl_tax":"119.76","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:19 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":3}],"shipping_address":{"street1":"Not
+        provided","city":"Seattle","state_code":"WA","postcode":"98101","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 400
+      message: Bad Request
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:20 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '31'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3278dfd86127-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '["No shipping option found for MAIL to US with pod_packages {''0850X1100.FC.STD.CW.060UW444.MXX''}"]'
+  recorded_at: Tue, 29 Dec 2026 22:21:20 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"Kodiak","state_code":"AK","postcode":"99615","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:20 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '195'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c327a9ae3c3f3-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Kodiak","postcode":"99615","phone_number":"+1
+        202 555 0100","state":"AK","country":"US","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"US","state_code":"AK","postcode":"99615","city":"Kodiak","street1":"Not
+        provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"3.52","tax_rate":"0.070000","quantity":1,"total_cost_excl_tax":"50.32","total_cost_excl_discounts":"50.32","total_cost_incl_tax":"53.84","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"7.69","total_cost_incl_tax":"8.23","total_tax":"0.54","tax_rate":"0.07"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.80","total_tax":"0.05","tax_rate":"0.07"},"total_tax":"4.11","total_cost_excl_tax":"58.76","total_cost_incl_tax":"62.87","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:20 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":2}],"shipping_address":{"street1":"Not
+        provided","city":"Kodiak","state_code":"AK","postcode":"99615","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:21 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '150'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c327d6f43ae12-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Kodiak","postcode":"99615","phone_number":"+1
+        202 555 0100","state":"AK","country":"US","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"US","state_code":"AK","postcode":"99615","city":"Kodiak","street1":"Not
+        provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"7.04","tax_rate":"0.070000","quantity":2,"total_cost_excl_tax":"100.64","total_cost_excl_discounts":"100.64","total_cost_incl_tax":"107.68","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"9.19","total_cost_incl_tax":"9.84","total_tax":"0.65","tax_rate":"0.07"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.80","total_tax":"0.05","tax_rate":"0.07"},"total_tax":"7.74","total_cost_excl_tax":"110.58","total_cost_incl_tax":"118.32","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:21 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":3}],"shipping_address":{"street1":"Not
+        provided","city":"Kodiak","state_code":"AK","postcode":"99615","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 400
+      message: Bad Request
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:21 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '41'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32802d4ad73b-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '["No shipping option found for MAIL to US with pod_packages {''0850X1100.FC.STD.CW.060UW444.MXX''}"]'
+  recorded_at: Tue, 29 Dec 2026 22:21:21 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:21 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '177'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32821e158e96-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"2.52","tax_rate":"0.120000","quantity":1,"total_cost_excl_tax":"50.32","total_cost_excl_discounts":"50.32","total_cost_incl_tax":"52.84","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"13.24","total_cost_incl_tax":"13.90","total_tax":"0.66","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"3.22","total_cost_excl_tax":"64.31","total_cost_incl_tax":"67.53","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:21 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":2}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:22 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '125'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3284ebb819ae-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"5.03","tax_rate":"0.120000","quantity":2,"total_cost_excl_tax":"100.64","total_cost_excl_discounts":"100.64","total_cost_incl_tax":"105.67","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"17.19","total_cost_incl_tax":"18.05","total_tax":"0.86","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"5.93","total_cost_excl_tax":"118.58","total_cost_incl_tax":"124.51","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:22 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":3}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:22 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '114'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32871acf19ae-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"7.55","tax_rate":"0.120000","quantity":3,"total_cost_excl_tax":"150.96","total_cost_excl_discounts":"150.96","total_cost_incl_tax":"158.51","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"20.64","total_cost_incl_tax":"21.67","total_tax":"1.03","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"8.62","total_cost_excl_tax":"172.35","total_cost_incl_tax":"180.97","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:22 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":4}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:22 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '113'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3289bfd518ad-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"10.06","tax_rate":"0.120000","quantity":4,"total_cost_excl_tax":"201.28","total_cost_excl_discounts":"201.28","total_cost_incl_tax":"211.34","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"24.59","total_cost_incl_tax":"25.82","total_tax":"1.23","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"11.33","total_cost_excl_tax":"226.62","total_cost_incl_tax":"237.95","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:23 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":5}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:23 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '359'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c328b9f91ef9d-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"12.58","tax_rate":"0.120000","quantity":5,"total_cost_excl_tax":"251.60","total_cost_excl_discounts":"251.60","total_cost_incl_tax":"264.18","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"28.04","total_cost_incl_tax":"29.44","total_tax":"1.40","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"14.02","total_cost_excl_tax":"280.39","total_cost_incl_tax":"294.41","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:23 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":6}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:23 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '117'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c328f5b6b6e2f-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"15.10","tax_rate":"0.120000","quantity":6,"total_cost_excl_tax":"301.92","total_cost_excl_discounts":"301.92","total_cost_incl_tax":"317.02","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"31.49","total_cost_incl_tax":"33.07","total_tax":"1.58","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"16.72","total_cost_excl_tax":"334.16","total_cost_incl_tax":"350.88","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:23 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":7}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:24 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '106'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3290f8532c19-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"17.61","tax_rate":"0.120000","quantity":7,"total_cost_excl_tax":"352.24","total_cost_excl_discounts":"352.24","total_cost_incl_tax":"369.85","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"34.94","total_cost_incl_tax":"36.69","total_tax":"1.75","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"19.40","total_cost_excl_tax":"387.93","total_cost_incl_tax":"407.33","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:24 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":8}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:24 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '132'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3292d8171df2-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"20.13","tax_rate":"0.120000","quantity":8,"total_cost_excl_tax":"402.56","total_cost_excl_discounts":"402.56","total_cost_incl_tax":"422.69","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"38.39","total_cost_incl_tax":"40.31","total_tax":"1.92","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"22.09","total_cost_excl_tax":"441.70","total_cost_incl_tax":"463.79","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:24 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":9}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:24 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '135'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32954f71c540-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"22.64","tax_rate":"0.120000","quantity":9,"total_cost_excl_tax":"452.88","total_cost_excl_discounts":"452.88","total_cost_incl_tax":"475.52","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"41.84","total_cost_incl_tax":"43.93","total_tax":"2.09","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"24.77","total_cost_excl_tax":"495.47","total_cost_incl_tax":"520.24","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:24 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":10}],"shipping_address":{"street1":"Not
+        provided","city":"Vancouver","state_code":"BC","postcode":"V6B 1A1","country_code":"CA","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:25 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '111'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c3298095442ca-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Vancouver","postcode":"V6B
+        1A1","phone_number":"+1 202 555 0100","state":"BC","country":"CA","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"CA","state_code":"BC","postcode":"V6B
+        1A1","city":"Vancouver","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"25.16","tax_rate":"0.120000","quantity":10,"total_cost_excl_tax":"503.20","total_cost_excl_discounts":"503.20","total_cost_incl_tax":"528.36","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"46.04","total_cost_incl_tax":"48.35","total_tax":"2.31","tax_rate":"0.12"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.79","total_tax":"0.04","tax_rate":"0.12"},"total_tax":"27.51","total_cost_excl_tax":"549.99","total_cost_incl_tax":"577.50","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:25 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:25 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '129'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c329a59677cae-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":1,"total_cost_excl_tax":"50.32","total_cost_excl_discounts":"50.32","total_cost_incl_tax":"50.32","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"5.22","total_cost_incl_tax":"5.22","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"56.29","total_cost_incl_tax":"56.29","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:25 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":2}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:26 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '143'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c329cc8177279-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":2,"total_cost_excl_tax":"100.64","total_cost_excl_discounts":"100.64","total_cost_incl_tax":"100.64","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"6.41","total_cost_incl_tax":"6.41","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"107.80","total_cost_incl_tax":"107.80","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:26 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":3}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:26 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '115'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c329eeb7c42b7-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":3,"total_cost_excl_tax":"150.96","total_cost_excl_discounts":"150.96","total_cost_incl_tax":"150.96","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"7.10","total_cost_incl_tax":"7.10","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"158.81","total_cost_incl_tax":"158.81","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:26 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":4}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:26 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '111'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32a0adbb0e54-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":4,"total_cost_excl_tax":"201.28","total_cost_excl_discounts":"201.28","total_cost_incl_tax":"201.28","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"8.29","total_cost_incl_tax":"8.29","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"210.32","total_cost_incl_tax":"210.32","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:26 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":5}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:26 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '119'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32a26ae0cd7c-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":5,"total_cost_excl_tax":"251.60","total_cost_excl_discounts":"251.60","total_cost_incl_tax":"251.60","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"8.98","total_cost_incl_tax":"8.98","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"261.33","total_cost_incl_tax":"261.33","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:26 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":6}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:27 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '112'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32a43a2d5e71-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":6,"total_cost_excl_tax":"301.92","total_cost_excl_discounts":"301.92","total_cost_incl_tax":"301.92","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"9.67","total_cost_incl_tax":"9.67","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"312.34","total_cost_incl_tax":"312.34","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:27 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":7}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:27 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '110'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32a64b4399bb-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":7,"total_cost_excl_tax":"352.24","total_cost_excl_discounts":"352.24","total_cost_incl_tax":"352.24","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"10.36","total_cost_incl_tax":"10.36","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"363.35","total_cost_incl_tax":"363.35","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:27 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":8}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:27 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '113'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32a7fbdbe07f-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":8,"total_cost_excl_tax":"402.56","total_cost_excl_discounts":"402.56","total_cost_incl_tax":"402.56","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"11.05","total_cost_incl_tax":"11.05","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"414.36","total_cost_incl_tax":"414.36","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:27 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":9}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:28 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '111'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32ab49d51dcc-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":9,"total_cost_excl_tax":"452.88","total_cost_excl_discounts":"452.88","total_cost_incl_tax":"452.88","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"11.74","total_cost_incl_tax":"11.74","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"465.37","total_cost_incl_tax":"465.37","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:28 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0850X1100.FC.STD.CW.060UW444.MXX","page_count":700,"quantity":10}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 22:21:28 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '100'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71c32ad09478ce3-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"50.32","total_tax":"0.00","tax_rate":"0.000000","quantity":10,"total_cost_excl_tax":"503.20","total_cost_excl_discounts":"503.20","total_cost_incl_tax":"503.20","discounts":[],"unit_tier_cost":"50.32"}],"shipping_cost":{"total_cost_excl_tax":"13.18","total_cost_incl_tax":"13.18","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"517.13","total_cost_incl_tax":"517.13","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 22:21:28 GMT
+recorded_with: VCR 6.2.0

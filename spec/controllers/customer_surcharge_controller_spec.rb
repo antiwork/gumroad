@@ -1283,6 +1283,25 @@ describe CustomerSurchargeController, :vcr do
     expect(quote.call(ebook)["shipping_rate_cents"]).to eq(0)
   end
 
+  it "quotes Lulu's rate for a version that Lulu prints, the same as the charge" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    %i[printed_editions lulu_printing].each { Feature.activate_user(_1, @user) }
+    paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
+    create(:lulu_edition, :passed, base_variant: paperback)
+    %w[US CA GB].each { |country_code| @product.shipping_destinations << create(:shipping_destination, country_code:, one_item_rate_cents: 20) }
+
+    [["US", "98039", 1, 629], ["US", "98039", 2, 767], ["US", "99501", 1, 823], ["CA", "M5V 2T6", 1, 1302], ["GB", "SW1A 2AA", 1, 522]].each do |country, postal_code, quantity, expected|
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: }], postal_code:, country: }, as: :json
+      purchase = build(:purchase, link: @product.reload, seller: @user, variant_attributes: [paperback], quantity:, zip_code: postal_code, country: Compliance::Countries.mapping[country])
+      purchase.send(:calculate_shipping)
+
+      expect(response.parsed_body["shipping_rate_cents"]).to eq(expected)
+      expect(purchase.shipping_cents).to eq(expected)
+    end
+  end
+
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do
     allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
       "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}

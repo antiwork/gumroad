@@ -1340,6 +1340,15 @@ class Link < ApplicationRecord
     shippable
   end
 
+  # Where a buyer of this product can live now. A version's own limit is in its option, but a bundle has no
+  # option for its printed copies. Publishing does not ask this, because the limit goes away while Lulu checks a new file.
+  def buyer_country_codes(**)
+    printed_copies = printed_bundle_products
+    return shippable_country_codes(**) if printed_copies.empty?
+
+    printed_copies.map { _1.variant.shippable_country_codes(**) }.reduce(:&)
+  end
+
   # Asks the database, because the editor saves versions and shipping in the same request.
   def sells_printed_editions?
     BaseVariant.printed_editions_allowed?(self) && alive_variants.is_printed_edition.exists?
@@ -1362,7 +1371,8 @@ class Link < ApplicationRecord
 
   # USD cents to ship one sale, or nil when a part of it can't ship to the country.
   # rate - the exchange rate already read for this product's currency.
-  def shipping_cents_to(country_code, quantity:, printed_edition: false, rate: nil)
+  # versions - the versions being bought. When Lulu prints one, the buyer pays Lulu's rate and not the seller's.
+  def shipping_cents_to(country_code, quantity:, printed_edition: false, rate: nil, versions: [], zip_code: nil)
     printed_copies = printed_edition ? printed_bundle_products : []
     if printed_copies.any?
       amounts = printed_copies.map do |printed_copy|
@@ -1371,20 +1381,29 @@ class Link < ApplicationRecord
           country_code,
           quantity: quantity * printed_copy.quantity,
           printed_edition: true,
-          rate: (rate if copy.price_currency_type == price_currency_type)
+          rate: (rate if copy.price_currency_type == price_currency_type),
+          versions: [printed_copy.variant],
+          zip_code:
         )
       end
       return amounts.include?(nil) ? nil : amounts.sum
     end
 
-    ShippingDestination
-      .for_product_and_country_code(product: self, country_code:, printed_edition:)
-      &.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
+    destination = ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:)
+    return if destination.nil?
+
+    lulu_edition = versions.filter_map(&:current_lulu_edition).first
+    return lulu_edition.shipping_cents_to(country_code, quantity:, zip_code:) if lulu_edition
+
+    destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
-  def ships_to?(country_code, printed_edition: false)
+  def ships_to?(country_code, printed_edition: false, versions: [])
     printed_copies = printed_edition ? printed_bundle_products : []
-    return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true) } if printed_copies.any?
+    if printed_copies.any?
+      return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true, versions: [_1.variant]) }
+    end
+    return false unless versions.filter_map(&:current_lulu_edition).all? { country_code.in?(_1.shippable_country_codes) }
 
     ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:).present?
   end

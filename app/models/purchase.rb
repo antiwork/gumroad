@@ -6427,8 +6427,12 @@ class Purchase < ApplicationRecord
       elsif is_preorder_charge?
         preorder.authorization_purchase.shipping_cents
       else
-        link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate: locked_rate)
+        shipping_cents_for_new_sale(rate: locked_rate)
       end
+    end
+
+    def shipping_cents_for_new_sale(quantity: self.quantity, rate: nil)
+      link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate:, versions: variant_attributes, zip_code:)
     end
 
     # Each renewal of a physical subscription ships again. An installment plan pays for one copy, so its
@@ -6448,18 +6452,28 @@ class Purchase < ApplicationRecord
       return if later_installment_of_printed_edition?
 
       country_code = shipping_country_code
+      new_sale = !does_not_count_towards_max_purchases
       if Compliance::Countries.blocked_location?(alpha2: country_code, subdivision_code: state)
         self.error_code = PurchaseErrorCode::BLOCKED_SHIPPING_COUNTRY
         errors.add :base, "The creator cannot ship the product to the country you have selected."
-      elsif !Product::Shipping.supported_country?(country_code) && !does_not_count_towards_max_purchases
+      elsif !Product::Shipping.supported_country?(country_code) && new_sale
         # Only new sales are held to the supported countries. Follow-on charges for a sale already
         # made (renewals, preorder charges, plan changes, later installments, commission
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
-      elsif !link.ships_to?(country_code, printed_edition: printed_edition?)
+      elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: new_sale ? variant_attributes : [])
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
+      elsif new_sale && quantity.positive? && shipping_cents_for_new_sale.nil?
+        if shipping_cents_for_new_sale(quantity: 1)
+          # Lulu mails a limited number of copies in one parcel.
+          self.error_code = PurchaseErrorCode::INVALID_QUANTITY
+          errors.add :base, "This many printed copies can't ship in one order. Please choose a lower quantity."
+        else
+          self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
+          errors.add :base, "The creator cannot ship the product to this ZIP code."
+        end
       end
     end
 

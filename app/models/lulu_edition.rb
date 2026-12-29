@@ -24,7 +24,7 @@ class LuluEdition < ApplicationRecord
         self.interior_url = interior_url if interior_url
         assign_attributes(
           interior_status: self.interior_url && "checking", interior_validation_id: nil, interior_md5: nil, interior_error: nil,
-          page_count: nil, cover_width_points: nil, cover_height_points: nil, cost_cents_by_country: nil
+          page_count: nil, cover_width_points: nil, cover_height_points: nil, cost_cents_by_country: nil, shipping_cents_by_destination: nil
         )
       end
       if new_format || interior_url || cover_url
@@ -38,6 +38,14 @@ class LuluEdition < ApplicationRecord
       save!
     end
   end
+
+  # USD cents that Lulu charges to mail this many copies in one parcel. nil when it can't, or when the files did not pass.
+  def shipping_cents_to(country_code, quantity:, zip_code: nil)
+    rates = shipping_cents_by_destination&.dig(Lulu::ShippingRates.destination(country_code, zip_code:))
+    rates[quantity - 1] if rates && quantity.positive?
+  end
+
+  def shippable_country_codes = shipping_cents_by_destination ? Lulu::ShippingRates::COUNTRY_CODES : []
 
   def checking? = [interior_status, cover_status].include?("checking")
 

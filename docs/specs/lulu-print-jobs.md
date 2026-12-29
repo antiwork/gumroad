@@ -1,6 +1,6 @@
 # Lulu print jobs
 
-Status: design. The seller's setup is built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only. No code creates a print job yet.
+Status: design. The seller's setup and the buyer's shipping rate are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only. No code creates a print job yet.
 
 ## Problem
 
@@ -13,8 +13,9 @@ A seller can offer a printed edition of an ebook, and checkout then asks for the
 - `Lulu::CostQuoteService` returns what Lulu would charge us for the print, the shipping, the fees and the tax, in cents. With the flag off it returns nil and sends nothing. It raises when the parts do not add up to Lulu's total, so a cost that we do not know can never make a quote too low.
 
 - A `LuluEdition` row belongs to one version and holds the format, the two files and what Lulu said about them. The seller sets it up in the product editor, under the printed edition switch. A duplicated product does not copy it.
-- `CheckLuluEditionJob` sends the interior to Lulu, saves the page count, the size of the cover and the cost, and then sends the cover. Each run does one step and starts the next. The row's `revision` changes with every change of the seller, so an old check saves nothing. A check that takes longer than 20 minutes counts as failed.
+- `CheckLuluEditionJob` sends the interior to Lulu, saves the page count, the size of the cover, the cost and the shipping rates, and then sends the cover. Each run does one step and starts the next. The row's `revision` changes with every change of the seller, so an old check saves nothing. A check that takes longer than 20 minutes counts as failed.
 - `Lulu::LowestPrice` works out the lowest price. The editor shows it and warns, but nothing refuses a lower price yet.
+- `Lulu::ShippingRates` asks Lulu what it costs to print and mail 1 to 10 copies to each of four places, and the edition saves the answers. Checkout and the charge read them, so no buyer waits for Lulu. `RefreshLuluShippingRatesJob` asks again once a week.
 
 ## What we know about Lulu
 
@@ -34,6 +35,9 @@ Tried on the sandbox on 2026-12-29:
 - Lulu counts the pages of the interior itself, so the seller does not type a page count.
 - The reasons of an `ERROR` are plain sentences that a seller can read. Only the one for a file that Lulu could not fetch is not: it shows our signed URL, so we write our own.
 - Lulu allows about 3 interior checks and 6 cover checks a minute and answers 429 with an empty body after that.
+
+- The cheapest shipping level, `MAIL`, costs the same all over the 48 states. Alaska, Hawaii and the military addresses share a higher rate. Canada and the UK have one rate each. Only the tax on the shipping changes with the city.
+- The rate for several copies is not a fixed amount for each copy. `MAIL` ends at a weight: in the US at about 16 copies of a 200-page paperback, or 2 of a 700-page hardcover. Above it, Lulu answers 400.
 
 From Lulu's docs, not tried:
 
@@ -87,18 +91,28 @@ A scheduled run also picks up old `pending` rows, so a lost background job does 
 
 Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So a printed edition needs a lowest price that covers the print and our fee, and checkout has to refuse a discount that goes below it.
 
-`Lulu::LowestPrice` is the highest price over the US and the UK of these, where the cost is Lulu's print, fees and tax without the shipping:
+`Lulu::LowestPrice` is the highest price over the four places of the shipping rates of these. The cost is Lulu's print, fees and tax for one copy without the shipping. Our fees are taken from the shipping that the buyer pays too, so the price also has to cover that part:
 
-- For a sale by the seller: (cost + 80 cents) / (1 - our fee - the card fee).
-- For a sale through Discover: cost / (1 - 30%).
+- For a sale by the seller: (cost + 80 cents + fees x shipping) / (1 - fees), where the fees are ours and the card's.
+- For a sale through Discover: (cost + 30% x shipping) / (1 - 30%).
 - For the UK, that price plus VAT, because VAT is part of the price that the buyer sees.
 
 A share for an affiliate or a collaborator is not in it. The PR that creates print jobs has to refuse a sale below the lowest price, with that share counted, before any job can be made.
 
+## Shipping
+
+A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on it, in place of the seller's own rate and without a markup.
+
+- The rates are saved for the 48 states, for Alaska, Hawaii and the military addresses, for Canada and for the UK. The ZIP code decides between the first two, because checkout asks for a new total when the ZIP code changes, and not when the state does.
+- Lulu's tax depends on the city. The rates are asked for a city with a high tax, so that we pay at most a few cents more than the buyer did.
+- The seller's shipping settings still say where the book ships. Lulu's rates say how much it costs, and leave out every other country. Without rates, for example while Lulu checks new pages, checkout refuses the printed copy and the ebook stays on sale.
+- More copies than Lulu mails in one parcel are refused, with a message that asks for fewer.
+- Puerto Rico costs more than the other rates, and `MAIL` does not go to Guam. Checkout refuses the ZIP codes of all US territories, so the book does not ship there yet.
+
 ## Address and phone number
 
 - `street_address` is one field at checkout and has no limit of 60 characters. Split it at a space into two lines of 30. Checkout has to refuse one that does not fit, because after the sale it is too late.
-- Start with the US, Canada and the UK, where Gumroad collects the tax on physical goods (`Product::Shipping::SUPPORTED_COUNTRY_CODES`). A printed edition can be sold to any country today, so checkout has to refuse the others for a book that Lulu prints. Checkout saves a state code for the US and Canada only, and none of the three needs a tax ID of the buyer.
+- It ships to the US, Canada and the UK only, where Gumroad collects the tax on physical goods (`Product::Shipping::SUPPORTED_COUNTRY_CODES`). Checkout saves a state code for the US and Canada only, and none of the three needs a tax ID of the buyer.
 - Checkout asks for no phone number. Put ours in the profile of the Lulu account, or ask the buyer for one.
 
 ## Files
@@ -117,7 +131,6 @@ A webhook tells us which job changed. We check its signature, then read that job
 
 ## Next pull requests, in this order
 
-1. Shipping rates for buyers, from `/shipping-options/` by country. Checkout must not wait for a live quote.
-2. The table, the worker and the cancelling above, still on the sandbox. Publishing, checkout and discounts refuse a book whose files did not pass or whose price is below the lowest one.
-3. Webhooks and tracking.
-4. The production host and credentials, last.
+1. The table, the worker and the cancelling above, still on the sandbox. Publishing, checkout and discounts refuse a book whose files did not pass or whose price is below the lowest one.
+2. Webhooks and tracking.
+3. The production host and credentials, last.
