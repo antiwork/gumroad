@@ -6466,10 +6466,11 @@ class Purchase < ApplicationRecord
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
       elsif new_sale && quantity.positive? && shipping_cents_for_new_sale.nil?
-        if shipping_cents_for_new_sale(quantity: 1)
+        most_copies = (1...quantity).take_while { shipping_cents_for_new_sale(quantity: _1) }.last
+        if most_copies
           # Lulu mails a limited number of copies in one parcel.
           self.error_code = PurchaseErrorCode::INVALID_QUANTITY
-          errors.add :base, "This many printed copies can't ship in one order. Please choose a lower quantity."
+          errors.add :base, "This many printed copies can't ship in one order. Please lower the quantity to #{most_copies}."
         else
           self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
           errors.add :base, "The creator cannot ship the product to this ZIP code."

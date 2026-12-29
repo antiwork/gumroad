@@ -506,8 +506,8 @@ const ShippingRates = ({ cents }: { cents: NonNullable<LuluEdition["shipping_cen
         Shipping
       </h4>
       <p>
-        Buyers of this version pay what Lulu charges to ship it, not your own shipping rate. It ships only to the
-        countries below that are also in your shipping destinations.
+        Buyers pay Lulu's shipping rates, not your own. This version can ship only to the countries below. To sell in
+        one, add it to your shipping destinations.
       </p>
       <dl className="grid gap-1">
         {rates.map(([place, amount]) => (
@@ -543,8 +543,8 @@ const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdit
   return (
     <div className="grid gap-2">
       <p>
-        The lowest price that covers printing and fees is <strong>{formatPrice(cents)}</strong>. That includes Gumroad's
-        fee on the shipping your buyers pay.
+        The lowest price that covers printing and fees, including fees on shipping, is{" "}
+        <strong>{formatPrice(cents)}</strong>.
       </p>
       {priceCents < cents ? (
         <Alert variant="warning" role="status">

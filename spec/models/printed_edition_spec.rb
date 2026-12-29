@@ -179,7 +179,7 @@ describe "Printed editions of a digital product" do
     it "refuses more copies than Lulu mails in one parcel" do
       purchase = purchase_of(paperback, **address, quantity: 3)
 
-      expect(errors_of(purchase)).to eq(["This many printed copies can't ship in one order. Please choose a lower quantity."])
+      expect(errors_of(purchase)).to eq(["This many printed copies can't ship in one order. Please lower the quantity to 2."])
       expect(purchase.error_code).to eq(PurchaseErrorCode::INVALID_QUANTITY)
     end
 
