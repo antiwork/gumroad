@@ -67,6 +67,7 @@ vi.mock("$app/components/Product/ConfigurationSelector", () => {
       buyerCurrency: product.buyer_currency,
       buyerLocalCurrencyRate: product.buyer_local_currency_rate,
       buyerLocalCurrencySubunitToUnit: product.buyer_local_currency_subunit_to_unit,
+      buyerLocalPricing: product.buyer_local_pricing,
     }),
     withConfiguredOncePerCartAmount: (discount: unknown) => discount,
   };

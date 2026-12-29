@@ -1,0 +1,377 @@
+[
+  {
+    "name": "US dollars to euros",
+    "currency": "eur",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 0.9,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 0,
+        "exact": 0,
+        "price": 0
+      },
+      {
+        "listed": 105,
+        "exact": 95,
+        "price": 95
+      },
+      {
+        "listed": 150,
+        "exact": 135,
+        "price": 135
+      },
+      {
+        "listed": 999,
+        "exact": 899,
+        "price": 899
+      },
+      {
+        "listed": 1000,
+        "exact": 900,
+        "price": 900
+      },
+      {
+        "listed": 1050,
+        "exact": 945,
+        "price": 950
+      },
+      {
+        "listed": 1999,
+        "exact": 1799,
+        "price": 1799
+      },
+      {
+        "listed": 2500,
+        "exact": 2250,
+        "price": 2200
+      }
+    ]
+  },
+  {
+    "name": "euros when Gumroad's fee can pay for a small move only",
+    "currency": "eur",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 0.9,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 10
+      }
+    },
+    "prices": [
+      {
+        "listed": 1050,
+        "exact": 945,
+        "price": 950
+      },
+      {
+        "listed": 2500,
+        "exact": 2250,
+        "price": 2300
+      }
+    ]
+  },
+  {
+    "name": "euros without a price ending",
+    "currency": "eur",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 0.9,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": null
+    },
+    "prices": [
+      {
+        "listed": 1050,
+        "exact": 945,
+        "price": 945
+      },
+      {
+        "listed": 2500,
+        "exact": 2250,
+        "price": 2250
+      }
+    ]
+  },
+  {
+    "name": "US dollars to pounds",
+    "currency": "gbp",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 0.79,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 2700,
+        "exact": 2133,
+        "price": 2100
+      },
+      {
+        "listed": 1999,
+        "exact": 1579,
+        "price": 1599
+      }
+    ]
+  },
+  {
+    "name": "US dollars to yen",
+    "currency": "jpy",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 1.5,
+      "subunit_to_unit": 1,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 1,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 120,
+        "exact": 180,
+        "price": 180
+      },
+      {
+        "listed": 999,
+        "exact": 1499,
+        "price": 1499
+      },
+      {
+        "listed": 1000,
+        "exact": 1500,
+        "price": 1500
+      },
+      {
+        "listed": 1234,
+        "exact": 1851,
+        "price": 1834
+      }
+    ]
+  },
+  {
+    "name": "US dollars to won, charged in whole won",
+    "currency": "krw",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 14.5,
+      "subunit_to_unit": 1,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 999,
+        "exact": 14486,
+        "price": 14499
+      },
+      {
+        "listed": 1000,
+        "exact": 14500,
+        "price": 14500
+      }
+    ]
+  },
+  {
+    "name": "US dollars to Taiwan dollars, charged in whole dollars",
+    "currency": "twd",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 32.0,
+      "subunit_to_unit": 100,
+      "whole_units": true,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 1,
+        "exact": 100,
+        "price": 100
+      },
+      {
+        "listed": 1000,
+        "exact": 32000,
+        "price": 32000
+      },
+      {
+        "listed": 1234,
+        "exact": 39500,
+        "price": 39500
+      }
+    ]
+  },
+  {
+    "name": "a pound listing to euros",
+    "currency": "eur",
+    "pricing": {
+      "exchange_rate": 0.8,
+      "rate": 0.9,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 1000,
+        "exact": 1125,
+        "price": 1150
+      },
+      {
+        "listed": 799,
+        "exact": 899,
+        "price": 899
+      }
+    ]
+  },
+  {
+    "name": "a yen listing to euros",
+    "currency": "eur",
+    "pricing": {
+      "exchange_rate": 1.5,
+      "rate": 0.9,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "min_cents": 100,
+        "step": 100,
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 1500,
+        "exact": 900,
+        "price": 900
+      }
+    ]
+  }
+]

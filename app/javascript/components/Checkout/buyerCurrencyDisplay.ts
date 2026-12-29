@@ -1,4 +1,5 @@
 import type { DirectListedLineAllocation, SurchargesResponse } from "$app/data/customer_surcharge";
+import { buyerLocalPriceCents } from "$app/utils/buyerLocalPricing";
 import {
   CurrencyCode,
   formatMinorUnitPriceWithIntl,
@@ -255,16 +256,22 @@ export type CheckoutPresentmentAmounts = {
 
 export const getCheckoutPresentmentAmounts = (
   buyerCurrencyDisplay: CheckoutBuyerCurrencyDisplay | null | undefined,
-  cartLines: { permalink: string; discountCents: number }[],
+  // `unitPriceCents` is the listed price of one unit before the discount.
+  cartLines: { permalink: string; discountCents: number; unitPriceCents: number; quantity: number }[],
 ): CheckoutPresentmentAmounts | null => {
   if (!buyerCurrencyDisplay) return null;
   const allocations = buyerCurrencyDisplay.lineAllocations;
   if (allocations.length !== cartLines.length) return null;
   if (!allocations.every((allocation, index) => allocation.permalink === cartLines[index]?.permalink)) return null;
 
-  const lineDiscountCents = cartLines.map((line) =>
-    toBuyerCurrencyCents(Math.max(line.discountCents, 0), buyerCurrencyDisplay),
-  );
+  const lineDiscountCents = cartLines.map((line, index) => {
+    const allocation = allocations[index];
+    if (line.discountCents <= 0) return 0;
+    if (!allocation?.pricing) return toBuyerCurrencyCents(line.discountCents, buyerCurrencyDisplay);
+    // The page showed both prices, so the discount is the gap between them.
+    const fullPriceCents = line.quantity * buyerLocalPriceCents(line.unitPriceCents, allocation.pricing);
+    return Math.max(fullPriceCents - allocation.price_cents, 0);
+  });
   const linePriceCents = allocations.map(
     (allocation, index) => allocation.price_cents + (lineDiscountCents[index] ?? 0),
   );

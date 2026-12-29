@@ -19,6 +19,7 @@ import * as React from "react";
 import { CallAvailability, getRemainingCallAvailabilities } from "$app/data/call_availabilities";
 import { Discount } from "$app/parsers/checkout";
 import { ProductNativeType } from "$app/parsers/product";
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import {
   BuyerLocalCurrencyContext,
   CurrencyCode,
@@ -195,6 +196,7 @@ export type Product = {
   buyer_currency?: string | null;
   buyer_local_currency_rate?: number | null;
   buyer_local_currency_subunit_to_unit?: number | null;
+  buyer_local_pricing?: BuyerLocalPricing | null;
 };
 
 export const buyerLocalContextFor = (product: Product): BuyerLocalCurrencyContext => ({
@@ -202,6 +204,7 @@ export const buyerLocalContextFor = (product: Product): BuyerLocalCurrencyContex
   buyerCurrency: product.buyer_currency,
   buyerLocalCurrencyRate: product.buyer_local_currency_rate,
   buyerLocalCurrencySubunitToUnit: product.buyer_local_currency_subunit_to_unit,
+  buyerLocalPricing: product.buyer_local_pricing,
 });
 
 export const getMaxQuantity = (product: Product, option: Option | null) =>
