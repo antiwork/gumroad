@@ -62,6 +62,12 @@ describe Products::ArchivedController, inertia: true do
         expect(response).to redirect_to(products_url)
       end
 
+      it "does not redirect when a tag is present" do
+        get :index, params: { tag: "icons" }
+
+        expect(response).to be_successful
+      end
+
       it "does not redirect when a search query is present" do
         get :index, params: { query: "anything" }
 

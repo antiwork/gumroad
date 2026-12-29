@@ -10,6 +10,7 @@ import { Tab } from "$app/components/ProductsLayout";
 import ActionsPopover from "$app/components/ProductsPage/ActionsPopover";
 import { ProductIconCell } from "$app/components/ProductsPage/ProductIconCell";
 import { ProductTags } from "$app/components/ProductsPage/ProductTags";
+import { type TagFilter } from "$app/components/ProductsPage/tagFilter";
 import { StretchedLink } from "$app/components/ui/StretchedLink";
 import {
   Table,
@@ -29,6 +30,7 @@ export const ProductsPageMembershipsTable = (props: {
   pagination: PaginationProps;
   selectedTab: Tab;
   query: string | null;
+  tagFilter?: TagFilter | undefined;
   sort?: Sort<SortKey> | null | undefined;
   setEnableArchiveTab: ((enable: boolean) => void) | undefined;
 }) => {
@@ -131,7 +133,7 @@ export const ProductsPageMembershipsTable = (props: {
                 >
                   <small className="block">{membership.url_without_protocol}</small>
                 </a>
-                <ProductTags tags={membership.tags} />
+                <ProductTags tags={membership.tags} filter={props.tagFilter} />
               </TableCell>
 
               <TableCell className="whitespace-nowrap">

@@ -434,6 +434,74 @@ describe "Products Page Scenario", type: :system, js: true do
       end
       within(find_product_row(untagged)) { expect(page).to have_text("No tags") }
     end
+
+    context "with the tag filter" do
+      before do
+        Feature.activate_user(:products_dashboard_tags, seller)
+        Feature.activate_user(:products_tag_filter, seller)
+      end
+
+      it "narrows products and memberships to the clicked tag, and clears it" do
+        product = create(:product, user: seller, name: "Icon pack")
+        product.tag!("icons")
+        membership = create(:membership_product, user: seller, name: "Icon club")
+        membership.tag!("icons")
+        other = create(:product, user: seller, name: "Font pack")
+        other.tag!("fonts")
+
+        visit products_path
+        within(find_product_row(product)) { click_on "Filter by tag: icons" }
+
+        expect(page).not_to have_text(other.name)
+        expect(page).to have_text(product.name)
+        expect(page).to have_text(membership.name)
+        expect(page).to have_current_path(products_path(tag: "icons"))
+
+        click_on "Clear filter by tag: icons"
+
+        expect(page).to have_text(other.name)
+        expect(page).to have_current_path(products_path)
+      end
+
+      it "goes back to the full list with the browser's Back button" do
+        create(:product, user: seller, name: "Icon pack").tag!("icons")
+        create(:product, user: seller, name: "Font pack").tag!("fonts")
+
+        visit products_path
+        click_on "Filter by tag: icons"
+        expect(page).not_to have_text("Font pack")
+
+        page.go_back
+
+        expect(page).to have_text("Font pack")
+        expect(page).not_to have_button("Clear filter by tag: icons")
+      end
+
+      it "keeps the tag while paging" do
+        stub_const("DashboardProductsPagePresenter::PER_PAGE", 1)
+        create(:product, user: seller, name: "Icon pack 1", created_at: 3.days.ago).tag!("icons")
+        create(:product, user: seller, name: "Font pack", created_at: 2.days.ago).tag!("fonts")
+        create(:product, user: seller, name: "Icon pack 2", created_at: 1.day.ago).tag!("icons")
+
+        visit products_path(tag: "icons")
+        expect(page).to have_text("Icon pack 2")
+        click_on "Next"
+
+        expect(page).to have_text("Icon pack 1")
+        expect(page).to have_button("Next", disabled: true)
+        expect(page).to have_button("Clear filter by tag: icons")
+      end
+
+      it "offers a way out when nothing has the tag" do
+        create(:product, user: seller, name: "Font pack")
+
+        visit products_path(tag: "icons")
+        expect(page).to have_text("No products tagged “icons”")
+        click_on "Show all products"
+
+        expect(page).to have_text("Font pack")
+      end
+    end
   end
 
   describe "status filter" do
