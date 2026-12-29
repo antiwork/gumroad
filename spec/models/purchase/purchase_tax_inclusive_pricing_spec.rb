@@ -485,6 +485,55 @@ describe "Purchase tax-inclusive pricing" do
       expect(purchase.amount_refundable_cents_in_currency).to eq(10_00)
       expect(purchase.refunding_amount_cents("6")).to eq(6_00)
     end
+
+    # $30 at 19% VAT. A third of the price and a third of the tax, each rounded down, make $9.99.
+    describe "in several parts" do
+      let(:purchase) { create(:purchase, link: product, seller:, price_cents: 25_21, gumroad_tax_cents: 4_79, total_transaction_cents: 30_00, was_priced_tax_inclusive: true) }
+
+      before do
+        create(:balance, user: seller, amount_cents: 100_00)
+        allow(ChargeProcessor).to receive(:refund!) do |_processor_id, charge_id, amount_cents:, **|
+          stripe_refund = double("stripe_refund", status: "succeeded", id: "re_#{SecureRandom.hex(6)}")
+          refunded_cents = amount_cents || Purchase.find_by!(stripe_transaction_id: charge_id).gross_amount_refundable_cents
+          ChargeRefund.new.tap do |charge_refund|
+            charge_refund.charge_processor_id = StripeChargeProcessor.charge_processor_id
+            charge_refund.id = stripe_refund.id
+            charge_refund.flow_of_funds = FlowOfFunds.build_simple_flow_of_funds(Currency::USD, -refunded_cents)
+            charge_refund.instance_variable_set(:@refund, stripe_refund)
+          end
+        end
+      end
+
+      def refund_parts(*amounts)
+        amounts.each { |amount| expect(purchase.refund!(refunding_user_id: seller.id, amount:)).to be(true) }
+        purchase.reload
+      end
+
+      it "return the entered amount to the cent" do
+        refund_parts("10", "10", "10")
+
+        expect(purchase.refunds.map(&:total_transaction_cents)).to eq([10_00, 10_00, 10_00])
+        expect(purchase.refunds.sum(&:gumroad_tax_cents)).to eq(4_79)
+        expect(purchase.stripe_refunded).to be(true)
+      end
+
+      it "return it on a charge with another sale too" do
+        charge = create(:charge, seller:)
+        charge.purchases << [purchase, create(:purchase, link: create(:product, user: seller), seller:, is_part_of_combined_charge: true)]
+        purchase.update!(is_part_of_combined_charge: true)
+
+        refund_parts("10", "10", "10")
+
+        expect(purchase.refunds.map(&:total_transaction_cents)).to eq([10_00, 10_00, 10_00])
+        expect(purchase.stripe_refunded).to be(true)
+      end
+
+      it "never return more of the price or of the tax than is left" do
+        refund_parts("10", "10", "9.99")
+
+        expect([purchase.amount_refundable_cents, purchase.gumroad_tax_refundable_cents]).to eq([1, 0])
+      end
+    end
   end
 
   describe "what the buyer and the seller read" do

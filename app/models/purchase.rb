@@ -2640,13 +2640,23 @@ class Purchase < ApplicationRecord
     usd_cents_to_currency(displayed_price_currency_type, listed_amount_refundable_cents, rate_converted_to_usd)
   end
 
+  # The entered amount in USD. For a tax-inclusive price it is what the buyer gets back.
+  def entered_refund_amount_cents(amount)
+    amount_cents = (amount.to_d * unit_scaling_factor(displayed_price_currency_type)).to_i
+    get_usd_cents(displayed_price_currency_type, amount_cents, rate: rate_converted_to_usd)
+  end
+
   # The part of the amount that is price, in USD. The refund adds the tax for it.
   def refunding_amount_cents(amount)
-    amount_cents = (amount.to_d * unit_scaling_factor(displayed_price_currency_type)).to_i
-    usd_cents = get_usd_cents(displayed_price_currency_type, amount_cents, rate: rate_converted_to_usd)
-    return usd_cents if !was_priced_tax_inclusive? || amount_refundable_cents.zero?
+    price_in_refund_cents(entered_refund_amount_cents(amount))
+  end
 
-    (usd_cents * amount_refundable_cents.to_r / listed_amount_refundable_cents).round
+  # A refund on a tax-inclusive price takes price and tax in the proportion that is left of them, so
+  # that several partial refunds never return more of one than was paid.
+  def price_in_refund_cents(refund_cents)
+    return refund_cents if !was_priced_tax_inclusive? || amount_refundable_cents.zero?
+
+    (refund_cents * amount_refundable_cents.to_r / listed_amount_refundable_cents).round
   end
 
   def gumroad_tax_refundable_cents
