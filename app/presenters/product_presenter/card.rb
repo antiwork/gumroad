@@ -57,7 +57,7 @@ class ProductPresenter::Card
       **buyer_local_price_props(product:, original_price_cents:, buyer_currency_display:),
       is_pay_what_you_want: product.has_customizable_price_option?,
       url: url_for_product_page(product, request:, recommended_by:, recommender_model_name:, layout: target, affiliate_id:, query:, offer_code:),
-      duration_in_months: product.duration_in_months,
+      duration_in_months: product.default_duration_in_months,
       recurrence: default_recurrence&.recurrence,
     }
 

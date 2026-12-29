@@ -1932,6 +1932,17 @@ describe("Checkout renewal reminder notice", () => {
     ],
     discountCodes: [],
   });
+  const tier: CartProduct["options"][number] = {
+    id: "studio",
+    name: "Studio",
+    quantity_left: null,
+    description: "",
+    price_difference_cents: 0,
+    recurrence_price_values: null,
+    is_pwyw: false,
+    duration_in_minutes: null,
+    upsell_offered_variant_id: null,
+  };
   const yearlyNotice = "We'll email you a reminder 30 days and 7 days before each renewal.";
 
   it("states the lead times of the item's recurrence and follows a recurrence change", () => {
@@ -1947,6 +1958,52 @@ describe("Checkout renewal reminder notice", () => {
 
     expect(view.queryByText(yearlyNotice)).toBeNull();
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
+  });
+
+  it("hides the length choice while editing a gift and restores the buyer's choice after switching back", async () => {
+    const cart = membershipCart(
+      { renews_after_duration: true, option_id: tier.id },
+      { duration_in_months: 12, membership_length_choice: { renews_by_default: true }, options: [tier] },
+    );
+    const view = renderCheckout(
+      buildState({ gift: { type: "normal", email: "recipient@example.com", note: "" } }),
+      cart,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Edit" }));
+    expect(await view.findByText("Save changes")).toBeTruthy();
+    expect(view.queryByText("Length:")).toBeNull();
+    expect(view.queryByRole("radiogroup", { name: "Membership length" })).toBeNull();
+    expect(view.getByText(/for 1 year$/u)).toBeTruthy();
+    expect(view.getByRole("option", { name: "1 year" })).toBeTruthy();
+
+    view.rerender(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} />
+      </StateContext.Provider>,
+    );
+    expect(view.getByRole("radio", { name: /Renews automatically/u }).getAttribute("aria-checked")).toBe("true");
+    expect(view.getByText(/a year$/u)).toBeTruthy();
+    expect(view.getByRole("option", { name: "Yearly" })).toBeTruthy();
+
+    fireEvent.click(view.getByRole("radio", { name: /Ends after 12 months/u }));
+    expect(view.getByText(/once$/u)).toBeTruthy();
+  });
+
+  it("says how long a membership with a length choice lasts, and reminds only a renewing buyer", () => {
+    const choice = { duration_in_months: 12, membership_length_choice: { renews_by_default: false } };
+
+    const view = renderCheckout(buildState(), membershipCart({ renews_after_duration: false }, choice));
+    expect(view.queryByText(/Ends after 12 months/u)).not.toBeNull();
+    expect(view.queryByText(yearlyNotice)).toBeNull();
+    view.unmount();
+
+    const renewing = renderCheckout(buildState(), membershipCart({ renews_after_duration: true }, choice));
+    expect(renewing.queryByText(/Renews automatically/u)).not.toBeNull();
+    expect(renewing.queryByText(yearlyNotice)).not.toBeNull();
+    renewing.unmount();
+
+    const fixed = renderCheckout(buildState(), membershipCart({}, { duration_in_months: 12 }));
+    expect(fixed.queryByText("Length:")).toBeNull();
   });
 
   it("shows the renewal price when the code only covers the first payment", () => {
@@ -2087,17 +2144,6 @@ describe("Checkout renewal reminder notice", () => {
   });
 
   it("renders the notice across the line below the row, after Edit and Remove", () => {
-    const tier: CartProduct["options"][number] = {
-      id: "studio",
-      name: "Studio",
-      quantity_left: null,
-      description: "",
-      price_difference_cents: 0,
-      recurrence_price_values: null,
-      is_pwyw: false,
-      duration_in_minutes: null,
-      upsell_offered_variant_id: null,
-    };
     const view = renderCheckout(buildState(), membershipCart({ option_id: tier.id }, { options: [tier] }));
 
     // Source order, not compareDocumentPosition: happy-dom does not report it reliably.

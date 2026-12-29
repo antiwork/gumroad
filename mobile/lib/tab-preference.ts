@@ -2,9 +2,9 @@ import * as SecureStore from "expo-secure-store";
 
 const LAST_TAB_KEY = "gumroad_last_tab";
 
-export type TabName = "agent" | "analytics" | "dashboard" | "library" | "products";
+export type TabName = "analytics" | "dashboard" | "library" | "products";
 
-const VALID_TABS: TabName[] = ["agent", "analytics", "dashboard", "library", "products"];
+const VALID_TABS: TabName[] = ["analytics", "dashboard", "library", "products"];
 
 export const getSavedTab = async (): Promise<TabName | null> => {
   try {

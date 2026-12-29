@@ -35,7 +35,13 @@ import FileUtils from "$app/utils/file";
 import { formatOrderOfMagnitude } from "$app/utils/formatOrderOfMagnitude";
 import { variantLabel } from "$app/utils/labels";
 import { priceUnitToCents } from "$app/utils/price";
-import { isSingleChargeDuration, renewalReminderNotice } from "$app/utils/recurringPricing";
+import {
+  durationForSelection,
+  formatDurationInMonths,
+  isSingleChargeDuration,
+  MembershipLengthChoice,
+  renewalReminderNotice,
+} from "$app/utils/recurringPricing";
 import { assertResponseError } from "$app/utils/request";
 import { startTrackingForSeller, trackBuyerCurrencyDisplayView, trackProductEvent } from "$app/utils/user_analytics";
 
@@ -149,6 +155,7 @@ export type Product = {
   currency_code: CurrencyCode;
   long_url: string;
   duration_in_months: number | null;
+  membership_length_choice?: MembershipLengthChoice | null;
   is_sales_limited: boolean;
   price_cents: number;
   buyer_currency?: string;
@@ -304,6 +311,10 @@ export const useSelectionFromUrl = (product: Product) => {
     const parsedPrice = Number(searchParams.get("price") ?? undefined);
     const parsedCallStartTime = new Date(searchParams.get("call_start_time") ?? "");
     const parsedPayInInstallments = searchParams.get("pay_in_installments") === "true" && !!product.installment_plan;
+    const requestedRenewal = searchParams.get("renews_after_duration");
+    const renewsAfterDuration =
+      !!product.membership_length_choice &&
+      (requestedRenewal ? requestedRenewal === "true" : product.membership_length_choice.renews_by_default);
     return {
       recurrence,
       rent: product.rental?.rent_only ?? false,
@@ -324,6 +335,7 @@ export const useSelectionFromUrl = (product: Product) => {
       },
       callStartTime: isNaN(parsedCallStartTime.getTime()) ? null : parsedCallStartTime.toISOString(),
       payInInstallments: parsedPayInInstallments,
+      renewsAfterDuration,
     };
   });
 };
@@ -403,8 +415,9 @@ export const Product = ({
     : initialDiscountCode;
 
   const discount = discountCode?.valid ? discountCode.discount : null;
+  const durationInMonths = durationForSelection(product, selection.renewsAfterDuration);
   const renewalNotice =
-    selection.recurrence && !isSingleChargeDuration(selection.recurrence, product.duration_in_months ?? null)
+    selection.recurrence && !isSingleChargeDuration(selection.recurrence, durationInMonths)
       ? renewalReminderNotice(product.recurrences, selection.recurrence, { freeTrial: !!product.free_trial })
       : null;
   const selectionAttributes = applySelection(product, discount, selection);
@@ -970,10 +983,9 @@ export const Product = ({
                   trial
                 </Alert>
               ) : null}
-              {product.duration_in_months ? (
+              {durationInMonths && !product.membership_length_choice ? (
                 <Alert role="status" variant="info">
-                  This membership will automatically end after{" "}
-                  {product.duration_in_months === 1 ? "one month" : `${product.duration_in_months} months`}
+                  This membership will automatically end after {formatDurationInMonths(durationInMonths)}
                 </Alert>
               ) : null}
               {renewalNotice ? (

@@ -62,6 +62,22 @@ describe("useProducts", () => {
     expect(result.current.products[0]?.name).toBe("Guide");
   });
 
+  it("searches the products of the seller", async () => {
+    mockRequestAPI.mockResolvedValue(productsPage);
+
+    const { result } = renderHook(() => useProducts("guide & more"), { wrapper });
+
+    await waitFor(() => expect(result.current.totalCount).toBe(1));
+    expect(mockRequestAPI).toHaveBeenCalledWith("mobile/products.json?page=1&query=guide%20%26%20more", {
+      accessToken: "token",
+    });
+  });
+
+  it("does not fetch while disabled", () => {
+    renderHook(() => useProducts("guide", false), { wrapper });
+    expect(mockRequestAPI).not.toHaveBeenCalled();
+  });
+
   it("refreshes an expired access token and retries instead of logging out", async () => {
     mockRequestAPI.mockRejectedValueOnce(new UnauthorizedError("expired")).mockResolvedValueOnce(productsPage);
     mockRefreshToken.mockResolvedValue("fresh-token");

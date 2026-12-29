@@ -33,7 +33,16 @@ import { formatCallDate } from "$app/utils/date";
 import { fetchWithOneRetry, lazyWithRetry } from "$app/utils/lazy_chunk";
 import { applyOfferCodeToCents, discountAppliesToOption } from "$app/utils/offer-code";
 import { formatInstallmentPaymentSchedule } from "$app/utils/price";
-import { isSingleChargeDuration, recurrenceNames, recurrenceLabels, RecurrenceId } from "$app/utils/recurringPricing";
+import {
+  durationForSelection,
+  formatDurationInMonths,
+  isSingleChargeDuration,
+  MembershipLengthChoice,
+  recurrenceNames,
+  recurrenceDurationLabels,
+  recurrenceLabels,
+  RecurrenceId,
+} from "$app/utils/recurringPricing";
 
 import { Breaklines } from "$app/components/Breaklines";
 import { Button } from "$app/components/Button";
@@ -144,6 +153,7 @@ export type PriceSelection = {
   recurrence: RecurrenceId | null;
   callStartTime: string | null;
   payInInstallments: boolean;
+  renewsAfterDuration?: boolean | undefined;
 };
 
 export type Option = {
@@ -188,6 +198,8 @@ export type Product = {
   quantity_remaining: number | null;
   recurrences: Recurrences | null;
   duration_in_months?: number | null;
+  // Set when the seller lets the buyer pick between ending after duration_in_months and renewing.
+  membership_length_choice?: MembershipLengthChoice | null;
   // default_price_cents is the amount the box starts with; null leaves it empty. Rails decides it.
   pwyw: { suggested_price_cents: number | null; default_price_cents?: number | null } | null;
   ppp_details: PurchasingPowerParityDetails | null;
@@ -341,6 +353,7 @@ export const OptionRadioButton = ({
   status,
   discount,
   recurrence,
+  isGift = false,
   product,
   quantity = 1,
   hidePrice,
@@ -358,6 +371,7 @@ export const OptionRadioButton = ({
   status?: string | undefined;
   discount: Discount | null;
   recurrence?: RecurrenceId | null;
+  isGift?: boolean;
   product: Product;
   quantity?: number;
   hidePrice?: boolean | undefined;
@@ -401,9 +415,9 @@ export const OptionRadioButton = ({
             {formatBuyerLocalOrSetPrice(discountedPriceCents, buyerLocalContext)}
             {isPWYW ? "+" : null}
             {recurrence
-              ? // A fixed-length membership lasting one recurrence period charges
-                // once, so "a year" would wrongly suggest a recurring charge.
-                ` ${isSingleChargeDuration(recurrence, product.duration_in_months ?? null) ? "once" : recurrenceLabels[recurrence]}`
+              ? isGift
+                ? ` for ${recurrenceDurationLabels[recurrence]}`
+                : ` ${isSingleChargeDuration(recurrence, product.duration_in_months ?? null) ? "once" : recurrenceLabels[recurrence]}`
               : null}
             {includeInOffer ? (
               <>
@@ -740,6 +754,61 @@ const PaymentOptionSelector = ({
   );
 };
 
+const MembershipLengthSelector = ({
+  product,
+  selection,
+  onChange,
+}: {
+  product: Product;
+  selection: PriceSelection;
+  onChange: (selection: Partial<PriceSelection>) => void;
+}) => {
+  if (!product.membership_length_choice || !product.duration_in_months) return null;
+
+  const renews = !!selection.renewsAfterDuration;
+
+  return (
+    <section>
+      <h4 className="mb-2">Membership length</h4>
+      <Tabs
+        variant="buttons"
+        role="radiogroup"
+        aria-label="Membership length"
+        // Side by side only where "automatically" fits on one line; the column is narrowest just above the lg breakpoint.
+        className="md:grid-flow-row md:grid-cols-[repeat(auto-fit,minmax(min(10rem,100%),1fr))]"
+      >
+        <Tab isSelected={!renews} asChild>
+          <Button
+            role="radio"
+            aria-checked={!renews}
+            onClick={() => onChange({ renewsAfterDuration: false })}
+            className="items-start justify-start text-left"
+          >
+            <div>
+              <strong>Ends after {formatDurationInMonths(product.duration_in_months)}</strong>
+              <p>You won't be charged after that</p>
+            </div>
+          </Button>
+        </Tab>
+
+        <Tab isSelected={renews} asChild>
+          <Button
+            role="radio"
+            aria-checked={renews}
+            onClick={() => onChange({ renewsAfterDuration: true })}
+            className="items-start justify-start text-left"
+          >
+            <div>
+              <strong>Renews automatically</strong>
+              <p>Continues until you cancel</p>
+            </div>
+          </Button>
+        </Tab>
+      </Tabs>
+    </section>
+  );
+};
+
 export type ConfigurationSelectorHandle = {
   focusRequiredInput: () => void;
   scrollIntoView: (arg?: boolean | ScrollIntoViewOptions) => void;
@@ -763,6 +832,7 @@ export const ConfigurationSelector = React.forwardRef<
     // The product page's buy button divides the box amount by the code before sending it, so its box — and hint —
     // hold the amount after the code. Checkout puts the box amount on the item price and applies the code on top.
     pwywAmountIsAfterDiscount?: boolean;
+    isGift?: boolean;
     showInstallmentPlan?: boolean;
   }
 >((props, ref) => {
@@ -778,6 +848,7 @@ export const ConfigurationSelector = React.forwardRef<
     initialSelection,
     pwywMinimumPriceCents,
     pwywAmountIsAfterDiscount = false,
+    isGift = false,
     showInstallmentPlan = false,
   } = props;
   const update = (update: Partial<PriceSelection> | ((selection: PriceSelection) => Partial<PriceSelection>)) =>
@@ -979,18 +1050,25 @@ export const ConfigurationSelector = React.forwardRef<
     product.options.length > 0 &&
     product.options.every((option) => option.quantity_left === 0);
 
+  // Options are priced for the length the buyer picked: a membership that lasts one billing period
+  // reads "once" when it ends and "a year" when it renews.
+  const optionProduct = {
+    ...product,
+    duration_in_months: durationForSelection(product, selection.renewsAfterDuration),
+  };
+
   return (
     <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
       {hasMultipleRecurrences && product.recurrences ? (
         <TypeSafeOptionSelect
-          aria-label="Recurrence"
+          aria-label={isGift ? "Gift duration" : "Recurrence"}
           value={selection.recurrence ?? ""}
           onChange={(recurrence) =>
             update(({ price }) => ({ recurrence: recurrence || null, price: priceAfterChoice(price) }))
           }
           options={product.recurrences.enabled.map(({ recurrence }) => ({
             id: recurrence,
-            label: recurrenceNames[recurrence],
+            label: isGift ? recurrenceDurationLabels[recurrence] : recurrenceNames[recurrence],
           }))}
         />
       ) : null}
@@ -1014,7 +1092,7 @@ export const ConfigurationSelector = React.forwardRef<
             currencyCode={product.currency_code}
             isPWYW={!!product.pwyw}
             discount={previewDiscount({ ...selection, rent: true })}
-            product={product}
+            product={optionProduct}
             quantity={selection.quantity}
             hidePrice={hidePrices}
           />
@@ -1027,7 +1105,7 @@ export const ConfigurationSelector = React.forwardRef<
             currencyCode={product.currency_code}
             isPWYW={!!product.pwyw}
             discount={previewDiscount({ ...selection, rent: false })}
-            product={product}
+            product={optionProduct}
             quantity={selection.quantity}
             hidePrice={hidePrices}
           />
@@ -1075,7 +1153,8 @@ export const ConfigurationSelector = React.forwardRef<
                     price: priceAfterChoice(selection.price),
                   })}
                   recurrence={selection.recurrence}
-                  product={product}
+                  isGift={isGift}
+                  product={optionProduct}
                   quantity={selection.quantity}
                   hidePrice={
                     hidePrices ||
@@ -1126,6 +1205,7 @@ export const ConfigurationSelector = React.forwardRef<
           </NumberInput>
         </Fieldset>
       ) : null}
+      {isGift ? null : <MembershipLengthSelector product={product} selection={selection} onChange={update} />}
       {showInstallmentPlan && product.installment_plan ? (
         <PaymentOptionSelector product={product} selection={selection} onChange={update} />
       ) : null}

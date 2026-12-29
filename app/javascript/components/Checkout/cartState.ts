@@ -9,7 +9,7 @@ import {
 } from "$app/parsers/product";
 import { CurrencyCode, getMinPriceCents } from "$app/utils/currency";
 import { applyOfferCodeToCents, discountAppliesToOption } from "$app/utils/offer-code";
-import { RecurrenceId } from "$app/utils/recurringPricing";
+import { MembershipLengthChoice, RecurrenceId } from "$app/utils/recurringPricing";
 
 import type { WithdrawalConsentTerms } from "$app/components/Checkout/withdrawalConsent";
 import {
@@ -49,6 +49,7 @@ export type Product = {
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
   duration_in_months: number | null;
+  membership_length_choice?: MembershipLengthChoice | null;
   native_type: ProductNativeType;
   // Null when the product needs no consent; see Product::WithdrawalConsent on the server.
   withdrawal_consent?: WithdrawalConsentTerms | null;
@@ -115,6 +116,7 @@ export type CartItem = {
   } | null;
   call_start_time: string | null;
   pay_in_installments: boolean;
+  renews_after_duration?: boolean;
   force_new_subscription: boolean;
   // Server-signed proof the buyer just asked for this cancelled membership to be restarted. Only
   // present on a product added in this page load; saved cart lines never carry one.
@@ -143,6 +145,7 @@ export type ProductToAdd = {
   call_start_time: string | null;
   accepted_offer: { id: string } | null;
   pay_in_installments: boolean;
+  renews_after_duration?: boolean;
   force_new_subscription: boolean;
   // Server-signed proof the buyer just asked for this cancelled membership to be restarted. Only
   // present on a product added in this page load; saved cart lines never carry one.

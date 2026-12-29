@@ -66,7 +66,7 @@ module Order::ResponseHelpers
     # buyer's undiscounted unit price. `cart_item` raises it to the current minimum.
     def updated_product(purchase)
       price = purchase.customizable_price? ? (purchase.pre_discount_unit_price_cents || purchase.displayed_price_cents) : nil
-      cart_item = purchase.link.cart_item({ rent: purchase.is_rental, option: purchase.variant_attributes.first&.external_id, recurrence: purchase.price&.recurrence, price: })
+      cart_item = purchase.link.cart_item({ rent: purchase.is_rental, option: purchase.variant_attributes.first&.external_id, recurrence: purchase.price&.recurrence, price:, renews_after_duration: purchase.renews_after_duration? })
       CheckoutPresenter.new(logged_in_user: nil, ip: purchase.ip_address).checkout_product(purchase.link, cart_item, { recommended_by: purchase.recommended_by.presence })
     end
 end

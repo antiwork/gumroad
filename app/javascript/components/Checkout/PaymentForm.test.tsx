@@ -537,6 +537,27 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(screen.queryByText("Confirm this to continue.")).toBeNull();
   });
 
+  it("clears the Apple Pay renewal agreement when a membership becomes a gift", () => {
+    const paymentRequest = vi.fn((_options?: unknown) => ({
+      canMakePayment: () => Promise.resolve({ applePay: true }),
+      on: vi.fn(),
+      update: vi.fn(),
+    }));
+    stripeMock.current = { paymentRequest };
+    const membership = paidState({
+      checkoutPayment: { ...cardElementConfig, request_apple_pay_merchant_tokens: true },
+    });
+    const [product] = membership.products;
+    if (!product) throw new Error("Expected a product");
+    product.nativeType = "membership";
+    product.recurrence = "yearly";
+    const { rerenderWith } = renderPaymentForm(membership);
+    expect(paymentRequest.mock.lastCall?.[0]).toHaveProperty("applePay.recurringPaymentRequest");
+
+    rerenderWith({ ...membership, gift: { type: "normal", email: "recipient@example.com", note: "" } });
+    expect(paymentRequest.mock.lastCall?.[0]).not.toHaveProperty("applePay");
+  });
+
   describe("when Apple Pay or Google Pay returns a UK address", () => {
     const payWithWallet = async (initial: Partial<State>, requireShipping = false) => {
       const handlers: Record<string, (event: unknown) => void> = {};

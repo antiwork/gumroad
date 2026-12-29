@@ -110,6 +110,7 @@ class CartPresenter
         quantity: cart_product.quantity,
         call_start_time: cart_product.call_start_time,
         pay_in_installments: cart_product.pay_in_installments,
+        renews_after_duration: cart_product.renews_after_duration,
       )
       checkout_presenter.checkout_product(cart_product.product, cart_item, params)
     end

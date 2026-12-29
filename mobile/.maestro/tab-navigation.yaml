@@ -10,16 +10,21 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: "You're just getting started."
     timeout: 15000
-- tapOn: Analytics
+- tapOn: Products
 - extendedWaitUntil:
     visible: "You're just getting started."
     timeout: 15000
-# The Agent tab renders the chat composer or the unavailable message depending on account access
-- tapOn: Agent
+- tapOn: Analytics
 - extendedWaitUntil:
-    visible: "Ask about your store.*|Store assistant.*"
+    visible: "You're just getting started."
     timeout: 15000
 - tapOn: Library
 - extendedWaitUntil:
     visible: ".*Mobile Test Product 1.*"
     timeout: 15000
+- tapOn: Search
+# The library list going away proves the tab changed
+- extendedWaitUntil:
+    notVisible: ".*Mobile Test Product 1.*"
+    timeout: 15000
+- assertVisible: New product

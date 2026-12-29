@@ -1132,6 +1132,22 @@ describe CheckoutController, type: :controller, inertia: true do
         )
       end
 
+      it "stores the buyer's membership length choice only while the seller offers it" do
+        product = create(:membership_product, user: seller, duration_in_months: 6, membership_length_choice_enabled: true)
+        item = {
+          product: { id: product.external_id }, option_id: product.tiers.first.external_id, price: 500, quantity: 1,
+          recurrence: "monthly", rent: false, referrer: "direct", url_parameters: {}, renews_after_duration: true
+        }
+        save_cart = -> { patch :update, params: { cart: { items: [item], discountCodes: [] } }, as: :json }
+
+        save_cart.call
+        expect(controller.logged_in_user.alive_cart.cart_products.alive.sole.renews_after_duration).to be(false)
+
+        Feature.activate_user(:membership_length_choice, seller)
+        save_cart.call
+        expect(controller.logged_in_user.alive_cart.cart_products.alive.sole.renews_after_duration).to be(true)
+      end
+
       it "does not store a collaborator id sent as a cart item's affiliate" do
         product = create(:product, user: seller)
         collaborator = create(:collaborator)

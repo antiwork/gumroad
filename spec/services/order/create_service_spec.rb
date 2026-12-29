@@ -760,6 +760,45 @@ describe Order::CreateService, :vcr do
         expect(purchase.displayed_price_cents_before_offer_code).to eq(installment_product.price_cents)
       end
 
+      it "passes each buyer's membership length choice on to the purchase" do
+        membership = create(:membership_product, user: seller_1, duration_in_months: 6, membership_length_choice_enabled: true)
+        Feature.activate_user(:membership_length_choice, seller_1)
+        params[:line_items] = [{
+          uid: "unique-id-0",
+          permalink: membership.unique_permalink,
+          price_id: membership.default_price.external_id,
+          variants: [membership.tiers.first.external_id],
+          perceived_price_cents: 100,
+          quantity: 1,
+          renews_after_duration: true,
+        }]
+
+        order, purchase_responses = Order::CreateService.new(params:).perform
+
+        expect(purchase_responses).to be_empty
+        expect(order.purchases.sole.renews_after_duration?).to be(true)
+      end
+
+      it "keeps the buyer's membership length choice on a line refused for a stale price" do
+        membership = create(:membership_product, user: seller_1, duration_in_months: 6, membership_length_choice_enabled: true, membership_renews_by_default: true)
+        Feature.activate_user(:membership_length_choice, seller_1)
+        line_item = {
+          uid: "unique-id-0",
+          permalink: membership.unique_permalink,
+          price_id: membership.default_price.external_id,
+          variants: [membership.tiers.first.external_id],
+          perceived_price_cents: 50,
+          quantity: 1,
+        }
+
+        [false, true].each do |choice|
+          params[:line_items] = [line_item.merge(renews_after_duration: choice)]
+          _, purchase_responses = Order::CreateService.new(params:).perform
+
+          expect(purchase_responses["unique-id-0"][:updated_product][:renews_after_duration]).to be(choice)
+        end
+      end
+
       it "snapshots the full price for a commission deposit" do
         seller_1.update!(created_at: 31.days.ago)
         commission_product = create(:commission_product, user: seller_1, price_cents: 1_98)

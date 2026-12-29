@@ -739,6 +739,8 @@ const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) 
   !canUseStripePaymentElementClientConfirm(state) ||
   (state.checkoutPayment.save_card_available && paymentElementType === "card");
 
+const productsForApplePayAgreement = (state: State) => (state.gift ? [] : state.products);
+
 const CreditCardContent = ({
   onPaymentElementReadyChange,
   walletClickSubmitRef,
@@ -841,7 +843,7 @@ const CreditCardContent = ({
   const paymentElementApplePayOption =
     state.checkoutPayment.integration === "payment_element"
       ? getPaymentElementApplePayOption({
-          products: state.products,
+          products: productsForApplePayAgreement(state),
           managementURL: Routes.library_url(),
           requestApplePayMerchantTokens: state.checkoutPayment.request_apple_pay_merchant_tokens,
           paymentElementWallets: paymentElementWalletsEnabled,
@@ -1782,7 +1784,7 @@ const useStripePaymentRequest = (disabled: boolean) => {
   // kept declaring the installment plan).
   const getApplePayOption = () => {
     if (!state.checkoutPayment.request_apple_pay_merchant_tokens) return null;
-    return getApplePayRecurringPaymentRequest(state.products, Routes.library_url());
+    return getApplePayRecurringPaymentRequest(productsForApplePayAgreement(state), Routes.library_url());
   };
 
   // Stripe's PaymentRequest#update can change an existing recurring declaration but not remove

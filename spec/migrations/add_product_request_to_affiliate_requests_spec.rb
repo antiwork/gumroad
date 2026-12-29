@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require Rails.root.join("db/migrate/20270105000006_add_product_request_to_affiliate_requests").to_s
+require Rails.root.join("db/migrate/20270105000009_add_product_request_to_affiliate_requests").to_s
 
 describe AddProductRequestToAffiliateRequests do
   subject(:migration) { described_class.new }
@@ -9,7 +9,7 @@ describe AddProductRequestToAffiliateRequests do
   let(:connection) { ActiveRecord::Base.connection }
   # Spelled out rather than read from the migration, so the spec still checks the numbers this branch's
   # preview database records.
-  let(:superseded_versions) { %w[20270105000003 20270105000005] }
+  let(:superseded_versions) { %w[20270105000003 20270105000005 20270105000006] }
   let!(:recorded_before) { connection.select_values("SELECT version FROM schema_migrations") & superseded_versions }
 
   def record_only(versions)
@@ -52,7 +52,7 @@ describe AddProductRequestToAffiliateRequests do
     expect(indexed?).to be(true)
   end
 
-  it "keeps the columns on rollback while either superseded version is recorded, whichever migration recorded it" do
+  it "keeps the columns on rollback while any superseded version is recorded, whichever migration recorded it" do
     superseded_versions.each do |version|
       record_only([version])
 
@@ -62,7 +62,7 @@ describe AddProductRequestToAffiliateRequests do
     end
   end
 
-  it "removes the columns and the index on rollback where neither superseded version was recorded" do
+  it "removes the columns and the index on rollback where no superseded version was recorded" do
     record_only([])
 
     migration.migrate(:down)

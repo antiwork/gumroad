@@ -86,7 +86,7 @@ class Pages::ProductPriceQuote
     # the default recurrence, then the "+" and recurrence wording. An option carries its own
     # pay-what-you-want setting, which decides its "+".
     def format(price_cents)
-      attrs = { recurrence: product.subscription_duration, duration_in_months: product.duration_in_months }
+      attrs = { recurrence: product.subscription_duration, duration_in_months: product.default_duration_in_months }
       attrs[:customizable] = option[:customizable] if option
       product.price_formatted_verbose_for_price_cents(price_cents, **attrs)
     end

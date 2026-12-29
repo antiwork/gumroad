@@ -1034,7 +1034,7 @@ export default function VideoPlayerScreen() {
       onDismiss={handleExternalFullscreenDismiss}
     >
       <View style={styles.container}>
-        <ExpoStatusBar verticalBarBehaviorIOS="disabled" />
+        <ExpoStatusBar style="light" verticalBarBehaviorIOS="disabled" />
         {renderVideoSurface(true)}
       </View>
     </Modal>
@@ -1044,7 +1044,14 @@ export default function VideoPlayerScreen() {
     return (
       <>
         <View style={styles.container}>
-          <Stack.Screen options={{ title: title ?? "Video" }} />
+          <ExpoStatusBar style="light" />
+          <Stack.Screen
+            options={{
+              title: title ?? "Video",
+              headerStyle: { backgroundColor: "#000" },
+              headerTintColor: "#fff",
+            }}
+          />
           <View style={styles.loadingContainer}>
             <LoadingSpinner size="large" />
           </View>
@@ -1058,6 +1065,7 @@ export default function VideoPlayerScreen() {
     return (
       <>
         <View style={styles.container}>
+          <ExpoStatusBar style="light" />
           <Stack.Screen
             options={{
               title: title ?? "Video",
@@ -1094,7 +1102,7 @@ export default function VideoPlayerScreen() {
   return (
     <>
       <View style={[styles.container, { paddingBottom: bottom }]} testID="video-player-container">
-        <ExpoStatusBar verticalBarBehaviorIOS="disabled" />
+        <ExpoStatusBar style="light" verticalBarBehaviorIOS="disabled" />
         <Stack.Screen
           options={{
             title: title ?? "Video",

@@ -200,6 +200,8 @@ export type Product = {
   should_show_all_posts: boolean;
   block_access_after_membership_cancellation: boolean;
   duration_in_months: number | null;
+  membership_length_choice_enabled?: boolean;
+  membership_renews_by_default?: boolean;
   subscription_duration: RecurrenceId | null;
   integrations: {
     discord: DiscordIntegration;
@@ -402,6 +404,7 @@ export const ProductEditContext = React.createContext<{
   receiptEmailFrom: string;
   priceCheckerEnabled: boolean;
   pdfReaderControlsEnabled?: boolean;
+  membershipLengthChoiceAvailable?: boolean;
   descriptionImageGalleryEnabled?: boolean;
   mediaEmbedDisplaySettingsEnabled?: boolean;
   webBuildPlayerEnabled: boolean;

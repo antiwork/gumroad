@@ -7,9 +7,10 @@ appId: ${APP_ID}
     env:
       EMAIL: mobile_buyer_do_not_edit@gumroad.com
       PASSWORD: password
-- extendedWaitUntil:
-    visible: ".*Mobile Embed Video Course.*"
-    timeout: 30000
+- runFlow:
+    file: utils/scroll-to-purchase.yaml
+    env:
+      PRODUCT: Mobile Embed Video Course
 - tapOn: ".*Mobile Embed Video Course.*"
 - extendedWaitUntil:
     visible: "Lesson 1"
