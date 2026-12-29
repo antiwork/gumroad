@@ -270,6 +270,15 @@ describe CheckoutPresenter do
         expect(cross_sells.sole[:discount]).to include(percents: 50)
       end
 
+      it "ignores an accepted offer in a checkout link after the owner removes the affiliate" do
+        params = { product: offered_product.unique_permalink, accepted_offer_id: cross_sells.sole[:id] }
+
+        expect(@instance.checkout_props(params:, browser_guid:)[:add_products].sole[:accepted_offer]).to include(discount: a_hash_including(percents: 50))
+
+        affiliate.mark_deleted!
+        expect(@instance.checkout_props(params:, browser_guid:)[:add_products].sole[:accepted_offer]).to be_nil
+      end
+
       it "drops the discount when the owner deletes the code" do
         offer_code.mark_deleted!
         expect(cross_sells.sole[:discount]).to be_nil

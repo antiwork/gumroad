@@ -19,7 +19,7 @@ class CartPresenter
       .preload(
         :option,
         :affiliate,
-        { accepted_offer: :offer_code },
+        { accepted_offer: [:offer_code, :seller, { product: :user }] },
         { product: [
           :user,
           :thumbnail,
@@ -31,6 +31,7 @@ class CartPresenter
         ] }
       ).load
 
+    affiliates = Upsell.checkout_affiliates(cart_products.filter_map(&:accepted_offer))
     discount_products = cart_products.to_h do |cart_product|
       [cart_product.id, {
         permalink: cart_product.product.unique_permalink,
@@ -59,7 +60,7 @@ class CartPresenter
         }
 
         accepted_offer = cart_product.accepted_offer
-        if cart_product.accepted_offer.present? && cart_product.accepted_offer_details.present?
+        if cart_product.accepted_offer_details.present? && accepted_offer&.available_for_checkout?(cart_product.product, affiliates:)
           value[:accepted_offer] = {
             id: accepted_offer.external_id,
             **cart_product.accepted_offer_details.symbolize_keys,
