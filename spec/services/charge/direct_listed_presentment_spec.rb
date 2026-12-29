@@ -56,9 +56,12 @@ describe Charge::DirectListedPresentment do
   end
 
   context "when the listed price includes tax" do
+    let(:vat_rate) { create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false) }
+
     # CA$15 listed is $18.75 at the stored rate: $15.63 and $3.12 tax (20%).
     before do
       purchase.update!(was_priced_tax_inclusive: true,
+                       zip_tax_rate: vat_rate,
                        was_tax_excluded_from_price: false,
                        price_cents: 15_63,
                        tax_cents: 0,
@@ -73,6 +76,16 @@ describe Charge::DirectListedPresentment do
       expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 12_50,
                                                                       presentment_gumroad_tax_cents: 2_50,
                                                                       presentment_total_cents: 15_00)
+    end
+
+    it "takes the tax out of the listed amount, not out of its conversion" do
+      # CA$14 is $17.50: $14.58 and $2.92 tax, which would convert back to CA$2.34.
+      purchase.update!(displayed_price_cents: 14_00, price_cents: 14_58, gumroad_tax_cents: 2_92, total_transaction_cents: 17_50)
+      charge.update!(amount_cents: 17_50)
+
+      expect(result.presentment_total_cents).to eq(14_00)
+      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 11_67,
+                                                                      presentment_gumroad_tax_cents: 2_33)
     end
 
     it "adds shipping to the listed price" do
@@ -104,7 +117,7 @@ describe Charge::DirectListedPresentment do
     end
 
     it "charges a business with a valid tax ID the listed price without the tax" do
-      purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 3_12, total_transaction_cents: 15_63)
+      purchase.update!(zip_tax_rate: nil, gumroad_tax_cents: 0, business_tax_removed_cents: 3_12, total_transaction_cents: 15_63)
       charge.update!(amount_cents: 15_63)
 
       expect(result.presentment_total_cents).to eq(12_50)

@@ -64,7 +64,11 @@ class Charge::DirectListedPresentment
 
       tip_cents = purchase.tip&.value_cents.to_i
       seller_tax_cents = usd_cents_to_currency(currency, purchase.tax_cents.to_i, rate)
-      gumroad_tax_cents = usd_cents_to_currency(currency, purchase.gumroad_tax_cents.to_i, rate)
+      gumroad_tax_cents = if purchase.included_tax_rate
+        TaxInclusivePricing.tax_cents_in(purchase.displayed_price_cents, purchase.included_tax_rate)
+      else
+        usd_cents_to_currency(currency, purchase.gumroad_tax_cents.to_i, rate)
+      end
       shipping_cents = usd_cents_to_currency(currency, purchase.shipping_cents.to_i, rate)
 
       # displayed_price_cents already includes the tip (the buyer's chosen add-on is

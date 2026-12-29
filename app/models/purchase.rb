@@ -1927,6 +1927,11 @@ class Purchase < ApplicationRecord
     gumroad_tax_cents.to_i + business_tax_removed_cents.to_i
   end
 
+  # Nil when the tax is not in the price the buyer saw.
+  def included_tax_rate
+    zip_tax_rate&.combined_rate if was_priced_tax_inclusive?
+  end
+
   # A business with a valid tax ID does not owe the tax inside a listed price. It never paid that tax,
   # or got it back after adding the ID to its invoice. This takes the tax out of a listed amount.
   def without_unowed_tax(listed_cents)

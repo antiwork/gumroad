@@ -74,12 +74,11 @@ class SalesTaxCalculator
   end
 
   private
-    # Rounds the price without tax, not the tax, so the two always add up to the listed price.
     def tax_cents_in_listed_price
       calculate_with_lookup_table
       return 0 if tax_rate.nil? || !tax_eligible?
 
-      price_cents - (price_cents / (1 + tax_rate.combined_rate)).round
+      TaxInclusivePricing.tax_cents_in(price_cents, tax_rate.combined_rate)
     end
 
     def calculate_with_taxjar

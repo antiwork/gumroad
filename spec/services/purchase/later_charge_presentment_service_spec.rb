@@ -124,7 +124,8 @@ describe Purchase::LaterChargePresentmentService do
 
   context "when the listed price includes tax" do
     before do
-      renewal_purchase.update!(was_priced_tax_inclusive: true, price_cents: 833, gumroad_tax_cents: 167,
+      vat_rate = create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      renewal_purchase.update!(was_priced_tax_inclusive: true, zip_tax_rate: vat_rate, price_cents: 833, gumroad_tax_cents: 167,
                                total_transaction_cents: 1000)
     end
 
@@ -144,7 +145,7 @@ describe Purchase::LaterChargePresentmentService do
     end
 
     it "leaves the tax out of the stored price for a business buyer" do
-      renewal_purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 167, total_transaction_cents: 833)
+      renewal_purchase.update!(zip_tax_rate: nil, gumroad_tax_cents: 0, business_tax_removed_cents: 167, total_transaction_cents: 833)
 
       expect(service(amount_cents: 833).perform.processor_amount_cents).to eq(749)
       expect(renewal_purchase.reload.purchase_presentment).to have_attributes(

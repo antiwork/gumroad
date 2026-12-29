@@ -255,10 +255,15 @@ class CustomerSurchargeController < ApplicationController
         listed_tip_cents = numeric_cents(item[:listed_tip_cents]) || 0
         return nil if listed_price_cents.nil?
 
-        tax_included_cents = usd_cents_to_currency(currency, line_item.charge_included_tax_cents.to_i, rate)
+        # As Charge::DirectListedPresentment splits them at charge time.
+        tax_included_cents = if line_item.charge_included_tax_cents.to_i.positive?
+          TaxInclusivePricing.tax_cents_in(listed_price_cents + listed_tip_cents, line_item.included_tax_rate)
+        else
+          0
+        end
         tax_removed_cents = usd_cents_to_currency(currency, line_item.charge_removed_tax_cents.to_i, rate)
         tax_cents = usd_cents_to_currency(currency, line_item.charge_seller_tax_cents.to_i, rate) +
-          usd_cents_to_currency(currency, line_item.charge_gumroad_tax_cents.to_i, rate) - tax_included_cents
+          usd_cents_to_currency(currency, line_item.charge_gumroad_tax_cents.to_i - line_item.charge_included_tax_cents.to_i, rate)
         shipping_cents = usd_cents_to_currency(currency, line_item.charge_shipping_cents.to_i, rate)
         total_cents = listed_price_cents + listed_tip_cents + tax_cents + shipping_cents - tax_removed_cents
         {

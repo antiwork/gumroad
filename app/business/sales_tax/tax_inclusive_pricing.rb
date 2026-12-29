@@ -8,4 +8,10 @@ class TaxInclusivePricing
   def self.applies_to?(seller:, country_code:)
     Compliance::Countries.listed_price_includes_tax?(country_code) && Feature.active?(FEATURE, seller)
   end
+
+  # The tax inside an amount that includes it. Rounds the amount without tax, not the tax, so the two
+  # always add up.
+  def self.tax_cents_in(amount_cents, tax_rate)
+    amount_cents - (amount_cents / (1 + tax_rate)).round
+  end
 end

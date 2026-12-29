@@ -817,7 +817,7 @@ describe CustomerSurchargeController, :vcr do
         "price_cents" => 10_00,
         "tax_cents" => 0,
         "total_cents" => 10_00,
-        "tax_included_cents" => 1_66
+        "tax_included_cents" => 1_67
       )
     end
 

@@ -70,11 +70,25 @@ describe Checkout::BuyerCurrencyQuote do
         expect(allocation_for(tax_result, canonical_total_cents: 10_00)).to have_attributes(
           presentment_total_cents: 12_50,
           presentment_listed_price_cents: 12_50,
-          presentment_price_cents: 10_41,
-          presentment_gumroad_tax_cents: 2_09,
-          presentment_included_tax_cents: 2_09,
+          presentment_price_cents: 10_42,
+          presentment_gumroad_tax_cents: 2_08,
+          presentment_included_tax_cents: 2_08,
           presentment_added_tax_cents: 0
         )
+      end
+
+      it "takes the tax out of the total the buyer sees when the price ending moves it" do
+        seller.update!(disable_buyer_currency_rounding: false)
+        product.update!(price_cents: 9_99)
+        tax_result = SalesTaxCalculation.new(price_cents: 8_33, tax_cents: 1_66, zip_tax_rate: vat_rate, tax_inclusive: true)
+
+        allocation = allocation_for(tax_result, canonical_total_cents: 9_99)
+
+        # 9.99 converts to 12.49.
+        expect(allocation.presentment_total_cents).not_to eq(12_49)
+        expect(allocation.presentment_price_cents).to eq((allocation.presentment_total_cents / 1.2).round)
+        expect(allocation.presentment_included_tax_cents).to eq(allocation.presentment_total_cents - allocation.presentment_price_cents)
+        expect(allocation.presentment_added_tax_cents).to eq(0)
       end
 
       it "keeps the listed price and shows what came off for a business buyer" do
@@ -86,6 +100,16 @@ describe Checkout::BuyerCurrencyQuote do
           presentment_removed_tax_cents: 2_09,
           presentment_included_tax_cents: 0,
           presentment_added_tax_cents: 0
+        )
+      end
+
+      it "does not move a business buyer's total to an ending the seller did not choose" do
+        seller.update!(disable_buyer_currency_rounding: false)
+        tax_result = SalesTaxCalculation.zero_business_vat(10_00, removed_tax_cents: 1_67)
+
+        expect(allocation_for(tax_result, canonical_total_cents: 8_33)).to have_attributes(
+          presentment_total_cents: 10_41,
+          presentment_listed_price_cents: 12_50
         )
       end
 
@@ -428,7 +452,8 @@ describe Checkout::BuyerCurrencyQuote do
         expect(allocation.presentment_gumroad_tax_cents).to eq((BigDecimal(allocation.presentment_total_cents) / 11).round)
 
         purchase = instance_double(Purchase, total_transaction_cents: 10_99, total_transaction_amount_for_gumroad_cents: 0, tip: nil,
-                                             tax_cents: 0, gumroad_tax_cents: 1_00, shipping_cents: 0, zip_tax_rate: au_gst_rate)
+                                             tax_cents: 0, gumroad_tax_cents: 1_00, shipping_cents: 0, zip_tax_rate: au_gst_rate,
+                                             included_tax_rate: nil)
         charge_time = Charge::PresentmentAllocator.new(
           purchases: [purchase],
           presentment_total_cents: result.presentment_total_cents - result.rounding_delta_cents,

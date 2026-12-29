@@ -36,6 +36,10 @@ class SalesTaxCalculation
     @tax_inclusive ? tax_cents : 0
   end
 
+  def included_tax_rate
+    zip_tax_rate&.combined_rate if @tax_inclusive
+  end
+
   def listed_price_cents
     price_cents + included_tax_cents + removed_tax_cents
   end

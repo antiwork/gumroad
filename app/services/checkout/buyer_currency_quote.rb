@@ -67,7 +67,7 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
-                        :included_tax_cents, :removed_tax_cents,
+                        :included_tax_cents, :included_tax_rate, :removed_tax_cents,
                         :charge_included_tax_cents, :charge_removed_tax_cents,
                         keyword_init: true) do
     # Builds a line from one product's surcharge calculation. The submitted price includes
@@ -145,6 +145,7 @@ class Checkout::BuyerCurrencyQuote
         australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate),
         # Part of the tax above, for a listed price that includes it. price_cents never holds tax.
         included_tax_cents: tax_result.included_tax_cents.to_i,
+        included_tax_rate: tax_result.included_tax_rate,
         removed_tax_cents: tax_result.removed_tax_cents.to_i,
         charge_included_tax_cents: charge_tax_result&.included_tax_cents.to_i,
         charge_removed_tax_cents: charge_tax_result&.removed_tax_cents.to_i
@@ -789,8 +790,10 @@ class Checkout::BuyerCurrencyQuote
       # the checkout displays, the buyer confirms, and the charge uses. Rounding any later
       # would charge an amount the buyer never saw. Applied per charge because the setting is
       # the seller's own, and because the rounding difference is booked against Gumroad's
-      # share of THAT charge.
-      rounding = if Checkout::PresentmentRounding.enabled_for?(seller) && charge_line_items.none?(&:partial_or_setup_charge?)
+      # share of THAT charge. A total with the tax taken out for a business buyer has no
+      # ending the seller chose, so it stays exact.
+      rounding = if Checkout::PresentmentRounding.enabled_for?(seller) &&
+                    charge_line_items.none? { _1.partial_or_setup_charge? || _1.charge_removed_tax_cents.to_i.positive? }
         Checkout::PresentmentRounding.round(
           presentment_total_cents: converted_total_cents,
           canonical_total_cents: charge_canonical_total_cents,
@@ -897,8 +900,8 @@ class Checkout::BuyerCurrencyQuote
             shipping_cents: components[4].to_i,
           }.compact
         end,
-        # Built from the EXACT converted total plus the rounding difference, so the tax the
-        # checkout displays is the true converted tax and the cosmetic difference shows up on
+        # Built from the EXACT converted total plus the rounding difference, so a tax the
+        # checkout adds is the true converted tax and the cosmetic difference shows up on
         # the price/tip/shipping lines instead (see Charge::PresentmentAllocator).
         line_allocations:,
         presentment_component_overrides:,
@@ -940,7 +943,8 @@ class Checkout::BuyerCurrencyQuote
           Charge::PresentmentAllocator::Line.new(
             canonical_total_cents: line_item.canonical_total_cents,
             canonical_component_cents: line_item.canonical_component_cents,
-            australian_gst: line_item.australian_gst
+            australian_gst: line_item.australian_gst,
+            included_tax_rate: line_item.included_tax_rate
           )
         end
       ).each_with_index.map do |line_allocation, index|
