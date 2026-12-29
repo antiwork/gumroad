@@ -207,6 +207,7 @@ export type CheckoutPaymentConfig =
 export type Product = {
   permalink: string;
   uid?: string | undefined;
+  optionId?: string | null;
   name: string;
   creator: Creator;
   quantity: number;
@@ -1494,6 +1495,7 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
         return {
           permalink: item.permalink,
           uid: item.uid,
+          option_id: item.optionId,
           quantity: item.quantity,
           price: item.hasFreeTrial && !isGift ? 0 : Math.round(item.price + tipCents),
           tip_cents: tipCents,

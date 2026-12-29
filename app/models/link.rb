@@ -1322,7 +1322,7 @@ class Link < ApplicationRecord
   # its exclusions. Digital products have no shipping surface. `restrict_to_supported_countries:
   # false` keeps an existing subscriber's country on the manage page, where they update their card.
   def shippable_country_codes(restrict_to_supported_countries: true)
-    return [] unless is_physical
+    return [] unless is_physical || sells_printed_editions?
 
     included = shipping_destinations.alive.flat_map { |shipping_destination| shipping_destination.country_or_countries.keys }
     shippable = included.uniq - shipping_excluded_country_codes
@@ -1330,6 +1330,28 @@ class Link < ApplicationRecord
       shippable &= Product::Shipping::SUPPORTED_COUNTRY_CODES
     end
     shippable
+  end
+
+  # Asks the database, because the editor saves versions and shipping in the same request.
+  def sells_printed_editions?
+    BaseVariant.printed_editions_allowed?(self) && alive_variants.is_printed_edition.exists?
+  end
+
+  def enforce_shipping_destinations_presence!
+    printed_edition = !is_physical && sells_printed_editions?
+    return unless is_physical || printed_edition
+    # Not just destinations: a destination the product excludes still leaves nothing to ship to.
+    return if shippable_country_codes.present?
+
+    message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
+      "#{printed_edition ? "Printed editions" : "Physical products"} can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
+    elsif printed_edition
+      "Your printed edition needs at least one country it can ship to."
+    else
+      "The product needs to be shippable to at least one destination."
+    end
+    errors.add(:base, message)
+    raise LinkInvalid, message
   end
 
   def save_default_sku!(sku_id, custom_sku)
@@ -2254,20 +2276,6 @@ class Link < ApplicationRecord
       message = "<span>Publishing a product now requires the Gumroad seller plan " \
                 "($#{offer.price_cents / 100}/month). " \
                 "<a href=\"#{checkout_path}\">Start your plan</a> to continue.</span>"
-      errors.add(:base, message)
-      raise LinkInvalid, message
-    end
-
-    def enforce_shipping_destinations_presence!
-      return unless is_physical
-      # Not just destinations: a destination the product excludes still leaves nothing to ship to.
-      return if shippable_country_codes.present?
-
-      message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
-        "Physical products can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
-      else
-        "The product needs to be shippable to at least one destination."
-      end
       errors.add(:base, message)
       raise LinkInvalid, message
     end

@@ -52,7 +52,7 @@ class GenerateSalesReportJob
                  purchase.shipping_cents, purchase.total_cents_for_tax_reporting, purchase.purchase_sales_tax_info&.business_vat_id]
 
           if %w(AU SG).include?(country_code)
-            row += [purchase.link.is_physical? ? "DTC" : "BS", purchase.zip_tax_rate_id]
+            row += [purchase.ships_physical_good? ? "DTC" : "BS", purchase.zip_tax_rate_id]
           end
 
           # Do not include free recommendations like library and more-like-this in the discover sales report
@@ -93,7 +93,7 @@ class GenerateSalesReportJob
                  0, -refund.total_transaction_cents.to_i, purchase.purchase_sales_tax_info&.business_vat_id]
 
           if %w(AU SG).include?(country_code)
-            row += [purchase.link.is_physical? ? "DTC" : "BS", purchase.zip_tax_rate_id]
+            row += [purchase.ships_physical_good? ? "DTC" : "BS", purchase.zip_tax_rate_id]
           end
 
           temp_file.write(row.to_csv)
@@ -213,7 +213,7 @@ class GenerateSalesReportJob
              purchase.purchase_sales_tax_info&.business_vat_id]
 
       if %w(AU SG).include?(country_code)
-        row += [purchase.link.is_physical? ? "DTC" : "BS", purchase.zip_tax_rate_id]
+        row += [purchase.ships_physical_good? ? "DTC" : "BS", purchase.zip_tax_rate_id]
       end
 
       row

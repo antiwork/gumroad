@@ -159,3 +159,27 @@ describe("ShippingDestinationsEditor exclusions", () => {
     expect(screen.queryByText("Do not ship to")).toBeNull();
   });
 });
+
+describe("ShippingDestinationsEditor for a printed edition", () => {
+  const renderEditor = (printedEdition: boolean) =>
+    render(
+      <ShippingDestinationsEditor
+        shippingDestinations={[]}
+        onChange={vi.fn()}
+        onExcludedCountryCodesChange={vi.fn()}
+        printedEdition={printedEdition}
+      />,
+    );
+
+  it("says which version the rates are for", () => {
+    renderEditor(true);
+    expect(screen.getByText(/These rates apply to your printed edition/u)).toBeTruthy();
+    expect(screen.getByText(/ship your printed edition to/u)).toBeTruthy();
+  });
+
+  it("keeps the wording of a physical product", () => {
+    renderEditor(false);
+    expect(screen.queryByText(/printed edition/u)).toBeNull();
+    expect(screen.getByText(/ship your physical product to/u)).toBeTruthy();
+  });
+});

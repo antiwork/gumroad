@@ -47,8 +47,8 @@ class CustomerPresenter
         {
           address: purchase.shipping_information,
           price: purchase.formatted_shipping_amount,
-          # Address collection can stay on; the clerk is physical-only.
-          tracking: purchase.link.is_physical? ?
+          # A digital product can ask for an address too; only a parcel has tracking.
+          tracking: purchase.ships_physical_good? ?
             purchase.shipment.present? ?
               {
                 shipped: purchase.shipment.shipped?,

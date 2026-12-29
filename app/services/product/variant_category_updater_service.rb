@@ -432,7 +432,21 @@ class Product::VariantCategoryUpdaterService
       printed = ActiveModel::Type::Boolean.new.cast(option[:is_printed_edition])
       return {} if printed.nil? || !BaseVariant.printed_editions_allowed?(product)
 
+      ensure_can_become_printed_edition!(option) if printed
       { is_printed_edition: printed }
+    end
+
+    # Only switching a version on is checked, so a seller who already sells a printed copy keeps it.
+    def ensure_can_become_printed_edition!(option)
+      stored_variant = product.variants.find_by_external_id(option[:id]) if option[:id].present?
+      return if stored_variant&.is_printed_edition?
+
+      unless product.user.can_create_physical_products?
+        raise Link::LinkInvalid, "Your account can't sell printed editions yet. The rules are the same as for physical products."
+      end
+      if stored_variant && BundleProduct.alive.where(variant: stored_variant, bundle: Link.visible).exists?
+        raise Link::LinkInvalid, "\"#{stored_variant.name}\" is part of a bundle, and bundles can't include printed editions yet. Remove it from the bundle first."
+      end
     end
 
     def closing_tiers_enabled?

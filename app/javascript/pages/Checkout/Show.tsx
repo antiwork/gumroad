@@ -44,7 +44,10 @@ import {
   CrossSell,
   findCartItem,
   getDiscountedPrice,
+  getShippableCountryCodes,
+  isPrintedEditionItem,
   itemRequiresShipping,
+  itemShipsNowhere,
   usesFreeTrial,
   type ProductToAdd,
   type Result,
@@ -505,6 +508,7 @@ const CheckoutIndexPage = () => {
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
+        optionId: item.option_id,
         name: item.product.name,
         creator: item.product.creator,
         requireShipping: itemRequiresShipping(item),
@@ -539,10 +543,11 @@ const CheckoutIndexPage = () => {
         affiliateId: item.affiliate_id,
         listedCurrency: item.product.currency_code,
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
-        shippableCountryCodes: item.product.shippable_country_codes,
-        shipsNowhere: item.product.ships_nowhere ?? false,
+        shippableCountryCodes: getShippableCountryCodes(item),
+        shipsNowhere: itemShipsNowhere(item),
         nativeType: item.product.native_type,
-        withdrawalConsent: item.product.withdrawal_consent ?? null,
+        // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
+        withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),
         canGift: item.product.can_gift,
       };
     });

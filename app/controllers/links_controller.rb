@@ -761,6 +761,7 @@ class LinksController < ApplicationController
 
         Product::SaveIntegrationsService.perform(@product, product_permitted_params[:integrations], contract: product_save_contract)
         update_variants
+        save_printed_edition_shipping
         # The caps come back in the payload (the editor serves them from the SKU row now), so
         # this only fires for a page served before that change, which submitted "∞" for a
         # colour that was in fact capped. The sold counts never appear in the payload at all.
@@ -2020,6 +2021,18 @@ class LinksController < ApplicationController
       current = @product.file_info_for_product_page.keys.map(&:to_s)
       updated = (product_permitted_params[:file_attributes] || []).map { _1[:name] }
       @product.add_removed_file_info_attributes(current - updated)
+    end
+
+    # After the versions, because one of them being a printed copy is what makes a digital product ship.
+    # Switching the last one off keeps the stored destinations, so switching it on again brings them back.
+    def save_printed_edition_shipping
+      return if @product.is_physical || !@product.sells_printed_editions?
+
+      @product.save_shipping_destinations!(product_permitted_params[:shipping_destinations]) if product_permitted_params.key?(:shipping_destinations)
+      if product_permitted_params.key?(:shipping_excluded_country_codes)
+        @product.save_shipping_exclusions!(product_permitted_params[:shipping_excluded_country_codes])
+      end
+      @product.enforce_shipping_destinations_presence! if @product.alive?
     end
 
     def update_variants

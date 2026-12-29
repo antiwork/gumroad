@@ -16,6 +16,7 @@ export const ShippingDestinationsEditor = ({
   onChange,
   excludedCountryCodes = [],
   onExcludedCountryCodesChange,
+  printedEdition = false,
 }: {
   shippingDestinations: ShippingDestination[];
   onChange: (shippingDestinations: ShippingDestination[]) => void;
@@ -23,6 +24,8 @@ export const ShippingDestinationsEditor = ({
   // product state, keeps an untouched save from sending an empty list over the saved one.
   excludedCountryCodes?: string[] | undefined;
   onExcludedCountryCodesChange: (excludedCountryCodes: string[]) => void;
+  // The product is digital and only its printed version ships.
+  printedEdition?: boolean;
 }) => {
   const { availableCountries } = useProductEditContext();
 
@@ -47,6 +50,9 @@ export const ShippingDestinationsEditor = ({
     <section className="grid gap-8 border-t border-border p-4 md:p-8">
       <header>
         <h2>Shipping destinations</h2>
+        {printedEdition ? (
+          <p>These rates apply to your printed edition. Buyers of your digital versions don't pay shipping.</p>
+        ) : null}
       </header>
       {shippingDestinations.length > 0 ? (
         <Card>
@@ -74,7 +80,7 @@ export const ShippingDestinationsEditor = ({
       ) : (
         <Placeholder>
           <h2>Add shipping destinations</h2>
-          Choose where you're able to ship your physical product to
+          Choose where you're able to ship your {printedEdition ? "printed edition" : "physical product"} to
           <Button color="primary" onClick={addShippingDestination}>
             <Box className="size-5" />
             Add shipping destination
@@ -85,7 +91,10 @@ export const ShippingDestinationsEditor = ({
         <Card>
           <CardContent>
             <h3>Do not ship to</h3>
-            <p>Buyers in these countries cannot buy this product, even where a destination above covers them.</p>
+            <p>
+              Buyers in these countries cannot buy {printedEdition ? "your printed edition" : "this product"}, even
+              where a destination above covers them.
+            </p>
           </CardContent>
           {excludedCountryCodes.map((countryCode, index) => (
             <ShippingExclusionRow

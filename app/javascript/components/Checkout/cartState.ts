@@ -368,6 +368,18 @@ export function newCartState(): CartState {
 
 export type Result = { item: CartItem; result: LineItemResult };
 
-export const itemRequiresShipping = (item: CartItem) =>
-  item.product.require_shipping ||
+// A printed copy sold as one version of a digital product. The other versions stay digital.
+export const isPrintedEditionItem = (item: CartItem) =>
   item.product.options.some((option) => option.id === item.option_id && option.requires_shipping);
+
+export const itemRequiresShipping = (item: CartItem) => item.product.require_shipping || isPrintedEditionItem(item);
+
+// The product carries the printed copy's destinations, and they must not limit where its ebook can be sold.
+export const getShippableCountryCodes = (item: CartItem) =>
+  item.product.options.some((option) => option.requires_shipping) && !isPrintedEditionItem(item)
+    ? []
+    : item.product.shippable_country_codes;
+
+export const itemShipsNowhere = (item: CartItem) =>
+  item.product.ships_nowhere === true ||
+  (isPrintedEditionItem(item) && item.product.shippable_country_codes.length === 0);

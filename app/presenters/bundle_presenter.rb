@@ -87,13 +87,16 @@ class BundlePresenter
   end
 
   def self.bundle_product(product:, quantity: 1, selected_variant_id: nil)
-    variants = product.variants_or_skus
+    all_variants = product.variants_or_skus
+    # A bundle's checkout asks for no address, so a printed copy can't ship from one yet.
+    variants = all_variants.reject(&:ships_as_printed_edition?)
     ProductPresenter.card_for_web(product:).merge(
       {
         is_quantity_enabled: product.quantity_enabled,
         quantity:,
         price_cents: product.price_cents,
         created_at: product.created_at.iso8601,
+        has_printed_edition: variants.size != all_variants.size,
         variants: variants.present? ? {
           selected_id: selected_variant_id || variants.first.external_id,
           list: variants.map do |variant|
