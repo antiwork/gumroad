@@ -811,7 +811,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       check "Add a discount code from Example Studio"
       fill_in "Discount code", with: "nope"
       click_on "Save"
-      expect(page).to have_alert(text: "Discount code not found. Enter one from Example Studio for this product, with no minimum purchase and no limits on customers, versions or membership payments.")
+      expect(page).to have_alert(text: "Please check the discount code.")
       expect(page).to have_field("Discount code", aria: { invalid: true }, described_by: "Discount code not found. Enter one from Example Studio for this product, with no minimum purchase and no limits on customers, versions or membership payments.")
 
       fill_in "Discount code", with: "together"
@@ -838,6 +838,13 @@ describe("Checkout upsells page", type: :system, js: true) do
       expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
       click_on "Resume upsell"
       expect(page).to have_alert(text: "Upsell resumed. You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
+
+      click_on "Edit"
+      within_fieldset "Status" do
+        expect(page).to have_text("You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
+        choose "Paused"
+        expect(page).not_to have_text("You're no longer an affiliate for this product")
+      end
     end
   end
 end

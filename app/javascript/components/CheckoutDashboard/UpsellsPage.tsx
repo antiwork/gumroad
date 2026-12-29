@@ -127,15 +127,16 @@ const AFFILIATE_OFFER_STATUS_LABELS = {
 const getStatus = ({ paused, affiliate_offer }: Upsell) =>
   paused ? "Paused" : AFFILIATE_OFFER_STATUS_LABELS[affiliate_offer?.status ?? "active"];
 
-const getSellerMessage = ({ seller_name, commission_percentage }: AffiliateOffer) =>
+const getSellerMessage = ({ seller_name, commission_percentage }: Omit<AffiliateOffer, "status">) =>
   `Sold by ${seller_name}.${commission_percentage === null ? "" : ` You earn ${commission_percentage}% commission.`}`;
 
-const getAffiliateOfferMessage = (offer: AffiliateOffer) =>
+// Why checkout hides a live upsell.
+const getHiddenReason = ({ status, seller_name }: AffiliateOffer) =>
   ({
-    active: getSellerMessage(offer),
-    ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${offer.seller_name} adds you back.`,
+    active: null,
+    ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${seller_name} adds you back.`,
     unavailable: "This product can't be offered right now, so this upsell won't appear at checkout.",
-  })[offer.status];
+  })[status];
 
 // Revenue is in dollars, whatever currency the product is listed in.
 const formatRevenue = (revenueCents: number) =>
@@ -213,6 +214,17 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     setSelectedUpsellId(null);
   };
 
+  const handleSaveError = (e: unknown, onInvalidDiscountCode: OnInvalidDiscountCode) => {
+    assertResponseError(e);
+    if (e instanceof InvalidDiscountCodeError) {
+      // The form explains the reason next to the input. Repeating it here would cover Save on a phone.
+      onInvalidDiscountCode(e.message);
+      showAlert("Please check the discount code.", "error");
+    } else {
+      showAlert(e.message, "error");
+    }
+  };
+
   const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => {
     try {
       setIsLoading(true);
@@ -221,9 +233,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setSelectedUpsellId(null);
       showAlert("Successfully created upsell!", "success");
     } catch (e) {
-      assertResponseError(e);
-      if (e instanceof InvalidDiscountCodeError) onInvalidDiscountCode(e.message);
-      showAlert(e.message, "error");
+      handleSaveError(e, onInvalidDiscountCode);
     }
     setIsLoading(false);
   });
@@ -237,9 +247,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setSelectedUpsellId(null);
       showAlert("Successfully updated upsell!", "success");
     } catch (e) {
-      assertResponseError(e);
-      if (e instanceof InvalidDiscountCodeError) onInvalidDiscountCode(e.message);
-      showAlert(e.message, "error");
+      handleSaveError(e, onInvalidDiscountCode);
     }
     setIsLoading(false);
   });
@@ -264,11 +272,9 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setIsLoading(true);
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
-        const { affiliate_offer } = selectedUpsell;
+        const hiddenReason = selectedUpsell.affiliate_offer && getHiddenReason(selectedUpsell.affiliate_offer);
         showAlert(
-          affiliate_offer && affiliate_offer.status !== "active"
-            ? `Upsell resumed. ${getAffiliateOfferMessage(affiliate_offer)}`
-            : "Upsell resumed and will appear at checkout.",
+          hiddenReason ? `Upsell resumed. ${hiddenReason}` : "Upsell resumed and will appear at checkout.",
           "success",
         );
       } else {
@@ -434,6 +440,8 @@ const UpsellDrawer = ({
 }) => {
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
+  const hiddenReason =
+    !selectedUpsell.paused && selectedUpsell.affiliate_offer ? getHiddenReason(selectedUpsell.affiliate_offer) : null;
   return (
     <Sheet open onOpenChange={onClose}>
       <SheetHeader>{selectedUpsell.name}</SheetHeader>
@@ -481,11 +489,7 @@ const UpsellDrawer = ({
           <CardContent>
             <h5 className="grow font-bold">Status</h5>
             <span>{getStatus(selectedUpsell)}</span>
-            {!selectedUpsell.paused &&
-            selectedUpsell.affiliate_offer &&
-            selectedUpsell.affiliate_offer.status !== "active" ? (
-              <p>{getAffiliateOfferMessage(selectedUpsell.affiliate_offer)}</p>
-            ) : null}
+            {hiddenReason ? <p>{hiddenReason}</p> : null}
           </CardContent>
         </section>
       </Card>
@@ -683,6 +687,8 @@ const Form = ({
   ].filter(({ id }) => id !== offeredProductId.value);
   const affiliateOffer = isCrossSell ? offeredOption?.affiliate_offer : undefined;
   const isSavedProduct = offeredProductId.value === upsell?.product.id;
+  const hiddenReason =
+    isCrossSell && isSavedProduct && upsell.affiliate_offer ? getHiddenReason(upsell.affiliate_offer) : null;
   const enteredDiscountCode = discountCode?.value.trim();
 
   const [offeredVariantId, setOfferedVariantId] = React.useState<{ value: null | string; error?: boolean }>({
@@ -855,6 +861,9 @@ const Form = ({
                 Paused
               </Label>
               <FieldsetDescription>Paused upsells will not appear at checkout.</FieldsetDescription>
+              {!paused && hiddenReason ? (
+                <FieldsetDescription className="text-foreground">{hiddenReason}</FieldsetDescription>
+              ) : null}
             </Fieldset>
             <Fieldset>
               <FieldsetTitle>Type of offer</FieldsetTitle>
@@ -936,12 +945,8 @@ const Form = ({
                     isClearable
                     aria-invalid={offeredProductId.error}
                   />
-                  {affiliateOffer ? (
-                    <FieldsetDescription>
-                      {getAffiliateOfferMessage(
-                        (isSavedProduct && upsell.affiliate_offer) || { status: "active", ...affiliateOffer },
-                      )}
-                    </FieldsetDescription>
+                  {affiliateOffer && affiliateOffer.commission_percentage !== null ? (
+                    <FieldsetDescription>{getSellerMessage(affiliateOffer)}</FieldsetDescription>
                   ) : null}
                 </Fieldset>
                 {offeredProduct && offeredProduct.options.length > 0 ? (
