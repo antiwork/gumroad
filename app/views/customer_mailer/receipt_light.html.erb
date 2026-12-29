@@ -24,6 +24,12 @@
       <% if attribute[:label].present? %><%= attribute[:label] %>: <% end %>
       <%= safe_join(Array(attribute[:value]).map { |v| auto_link(v.to_s, html: { target: "_blank" }) }, ", ") %>
     <% end %>
+    <% if item_props[:included_attributes].present? %>
+      <br>What's included:
+      <% item_props[:included_attributes].each do |attribute| %>
+        <br><%= attribute[:label] %><% if attribute[:value].present? %>: <%= safe_join(Array(attribute[:value]).map { |v| auto_link(v.to_s, html: { target: "_blank" }) }, ", ") %><% end %>
+      <% end %>
+    <% end %>
     <% if item_props[:manage_subscription_note].present? %>
       <br><%= item_props[:manage_subscription_note] %>
     <% end %>

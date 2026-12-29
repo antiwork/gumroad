@@ -210,11 +210,11 @@ const state = (overrides: Partial<State> = {}): State => ({
   ...overrides,
 });
 
-const renderPaymentForm = (checkoutState: State) => {
+const renderPaymentForm = (checkoutState: State, props: React.ComponentProps<typeof PaymentForm> = {}) => {
   const view = (s: State) => (
     <LoggedInUserProvider value={null}>
       <StateContext.Provider value={[s, vi.fn()] as const}>
-        <PaymentForm />
+        <PaymentForm {...props} />
       </StateContext.Provider>
     </LoggedInUserProvider>
   );
@@ -1768,6 +1768,38 @@ describe("PaymentForm import charges notice", () => {
   it("does not show on digital-only checkouts", () => {
     renderPaymentForm({ ...state(), country: "DE" });
     expect(screen.queryByText(NOTICE, { exact: false })).toBeNull();
+  });
+});
+
+describe("PaymentForm refused payment", () => {
+  const scrollIntoView = vi.fn();
+
+  beforeEach(() => {
+    scrollIntoView.mockClear();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+  afterEach(cleanup);
+
+  it.each([
+    ["a paid cart", true, "Pay"],
+    ["a free cart", false, "Get"],
+  ])("says why under the button of %s, and brings it into view", (_, requirePayment, button) => {
+    const products = state().products.map((product) => ({ ...product, requirePayment }));
+
+    renderPaymentForm(state({ products }), { refusal: "Your card <b>was declined</b>." });
+
+    const alert = screen.getByText("was declined").closest("[role=alert]");
+    if (!alert) throw new Error("The reason is not in an alert");
+    expect(alert.textContent).toBe("Your card was declined.");
+    const pay = screen.getByRole("button", { name: button });
+    expect(pay.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+    expect(scrollIntoView.mock.instances[0]).toBe(alert);
+  });
+
+  it("shows no alert before a payment is refused", () => {
+    renderPaymentForm(state());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

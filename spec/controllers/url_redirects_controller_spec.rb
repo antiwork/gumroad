@@ -1251,6 +1251,18 @@ describe UrlRedirectsController, inertia: true do
 
         expect(response).to redirect_to(custom_domain_coffee_url(host: url_redirect.seller.subdomain_with_protocol, purchase_email: "test@gumroad.com", purchase_free: "true"))
       end
+
+      it "hands the finished purchase to the coffee page after checkout" do
+        get :download_page, params: { id: url_redirect.token, purchase_email: "test@gumroad.com" }
+
+        expect(flash[:coffee_purchase_id]).to eq(url_redirect.purchase.external_id)
+      end
+
+      it "does not hand over the purchase when the buyer opens the receipt email's link" do
+        get :download_page, params: { id: url_redirect.token }
+
+        expect(flash[:coffee_purchase_id]).to be_nil
+      end
     end
 
     describe "mobile app webview" do

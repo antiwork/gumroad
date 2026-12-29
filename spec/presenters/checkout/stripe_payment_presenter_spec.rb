@@ -140,8 +140,8 @@ describe Checkout::StripePaymentPresenter do
     }
   end
 
-  def stripe_payment_props(cart: nil, add_products: [], clear_cart: false, saved_credit_card: nil, ip: nil, buyer: nil)
-    described_class.new(cart:, add_products:, clear_cart:, saved_credit_card:, ip:, buyer:).props
+  def stripe_payment_props(cart: nil, add_products: [], clear_cart: false, saved_credit_card: nil, ip: nil, buyer: nil, **options)
+    described_class.new(cart:, add_products:, clear_cart:, saved_credit_card:, ip:, buyer:, **options).props
   end
 
   def stub_geoip_country(ip, country_name)
@@ -1279,6 +1279,10 @@ describe Checkout::StripePaymentPresenter do
     it "selects the confirm integration for a single-seller one-time card cart with both flags" do
       expect(stripe_payment_props(add_products: [confirm_flagged_seller_product]))
         .to eq(payment_element_client_confirm_props)
+    end
+
+    it "keeps the server-confirm element in a frame on the seller's site, which no bank can send the buyer back to" do
+      expect(stripe_payment_props(add_products: [confirm_flagged_seller_product], embedded: true)).to eq(payment_element_props)
     end
 
     it "offers to save the card once the feature is on for the seller" do

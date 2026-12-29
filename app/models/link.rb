@@ -354,6 +354,7 @@ class Link < ApplicationRecord
   attr_json_data_accessor :main_section_index, default: -> { 0 }
   attr_json_data_accessor :custom_view_content_button_text
   attr_json_data_accessor :custom_receipt_text
+  attr_json_data_accessor :combined_receipt_enabled, default: -> { false }
   attr_json_data_accessor :receipt_upsell_product_id
   attr_json_data_accessor :receipt_upsell_text
   attr_json_data_accessor :custom_failed_payment_text
@@ -866,6 +867,11 @@ class Link < ApplicationRecord
   # Coffee products have a page of their own, which has no parts to move.
   def layouts_enabled?
     native_type != NATIVE_TYPE_COFFEE && Feature.active?(:product_layouts, user)
+  end
+
+  # Whether a bundle's receipt shows the bundle as one item instead of one item per product.
+  def combined_receipt?
+    !!combined_receipt_enabled && Feature.active?(:bundle_combined_receipt, user)
   end
 
   # Whether buyers should be offered a per-seat quantity for this product's license.

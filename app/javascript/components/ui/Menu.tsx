@@ -30,7 +30,7 @@ export const MenuItem = React.forwardRef<
     <Component
       ref={ref}
       role="menuitem"
-      className={classNames(menuItemClasses, variant === "danger" && "text-danger", className)}
+      className={classNames(menuItemClasses, variant === "danger" && "text-danger-text", className)}
       {...rest}
     />
   );

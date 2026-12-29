@@ -39,7 +39,7 @@ describe ReceiptPresenter::ItemInfo do
       expect(props.keys).to eq(
         %i[
           notes custom_receipt_note show_download_button license_key gift_attributes
-          general_attributes product manage_subscription_note
+          general_attributes included_attributes product manage_subscription_note
         ]
       )
     end
