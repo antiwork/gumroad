@@ -519,7 +519,7 @@ const ShippingRates = ({ cents }: { cents: NonNullable<LuluEdition["shipping_cen
           </div>
         ))}
       </dl>
-      <p className="text-muted">For one copy. Several copies in one order cost less each.</p>
+      <p className="text-muted">These rates are for one copy. Each extra copy in the same order costs less to ship.</p>
     </section>
   );
 };
@@ -543,8 +543,8 @@ const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdit
   return (
     <div className="grid gap-2">
       <p>
-        The lowest price that covers printing and fees is <strong>{formatPrice(cents)}</strong>. Buyers pay shipping
-        separately, but Gumroad's fee applies to it too, so this price covers that part.
+        The lowest price that covers printing and fees is <strong>{formatPrice(cents)}</strong>. That includes Gumroad's
+        fee on the shipping your buyers pay.
       </p>
       {priceCents < cents ? (
         <Alert variant="warning" role="status">
