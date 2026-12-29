@@ -812,7 +812,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Discount code", with: "nope"
       click_on "Save"
       expect(page).to have_alert(text: "Please check the discount code.")
-      expect(page).to have_field("Discount code", aria: { invalid: true }, described_by: "Discount code not found. Enter one from Example Studio for this product, with no minimum purchase and no limits on customers, versions or membership payments.")
+      expect(page).to have_field("Discount code", aria: { invalid: true }, described_by: "Discount code not found. Enter one from Example Studio for this product.")
 
       fill_in "Discount code", with: "together"
       click_on "Save"

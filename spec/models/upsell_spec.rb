@@ -435,7 +435,7 @@ describe Upsell do
 
       upsell = build(:upsell, seller:, product: membership, cross_sell: true, offer_code: first_payment)
       expect(upsell).not_to be_valid
-      expect(upsell.errors.full_messages).to eq(["This discount code can't be used in an upsell. Ask #{owner.display_name} for one with no minimum purchase and no limits on customers, versions or membership payments."])
+      expect(upsell.errors.full_messages).to eq(["This discount code can't be used in an upsell. Ask #{owner.display_name} for one that works for every customer, version and membership payment, with no minimum purchase."])
 
       upsell.offer_code = every_payment
       expect(upsell).to be_valid
