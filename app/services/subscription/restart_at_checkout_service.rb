@@ -14,7 +14,7 @@ class Subscription::RestartAtCheckoutService
   def perform(inventory_locked: false)
     # A fixed-length membership cannot take on a new tax rule, so the charge would add tax to the total shown.
     if subscription.has_fixed_length? && tax_inclusive_pricing? && !subscription.original_purchase.was_priced_tax_inclusive?
-      return { success: false, error_message: "You weren't charged for this membership. To restart it, select Manage membership in your receipt." }
+      return { success: false, error_message: "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership." }
     end
 
     result = Subscription::UpdaterService.new(

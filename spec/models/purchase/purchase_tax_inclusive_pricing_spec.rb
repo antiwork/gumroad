@@ -84,6 +84,42 @@ describe "Purchase tax-inclusive pricing" do
       end
     end
 
+    describe "at a price near $1" do
+      let(:cheap_product) { create(:product, user: seller, price_cents: 1_00) }
+
+      it "lowers the fee so that the seller still earns something" do
+        create(:zip_tax_rate, country: "HU", state: nil, zip_code: nil, combined_rate: 0.27, is_seller_responsible: false)
+
+        british_sale = buy(cheap_product)
+        expect(british_sale).to have_attributes(price_cents: 83, gumroad_tax_cents: 17, fee_cents: 77, payment_cents: 6)
+
+        hungarian_sale = buy(cheap_product, country: "Hungary")
+        expect(hungarian_sale).to have_attributes(price_cents: 79, gumroad_tax_cents: 21, fee_cents: 73, payment_cents: 6)
+      end
+
+      it "lowers the fee for a business that does not pay the tax" do
+        accept_business_tax_id
+
+        expect(buy(cheap_product, business_vat_id: "GB980780684")).to have_attributes(price_cents: 83, gumroad_tax_cents: 0, fee_cents: 77, payment_cents: 6)
+      end
+
+      it "leaves the affiliate and the seller a share each" do
+        affiliate = create(:direct_affiliate, seller:, affiliate_basis_points: 5000, products: [cheap_product])
+
+        expect(buy(cheap_product, affiliate:)).to have_attributes(payment_cents: 6, affiliate_credit_cents: 3)
+      end
+
+      it "keeps the full fee when the price without tax covers it" do
+        expect(buy(create(:product, user: seller, price_cents: 1_30))).to have_attributes(price_cents: 108, fee_cents: 94, payment_cents: 14)
+      end
+
+      it "keeps the full fee while the tax is added on top" do
+        Feature.deactivate_user(TaxInclusivePricing::FEATURE, seller)
+
+        expect(buy(cheap_product)).to have_attributes(price_cents: 1_00, gumroad_tax_cents: 20, fee_cents: 93, payment_cents: 7)
+      end
+    end
+
     it "keeps adding sales tax for a buyer in the United States" do
       stub_taxjar(rate: 0.1, amount_to_collect: 1.0, state: "WA")
 

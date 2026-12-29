@@ -54,6 +54,7 @@ Shops in the United States and Canada show prices without sales tax and add it a
 - A business with a valid tax ID owes no tax, so the tax is taken off the listed price and `business_tax_removed_cents` keeps the amount. The seller receives the same as from any other buyer in that country.
 - Refund amounts that a seller, an admin or an API client enters are amounts of the listed price, with the tax in them.
 - Shipping is added on top of the listed price.
+- Without its tax, a price near $1 does not cover Gumroad's fee. Gumroad then lowers the fee so that the seller keeps $0.06, the same as from a $0.99 sale without tax.
 - A buyer who pays in another currency sees the tax rate's share of the amount shown. The tax that Gumroad remits is the US dollar amount in `gumroad_tax_cents`.
 
 For example, a $10 product sold at 20% VAT with Gumroad's fee of 12.9% + $0.80:

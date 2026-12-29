@@ -878,7 +878,7 @@ describe Subscription::RestartAtCheckoutService do
             subscription.update!(charge_occurrence_count: 12)
             expect(subscription).not_to receive(:process_purchase!)
 
-            expect(restart_at_checkout).to include(success: false, error_message: /select Manage membership in your receipt/)
+            expect(restart_at_checkout).to include(success: false, error_message: /open an earlier receipt for it and select Manage membership/)
             expect(subscription.reload).not_to be_alive
           end
 

@@ -1669,7 +1669,7 @@ describe ContactingCreatorMailer do
       it "shows the tax that was taken off for a business" do
         purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, total_transaction_cents: 8_33, was_purchase_taxable: false, zip_tax_rate: nil)
 
-        expect(details).to include("Product price" => "$10", "Tax removed (business tax ID)" => "-$1.67", "Order total" => "$8.33")
+        expect(details).to include("Product price" => "$10", "Tax removed for business buyer" => "-$1.67", "Order total" => "$8.33")
       end
     end
 

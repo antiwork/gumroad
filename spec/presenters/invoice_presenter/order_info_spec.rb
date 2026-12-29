@@ -342,7 +342,7 @@ describe InvoicePresenter::OrderInfo do
 
         expect(presenter.pdf_attributes).to include(
           { label: product.name, value: "$8.33" },
-          { label: "VAT (20%, included)", value: "$0" },
+          { label: "VAT (20%)", value: "$0" },
           { label: "Payment Total", value: "$8.33" }
         )
       end

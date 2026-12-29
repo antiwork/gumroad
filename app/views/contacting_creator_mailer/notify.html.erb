@@ -188,7 +188,7 @@
           <th><%= @purchase.tax_label %></th>
           <td class="nowrap"><%= @purchase.formatted_tax_amount %></td>
         <% else %>
-          <th>Tax removed (business tax ID)</th>
+          <th>Tax removed for business buyer</th>
           <td class="nowrap">-<%= @purchase.formatted_business_tax_removed_amount %></td>
         <% end %>
       </tr>

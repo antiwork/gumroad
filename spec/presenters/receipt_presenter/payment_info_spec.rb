@@ -572,7 +572,7 @@ describe ReceiptPresenter::PaymentInfo do
 
                 expect(today_payment_attributes).to include(
                   { label: "Digital product", value: "$8.33" },
-                  { label: "VAT (20%, included)", value: "$0" }
+                  { label: "VAT (20%)", value: "$0" }
                 )
               end
 
@@ -607,7 +607,7 @@ describe ReceiptPresenter::PaymentInfo do
 
                   expect(today_payment_attributes).to include(
                     { label: "Digital product", value: "CAD$10.83" },
-                    { label: "VAT (20%, included)", value: "CAD$0" }
+                    { label: "VAT (20%)", value: "CAD$0" }
                   )
                 end
               end

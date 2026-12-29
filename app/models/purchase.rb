@@ -28,6 +28,8 @@ class Purchase < ApplicationRecord
   GUMROAD_FIXED_FEE_CENTS = 50
   PROCESSOR_FEE_PER_THOUSAND = 29
   PROCESSOR_FIXED_FEE_CENTS = 30
+  # What a seller keeps of a sale at the lowest price, $0.99.
+  LOWEST_PRICE_PAYMENT_CENTS = 6
   # Brazilian IOF (3.5%) on Pix that leaves Brazil. This constant is the RECOVERY fee, billed
   # only when Gumroad absorbed the tax (Gumroad-held account, amount_includes_iof=always).
   # Direct charge to a connected account: no Gumroad cost, so no fee — whether or not IOF
@@ -1717,7 +1719,7 @@ class Purchase < ApplicationRecord
       label = Compliance::Countries.tax_name_for(country)
       if include_tax_rate
         rate = "#{(zip_tax_rate.combined_rate * 100).to_i}%"
-        label += was_priced_tax_inclusive? ? " (#{rate}, included)" : " (#{rate})"
+        label += was_priced_tax_inclusive? && tax_only_refunds.none? ? " (#{rate}, included)" : " (#{rate})"
       end
       label
     else
@@ -6153,6 +6155,10 @@ class Purchase < ApplicationRecord
       end
 
       self.fee_cents = variable_fee_cents + fixed_fee_cents
+      # Without its tax, a price near $1 does not cover the fee. A seller must not pay to make a sale.
+      if tax_in_listed_price_cents.positive?
+        self.fee_cents = [fee_cents, [price_cents - LOWEST_PRICE_PAYMENT_CENTS, 0].max].min
+      end
       self.affiliate_credit_cents = determine_affiliate_balance_cents
     end
 
