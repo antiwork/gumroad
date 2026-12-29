@@ -21,16 +21,21 @@ class Lulu::LowestPrice
     @edition = edition
   end
 
-  # In US cents, and nil until Lulu has read the page count.
+  # No price can cover printing if fees consume the entire sale.
   def cents
-    edition.cost_cents_by_country&.map { |country, cost_cents| (price_that_leaves(cost_cents) * (1 + vat_rate(country))).ceil }&.max
+    return unless edition.cost_cents_by_country
+
+    seller_fee = edition.base_variant.owning_product.user.custom_fee_per_thousand.presence || Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND
+    fee_per_thousand = seller_fee + Purchase::PROCESSOR_FEE_PER_THOUSAND
+    return if fee_per_thousand >= 1000
+
+    edition.cost_cents_by_country.map { |country, cost_cents| (price_that_leaves(cost_cents, fee_per_thousand) * (1 + vat_rate(country))).ceil }.max
   end
 
   private
     attr_reader :edition
 
-    def price_that_leaves(cost_cents)
-      fee_per_thousand = (edition.base_variant.owning_product.user.custom_fee_per_thousand.presence || Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND) + Purchase::PROCESSOR_FEE_PER_THOUSAND
+    def price_that_leaves(cost_cents, fee_per_thousand)
       fixed_fee_cents = Purchase::GUMROAD_FIXED_FEE_CENTS + Purchase::PROCESSOR_FIXED_FEE_CENTS
       [
         Rational(cost_cents * 1000, 1000 - Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND),

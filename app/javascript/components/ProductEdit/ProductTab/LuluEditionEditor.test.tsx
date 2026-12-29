@@ -38,8 +38,9 @@ vi.mock("$app/components/S3UploadConfig", () => ({
 const setWebAppUploading = vi.fn<(uploading: boolean) => void>();
 let product = { price_cents: 2000, customizable_price: false };
 let currencyType = "usd";
+let saving = false;
 vi.mock("$app/components/ProductEdit/state", () => ({
-  useProductEditContext: () => ({ uniquePermalink: "book", product, currencyType, setWebAppUploading }),
+  useProductEditContext: () => ({ uniquePermalink: "book", product, currencyType, saving, setWebAppUploading }),
 }));
 
 const FORMAT = { size: "0600X0900", ink: "BW", binding: "PB" };
@@ -58,6 +59,7 @@ const pdf = (name: string, status: LuluFile["status"], error: string | null = nu
 });
 const respond = (edition: Partial<LuluEdition> | null): LuluEditionResponse => ({
   options,
+  is_printed_edition: true,
   edition: edition && {
     ...FORMAT,
     page_count: null,
@@ -65,6 +67,7 @@ const respond = (edition: Partial<LuluEdition> | null): LuluEditionResponse => (
     cover: null,
     cover_size: null,
     lowest_price_cents: null,
+    currency_type: "usd",
     ...edition,
   },
 });
@@ -89,6 +92,13 @@ const renderEditor = async (edition: Partial<LuluEdition> | null, overrides: Par
   await flush();
   return view;
 };
+const saveProduct = async (view: ReturnType<typeof render>) => {
+  saving = true;
+  view.rerender(tree());
+  saving = false;
+  view.rerender(tree());
+  await flush();
+};
 const pick = (label: string, name: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { files: [new File(["%PDF"], name)] } });
 const upload = (index: number) => {
@@ -105,6 +115,7 @@ describe("LuluEditionEditor", () => {
     scheduled = [];
     product = { price_cents: 2000, customizable_price: false };
     currencyType = "usd";
+    saving = false;
   });
   afterEach(() => {
     cleanup();
@@ -116,6 +127,53 @@ describe("LuluEditionEditor", () => {
 
     expect(screen.getByText("Save the product first, then set up printing with Lulu.")).toBeDefined();
     expect(api.getLuluEdition).not.toHaveBeenCalled();
+  });
+
+  it("waits for an existing version to save the printed edition switch", async () => {
+    api.getLuluEdition.mockResolvedValueOnce({ ...respond(null), is_printed_edition: false });
+    const view = render(tree());
+    await flush();
+    expect(screen.getByText("Save the product first, then set up printing with Lulu.")).toBeDefined();
+    expect(screen.queryByRole("switch")).toBeNull();
+
+    api.getLuluEdition.mockResolvedValueOnce(respond(null));
+    await saveProduct(view);
+    expect(toggle()).toHaveProperty("disabled", false);
+  });
+
+  it("waits for a fresh check after the seller switches the printed edition off and back on", async () => {
+    const view = await renderEditor(PASSED);
+    expect(screen.getByRole("button", { name: "Replace pages" })).toBeDefined();
+    view.rerender(tree({ is_printed_edition: false }, false));
+    saving = true;
+    view.rerender(tree({ is_printed_edition: false }, false));
+    saving = false;
+    view.rerender(tree({ is_printed_edition: false }, false));
+
+    api.getLuluEdition.mockReturnValueOnce(new Promise(() => {}));
+    view.rerender(tree());
+    await flush();
+    expect(toggle()).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("button", { name: "Replace pages" })).toBeNull();
+  });
+
+  it("ignores an older response about the printed edition switch after a save", async () => {
+    let finish = (_response: LuluEditionResponse) => {};
+    api.getLuluEdition.mockReturnValueOnce(
+      new Promise<LuluEditionResponse>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const view = render(tree());
+    await flush();
+
+    api.getLuluEdition.mockResolvedValueOnce(respond(null));
+    await saveProduct(view);
+    expect(toggle()).toHaveProperty("disabled", false);
+
+    finish({ ...respond(null), is_printed_edition: false });
+    await flush();
+    expect(toggle()).toHaveProperty("disabled", false);
   });
 
   it("turns on with the default format", async () => {
@@ -146,6 +204,40 @@ describe("LuluEditionEditor", () => {
       "Lulu can't print these choices. Choose another binding, ink or page size.",
       "error",
     );
+  });
+
+  it("waits for the server to save the setup before allowing uploads", async () => {
+    await renderEditor(null);
+    let fail = (_reason: unknown) => {};
+    api.saveLuluEdition.mockReturnValueOnce(
+      new Promise<LuluEditionResponse>((_, reject) => {
+        fail = reject;
+      }),
+    );
+    fireEvent.click(toggle());
+    await flush();
+    expect(screen.getByRole("button", { name: "Upload pages" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Upload cover" })).toHaveProperty("disabled", true);
+
+    fail(new ResponseError("Failed to create this edition."));
+    await flush();
+    expect(toggle()).toHaveProperty("checked", false);
+    expect(setWebAppUploading).not.toHaveBeenCalledWith(true);
+  });
+
+  it("releases the upload guard when another tab removes the setup during an upload", async () => {
+    await renderEditor({ interior: pdf("pages.pdf", "checking") });
+    pick("Cover PDF", "cover.pdf");
+    await flush();
+    expect(setWebAppUploading).toHaveBeenLastCalledWith(true);
+
+    api.getLuluEdition.mockResolvedValueOnce(respond(null));
+    await flush(5000);
+    expect(toggle()).toHaveProperty("checked", false);
+    act(() => upload(0).onComplete());
+    await flush();
+    expect(api.saveLuluEdition).not.toHaveBeenCalled();
+    expect(setWebAppUploading).toHaveBeenLastCalledWith(false);
   });
 
   it("asks before turning off removes the files", async () => {
@@ -330,6 +422,11 @@ describe("LuluEditionEditor", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("warns when no price can cover fees and printing", async () => {
+    await renderEditor({ ...PASSED, lowest_price_cents: null });
+    expect(screen.getByText("Your fees leave no money for printing at any price.")).toBeDefined();
+  });
+
   it("warns only when the price of the version is below the lowest price", async () => {
     product.price_cents = 1000;
     const view = await renderEditor(PASSED, { price_difference_cents: 234 });
@@ -346,5 +443,13 @@ describe("LuluEditionEditor", () => {
     view.rerender(tree());
 
     expect(screen.queryByText(/lowest price/u)).toBeNull();
+
+    view.rerender(tree({}, false));
+    view.rerender(tree());
+    expect(screen.queryByText(/lowest price/u)).toBeNull();
+
+    api.getLuluEdition.mockResolvedValueOnce(respond({ ...PASSED, currency_type: "jpy", lowest_price_cents: 1851 }));
+    await saveProduct(view);
+    expect(screen.getByText("¥1,851")).toBeDefined();
   });
 });

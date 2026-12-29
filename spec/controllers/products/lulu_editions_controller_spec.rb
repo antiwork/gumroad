@@ -37,6 +37,34 @@ describe Products::LuluEditionsController do
     expect(response.parsed_body["options"]["bindings"]).to eq([{ "id" => "PB", "label" => "Paperback" }, { "id" => "CW", "label" => "Hardcover" }])
   end
 
+  it "requires a saved printed edition before it accepts a Lulu setup", :aggregate_failures do
+    version.update!(is_printed_edition: false)
+    get :show, params: request_params, as: :json
+    expect(response.parsed_body["is_printed_edition"]).to eq(false)
+
+    put :update, params: { **request_params, **book_format, interior_url: pages_url }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(version.reload.lulu_edition).to be_nil
+  end
+
+  it "shows no minimum if the fees consume all the proceeds" do
+    seller.update!(custom_fee_per_thousand: 971)
+    create(:lulu_edition, :passed, base_variant: version)
+    get :show, params: request_params, as: :json
+
+    expect(response.parsed_body["edition"]).to include("page_count" => 200, "lowest_price_cents" => nil)
+  end
+
+  it "rounds up when the nearest price in the product currency leaves less than the cost" do
+    product.update_column(:price_currency_type, "gbp")
+    create(:lulu_edition, :passed, base_variant: version, cost_cents_by_country: { "US" => 856, "GB" => 774 })
+    allow_any_instance_of(LuluEditionPresenter).to receive(:get_rate).with("gbp").and_return("0.76")
+
+    get :show, params: request_params, as: :json
+    expect(response.parsed_body["edition"]).to include("lowest_price_cents" => 930)
+  end
+
   it "makes an edition, and then changes its files" do
     put :update, params: { **request_params, **book_format }, as: :json
     expect(response.parsed_body["edition"]).to include("size" => "0600X0900", "interior" => nil, "cover" => nil, "lowest_price_cents" => nil)
@@ -55,7 +83,7 @@ describe Products::LuluEditionsController do
 
     expect(response.parsed_body["edition"]).to include(
       "page_count" => 200, "cover" => { "name" => "cover.pdf", "status" => "passed", "error" => nil },
-      "cover_size" => { "width" => 12.764, "height" => 9.25 }, "lowest_price_cents" => 611
+      "cover_size" => { "width" => 12.764, "height" => 9.25 }, "lowest_price_cents" => 611, "currency_type" => "gbp"
     )
   end
 

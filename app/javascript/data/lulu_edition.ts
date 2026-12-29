@@ -1,3 +1,4 @@
+import type { CurrencyCode } from "$app/utils/currency";
 import { readJson, request, ResponseError } from "$app/utils/request";
 
 export type LuluChoice = { id: string; label: string };
@@ -14,10 +15,11 @@ export type LuluEdition = LuluFormat & {
   cover: LuluFile | null;
   // In inches.
   cover_size: { width: number; height: number } | null;
-  // In the currency of the product.
+  currency_type: CurrencyCode;
   lowest_price_cents: number | null;
 };
 export type LuluEditionResponse = {
+  is_printed_edition: boolean;
   edition: LuluEdition | null;
   options: { sizes: LuluChoice[]; inks: LuluChoice[]; bindings: LuluChoice[] };
 };

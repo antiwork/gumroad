@@ -33,6 +33,12 @@ describe Lulu::LowestPrice do
     expect(cents).to eq(1638)
   end
 
+  it "has no minimum if the combined fee exceeds the price" do
+    product.user.update!(custom_fee_per_thousand: 1000)
+
+    expect(cents).to be_nil
+  end
+
   it "adds the VAT that is part of a UK price" do
     create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false)
 

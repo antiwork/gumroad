@@ -16,21 +16,30 @@ class LuluEditionPresenter
   end
 
   def props
+    currency_type = edition.base_variant.owning_product.price_currency_type
     {
       **edition.book_format.to_h,
       page_count: edition.page_count,
       interior: file_props("interior"),
       cover: file_props("cover"),
       cover_size: edition.cover_width_points && { width: inches(edition.cover_width_points), height: inches(edition.cover_height_points) },
-      # In the currency of the product.
-      lowest_price_cents: lowest_price_cents && usd_cents_to_currency(edition.base_variant.owning_product.price_currency_type, lowest_price_cents),
+      currency_type:,
+      lowest_price_cents: lowest_price_in(currency_type),
     }
   end
 
   private
     attr_reader :edition
 
-    def lowest_price_cents = @_lowest_price_cents ||= Lulu::LowestPrice.new(edition).cents
+    def lowest_price_in(currency_type)
+      minimum = Lulu::LowestPrice.new(edition).cents
+      return unless minimum
+
+      # Checkout converts the saved price back to dollars. Rounding down can leave it a cent short.
+      rate = get_rate(currency_type)
+      price = usd_cents_to_currency(currency_type, minimum, rate)
+      get_usd_cents(currency_type, price, rate:) < minimum ? price + 1 : price
+    end
 
     def file_props(file)
       url = edition["#{file}_url"]

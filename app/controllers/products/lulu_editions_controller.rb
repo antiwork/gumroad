@@ -9,6 +9,8 @@ class Products::LuluEditionsController < Sellers::BaseController
   end
 
   def update
+    return render_error("Save the product as a printed edition before setting up Lulu.") unless @version.is_printed_edition?
+
     book_format = Lulu::BookFormat.new(size: params[:size], ink: params[:ink], binding: params[:binding])
     return render_error("Lulu can't print these choices. Choose another binding, ink or page size.") unless book_format.valid?
 
@@ -38,7 +40,11 @@ class Products::LuluEditionsController < Sellers::BaseController
     end
 
     def render_edition(edition)
-      render json: { edition: edition && LuluEditionPresenter.new(edition).props, options: LuluEditionPresenter.options }
+      render json: {
+        is_printed_edition: @version.is_printed_edition?,
+        edition: edition && LuluEditionPresenter.new(edition).props,
+        options: LuluEditionPresenter.options,
+      }
     end
 
     def render_error(error)

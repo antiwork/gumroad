@@ -3,6 +3,7 @@ import * as React from "react";
 import {
   deleteLuluEdition,
   getLuluEdition,
+  LuluEdition,
   LuluEditionResponse,
   LuluFile,
   LuluFormat,
@@ -68,7 +69,7 @@ export const LuluUploadsProvider = ({ children }: { children: React.ReactNode })
 };
 
 const useLuluEditionState = (version: Version) => {
-  const { uniquePermalink } = useProductEditContext();
+  const { uniquePermalink, saving } = useProductEditContext();
   const uploader = useEvaporateUploader();
   const s3UploadConfig = useS3UploadConfig();
   const setUploadingVersions = React.useContext(SetUploadingVersionsContext);
@@ -93,8 +94,9 @@ const useLuluEditionState = (version: Version) => {
     state.stamp++;
     state.queue = state.queue
       .then(send)
-      .then(setResponse, (error: unknown) =>
-        showAlert(error instanceof ResponseError ? error.message : failure, "error"),
+      .then(
+        (saved) => setResponse((current) => current && saved),
+        (error: unknown) => showAlert(error instanceof ResponseError ? error.message : failure, "error"),
       )
       .then(() => {
         state.pending--;
@@ -104,14 +106,18 @@ const useLuluEditionState = (version: Version) => {
     return state.queue;
   };
 
-  const refresh = async () => {
-    const { stamp } = writes.current;
-    const loaded = await getLuluEdition(uniquePermalink, version.id);
-    if (stamp === writes.current.stamp) setResponse(loaded);
+  const refresh = async (onError?: () => void) => {
+    const stamp = ++writes.current.stamp;
+    try {
+      const loaded = await getLuluEdition(uniquePermalink, version.id);
+      if (stamp === writes.current.stamp) setResponse(loaded);
+    } catch {
+      if (stamp === writes.current.stamp) onError?.();
+    }
   };
   const load = () => {
     setLoadFailed(false);
-    refresh().catch(() => setLoadFailed(true));
+    void writes.current.queue.then(() => refresh(() => setLoadFailed(true)));
   };
 
   const endUpload = (kind: FileKind) => {
@@ -125,9 +131,18 @@ const useLuluEditionState = (version: Version) => {
     endUpload(kind);
   };
 
+  // The product save can change the printed switch or the currency without changing the Lulu setup.
   React.useEffect(() => {
-    if (!active) return;
-    load();
+    if (active && !saving) load();
+  }, [active, saving]);
+
+  React.useEffect(() => {
+    if (!active) {
+      writes.current.stamp++;
+      setResponse(null);
+      setPendingFormat(null);
+      return;
+    }
     return () => FILE_KINDS.forEach(cancelUpload);
   }, [active]);
 
@@ -140,7 +155,7 @@ const useLuluEditionState = (version: Version) => {
       const next = () => {
         if (!stopped) timer = setTimeout(poll, POLL_INTERVAL_MS);
       };
-      refresh().then(next, next);
+      void refresh().then(next);
     }
     return () => {
       stopped = true;
@@ -163,8 +178,9 @@ const useLuluEditionState = (version: Version) => {
     );
   };
 
+  const canUpload = !!uploader && !!edition;
   const upload = (kind: FileKind, file: File) => {
-    if (!uploader) return;
+    if (!canUpload) return;
     if (!file.name.toLowerCase().endsWith(".pdf")) {
       showAlert("Choose a PDF file.", "error");
       return;
@@ -189,7 +205,8 @@ const useLuluEditionState = (version: Version) => {
         if (isCurrent()) setPercent(percent);
       },
       onComplete: () => {
-        if (!isCurrent() || !formatRef.current) return;
+        if (!isCurrent()) return;
+        if (!formatRef.current) return endUpload(kind);
         setPercent(null);
         const { size, ink, binding } = formatRef.current;
         void write(
@@ -223,12 +240,13 @@ const useLuluEditionState = (version: Version) => {
 
   return {
     version,
-    options: response?.options ?? null,
+    needsSave: version.newlyAdded || response?.is_printed_edition === false,
+    options: loadFailed ? null : (response?.options ?? null),
     edition,
     format,
     uploads,
     uploading,
-    canUpload: !!uploader,
+    canUpload,
     loadFailed,
     load,
     saveFormat,
@@ -252,7 +270,7 @@ export const LuluEditionEditor = () => {
   const [confirmingOff, setConfirmingOff] = React.useState(false);
   const [turningOff, setTurningOff] = React.useState(false);
 
-  if (version.newlyAdded) {
+  if (actions.needsSave && !loadFailed) {
     return <small className="text-muted">Save the product first, then set up printing with Lulu.</small>;
   }
 
@@ -343,9 +361,7 @@ export const LuluEditionEditor = () => {
             }
             {...fileProps("cover")}
           />
-          {edition?.lowest_price_cents != null ? (
-            <LowestPrice version={version} cents={edition.lowest_price_cents} />
-          ) : null}
+          {edition ? <LowestPrice version={version} edition={edition} /> : null}
         </>
       ) : null}
       {confirmingOff ? (
@@ -457,6 +473,7 @@ const PdfField = ({
       <Input
         ref={inputRef}
         type="file"
+        disabled={!canUpload}
         accept=".pdf,application/pdf"
         // Important: Input's padding and width would otherwise win over sr-only.
         className="sr-only!"
@@ -473,11 +490,17 @@ const PdfField = ({
   );
 };
 
-const LowestPrice = ({ version, cents }: { version: Version; cents: number }) => {
+const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdition }) => {
   const { product, currencyType } = useProductEditContext();
-  // The server's amount is in the saved currency, so it means nothing next to a newly chosen one.
-  const [loadedCurrency] = React.useState(currencyType);
-  if (currencyType !== loadedCurrency) return null;
+  const cents = edition.lowest_price_cents;
+  if (cents === null) {
+    return edition.page_count === null ? null : (
+      <Alert variant="warning" role="status">
+        Your fees leave no money for printing at any price.
+      </Alert>
+    );
+  }
+  if (currencyType !== edition.currency_type) return null;
 
   const priceCents = product.price_cents + (version.price_difference_cents ?? 0);
   const formatPrice = (amount: number) =>
