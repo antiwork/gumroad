@@ -632,7 +632,7 @@ class Purchase::CreateService < Purchase::BaseService
       # referred the sale (vetted by OrdersController#fetch_affiliates) is kept as a second credit.
       referring_affiliate = purchase.affiliate
       purchase.affiliate = product.collaborator if product.collaborator.present?
-      should_ship = product.is_physical || product.require_shipping ||
+      should_ship = product.is_physical || product.require_shipping || product.printed_bundle_products.any? ||
         Array(params[:variants]).any? { product.current_base_variants.find_by_external_id(_1)&.ships_as_printed_edition? }
       purchase.country = nil unless should_ship
       purchase.country ||= ISO3166::Country[params_for_purchase[:sales_tax_country_code_election]]&.common_name

@@ -1283,6 +1283,27 @@ describe CustomerSurchargeController, :vcr do
     expect(quote.call(ebook)["shipping_rate_cents"]).to eq(0)
   end
 
+  it "quotes the shipping of the printed copies in a bundle, the same as the charge" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    Feature.activate_user(:printed_editions, @user)
+    bundle = create(:product, user: @user, is_bundle: true, native_type: "bundle", price_cents: 100)
+    [20, 35].each do |rate|
+      book = create(:product, user: @user)
+      book.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: rate, multiple_items_rate_cents: 5)
+      paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
+      create(:bundle_product, bundle:, product: book, variant: paperback)
+    end
+
+    post "calculate_all", params: { products: [{ permalink: bundle.unique_permalink, price: 200, quantity: 2 }], postal_code: 98039, country: "US" }, as: :json
+    purchase = build(:purchase, link: bundle.reload, seller: @user, quantity: 2, country: "United States")
+    purchase.send(:calculate_shipping)
+
+    expect(response.parsed_body["shipping_rate_cents"]).to eq(20 + 5 + 35 + 5)
+    expect(purchase.shipping_cents).to eq(65)
+  end
+
   it "converts each non-USD shipping rate term the same way the charge path does" do
     # Purchase#calculate_shipping calls calculate_shipping_rate with the product currency
     # (sum of per-term conversions). The surcharge path used to convert the summed listed

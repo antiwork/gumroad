@@ -46,6 +46,33 @@ describe Api::V2::BundleContentsController do
         expect(bundle_product.position).to eq(0)
       end
 
+      it "keeps the only printed edition when a quantity update omits the version" do
+        Feature.activate_user(:printed_editions, @user)
+        book = @bundled_product
+        book.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 5_00, multiple_items_rate_cents: 2_00)
+        paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
+        create(:bundle_product, bundle: @bundle, product: book, variant: paperback)
+
+        @params[:products].first[:quantity] = 2
+        put @action, params: @params
+
+        expect(response.parsed_body["success"]).to eq(true)
+        expect(@bundle.reload.bundle_products.alive.sole).to have_attributes(variant: paperback, quantity: 2)
+        expect(@bundle.shipping_cents_to("US", quantity: 1, printed_edition: true)).to eq(7_00)
+      end
+
+      it "preserves the only printed version while printed sales are off" do
+        book = @bundled_product
+        paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
+        create(:bundle_product, bundle: @bundle, product: book, variant: paperback)
+
+        put @action, params: @params
+
+        expect(response.parsed_body["success"]).to eq(true)
+        Feature.activate_user(:printed_editions, @user)
+        expect(@bundle.reload.printed_bundle_products.sole.variant).to eq(paperback)
+      end
+
       it "updates quantity, selected variant, and position" do
         product_with_variants = create(:product_with_digital_versions, user: @user)
         variant = product_with_variants.variant_categories.first.variants.first

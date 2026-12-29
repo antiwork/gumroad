@@ -294,8 +294,8 @@ class SalesTaxCalculator
     def entirely_physical_shipment?
       return ships_physical_good? unless product.is_bundle
 
-      components = product.bundle_products.alive.includes(:product).to_a
-      components.any? && components.all? { |bundle_product| bundle_product.product.is_physical? }
+      components = product.bundle_products.alive.includes(:product, :variant).to_a
+      components.any? && components.all? { |bundle_product| bundle_product.product.is_physical? || bundle_product.ships_as_printed_edition? }
     end
 
     def tax_eligible?
@@ -312,12 +312,19 @@ class SalesTaxCalculator
       end
 
       Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS.each do |country_code|
-        product_tax_eligible ||= tax_rate.country == country_code && !ships_physical_good? && Feature.active?("collect_tax_#{country_code.downcase}")
+        product_tax_eligible ||= tax_rate.country == country_code && supplies_digital_product? && Feature.active?("collect_tax_#{country_code.downcase}")
       end
 
       product_tax_eligible ||= is_us_taxable_state
       product_tax_eligible ||= is_ca_taxable
       product_tax_eligible || tax_rate.user_id.present?
+    end
+
+    # A bundle with a printed copy ships, and can still hold a digital product that this country taxes.
+    def supplies_digital_product?
+      return true unless ships_physical_good?
+
+      printed_edition && product.is_bundle && !entirely_physical_shipment?
     end
 
     def ships_physical_good?

@@ -4,7 +4,6 @@ export type BundleProduct = CardProduct & {
   is_quantity_enabled: boolean;
   quantity: number;
   created_at: string;
-  has_printed_edition?: boolean;
   variants: {
     selected_id: string;
     list: {
@@ -12,6 +11,7 @@ export type BundleProduct = CardProduct & {
       name: string;
       description: string;
       price_difference: number;
+      is_printed_edition?: boolean;
     }[];
   } | null;
 };

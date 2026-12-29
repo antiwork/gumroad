@@ -106,6 +106,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :custom_fee_per_thousand
   attr_json_data_accessor :last_content_page_id
   attr_json_data_accessor :default_offer_code_id
+  attr_json_data_accessor :printed_bundle_variant_ids
   # Buyer-presentment purchases only: the canonical USD gross the dispute-loss balance
   # debit actually booked. Snapshotted at debit time so the dispute-won re-credit books
   # exactly the same amount, even when refunds land between the debit and the win.
@@ -2584,7 +2585,6 @@ class Purchase < ApplicationRecord
   end
 
   def require_shipping?
-    # A bundle's checkout collects no address for its members' versions.
     link.require_shipping? || printed_edition?
   end
 
@@ -2600,7 +2600,9 @@ class Purchase < ApplicationRecord
     # Later charges copy the first sale's flag, so only a checkout may read the live switch.
     return false unless new_record? && !is_preorder_charge? && !is_recurring_subscription_charge
 
-    !is_bundle_product_purchase && variant_attributes.any?(&:ships_as_printed_edition?)
+    # A bundle is one parcel, so the bundle's own purchase carries the address, the shipping and the
+    # tracking for every printed copy inside it. The purchases of its products do not.
+    !is_bundle_product_purchase && (variant_attributes.any?(&:ships_as_printed_edition?) || link.printed_bundle_products.any?)
   end
 
   def gross_amount_refunded_cents
@@ -5115,6 +5117,7 @@ class Purchase < ApplicationRecord
   private
     def record_printed_edition
       self.is_printed_edition_purchase = printed_edition?
+      self.printed_bundle_variant_ids = link.printed_bundle_products.map(&:variant_id) if is_printed_edition_purchase? && link.is_bundle?
     end
 
     # Unsaved and read-only, so nothing can persist it as a presentment row: a row would turn
@@ -6322,7 +6325,7 @@ class Purchase < ApplicationRecord
       in_singapore = customer_country == Compliance::Countries::SGP.common_name
       in_norway = customer_country == Compliance::Countries::NOR.common_name
       in_other_taxable_country = (Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_ALL_PRODUCTS).include?(country_code)
-      in_other_taxable_country ||= (Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS).include?(country_code) && !ships_physical_good?
+      in_other_taxable_country ||= (Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS).include?(country_code) && (!ships_physical_good? || link.is_bundle?)
       # Will return zip from shipping information if available before guessing from IP.
       # Shipping info is saved in Purchase during its creation the in the Purchases controller
       # See best_guess_zip for more detail on parsing / guessing zip
@@ -6421,8 +6424,7 @@ class Purchase < ApplicationRecord
       elsif is_preorder_charge?
         preorder.authorization_purchase.shipping_cents
       else
-        shipping_rate = shipping_destination_for_country
-        shipping_rate.calculate_shipping_rate(quantity:, currency_type: link.price_currency_type, rate: locked_rate)
+        link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate: locked_rate)
       end
     end
 
@@ -6432,12 +6434,8 @@ class Purchase < ApplicationRecord
       printed_edition? && is_installment_payment? && is_recurring_subscription_charge
     end
 
-    def shipping_destination_for_country
-      ShippingDestination.for_product_and_country_code(
-        product: link,
-        country_code: Compliance::Countries.find_by_name(country)&.alpha2,
-        printed_edition: printed_edition?
-      )
+    def shipping_country_code
+      Compliance::Countries.find_by_name(country)&.alpha2
     end
 
     def validate_shipping
@@ -6446,7 +6444,7 @@ class Purchase < ApplicationRecord
       # The copy went out with the first payment, so where the seller ships today no longer matters.
       return if later_installment_of_printed_edition?
 
-      country_code = Compliance::Countries.find_by_name(country)&.alpha2
+      country_code = shipping_country_code
       if Compliance::Countries.blocked_location?(alpha2: country_code, subdivision_code: state)
         self.error_code = PurchaseErrorCode::BLOCKED_SHIPPING_COUNTRY
         errors.add :base, "The creator cannot ship the product to the country you have selected."
@@ -6456,7 +6454,7 @@ class Purchase < ApplicationRecord
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
-      elsif shipping_destination_for_country.nil?
+      elsif !link.ships_to?(country_code, printed_edition: printed_edition?)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
       end
