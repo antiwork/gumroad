@@ -47,12 +47,19 @@ export const LineItem = ({
   </>
 );
 
-export const LineItemResultEntry = ({ name, result }: { name: string; result: LineItemResult }) =>
+export const LineItemResultEntry = ({
+  name,
+  result,
+  ...refusal
+}: { name: string; result: LineItemResult } & RefusalProps) =>
   result.success ? (
     <SuccessfulLineItemResultEntry name={name} result={result} />
   ) : (
-    <FailedLineItemResultEntry name={name} result={result} />
+    <FailedLineItemResultEntry name={name} result={result} {...refusal} />
   );
+
+// Set when other lines were paid: the price of a refused line would read as a part of that charge.
+type RefusalProps = { notCharged?: boolean; action?: React.ReactNode };
 
 const OwnerSignInRemedy = () => {
   const { appDomain } = useDomains();
@@ -69,7 +76,12 @@ const OwnerSignInRemedy = () => {
   );
 };
 
-const FailedLineItemResultEntry = ({ name, result }: { name: string; result: ErrorLineItemResult }) => {
+const FailedLineItemResultEntry = ({
+  name,
+  result,
+  notCharged = false,
+  action = null,
+}: { name: string; result: ErrorLineItemResult } & RefusalProps) => {
   const { appDomain } = useDomains();
   const message = result.error_message ?? "Sorry, something went wrong.";
   // Only the server knows whether the cart survived; every line can fail after a paid one cleared it.
@@ -81,7 +93,13 @@ const FailedLineItemResultEntry = ({ name, result }: { name: string; result: Err
         <div className="flex flex-wrap items-center justify-between gap-4">
           <LineItem
             name={name}
-            price={"formatted_price" in result ? (result.formatted_price ?? undefined) : undefined}
+            price={
+              notCharged
+                ? "Not charged"
+                : "formatted_price" in result
+                  ? (result.formatted_price ?? undefined)
+                  : undefined
+            }
             card
           />
         </div>
@@ -93,6 +111,7 @@ const FailedLineItemResultEntry = ({ name, result }: { name: string; result: Err
         {backToCheckout ? (
           <NavigationButton href={Routes.checkout_url({ host: appDomain })}>Back to checkout</NavigationButton>
         ) : null}
+        {action}
       </section>
     </CardContent>
   );
@@ -327,6 +346,11 @@ const isPaymentFailure = (result: LineItemResult) => {
   return !code || PAYMENT_FAILURE_ERROR_CODES.has(code) || /^\d+$/u.test(code);
 };
 
+const isSoldOut = (result: LineItemResult) =>
+  !result.success &&
+  "error_code" in result &&
+  (result.error_code === "product_sold_out" || result.error_code === "variant_sold_out");
+
 type PurchaseResults = { item: CartItem; result: LineItemResult }[];
 
 export const Receipt = ({
@@ -352,6 +376,15 @@ export const Receipt = ({
     isInAppBrowser() &&
     !results.some(({ result }) => result.success) &&
     results.some(({ result }) => isPaymentFailure(result));
+  // With a retry, the refused lines come first and the last one of them carries the button for all.
+  const refused = onRetry ? results.filter(({ result }) => !result.success) : [];
+  const lines = onRetry ? results.filter(({ result }) => result.success) : results;
+  const payButton =
+    onRetry && !refused.every(({ result }) => isSoldOut(result)) ? (
+      <Button className="w-full" onClick={onRetry}>
+        {refused.length === 1 ? "Pay for this item" : "Pay for the remaining items"}
+      </Button>
+    ) : null;
   return (
     <Card className={classNames("mx-auto my-8 max-w-2xl", !discoverUrl && "w-[calc(100%-2rem)]")}>
       {discoverUrl ? (
@@ -384,7 +417,7 @@ export const Receipt = ({
                 ({ result, item }) =>
                   result.success && result.non_formatted_price > 0 && !item.product.is_preorder && !usesFreeTrial(item),
               )
-                ? `We charged your card and sent a receipt to ${state.email}`
+                ? `We charged your card${onRetry ? " for the rest" : ""} and sent a receipt to ${state.email}`
                 : freeSignup.free
                   ? `We emailed the details to ${state.email}`
                   : `We sent a receipt to ${state.email}`}
@@ -399,14 +432,16 @@ export const Receipt = ({
           </div>
         </CardContent>
       ) : null}
-      {onRetry ? (
-        <CardContent>
-          <Button className="grow basis-0" onClick={onRetry}>
-            Try again
-          </Button>
-        </CardContent>
-      ) : null}
-      {results.map(({ result, item }, key) => (
+      {refused.map(({ result, item }, key) => (
+        <LineItemResultEntry
+          key={key}
+          result={result}
+          name={item.product.name}
+          notCharged
+          action={key === refused.length - 1 ? payButton : null}
+        />
+      ))}
+      {lines.map(({ result, item }, key) => (
         <LineItemResultEntry key={key} result={result} name={item.product.name} />
       ))}
       {!user && canBuyerSignUp ? (

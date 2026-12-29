@@ -256,21 +256,65 @@ describe("Receipt header", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Your purchase was successful!");
   });
 
-  it("offers another try before the lines when a part was not paid for", () => {
-    const refused = [{ item: item("Starter Pack"), result: failedResult() }];
-    renderReceipt(refused);
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Summary");
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    cleanup();
+  describe("when a part was refused and can be paid again", () => {
+    const refused = (name: string, error_code: string | null = null) => ({
+      item: item(name),
+      result: failedResult({ error_code, formatted_price: "$10" }),
+    });
+    const paid = {
+      item: item("Pro Course"),
+      result: succeeded({ price: "$25", non_formatted_price: 2500, is_free_purchase: false }),
+    };
+    const names = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent?.trim());
 
-    const onRetry = vi.fn();
-    renderReceipt(refused, { discoverUrl: null, onRetry });
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Some items weren't paid for");
-    const tryAgain = screen.getByRole("button", { name: "Try again" });
-    const line = screen.getByRole("heading", { level: 3 });
-    expect(tryAgain.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(tryAgain);
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    it("says what was charged and offers to pay for the refused item, in its own block", () => {
+      const onRetry = vi.fn();
+      renderReceipt([paid, refused("Starter Pack")], { discoverUrl: null, onRetry });
+
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Some items weren't paid for");
+      expect(
+        screen.getByText("We charged your card for the rest and sent a receipt to repeat.buyer@example.com"),
+      ).toBeTruthy();
+      expect(names()).toEqual(["Starter Pack", "Pro Course"]);
+      expect(screen.getAllByText("Not charged")).toHaveLength(1);
+      expect(screen.queryByText("$10")).toBeNull();
+      expect(screen.getByText("$25")).toBeTruthy();
+      const pay = screen.getByRole("button", { name: "Pay for this item" });
+      expect(pay.closest("section")?.querySelector("h3")?.textContent).toBe("Starter Pack");
+      fireEvent.click(pay);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it("pays for several refused items with one button, below the last of them", () => {
+      renderReceipt([refused("Starter Pack"), paid, refused("Field notes", "product_sold_out")], {
+        discoverUrl: null,
+        onRetry: vi.fn(),
+      });
+
+      expect(names()).toEqual(["Starter Pack", "Field notes", "Pro Course"]);
+      expect(screen.getAllByText("Not charged")).toHaveLength(2);
+      const pay = screen.getByRole("button", { name: "Pay for the remaining items" });
+      expect(pay.closest("section")?.querySelector("h3")?.textContent).toBe("Field notes");
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+    });
+
+    it.each(["product_sold_out", "variant_sold_out"])("offers nothing to pay for after %s", (error_code) => {
+      renderReceipt([paid, refused("Starter Pack", error_code)], { discoverUrl: null, onRetry: vi.fn() });
+
+      expect(screen.getByText("Not charged")).toBeTruthy();
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("keeps the summary with the price and the order of the lines when there is no retry", () => {
+      renderReceipt([paid, refused("Starter Pack")]);
+
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Summary");
+      expect(screen.getByText("We charged your card and sent a receipt to repeat.buyer@example.com")).toBeTruthy();
+      expect(names()).toEqual(["Pro Course", "Starter Pack"]);
+      expect(screen.getByText("$10")).toBeTruthy();
+      expect(screen.queryByText("Not charged")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Pay/u })).toBeNull();
+    });
   });
 
   describe("in-app browser notice", () => {
