@@ -229,6 +229,8 @@ export const FeaturedProductView = ({ props }: { props: ProductProps }) => {
   ) : (
     <Product
       {...props}
+      // The profile has a layout of its own; a product's layout is for that product's page.
+      product={{ ...props.product, product_layout: "classic" }}
       discountCode={discountCode}
       saleLabel={saleLabel}
       selectionDiscountCode={selectionDiscountCode}

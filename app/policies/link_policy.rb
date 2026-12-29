@@ -90,6 +90,7 @@ class LinkPolicy < ApplicationPolicy
       :quantity_enabled,
       :should_show_sales_count,
       :hide_sold_out_variants,
+      :product_layout,
       :waitlist_enabled,
       :exclude_from_search,
       :custom_button_text_option,
