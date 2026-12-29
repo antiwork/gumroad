@@ -334,11 +334,14 @@ export const Receipt = ({
   discoverUrl,
   canBuyerSignUp,
   shareUrl = null,
+  onRetry = null,
 }: {
   results: PurchaseResults;
-  discoverUrl: string;
+  // Null in a frame on the seller's site, which has its own title and way to close it.
+  discoverUrl: string | null;
   canBuyerSignUp: boolean;
   shareUrl?: string | null;
+  onRetry?: (() => void) | null;
 }) => {
   const user = useLoggedInUser();
   const [state] = useState();
@@ -350,25 +353,29 @@ export const Receipt = ({
     !results.some(({ result }) => result.success) &&
     results.some(({ result }) => isPaymentFailure(result));
   return (
-    <Card className="mx-auto my-8 max-w-2xl">
-      <CardContent asChild>
-        <header>
-          {/* Intentionally not a heading: this is card chrome (a title bar), not document
-              structure — keeping it out of the outline avoids an h4 before the h2 below. */}
-          <div className="font-bold">Checkout</div>
-          <a href={discoverUrl} aria-label="Close" className="text-muted transition-colors hover:text-foreground">
-            <XCircle className="size-5" />
-          </a>
-        </header>
-      </CardContent>
+    <Card className={classNames("mx-auto my-8 max-w-2xl", !discoverUrl && "w-[calc(100%-2rem)]")}>
+      {discoverUrl ? (
+        <CardContent asChild>
+          <header>
+            {/* Intentionally not a heading: this is card chrome (a title bar), not document
+                structure — keeping it out of the outline avoids an h4 before the h2 below. */}
+            <div className="font-bold">Checkout</div>
+            <a href={discoverUrl} aria-label="Close" className="text-muted transition-colors hover:text-foreground">
+              <XCircle className="size-5" />
+            </a>
+          </header>
+        </CardContent>
+      ) : null}
       <CardContent asChild details>
         <header className="space-y-1">
           <h2>
-            {results.some(({ result }) => !result.success)
-              ? "Summary"
-              : freeSignup.free
-                ? `You signed up${freeSignup.sellerName ? ` with ${freeSignup.sellerName}` : ""} for free`
-                : "Your purchase was successful!"}
+            {onRetry
+              ? "Some items weren't paid for"
+              : results.some(({ result }) => !result.success)
+                ? "Summary"
+                : freeSignup.free
+                  ? `You signed up${freeSignup.sellerName ? ` with ${freeSignup.sellerName}` : ""} for free`
+                  : "Your purchase was successful!"}
           </h2>
 
           {results.some(({ result }) => result.success) ? (
@@ -390,6 +397,13 @@ export const Receipt = ({
           <div className="w-full">
             <InAppBrowserNotice url={shareUrl} />
           </div>
+        </CardContent>
+      ) : null}
+      {onRetry ? (
+        <CardContent>
+          <Button className="grow basis-0" onClick={onRetry}>
+            Try again
+          </Button>
         </CardContent>
       ) : null}
       {results.map(({ result, item }, key) => (

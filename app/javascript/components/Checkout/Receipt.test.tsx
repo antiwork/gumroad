@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -188,10 +188,13 @@ describe("Receipt header", () => {
       enabled_integrations: {},
       ...overrides,
     });
-  const renderReceipt = (results: { item: CartItem; result: LineItemResult }[]) =>
+  const renderReceipt = (
+    results: { item: CartItem; result: LineItemResult }[],
+    props: Partial<React.ComponentProps<typeof Receipt>> = {},
+  ) =>
     render(
       <DomainSettingsProvider value={domains}>
-        <Receipt results={results} discoverUrl="https://discover.example.com" canBuyerSignUp={false} />
+        <Receipt results={results} discoverUrl="https://discover.example.com" canBuyerSignUp={false} {...props} />
       </DomainSettingsProvider>,
     );
 
@@ -238,6 +241,36 @@ describe("Receipt header", () => {
     renderReceipt([{ item: item("Starter Pack"), result: succeeded({}) }]);
 
     expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
+  });
+
+  it("leaves the title and the way out to the seller's page in a frame", () => {
+    const bought = [{ item: item("Starter Pack"), result: succeeded({ is_free_purchase: false }) }];
+    renderReceipt(bought);
+    expect(screen.getByText("Checkout")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://discover.example.com");
+    cleanup();
+
+    renderReceipt(bought, { discoverUrl: null });
+    expect(screen.queryByText("Checkout")).toBeNull();
+    expect(screen.queryByLabelText("Close")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Your purchase was successful!");
+  });
+
+  it("offers another try before the lines when a part was not paid for", () => {
+    const refused = [{ item: item("Starter Pack"), result: failedResult() }];
+    renderReceipt(refused);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Summary");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    cleanup();
+
+    const onRetry = vi.fn();
+    renderReceipt(refused, { discoverUrl: null, onRetry });
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Some items weren't paid for");
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    const line = screen.getByRole("heading", { level: 3 });
+    expect(tryAgain.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(tryAgain);
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   describe("in-app browser notice", () => {
