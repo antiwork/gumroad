@@ -10,7 +10,7 @@ class Products::LuluEditionsController < Sellers::BaseController
 
   def update
     book_format = Lulu::BookFormat.new(size: params[:size], ink: params[:ink], binding: params[:binding])
-    return render_error("Choose a format that Lulu prints.") unless book_format.valid?
+    return render_error("Lulu can't print these choices. Choose another binding, ink or page size.") unless book_format.valid?
 
     files = params.permit(:interior_url, :cover_url).to_h.symbolize_keys
     return render_error("Upload a PDF.") unless files.values.all? { uploaded_pdf?(_1.to_s) }

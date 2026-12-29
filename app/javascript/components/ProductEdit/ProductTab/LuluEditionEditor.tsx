@@ -159,7 +159,7 @@ const useLuluEditionState = (version: Version) => {
     setPendingFormat(newFormat);
     void write(
       () => saveLuluEdition(uniquePermalink, version.id, newFormat),
-      "Sorry, the format could not be saved. Please try again.",
+      "Sorry, your change could not be saved. Please try again.",
     );
   };
 
@@ -336,9 +336,9 @@ export const LuluEditionEditor = () => {
                   (width x height).
                 </>
               ) : edition?.interior ? (
-                "When the inside pages pass, the exact cover size appears here."
+                "Once Lulu accepts the inside pages, the exact cover size appears here."
               ) : (
-                "Upload the inside pages first. When they pass, the exact cover size appears here."
+                "Upload the inside pages first. Once Lulu accepts them, the exact cover size appears here."
               )
             }
             {...fileProps("cover")}
@@ -432,7 +432,7 @@ const PdfField = ({
               </Pill>
               {file.status === "passed" && detail ? <span>{detail}</span> : null}
               {file.status === "waiting" ? (
-                <small className="text-muted">Lulu checks the cover after the inside pages pass.</small>
+                <small className="text-muted">Lulu checks the cover once it accepts the inside pages.</small>
               ) : null}
               {file.status === "failed" ? (
                 <p className="w-full wrap-anywhere text-danger-text">

@@ -134,13 +134,18 @@ describe("LuluEditionEditor", () => {
 
   it("goes back to off with the server's message when turning on fails", async () => {
     await renderEditor(null);
-    api.saveLuluEdition.mockRejectedValue(new ResponseError("Choose a format that Lulu prints."));
+    api.saveLuluEdition.mockRejectedValue(
+      new ResponseError("Lulu can't print these choices. Choose another binding, ink or page size."),
+    );
 
     fireEvent.click(toggle());
     await flush();
 
     expect(toggle()).toHaveProperty("checked", false);
-    expect(showAlert).toHaveBeenCalledWith("Choose a format that Lulu prints.", "error");
+    expect(showAlert).toHaveBeenCalledWith(
+      "Lulu can't print these choices. Choose another binding, ink or page size.",
+      "error",
+    );
   });
 
   it("asks before turning off removes the files", async () => {
@@ -309,7 +314,7 @@ describe("LuluEditionEditor", () => {
     const statusId = input.getAttribute("aria-describedby")?.split(" ")[1] ?? "";
     expect(document.getElementById(statusId)?.textContent).toContain("The fonts are not embedded.");
     expect(screen.getByRole("button", { name: "Replace pages" })).toBeDefined();
-    expect(screen.getByText("When the inside pages pass, the exact cover size appears here.")).toBeDefined();
+    expect(screen.getByText("Once Lulu accepts the inside pages, the exact cover size appears here.")).toBeDefined();
   });
 
   it("offers to load again when loading fails", async () => {
