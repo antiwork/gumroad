@@ -225,10 +225,13 @@ export const PreviewSidebar = ({
           aspect ratio) can sit right at the overflow edge: the scrollbar appears, the pane narrows,
           the scaled preview gets shorter, the scrollbar goes away, the pane widens, and so on every
           frame. With classic scrollbars (Windows) that is a visible shake; page zoom moves the edge,
-          which is why changing the zoom can start or stop it. */}
+          which is why changing the zoom can start or stop it.
+
+          A sticky page header would paint over the top of the pane, so the pane sticks below it and
+          is shorter by its height (usePageHeaderOffset publishes it; 0 where no header sticks). */}
       <aside
         className={cx(
-          "sticky top-0 hidden h-[calc(100dvh-var(--dashboard-header-height,0px))] [scrollbar-gutter:stable] flex-col gap-4 self-start overflow-y-auto bg-background p-6 lg:flex lg:border-l lg:border-border",
+          "sticky top-(--page-header-height,0px) hidden h-[calc(100dvh-var(--dashboard-header-height,0px)-var(--page-header-height,0px))] flex-col gap-4 self-start overflow-y-auto bg-background p-6 [scrollbar-gutter:stable] lg:flex lg:border-l lg:border-border",
           className,
         )}
         // The old visible "Preview" heading is gone (the PreviewChrome bar announces the
