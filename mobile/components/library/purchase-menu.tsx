@@ -15,9 +15,8 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
   const router = useRouter();
   const androidMenuRef = useRef<MenuComponentRef>(null);
   const {
-    purchase_id: purchaseId,
-    purchase_email: email,
-    subscription_data: subscription,
+    purchase: { purchase_id: purchaseId, purchase_email: email, subscription_data: subscription },
+    isWaitingForEmail,
   } = useOwnedPurchase(purchase);
 
   if (!purchaseId) return null;
@@ -26,8 +25,16 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
     router.push({ pathname: "/web/[page]", params: { page, id, email } });
 
   const options = [
-    { id: "receipt", label: "View receipt", onPress: () => openPurchasePage("receipt", purchaseId) },
-    { id: "invoice", label: "Generate invoice", onPress: () => openPurchasePage("invoice", purchaseId) },
+    {
+      id: "receipt",
+      label: "View receipt",
+      onPress: isWaitingForEmail ? undefined : () => openPurchasePage("receipt", purchaseId),
+    },
+    {
+      id: "invoice",
+      label: "Generate invoice",
+      onPress: isWaitingForEmail ? undefined : () => openPurchasePage("invoice", purchaseId),
+    },
     ...(subscription
       ? [
           {
@@ -50,8 +57,8 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
         <MenuView
           ref={androidMenuRef}
           colorScheme={theme}
-          actions={options.map(({ id, label }) => ({ id, title: label }))}
-          onPressAction={({ nativeEvent }) => options.find(({ id }) => id === nativeEvent.event)?.onPress()}
+          actions={options.map(({ id, label, onPress }) => ({ id, title: label, attributes: { disabled: !onPress } }))}
+          onPressAction={({ nativeEvent }) => options.find(({ id }) => id === nativeEvent.event)?.onPress?.()}
         >
           <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => androidMenuRef.current?.show()}>
             <LineIcon name="dots-vertical-rounded" size={24} className="text-foreground" />
@@ -65,7 +72,7 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
     <Stack.Toolbar placement="right">
       <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel={MENU_LABEL}>
         {options.map(({ id, label, onPress }) => (
-          <Stack.Toolbar.MenuAction key={id} onPress={onPress}>
+          <Stack.Toolbar.MenuAction key={id} disabled={!onPress} onPress={onPress}>
             {label}
           </Stack.Toolbar.MenuAction>
         ))}
