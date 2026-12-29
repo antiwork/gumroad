@@ -210,12 +210,12 @@ export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResul
     return {
       ...item,
       ...updated,
-      quantity: updated?.quantity || item.quantity,
       pay_in_installments: item.pay_in_installments && installment_plan !== null,
       call_start_time: item.call_start_time,
       force_new_subscription: item.force_new_subscription,
-      affiliate_id: item.affiliate_id,
       recommender_model_name: item.recommender_model_name,
+      quantity: updated?.quantity || item.quantity,
+      affiliate_id: item.affiliate_id,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
     };
   });
