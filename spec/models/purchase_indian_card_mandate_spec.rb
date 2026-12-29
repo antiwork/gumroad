@@ -717,7 +717,8 @@ describe "Indian card mandate reliability" do
       },
       buyer_vat_id: nil,
       from_discover: false,
-      tax_inclusive: false
+      tax_inclusive: false,
+      printed_edition: false
     ).and_return(instance_double(SalesTaxCalculator, calculate: tax_calculation))
 
     expect(
