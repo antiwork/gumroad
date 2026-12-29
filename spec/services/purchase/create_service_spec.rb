@@ -5505,6 +5505,15 @@ describe Purchase::CreateService, :vcr do
         expect(renews_for(true)).to be(false)
       end
 
+      it "ignores a request to renew a gift for both the sender and recipient", vcr: { cassette_name: new_purchase_cassette } do
+        params = membership_params.merge(is_gift: true, gift: { giftee_email: "recipient@example.com" }, renews_after_duration: true)
+        purchase, error = described_class.new(product: membership_product, params:, buyer:).perform
+
+        expect(error).to be_nil
+        expect(purchase.renews_after_duration?).to be(false)
+        expect(purchase.gift_given.giftee_purchase.renews_after_duration?).to be(false)
+      end
+
       it "ignores a request to renew while the feature is off", vcr: { cassette_name: new_purchase_cassette } do
         Feature.deactivate_user(:membership_length_choice, user)
 

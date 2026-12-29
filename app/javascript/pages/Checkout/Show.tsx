@@ -727,7 +727,8 @@ const CheckoutIndexPage = () => {
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,
-              renewsAfterDuration: item.product.membership_length_choice ? item.renews_after_duration : undefined,
+              renewsAfterDuration:
+                !isGift && item.product.membership_length_choice ? item.renews_after_duration : undefined,
               discountCode: discounted.discount?.type === "code" ? discounted.discount.code : null,
               isPppDiscounted:
                 !!item.product.ppp_details &&

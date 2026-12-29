@@ -661,7 +661,7 @@ class Purchase::CreateService < Purchase::BaseService
       set_purchaser_for(purchase, params_for_purchase[:email])
       purchase.is_installment_payment = params[:pay_in_installments] && product.allow_installment_plan?
       purchase.installment_plan = product.installment_plan if purchase.is_installment_payment
-      purchase.renews_after_duration = product.renews_after_duration?(params[:renews_after_duration])
+      purchase.renews_after_duration = !is_gift? && product.renews_after_duration?(params[:renews_after_duration])
       purchase.save_card = !!params_for_purchase[:save_card] || (product.is_recurring_billing && !is_gift?) || purchase.is_preorder_authorization || purchase.is_installment_payment
       purchase.seller = product.user
       purchase.assign_direct_affiliate_for_collab(referring_affiliate) if referring_affiliate.present? && referring_affiliate != purchase.affiliate

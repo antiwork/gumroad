@@ -1614,6 +1614,7 @@ const CartItemComponent = ({
                         setSelection(selection);
                       }}
                       product={item.product}
+                      isGift={isGift}
                       discount={discount.discount && discount.discount.type !== "ppp" ? discount.discount.value : null}
                       discountForSelection={(candidateSelection) => {
                         const candidateDiscount = discountForSelection(candidateSelection).discount;

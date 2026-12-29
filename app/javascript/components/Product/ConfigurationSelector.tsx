@@ -38,6 +38,7 @@ import {
   isSingleChargeDuration,
   MembershipLengthChoice,
   recurrenceNames,
+  recurrenceDurationLabels,
   recurrenceLabels,
   RecurrenceId,
 } from "$app/utils/recurringPricing";
@@ -349,6 +350,7 @@ export const OptionRadioButton = ({
   status,
   discount,
   recurrence,
+  isGift = false,
   product,
   quantity = 1,
   hidePrice,
@@ -366,6 +368,7 @@ export const OptionRadioButton = ({
   status?: string | undefined;
   discount: Discount | null;
   recurrence?: RecurrenceId | null;
+  isGift?: boolean;
   product: Product;
   quantity?: number;
   hidePrice?: boolean | undefined;
@@ -409,9 +412,9 @@ export const OptionRadioButton = ({
             {formatBuyerLocalOrSetPrice(discountedPriceCents, buyerLocalContext)}
             {isPWYW ? "+" : null}
             {recurrence
-              ? // A fixed-length membership lasting one recurrence period charges
-                // once, so "a year" would wrongly suggest a recurring charge.
-                ` ${isSingleChargeDuration(recurrence, product.duration_in_months ?? null) ? "once" : recurrenceLabels[recurrence]}`
+              ? isGift
+                ? ` for ${recurrenceDurationLabels[recurrence]}`
+                : ` ${isSingleChargeDuration(recurrence, product.duration_in_months ?? null) ? "once" : recurrenceLabels[recurrence]}`
               : null}
             {includeInOffer ? (
               <>
@@ -826,6 +829,7 @@ export const ConfigurationSelector = React.forwardRef<
     // The product page's buy button divides the box amount by the code before sending it, so its box — and hint —
     // hold the amount after the code. Checkout puts the box amount on the item price and applies the code on top.
     pwywAmountIsAfterDiscount?: boolean;
+    isGift?: boolean;
     showInstallmentPlan?: boolean;
   }
 >((props, ref) => {
@@ -841,6 +845,7 @@ export const ConfigurationSelector = React.forwardRef<
     initialSelection,
     pwywMinimumPriceCents,
     pwywAmountIsAfterDiscount = false,
+    isGift = false,
     showInstallmentPlan = false,
   } = props;
   const update = (update: Partial<PriceSelection> | ((selection: PriceSelection) => Partial<PriceSelection>)) =>
@@ -1053,14 +1058,14 @@ export const ConfigurationSelector = React.forwardRef<
     <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
       {hasMultipleRecurrences && product.recurrences ? (
         <TypeSafeOptionSelect
-          aria-label="Recurrence"
+          aria-label={isGift ? "Gift duration" : "Recurrence"}
           value={selection.recurrence ?? ""}
           onChange={(recurrence) =>
             update(({ price }) => ({ recurrence: recurrence || null, price: priceAfterChoice(price) }))
           }
           options={product.recurrences.enabled.map(({ recurrence }) => ({
             id: recurrence,
-            label: recurrenceNames[recurrence],
+            label: isGift ? recurrenceDurationLabels[recurrence] : recurrenceNames[recurrence],
           }))}
         />
       ) : null}
@@ -1145,6 +1150,7 @@ export const ConfigurationSelector = React.forwardRef<
                     price: priceAfterChoice(selection.price),
                   })}
                   recurrence={selection.recurrence}
+                  isGift={isGift}
                   product={optionProduct}
                   quantity={selection.quantity}
                   hidePrice={
@@ -1196,7 +1202,7 @@ export const ConfigurationSelector = React.forwardRef<
           </NumberInput>
         </Fieldset>
       ) : null}
-      <MembershipLengthSelector product={product} selection={selection} onChange={update} />
+      {isGift ? null : <MembershipLengthSelector product={product} selection={selection} onChange={update} />}
       {showInstallmentPlan && product.installment_plan ? (
         <PaymentOptionSelector product={product} selection={selection} onChange={update} />
       ) : null}
