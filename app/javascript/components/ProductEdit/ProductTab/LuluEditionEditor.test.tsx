@@ -1,0 +1,343 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { LuluEdition, LuluEditionResponse, LuluFile } from "$app/data/lulu_edition";
+import { cast } from "$app/utils/cast";
+import { ResponseError } from "$app/utils/request";
+
+import type { EvaporateUploader } from "$app/components/EvaporateUploader";
+import {
+  LuluEditionEditor,
+  LuluEditionProvider,
+  LuluUploadsProvider,
+} from "$app/components/ProductEdit/ProductTab/LuluEditionEditor";
+import type { Version } from "$app/components/ProductEdit/state";
+
+const api = vi.hoisted(() => ({ getLuluEdition: vi.fn(), saveLuluEdition: vi.fn(), deleteLuluEdition: vi.fn() }));
+vi.mock("$app/data/lulu_edition", () => api);
+const showAlert = vi.hoisted(() => vi.fn());
+vi.mock("$app/components/server-components/Alert", () => ({ showAlert }));
+
+type UploadOptions = Parameters<EvaporateUploader["scheduleUpload"]>[0];
+let scheduled: UploadOptions[] = [];
+const cancelUpload = vi.fn<(key: string) => void>();
+vi.mock("$app/components/useConfigureEvaporate", () => ({ useConfigureEvaporate: () => ({}) }));
+vi.mock("$app/components/EvaporateUploader", () => ({
+  EvaporateUploaderProvider: ({ children }: { children: React.ReactNode }) => children,
+  useEvaporateUploader: () => ({ scheduleUpload: (options: UploadOptions) => scheduled.push(options), cancelUpload }),
+}));
+vi.mock("$app/components/S3UploadConfig", () => ({
+  S3UploadConfigProvider: ({ children }: { children: React.ReactNode }) => children,
+  useS3UploadConfig: () => ({
+    generateS3KeyForUpload: (_guid: string, name: string) => ({ s3key: name, fileUrl: `https://s3.test/${name}` }),
+  }),
+}));
+
+const setWebAppUploading = vi.fn<(uploading: boolean) => void>();
+let product = { price_cents: 2000, customizable_price: false };
+let currencyType = "usd";
+vi.mock("$app/components/ProductEdit/state", () => ({
+  useProductEditContext: () => ({ uniquePermalink: "book", product, currencyType, setWebAppUploading }),
+}));
+
+const FORMAT = { size: "0600X0900", ink: "BW", binding: "PB" };
+const options = {
+  sizes: [
+    { id: "0600X0900", label: "6 x 9 in" },
+    { id: "0500X0800", label: "5 x 8 in" },
+  ],
+  inks: [{ id: "BW", label: "Black and white" }],
+  bindings: [{ id: "PB", label: "Paperback" }],
+};
+const pdf = (name: string, status: LuluFile["status"], error: string | null = null): LuluFile => ({
+  name,
+  status,
+  error,
+});
+const respond = (edition: Partial<LuluEdition> | null): LuluEditionResponse => ({
+  options,
+  edition: edition && {
+    ...FORMAT,
+    page_count: null,
+    interior: null,
+    cover: null,
+    cover_size: null,
+    lowest_price_cents: null,
+    ...edition,
+  },
+});
+const PASSED = {
+  page_count: 212,
+  interior: pdf("pages.pdf", "passed"),
+  cover_size: { width: 12.736, height: 9.25 },
+  lowest_price_cents: 1234,
+};
+
+const version = (overrides: Partial<Version> = {}) =>
+  cast<Version>({ id: "v1", price_difference_cents: 0, is_printed_edition: true, ...overrides });
+const tree = (overrides: Partial<Version> = {}, open = true) => (
+  <LuluUploadsProvider>
+    <LuluEditionProvider version={version(overrides)}>{open ? <LuluEditionEditor /> : null}</LuluEditionProvider>
+  </LuluUploadsProvider>
+);
+const flush = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
+const renderEditor = async (edition: Partial<LuluEdition> | null, overrides: Partial<Version> = {}) => {
+  api.getLuluEdition.mockResolvedValue(respond(edition));
+  const view = render(tree(overrides));
+  await flush();
+  return view;
+};
+const pick = (label: string, name: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { files: [new File(["%PDF"], name)] } });
+const upload = (index: number) => {
+  const options = scheduled[index];
+  if (!options) throw new Error(`Upload ${index} did not start`);
+  return options;
+};
+const toggle = () => screen.getByRole("switch", { name: "Set up printing with Lulu" });
+
+describe("LuluEditionEditor", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.resetAllMocks();
+    scheduled = [];
+    product = { price_cents: 2000, customizable_price: false };
+    currencyType = "usd";
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("asks to save the product first when the version is new", () => {
+    render(tree({ newlyAdded: true }));
+
+    expect(screen.getByText("Save the product first, then set up printing with Lulu.")).toBeDefined();
+    expect(api.getLuluEdition).not.toHaveBeenCalled();
+  });
+
+  it("turns on with the default format", async () => {
+    await renderEditor(null);
+    expect(screen.queryByLabelText("Page size")).toBeNull();
+    api.saveLuluEdition.mockResolvedValue(respond({}));
+
+    fireEvent.click(toggle());
+    await flush();
+
+    expect(api.saveLuluEdition).toHaveBeenCalledWith("book", "v1", FORMAT);
+    expect(toggle()).toHaveProperty("checked", true);
+    expect(screen.getByLabelText("Page size")).toHaveProperty("value", "0600X0900");
+  });
+
+  it("goes back to off with the server's message when turning on fails", async () => {
+    await renderEditor(null);
+    api.saveLuluEdition.mockRejectedValue(new ResponseError("Choose a format that Lulu prints."));
+
+    fireEvent.click(toggle());
+    await flush();
+
+    expect(toggle()).toHaveProperty("checked", false);
+    expect(showAlert).toHaveBeenCalledWith("Choose a format that Lulu prints.", "error");
+  });
+
+  it("asks before turning off removes the files", async () => {
+    await renderEditor(PASSED);
+    api.deleteLuluEdition.mockResolvedValue(respond(null));
+
+    fireEvent.click(toggle());
+    expect(api.deleteLuluEdition).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, turn off" }));
+    await flush();
+
+    expect(api.deleteLuluEdition).toHaveBeenCalledWith("book", "v1");
+    expect(toggle()).toHaveProperty("checked", false);
+  });
+
+  it("turns off at once when there are no files", async () => {
+    await renderEditor({});
+    api.deleteLuluEdition.mockResolvedValue(respond(null));
+
+    fireEvent.click(toggle());
+    await flush();
+
+    expect(toggle()).toHaveProperty("checked", false);
+  });
+
+  it("saves the whole format when one choice changes", async () => {
+    await renderEditor(PASSED);
+    api.saveLuluEdition.mockResolvedValue(respond({ size: "0500X0800" }));
+
+    fireEvent.change(screen.getByLabelText("Page size"), { target: { value: "0500X0800" } });
+    await flush();
+
+    expect(api.saveLuluEdition).toHaveBeenCalledWith("book", "v1", { ...FORMAT, size: "0500X0800" });
+  });
+
+  it("uploads both files at once and sends each in its own field", async () => {
+    await renderEditor({});
+    pick("Inside pages PDF", "pages.pdf");
+    pick("Cover PDF", "cover.pdf");
+    act(() => upload(0).onProgress({ percent: 0.4, bitrate: 0 }));
+    expect(screen.getByText("40%")).toBeDefined();
+    expect(setWebAppUploading).toHaveBeenLastCalledWith(true);
+
+    let answerPages = (_response: LuluEditionResponse) => {};
+    api.saveLuluEdition.mockReturnValueOnce(
+      new Promise<LuluEditionResponse>((resolve) => {
+        answerPages = resolve;
+      }),
+    );
+    api.saveLuluEdition.mockResolvedValueOnce(
+      respond({ interior: pdf("pages.pdf", "checking"), cover: pdf("cover.pdf", "waiting") }),
+    );
+    act(() => {
+      upload(0).onComplete();
+      upload(1).onComplete();
+    });
+    await flush();
+    // The cover waits for the answer about the pages, so the older answer cannot come last.
+    expect(api.saveLuluEdition.mock.calls).toEqual([
+      ["book", "v1", { ...FORMAT, interior_url: "https://s3.test/pages.pdf" }],
+    ]);
+
+    answerPages(respond({ interior: pdf("pages.pdf", "checking") }));
+    await flush();
+
+    expect(api.saveLuluEdition).toHaveBeenLastCalledWith("book", "v1", {
+      ...FORMAT,
+      cover_url: "https://s3.test/cover.pdf",
+    });
+    expect(screen.getByText("Checking")).toBeDefined();
+    expect(screen.getByText("Waiting")).toBeDefined();
+    expect(setWebAppUploading).toHaveBeenLastCalledWith(false);
+  });
+
+  it("cancels an upload and ignores what still arrives from it", async () => {
+    await renderEditor({});
+    pick("Inside pages PDF", "pages.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
+    act(() => upload(0).onComplete());
+    await flush();
+
+    expect(cancelUpload).toHaveBeenCalledWith(upload(0).cancellationKey);
+    expect(api.saveLuluEdition).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Upload pages" })).toBeDefined();
+  });
+
+  it("keeps an upload while the drawer is closed, and cancels it with the version", async () => {
+    const view = await renderEditor({});
+    pick("Inside pages PDF", "pages.pdf");
+
+    view.rerender(tree({}, false));
+    expect(cancelUpload).not.toHaveBeenCalled();
+    view.rerender(tree());
+    expect(screen.getByText("pages.pdf")).toBeDefined();
+
+    view.unmount();
+    expect(cancelUpload).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a file that is not a PDF, and says when an upload fails", async () => {
+    await renderEditor({});
+    pick("Cover PDF", "cover.png");
+    expect(showAlert).toHaveBeenLastCalledWith("Choose a PDF file.", "error");
+    expect(scheduled).toHaveLength(0);
+
+    pick("Cover PDF", "cover.pdf");
+    act(() => upload(0).onError?.());
+    expect(showAlert).toHaveBeenLastCalledWith("Sorry, the upload failed. Please try again.", "error");
+    expect(screen.getByRole("button", { name: "Upload cover" })).toBeDefined();
+  });
+
+  it("polls through a failed request until both files are done", async () => {
+    await renderEditor({ interior: pdf("pages.pdf", "checking"), cover: pdf("cover.pdf", "waiting") });
+
+    api.getLuluEdition.mockRejectedValueOnce(new Error("offline"));
+    await flush(5000);
+    expect(showAlert).not.toHaveBeenCalled();
+
+    api.getLuluEdition.mockResolvedValueOnce(respond({ ...PASSED, cover: pdf("cover.pdf", "checking") }));
+    await flush(5000);
+    expect(screen.getByText("212 pages")).toBeDefined();
+    expect(screen.getByText("12.736 x 9.25 in")).toBeDefined();
+
+    api.getLuluEdition.mockResolvedValueOnce(respond({ ...PASSED, cover: pdf("cover.pdf", "passed") }));
+    await flush(5000);
+    expect(screen.getAllByText("Passed")).toHaveLength(2);
+
+    await flush(60_000);
+    expect(api.getLuluEdition).toHaveBeenCalledTimes(4);
+  });
+
+  it("stops polling when it unmounts", async () => {
+    const view = await renderEditor({ interior: pdf("pages.pdf", "checking") });
+    view.unmount();
+    await flush(60_000);
+
+    expect(api.getLuluEdition).toHaveBeenCalledOnce();
+  });
+
+  it("drops a poll that was sent before a newer change", async () => {
+    await renderEditor({ interior: pdf("old.pdf", "checking") });
+    let answerPoll = (_response: LuluEditionResponse) => {};
+    api.getLuluEdition.mockReturnValueOnce(
+      new Promise<LuluEditionResponse>((resolve) => {
+        answerPoll = resolve;
+      }),
+    );
+    await flush(5000);
+
+    api.saveLuluEdition.mockResolvedValue(respond({ interior: pdf("new.pdf", "checking") }));
+    pick("Inside pages PDF", "new.pdf");
+    act(() => upload(0).onComplete());
+    await flush();
+    answerPoll(respond({ interior: pdf("old.pdf", "failed", "Old error") }));
+    await flush();
+
+    expect(screen.getByText("new.pdf")).toBeDefined();
+    expect(screen.queryByText("Old error")).toBeNull();
+  });
+
+  it("ties Lulu's error to the file", async () => {
+    await renderEditor({ interior: pdf("pages.pdf", "failed", "The fonts are not embedded.") });
+
+    const input = screen.getByLabelText("Inside pages PDF");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const statusId = input.getAttribute("aria-describedby")?.split(" ")[1] ?? "";
+    expect(document.getElementById(statusId)?.textContent).toContain("The fonts are not embedded.");
+    expect(screen.getByRole("button", { name: "Replace pages" })).toBeDefined();
+  });
+
+  it("offers to load again when loading fails", async () => {
+    api.getLuluEdition.mockRejectedValueOnce(new Error("offline"));
+    render(tree());
+    await flush();
+    api.getLuluEdition.mockResolvedValue(respond({}));
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await flush();
+
+    expect(toggle()).toHaveProperty("checked", true);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("warns only when the price of the version is below the lowest price", async () => {
+    product.price_cents = 1000;
+    const view = await renderEditor(PASSED, { price_difference_cents: 234 });
+    expect(screen.getByText("$12.34")).toBeDefined();
+    expect(screen.queryByText(/Raise it to/u)).toBeNull();
+
+    view.rerender(tree({ price_difference_cents: null }));
+    expect(screen.getByText(/The price of this version is \$10\. Raise it to \$12\.34 or more/u)).toBeDefined();
+  });
+
+  it("hides the lowest price after the currency changed", async () => {
+    const view = await renderEditor(PASSED);
+    currencyType = "jpy";
+    view.rerender(tree());
+
+    expect(screen.queryByText(/lowest price/u)).toBeNull();
+  });
+});

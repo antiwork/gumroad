@@ -1,0 +1,498 @@
+import * as React from "react";
+
+import {
+  deleteLuluEdition,
+  getLuluEdition,
+  LuluEditionResponse,
+  LuluFile,
+  LuluFormat,
+  saveLuluEdition,
+} from "$app/data/lulu_edition";
+import { assertDefined } from "$app/utils/assert";
+import { formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
+import GuidGenerator from "$app/utils/guid_generator";
+import { ResponseError } from "$app/utils/request";
+
+import { Button } from "$app/components/Button";
+import { EvaporateUploaderProvider, useEvaporateUploader } from "$app/components/EvaporateUploader";
+import { Modal } from "$app/components/Modal";
+import { useProductEditContext, Version } from "$app/components/ProductEdit/state";
+import { S3UploadConfigProvider, useS3UploadConfig } from "$app/components/S3UploadConfig";
+import { showAlert } from "$app/components/server-components/Alert";
+import { Alert } from "$app/components/ui/Alert";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Input } from "$app/components/ui/Input";
+import { Label } from "$app/components/ui/Label";
+import { LinkButton } from "$app/components/ui/LinkButton";
+import { Pill } from "$app/components/ui/Pill";
+import { Select } from "$app/components/ui/Select";
+import { Switch } from "$app/components/ui/Switch";
+import { useConfigureEvaporate } from "$app/components/useConfigureEvaporate";
+import { useRefToLatest } from "$app/components/useRefToLatest";
+
+const DEFAULT_FORMAT: LuluFormat = { size: "0600X0900", ink: "BW", binding: "PB" };
+// Lulu::CheckEditionService::MAX_FILE_SIZE; the server checks it too, this only saves a doomed upload.
+const MAX_PDF_BYTES = 1024 * 1024 * 1024;
+const POLL_INTERVAL_MS = 5000;
+const FILE_KINDS = ["interior", "cover"] as const;
+
+type FileKind = (typeof FILE_KINDS)[number];
+// percent is null once the upload is done and the server records the file.
+type Upload = { name: string; percent: number | null };
+
+const SetUploadingVersionsContext = React.createContext<React.Dispatch<React.SetStateAction<number>>>(() => {});
+
+export const LuluUploadsProvider = ({ children }: { children: React.ReactNode }) => {
+  const { awsKey, s3Url, currentSellerExternalId, setWebAppUploading } = useProductEditContext();
+  const { evaporateUploader, s3UploadConfig } = useConfigureEvaporate({
+    aws_access_key_id: awsKey,
+    s3_url: s3Url,
+    user_id: currentSellerExternalId,
+  });
+  // Counted over all versions, so the layout guards the page until the last upload ends.
+  const [uploadingVersions, setUploadingVersions] = React.useState(0);
+  const uploading = uploadingVersions > 0;
+  React.useEffect(() => {
+    if (!uploading) return;
+    setWebAppUploading(true);
+    return () => setWebAppUploading(false);
+  }, [uploading]);
+
+  return (
+    <SetUploadingVersionsContext.Provider value={setUploadingVersions}>
+      <EvaporateUploaderProvider value={evaporateUploader}>
+        <S3UploadConfigProvider value={s3UploadConfig}>{children}</S3UploadConfigProvider>
+      </EvaporateUploaderProvider>
+    </SetUploadingVersionsContext.Provider>
+  );
+};
+
+const useLuluEditionState = (version: Version) => {
+  const { uniquePermalink } = useProductEditContext();
+  const uploader = useEvaporateUploader();
+  const s3UploadConfig = useS3UploadConfig();
+  const setUploadingVersions = React.useContext(SetUploadingVersionsContext);
+  const active = version.is_printed_edition === true && !version.newlyAdded;
+
+  const [response, setResponse] = React.useState<LuluEditionResponse | null>(null);
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  // What the seller chose, until the server answered every write.
+  const [pendingFormat, setPendingFormat] = React.useState<LuluFormat | null>(null);
+  const [uploads, setUploads] = React.useState<Record<FileKind, Upload | null>>({ interior: null, cover: null });
+  const uploadKeys = React.useRef<Record<FileKind, string | null>>({ interior: null, cover: null });
+
+  const edition = response?.edition ?? null;
+  const format = pendingFormat ?? edition;
+  const formatRef = useRefToLatest(format);
+
+  // Writes go out one at a time, so the last answer is the newest. A read that overlaps a write is dropped.
+  const writes = React.useRef({ queue: Promise.resolve(), pending: 0, stamp: 0 });
+  const write = (send: () => Promise<LuluEditionResponse>, failure: string) => {
+    const state = writes.current;
+    state.pending++;
+    state.stamp++;
+    state.queue = state.queue
+      .then(send)
+      .then(setResponse, (error: unknown) =>
+        showAlert(error instanceof ResponseError ? error.message : failure, "error"),
+      )
+      .then(() => {
+        state.pending--;
+        state.stamp++;
+        if (state.pending === 0) setPendingFormat(null);
+      });
+    return state.queue;
+  };
+
+  const refresh = async () => {
+    const { stamp } = writes.current;
+    const loaded = await getLuluEdition(uniquePermalink, version.id);
+    if (stamp === writes.current.stamp) setResponse(loaded);
+  };
+  const load = () => {
+    setLoadFailed(false);
+    refresh().catch(() => setLoadFailed(true));
+  };
+
+  const endUpload = (kind: FileKind) => {
+    uploadKeys.current[kind] = null;
+    setUploads((current) => ({ ...current, [kind]: null }));
+  };
+  const cancelUpload = (kind: FileKind) => {
+    const key = uploadKeys.current[kind];
+    if (!key) return;
+    uploader?.cancelUpload(key);
+    endUpload(kind);
+  };
+
+  React.useEffect(() => {
+    if (!active) return;
+    load();
+    return () => FILE_KINDS.forEach(cancelUpload);
+  }, [active]);
+
+  const checking = active && FILE_KINDS.some((kind) => edition?.[kind]?.status === "checking");
+  React.useEffect(() => {
+    if (!checking) return;
+    let timer = setTimeout(poll, POLL_INTERVAL_MS);
+    let stopped = false;
+    function poll() {
+      const next = () => {
+        if (!stopped) timer = setTimeout(poll, POLL_INTERVAL_MS);
+      };
+      refresh().then(next, next);
+    }
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [checking]);
+
+  const uploading = FILE_KINDS.some((kind) => uploads[kind]);
+  React.useEffect(() => {
+    if (!uploading) return;
+    setUploadingVersions((count) => count + 1);
+    return () => setUploadingVersions((count) => count - 1);
+  }, [uploading]);
+
+  const saveFormat = (newFormat: LuluFormat) => {
+    setPendingFormat(newFormat);
+    void write(
+      () => saveLuluEdition(uniquePermalink, version.id, newFormat),
+      "Sorry, the format could not be saved. Please try again.",
+    );
+  };
+
+  const upload = (kind: FileKind, file: File) => {
+    if (!uploader) return;
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+      showAlert("Choose a PDF file.", "error");
+      return;
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      showAlert("The PDF can be up to 1 GB.", "error");
+      return;
+    }
+    const key = `lulu_${kind}_${GuidGenerator.generate()}`;
+    const { s3key, fileUrl } = s3UploadConfig.generateS3KeyForUpload(key, file.name);
+    const isCurrent = () => uploadKeys.current[kind] === key;
+    const setPercent = (percent: number | null) =>
+      setUploads((current) => ({ ...current, [kind]: { name: file.name, percent } }));
+    uploadKeys.current[kind] = key;
+    setPercent(0);
+    uploader.scheduleUpload({
+      cancellationKey: key,
+      name: s3key,
+      file,
+      mimeType: "application/pdf",
+      onProgress: ({ percent }) => {
+        if (isCurrent()) setPercent(percent);
+      },
+      onComplete: () => {
+        if (!isCurrent() || !formatRef.current) return;
+        setPercent(null);
+        const { size, ink, binding } = formatRef.current;
+        void write(
+          () =>
+            saveLuluEdition(uniquePermalink, version.id, {
+              size,
+              ink,
+              binding,
+              ...(kind === "interior" ? { interior_url: fileUrl } : { cover_url: fileUrl }),
+            }),
+          "Sorry, the file could not be added. Please try again.",
+        ).then(() => {
+          if (isCurrent()) endUpload(kind);
+        });
+      },
+      onError: () => {
+        if (!isCurrent()) return;
+        endUpload(kind);
+        showAlert("Sorry, the upload failed. Please try again.", "error");
+      },
+    });
+  };
+
+  const turnOff = () => {
+    FILE_KINDS.forEach(cancelUpload);
+    return write(
+      () => deleteLuluEdition(uniquePermalink, version.id),
+      "Sorry, Lulu could not be turned off. Please try again.",
+    );
+  };
+
+  return {
+    version,
+    options: response?.options ?? null,
+    edition,
+    format,
+    uploads,
+    uploading,
+    canUpload: !!uploader,
+    loadFailed,
+    load,
+    saveFormat,
+    upload,
+    cancelUpload,
+    turnOff,
+  };
+};
+
+const LuluEditionContext = React.createContext<ReturnType<typeof useLuluEditionState> | null>(null);
+
+// Goes around the whole version row: closing or dragging the row unmounts its drawer, and an upload has to survive that.
+export const LuluEditionProvider = ({ version, children }: { version: Version; children: React.ReactNode }) => (
+  <LuluEditionContext.Provider value={useLuluEditionState(version)}>{children}</LuluEditionContext.Provider>
+);
+
+export const LuluEditionEditor = () => {
+  const { version, options, edition, format, uploads, uploading, loadFailed, load, saveFormat, upload, ...actions } =
+    assertDefined(React.useContext(LuluEditionContext));
+  const uid = React.useId();
+  const [confirmingOff, setConfirmingOff] = React.useState(false);
+  const [turningOff, setTurningOff] = React.useState(false);
+
+  if (version.newlyAdded) {
+    return <small className="text-muted">Save the product first, then set up printing with Lulu.</small>;
+  }
+
+  const turnOff = async () => {
+    setTurningOff(true);
+    await actions.turnOff();
+    setTurningOff(false);
+    setConfirmingOff(false);
+  };
+
+  const fileProps = (kind: FileKind) => ({
+    file: edition?.[kind] ?? null,
+    upload: uploads[kind],
+    canUpload: actions.canUpload,
+    onPick: (file: File) => upload(kind, file),
+    onCancel: () => actions.cancelUpload(kind),
+  });
+  const coverSize = edition?.cover_size;
+
+  return (
+    <>
+      <Switch
+        checked={format !== null}
+        disabled={!options || turningOff}
+        onChange={(e) => {
+          if (e.target.checked) saveFormat(DEFAULT_FORMAT);
+          else if (edition?.interior || edition?.cover || uploading) setConfirmingOff(true);
+          else void turnOff();
+        }}
+        label="Set up printing with Lulu"
+      />
+      {loadFailed ? (
+        <p role="alert">
+          The Lulu setup could not be loaded. <LinkButton onClick={load}>Try again</LinkButton>
+        </p>
+      ) : null}
+      {options && format ? (
+        <>
+          <div className="flex flex-wrap gap-4">
+            {[
+              { key: "binding" as const, label: "Binding", choices: options.bindings },
+              { key: "ink" as const, label: "Ink", choices: options.inks },
+              { key: "size" as const, label: "Page size", choices: options.sizes },
+            ].map(({ key, label, choices }) => (
+              <Fieldset key={key} className="grow">
+                <Label htmlFor={`${uid}-${key}`}>{label}</Label>
+                <Select
+                  id={`${uid}-${key}`}
+                  value={format[key]}
+                  onChange={(e) => {
+                    const { size, ink, binding } = format;
+                    saveFormat({ size, ink, binding, [key]: e.target.value });
+                  }}
+                >
+                  {choices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.label}
+                    </option>
+                  ))}
+                </Select>
+              </Fieldset>
+            ))}
+          </div>
+          <PdfField
+            title="Inside pages"
+            noun="pages"
+            hint="One PDF of all the pages, without the cover. Up to 1 GB."
+            detail={edition?.page_count ? `${edition.page_count.toLocaleString()} pages` : null}
+            {...fileProps("interior")}
+          />
+          <PdfField
+            title="Cover"
+            noun="cover"
+            hint={
+              coverSize ? (
+                <>
+                  One PDF with the back, spine and front side by side, bleed included. Make it exactly{" "}
+                  <strong className="whitespace-nowrap text-foreground">
+                    {coverSize.width} x {coverSize.height} in
+                  </strong>{" "}
+                  (width x height).
+                </>
+              ) : (
+                "The exact size to make it depends on the page count. You see it here when the inside pages pass."
+              )
+            }
+            {...fileProps("cover")}
+          />
+          {edition?.lowest_price_cents != null ? (
+            <LowestPrice version={version} cents={edition.lowest_price_cents} />
+          ) : null}
+        </>
+      ) : null}
+      {confirmingOff ? (
+        <Modal
+          open
+          onClose={() => setConfirmingOff(false)}
+          allowClose={!turningOff}
+          title="Turn off printing with Lulu?"
+          footer={
+            <>
+              <Button disabled={turningOff} onClick={() => setConfirmingOff(false)}>
+                No, cancel
+              </Button>
+              <Button color="accent" disabled={turningOff} onClick={() => void turnOff()}>
+                {turningOff ? "Turning off..." : "Yes, turn off"}
+              </Button>
+            </>
+          }
+        >
+          This removes the PDFs of this version right away. To turn it on again, you upload them again.
+        </Modal>
+      ) : null}
+    </>
+  );
+};
+
+const STATUS_PILLS = {
+  waiting: { label: "Waiting", color: undefined },
+  checking: { label: "Checking", color: undefined },
+  passed: { label: "Passed", color: "success" },
+  failed: { label: "Failed", color: "danger" },
+} as const;
+
+const PdfField = ({
+  title,
+  noun,
+  hint,
+  detail,
+  file,
+  upload,
+  canUpload,
+  onPick,
+  onCancel,
+}: {
+  title: string;
+  noun: string;
+  hint: React.ReactNode;
+  detail?: string | null;
+  file: LuluFile | null;
+  upload: Upload | null;
+  canUpload: boolean;
+  onPick: (file: File) => void;
+  onCancel: () => void;
+}) => {
+  const uid = React.useId();
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const describedBy = `${uid}-hint ${uid}-status`;
+  const pill = file && STATUS_PILLS[file.status];
+
+  const pick = () => {
+    if (!inputRef.current) return;
+    // Only now, not when the upload starts: Chromium can drop a file's data once its input is reset.
+    // Without it, picking the same file again does nothing.
+    inputRef.current.value = "";
+    inputRef.current.click();
+  };
+
+  return (
+    <Fieldset>
+      <FieldsetTitle>{title}</FieldsetTitle>
+      <FieldsetDescription id={`${uid}-hint`}>{hint}</FieldsetDescription>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {upload || file ? <span className="max-w-full min-w-0 truncate">{upload?.name ?? file?.name}</span> : null}
+        {upload && upload.percent !== null ? (
+          <span className="text-muted tabular-nums">{Math.round(upload.percent * 100)}%</span>
+        ) : null}
+        <div id={`${uid}-status`} role="status" className="contents">
+          {upload ? (
+            <span className="text-muted">{upload.percent === null ? "Saving..." : "Uploading..."}</span>
+          ) : file && pill ? (
+            <>
+              <Pill size="small" color={pill.color}>
+                {pill.label}
+              </Pill>
+              {file.status === "passed" && detail ? <span>{detail}</span> : null}
+              {file.status === "waiting" ? (
+                <small className="text-muted">Lulu checks the cover after the inside pages pass.</small>
+              ) : null}
+              {file.status === "failed" ? (
+                <p className="w-full wrap-anywhere text-danger-text">
+                  {file.error ?? "Lulu did not accept this file. Upload another one."}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </div>
+      <div>
+        {/* One button for all states, so keyboard focus stays on it when the upload starts or ends. */}
+        <Button
+          size="sm"
+          aria-describedby={describedBy}
+          disabled={!canUpload || upload?.percent === null}
+          onClick={upload ? onCancel : pick}
+        >
+          {upload ? "Cancel upload" : file ? `Replace ${noun}` : `Upload ${noun}`}
+        </Button>
+      </div>
+      <Input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        // Important: Input's padding and width would otherwise win over sr-only.
+        className="sr-only!"
+        tabIndex={-1}
+        aria-label={`${title} PDF`}
+        aria-describedby={describedBy}
+        aria-invalid={!upload && file?.status === "failed"}
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          if (picked) onPick(picked);
+        }}
+      />
+    </Fieldset>
+  );
+};
+
+const LowestPrice = ({ version, cents }: { version: Version; cents: number }) => {
+  const { product, currencyType } = useProductEditContext();
+  // The server's amount is in the saved currency, so it means nothing next to a newly chosen one.
+  const [loadedCurrency] = React.useState(currencyType);
+  if (currencyType !== loadedCurrency) return null;
+
+  const priceCents = product.price_cents + (version.price_difference_cents ?? 0);
+  const formatPrice = (amount: number) =>
+    formatPriceCentsWithCurrencySymbol(currencyType, amount, { symbolFormat: "long" });
+
+  return (
+    <div className="grid gap-2">
+      <p>
+        The lowest price that covers printing and fees is <strong>{formatPrice(cents)}</strong>. Buyers pay shipping
+        separately.
+      </p>
+      {priceCents < cents ? (
+        <Alert variant="warning" role="status">
+          The {product.customizable_price ? "minimum price" : "price"} of this version is {formatPrice(priceCents)}.
+          Raise it to {formatPrice(cents)} or more so that each sale covers its cost.
+        </Alert>
+      ) : null}
+    </div>
+  );
+};
