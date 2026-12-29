@@ -375,4 +375,9 @@ describe("createPurchasesRequestData zip_code mapping", () => {
     expect(purchaseFor({ taxCountryElection: "ES", zipCode: null }).zip_code).toBeUndefined();
     expect(purchaseFor({ taxCountryElection: "ES", zipCode: "" }).zip_code).toBeUndefined();
   });
+
+  it("marks only an order that was paid in a frame on the seller's site", () => {
+    expect(createPurchasesRequestData(payloadWith({ embed: true }), {}).embed).toBe(true);
+    expect(createPurchasesRequestData(payloadWith({}), {}).embed).toBe(false);
+  });
 });

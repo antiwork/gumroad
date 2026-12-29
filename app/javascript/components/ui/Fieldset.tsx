@@ -61,7 +61,7 @@ const descriptionVariants = cva("block text-muted", {
     state: {
       default: "",
       success: "text-success",
-      danger: "text-danger",
+      danger: "text-danger-text",
       warning: "text-warning",
       info: "text-info",
     },

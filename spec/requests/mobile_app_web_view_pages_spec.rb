@@ -66,6 +66,7 @@ describe "Web pages opened by the mobile app", type: :request, inertia: true do
     "Emails/Edit" => -> { edit_email_path(create(:audience_installment, seller: user).external_id) },
     "Bundles/Product/Edit" => -> { edit_bundle_product_path(bundle.external_id) },
     "Bundles/Content/Edit" => -> { edit_bundle_content_path(bundle.external_id) },
+    "Bundles/Receipt/Edit" => -> { Feature.activate_user(:bundle_combined_receipt, user); edit_bundle_receipt_path(bundle.external_id) },
     "Bundles/Share/Edit" => -> { edit_bundle_share_path(bundle.external_id) },
     "Pages/Index" => -> { pages_path },
     "Pages/Edit (new)" => -> { new_page_path },

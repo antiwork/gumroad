@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SurchargesResponse } from "$app/data/customer_surcharge";
+import { computeOfferDiscount } from "$app/data/offer_code";
 import type { CardProduct } from "$app/parsers/product";
 
 import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
@@ -20,11 +21,14 @@ vi.mock("$app/components/Checkout/PaymentForm", async () => {
     "$app/components/Checkout/payment",
   );
   return {
-    PaymentForm: () => (
-      <div aria-label="Payment form" data-pay-recap={JSON.stringify(React.useContext(PayRecapContext))} />
+    PaymentForm: ({ refusal }: { refusal?: string | null }) => (
+      <div aria-label="Payment form" data-pay-recap={JSON.stringify(React.useContext(PayRecapContext))}>
+        {refusal}
+      </div>
     ),
   };
 });
+vi.mock("$app/data/offer_code", () => ({ computeOfferDiscount: vi.fn() }));
 vi.mock("$app/components/Product/Card", () => ({
   Card: ({ product }: { product: { name: string } }) => <article>{product.name}</article>,
 }));
@@ -2217,5 +2221,139 @@ describe("Checkout already-owned warning", () => {
       [{ permalink: product.permalink, option_id: "owned", name: product.name }],
     );
     expect(view.getAllByText("You already own this. Checking out charges you again.")).toHaveLength(1);
+  });
+});
+
+describe("Checkout in a frame on the seller's site", () => {
+  const renderFramed = (
+    cart: CartState,
+    props: Partial<React.ComponentProps<typeof Checkout>> = {},
+    embedded = true,
+    state = buildState(),
+  ) =>
+    render(
+      <StateContext.Provider value={[state, vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} embedded={embedded} {...props} />
+      </StateContext.Provider>,
+    );
+  const one: CartState = { items: [cartItem()], discountCodes: [] };
+  const two: CartState = {
+    items: [cartItem(), cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) })],
+    discountCodes: [],
+  };
+
+  it("leaves the header and the way back to shopping to the seller's site", () => {
+    expect(renderFramed(one, {}, false).getAllByRole("link", { name: "Continue shopping" })).toHaveLength(2);
+    cleanup();
+
+    const view = renderFramed(one);
+    expect(view.queryByRole("link", { name: "Continue shopping" })).toBeNull();
+    expect(view.getByRole("heading", { name: "Checkout", level: 1 }).className).toBe("sr-only");
+    expect(view.getByLabelText("Payment form")).toBeTruthy();
+  });
+
+  it("offers to remove a product only while another one is left to pay for", () => {
+    expect(renderFramed(two).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+    cleanup();
+    expect(renderFramed(one).queryByRole("button", { name: "Remove" })).toBeNull();
+    cleanup();
+    expect(renderFramed(one, {}, false).getByRole("button", { name: "Remove" })).toBeTruthy();
+  });
+
+  it("does not send the buyer to a cart they cannot empty", () => {
+    const owned = { ownedInCart: [{ permalink: "prod", option_id: null, name: "Product" }] };
+
+    expect(renderFramed(one, owned).getByText("You already own Product. Checking out charges you again.")).toBeTruthy();
+    cleanup();
+    expect(
+      renderFramed(two, owned).getByText(/Remove it from your cart if you don't want to buy again\./u),
+    ).toBeTruthy();
+  });
+
+  it("offers a returning member the review of their membership without a removal", () => {
+    const membership: CartState = {
+      items: [cartItem({ product: cartProduct({ restart_url: "/subscriptions/123/manage" }) })],
+      discountCodes: [],
+    };
+
+    const view = renderFramed(membership);
+    expect(view.getByRole("link", { name: "Review membership" })).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Remove from cart" })).toBeNull();
+    cleanup();
+    expect(renderFramed(membership, {}, false).getByRole("button", { name: "Remove from cart" })).toBeTruthy();
+  });
+
+  it("says that the product isn't available instead of offering other shops", () => {
+    const nothing: CartState = { items: [], discountCodes: [] };
+    const view = renderFramed(nothing);
+    expect(view.getByText("This product isn't available right now.")).toBeTruthy();
+    expect(view.queryByText(/Discover/u)).toBeNull();
+    cleanup();
+
+    const soldOut = renderFramed(nothing, { soldOutArrival: { message: "Product is sold out.", url: "#" } });
+    expect(soldOut.getByText(/Product is sold out\./u)).toBeTruthy();
+    expect(soldOut.queryByText("This product isn't available right now.")).toBeNull();
+  });
+
+  it("says the same for a sold-out product, unless another option of it is left", () => {
+    const none = (...quantitiesLeft: (number | null)[]): CartState => ({
+      items: [cartItem({ quantity: 0, product: cartProduct({ options: quantitiesLeft.map(option) }) })],
+      discountCodes: [],
+    });
+    const option = (quantity_left: number | null) => ({
+      id: String(quantity_left),
+      name: "Tier",
+      quantity_left,
+      description: "",
+      price_difference_cents: null,
+      recurrence_price_values: null,
+      is_pwyw: false,
+      duration_in_minutes: null,
+      upsell_offered_variant_id: null,
+    });
+
+    for (const soldOut of [none(), none(0)]) {
+      const view = renderFramed(soldOut);
+      expect(view.getByText("This product isn't available right now.")).toBeTruthy();
+      expect(view.queryByLabelText("Payment form")).toBeNull();
+      cleanup();
+    }
+    for (const left of [none(0, 3), none(0, null)]) {
+      expect(renderFramed(left).getByLabelText("Payment form")).toBeTruthy();
+      cleanup();
+    }
+    expect(renderFramed(none(), {}, false).getByLabelText("Payment form")).toBeTruthy();
+  });
+
+  it("offers no gift of seats, which the seller's app gives to people", () => {
+    const state = buildState({ products: [stateProduct({ canGift: true })] });
+    const sold = (is_multiseat_license: boolean): CartState => ({
+      items: [cartItem({ product: cartProduct({ is_multiseat_license }) })],
+      discountCodes: [],
+    });
+
+    expect(renderFramed(sold(true), {}, true, state).queryByText("Give as a gift?")).toBeNull();
+    cleanup();
+    expect(renderFramed(sold(false), {}, true, state).getByText("Give as a gift?")).toBeTruthy();
+    cleanup();
+    expect(renderFramed(sold(true), {}, false, state).getByText("Give as a gift?")).toBeTruthy();
+  });
+
+  it("hands the reason of a refused payment to the form", () => {
+    const view = renderFramed(one, { refusal: "Your card was declined." });
+    expect(view.getByLabelText("Payment form").textContent).toBe("Your card was declined.");
+  });
+
+  it("applies the code of the link and keeps it in the address, so a reload applies it again", () => {
+    vi.mocked(computeOfferDiscount).mockReturnValue(new Promise(() => {}));
+    window.history.replaceState({}, "", "/checkout?product=prod&embed=true&code=SAVE");
+    renderFramed(one);
+    expect(vi.mocked(computeOfferDiscount)).toHaveBeenCalledWith(expect.objectContaining({ code: "SAVE" }));
+    expect(window.location.search).toBe("?product=prod&embed=true&code=SAVE");
+    cleanup();
+
+    renderFramed(one, {}, false);
+    expect(window.location.search).toBe("?product=prod&embed=true");
+    window.history.replaceState({}, "", "/");
   });
 });

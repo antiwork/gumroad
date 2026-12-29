@@ -112,6 +112,7 @@ class UsersController < ApplicationController
       else
         "Your purchase was successful! We sent a receipt to #{params[:purchase_email]}."
       end
+      flash.keep(:coffee_purchase_id)
       # The custom page has no place for the notice, so the buyer lands on the standard page.
       return redirect_to(product_custom_html_visible?(product) ? "#{request.path}?native=true" : request.path)
     end
@@ -143,7 +144,8 @@ class UsersController < ApplicationController
 
     render inertia: "Users/Coffee", props: {
       **product_props,
-      creator_profile: profile_presenter.creator_profile
+      creator_profile: profile_presenter.creator_profile,
+      finished_purchase: finished_coffee_purchase_props,
     }
   end
 
@@ -267,6 +269,24 @@ class UsersController < ApplicationController
   end
 
   private
+    # Lets the page report the sale to the seller's analytics. The flash lasts one page view, so a reload reports nothing.
+    def finished_coffee_purchase_props
+      return if flash[:coffee_purchase_id].blank?
+
+      # The purchase was just created and may not be on the replica yet.
+      use_primary_database do
+        purchase = @user.sales.find_by_external_id(flash[:coffee_purchase_id])
+        next if purchase.nil?
+
+        {
+          id: purchase.external_id,
+          product_permalink: purchase.link.unique_permalink,
+          product_has_third_party_analytics: purchase.link.has_third_party_analytics?("receipt"),
+          seller_analytics: PurchaseSellerAnalyticsPresenter.new(purchase).props,
+        }
+      end
+    end
+
     # The profile ships as an Inertia shell: the name, bio and product links live only in the
     # payload, so a fetcher that does not run JavaScript reads an empty <body>. Skipped for an
     # Inertia visit, where no document is served.

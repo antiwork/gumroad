@@ -1206,6 +1206,22 @@ describe CustomerMailer do
         expect(mail.html_body.encoded).to have_link("View content", href: purchase.product_purchases.second.url_redirect.download_page_url)
         expect(mail.html_body.sanitized).to have_text("Have any questions? Contact Seller by replying to this email.")
       end
+
+      it "sends one message and one button when the seller shows the bundle as one item" do
+        Feature.activate_user(:bundle_combined_receipt, purchase.seller)
+        purchase.link.update!(combined_receipt_enabled: true, custom_receipt_text: "Welcome to the bundle", custom_view_content_button_text: "Start here")
+        purchase.link.bundle_products.each { _1.product.update!(custom_receipt_text: "Message of one product") }
+
+        mail = CustomerMailer.receipt(purchase.id)
+
+        expect(mail.html_body.sanitized).to have_text("Welcome to the bundle", count: 1)
+        expect(mail.html_body.sanitized).to have_text("What's included")
+        expect(mail.html_body.sanitized).to have_text("Bundle Product 1")
+        expect(mail.html_body.sanitized).to have_text("Bundle Product 2")
+        expect(mail.html_body.sanitized).to_not have_text("Message of one product")
+        expect(mail.html_body.encoded).to have_link("Start here", href: purchase.url_redirect.download_page_url, count: 1)
+        expect(mail.html_body.encoded).to_not have_link("View content")
+      end
     end
 
     context "product_questions_note" do
