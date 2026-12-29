@@ -1011,6 +1011,7 @@ Rails.application.routes.draw do
         resource :content, only: [:edit, :update], controller: "content" do
           post :update_purchases_content
         end
+        resource :receipt, only: [:edit, :update], controller: "receipt"
         resource :share, only: [:edit, :update], controller: "share"
       end
 

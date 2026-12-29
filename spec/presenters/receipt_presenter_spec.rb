@@ -76,7 +76,7 @@ describe ReceiptPresenter do
 
     describe "#items_infos" do
       it "returns an array" do
-        expect(ReceiptPresenter::ItemInfo).to receive(:new).with(chargeable, presentment_currency: anything, screen_seller_text: true).and_call_original
+        expect(ReceiptPresenter::ItemInfo).to receive(:new).with(chargeable, presentment_currency: anything, screen_seller_text: true, included_purchases: []).and_call_original
         purchases = presenter.items_infos
         expect(purchases.size).to eq(1)
         expect(purchases.first).to be_a(ReceiptPresenter::ItemInfo)
@@ -93,6 +93,109 @@ describe ReceiptPresenter do
     describe "#mail_subject" do
       it "returns mail subject" do
         expect(presenter.mail_subject).to eq("You bought The Works of Edgar Gumstein!")
+      end
+    end
+
+    describe "#items_infos for a bundle shown as one item" do
+      let(:bundle) do
+        create(:product, :bundle, user: seller, combined_receipt_enabled: true, custom_receipt_text: "Welcome to the bundle", custom_view_content_button_text: "Start here")
+      end
+      let(:purchase) { create(:purchase, link: bundle, seller:) }
+      let(:items) { presenter.items_infos.map(&:props) }
+
+      before do
+        Feature.activate_user(:bundle_combined_receipt, seller)
+        bundle.bundle_products.each { _1.product.update!(custom_receipt_text: "Message of one product") }
+      end
+
+      it "shows the bundle's own message and button once, and lists its products" do
+        purchase.create_artifacts_and_send_receipt!
+
+        expect(items.size).to eq(1)
+        expect(items.first[:product][:name]).to eq("Bundle")
+        expect(items.first[:show_download_button]).to eq(true)
+        expect(items.first[:custom_receipt_note]).to include("Welcome to the bundle")
+        expect(items.first[:included_attributes]).to eq([{ label: "Bundle Product 1" }, { label: "Bundle Product 2" }])
+        expect(items.to_s).not_to include("Message of one product")
+      end
+
+      it "keeps the variant, the quantity and the license key of each product" do
+        licensed = create(:product_with_digital_versions, user: seller, name: "Licensed", is_licensed: true, quantity_enabled: true)
+        create(:bundle_product, bundle:, product: licensed, variant: licensed.alive_variants.first, quantity: 2, position: 5)
+        purchase.create_artifacts_and_send_receipt!
+        license_key = purchase.product_purchases.find_by(link: licensed).license_key
+        expect(license_key).to be_present
+
+        expect(items.first[:included_attributes].drop(2)).to eq(
+          [
+            { label: "Licensed" },
+            { label: "Variant", value: "Untitled 1" },
+            { label: "Quantity", value: 2 },
+            { label: "License key", value: license_key },
+          ]
+        )
+      end
+
+      it "prints a note shared by several products once" do
+        purchase.create_artifacts_and_send_receipt!
+        bundle.bundle_products.each { _1.product.update!(require_shipping: true, is_physical: true) }
+
+        expect(items.first[:notes]).to eq(["Your order will ship shortly. The creator will notify you when your package is on its way."])
+      end
+
+      it "prints the refund policy once" do
+        purchase.create_purchase_refund_policy!(title: "30-day money back guarantee", max_refund_period_in_days: 30, fine_print: "Fine print")
+        purchase.create_artifacts_and_send_receipt!
+
+        expect(items.to_s.scan("30-day money back guarantee").size).to eq(1)
+      end
+
+      it "shows one item per product when the setting or the feature is off" do
+        purchase.create_artifacts_and_send_receipt!
+        separate = ["Bundle Product 1", "Bundle Product 2"]
+
+        bundle.update!(combined_receipt_enabled: false)
+        expect(described_class.new(purchase.reload, for_email: true).items_infos.map { _1.props[:product][:name] }).to eq(separate)
+
+        bundle.update!(combined_receipt_enabled: true)
+        Feature.deactivate_user(:bundle_combined_receipt, seller)
+        expect(described_class.new(purchase.reload, for_email: true).items_infos.map { _1.props[:product][:name] }).to eq(separate)
+      end
+
+      it "shows one item per product when the bundle purchase has no download page to link to" do
+        purchase.create_artifacts_and_send_receipt!
+        purchase.url_redirect.destroy!
+
+        expect(described_class.new(purchase.reload, for_email: true).items_infos.map { _1.props[:product][:name] }).to eq(["Bundle Product 1", "Bundle Product 2"])
+      end
+
+      it "keeps the line of the original content for a buyer from before the product became a bundle" do
+        purchase.create_artifacts_and_send_receipt!
+        bundle.bundle_products.update_all(created_at: 1.hour.from_now)
+
+        items_infos = described_class.new(Purchase.find(purchase.id), for_email: true).items_infos
+        expect(items_infos.map { _1.props[:product][:name] }).to eq(["Bundle", "Bundle Product 1", "Bundle Product 2"])
+      end
+
+      it "shows the gift receiver one item with a button" do
+        gift = create(:gift, gift_note: "Enjoy!", giftee_email: "giftee@example.com", link: bundle)
+        create(:purchase, link: bundle, seller:, gift_given: gift, is_gift_sender_purchase: true)
+        receiver_purchase = create(:purchase, link: bundle, seller:, gift_received: gift, is_gift_receiver_purchase: true)
+        receiver_purchase.create_artifacts_and_send_receipt!
+
+        receiver_items = described_class.new(receiver_purchase, for_email: true).items_infos.map(&:props)
+        expect(receiver_items.map { _1[:product][:name] }).to eq(["Bundle"])
+        expect(receiver_items.first[:show_download_button]).to eq(true)
+        expect(receiver_items.first[:included_attributes].pluck(:label)).to eq(["Bundle Product 1", "Bundle Product 2"])
+      end
+
+      it "leaves the other products of the order in place" do
+        purchase.create_artifacts_and_send_receipt!
+        other = create(:purchase, link: product, seller:)
+        other.create_artifacts_and_send_receipt!
+        charge = create(:charge, purchases: [purchase, other], seller:)
+
+        expect(described_class.new(charge, for_email: true).items_infos.map { _1.props[:product][:name] }).to eq(["Bundle", product.name])
       end
     end
 
@@ -172,7 +275,7 @@ describe ReceiptPresenter do
 
     describe "#items_infos" do
       it "returns an array" do
-        expect(ReceiptPresenter::ItemInfo).to receive(:new).with(purchase, presentment_currency: anything, screen_seller_text: true).and_call_original
+        expect(ReceiptPresenter::ItemInfo).to receive(:new).with(purchase, presentment_currency: anything, screen_seller_text: true, included_purchases: []).and_call_original
         purchases = presenter.items_infos
         expect(purchases.size).to eq(1)
         expect(purchases.first).to be_a(ReceiptPresenter::ItemInfo)
