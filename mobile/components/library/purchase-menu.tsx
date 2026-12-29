@@ -25,8 +25,8 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
     router.push({ pathname: "/web/[page]", params: { page, id, email } });
 
   const options = [
-    { id: "receipt", label: "Receipt", onPress: () => openPurchasePage("receipt", purchaseId) },
-    { id: "invoice", label: "Invoice", onPress: () => openPurchasePage("invoice", purchaseId) },
+    { id: "receipt", label: "View receipt", onPress: () => openPurchasePage("receipt", purchaseId) },
+    { id: "invoice", label: "Generate invoice", onPress: () => openPurchasePage("invoice", purchaseId) },
     ...(subscription
       ? [
           {

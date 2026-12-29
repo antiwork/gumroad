@@ -53,7 +53,7 @@ describe("PurchaseMenu", () => {
 
   it("opens the receipt of the purchase", () => {
     render(<PurchaseMenu purchase={purchase} />);
-    fireEvent.press(screen.getByText("Receipt"));
+    fireEvent.press(screen.getByText("View receipt"));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/web/[page]",
       params: { page: "receipt", id: "abc", email: "mira@example.com" },
@@ -74,6 +74,6 @@ describe("PurchaseMenu", () => {
 
   it("shows nothing without the ID of the purchase", () => {
     render(<PurchaseMenu purchase={{ ...purchase, purchase_id: undefined }} />);
-    expect(screen.queryByText("Receipt")).toBeNull();
+    expect(screen.queryByText("View receipt")).toBeNull();
   });
 });
