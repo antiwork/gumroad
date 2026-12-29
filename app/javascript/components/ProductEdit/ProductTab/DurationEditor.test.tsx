@@ -32,7 +32,7 @@ const renderEditor = (initial: Settings, available: boolean) => {
 };
 
 const offer = "Let buyers choose to keep renewing instead";
-const preselect = "Preselect renewing";
+const preselect = 'Select "Renews automatically" by default';
 
 describe("DurationEditor membership length choice", () => {
   it("offers the renewing default only once buyers can choose, and clears it with the choice", () => {

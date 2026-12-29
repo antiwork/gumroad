@@ -715,7 +715,7 @@ class Purchase < ApplicationRecord
             38 => :is_printed_edition_purchase,
             # The buyer of a fixed-length membership chose to keep renewing past its length, so
             # its subscription is created without a charge limit.
-            39 => :renews_after_duration,
+            40 => :renews_after_duration,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false

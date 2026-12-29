@@ -5580,8 +5580,8 @@ describe Purchase::CreateService, :vcr do
         end
 
         [
-          [6, true, 'You weren\'t charged. Your earlier membership has a fixed length. To restart it, choose "Ends after 6 months".'],
-          [nil, false, 'You weren\'t charged. Your earlier membership renews until you cancel. To restart it, choose "Renews automatically".'],
+          [6, true, 'You weren\'t charged. To restart your earlier membership, choose "Ends after 6 months".'],
+          [nil, false, 'You weren\'t charged. To restart your earlier membership, choose "Renews automatically".'],
         ].each do |charge_occurrence_count, choice, message|
           it "refuses a restart when the buyer picked #{choice ? "renewing" : "ending"} and the earlier membership differs" do
             subscription.update!(charge_occurrence_count:)
@@ -5605,6 +5605,30 @@ describe Purchase::CreateService, :vcr do
             expect(error).to be_nil
             expect(purchase).to eq(subscription.original_purchase)
           end
+
+          it "refuses a restart when the buyer picked #{choice ? "renewing" : "ending"} and the seller changed the length since", vcr: { cassette_name: setup_cassette } do
+            subscription.update!(charge_occurrence_count: 12)
+            expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+            expect do
+              purchase, error = restart_with(choice)
+
+              expect(purchase).to be_nil
+              expect(error).to eq("You weren't charged. Your earlier membership was for 12 months. To restart it, select Manage membership in your receipt.")
+            end.not_to change(Purchase, :count)
+          end
+        end
+
+        it "compares lengths in months, not in charges", vcr: { cassette_name: setup_cassette } do
+          membership_product.update!(duration_in_months: 12)
+          subscription.price.update!(recurrence: BasePrice::Recurrence::QUARTERLY)
+          subscription.update!(charge_occurrence_count: 4)
+          updater_service = instance_double(Subscription::UpdaterService, perform: { success: true, success_message: "Membership restarted" })
+          allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)
+
+          _purchase, error = restart_with(false)
+
+          expect(error).to be_nil
         end
       end
 

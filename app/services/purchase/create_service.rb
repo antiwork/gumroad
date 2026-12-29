@@ -617,21 +617,20 @@ class Purchase::CreateService < Purchase::BaseService
             "#{component.name} is no longer available in the quantity this bundle includes. Please refresh the page!"
     end
 
-    # A restart keeps the length the membership started with, so a buyer who picked the other
-    # option is told before anything is charged.
+    # A restart keeps the length the membership started with, so a buyer who picked another length
+    # is told before anything is charged. The seller can have changed the length since then.
     def restart_length_mismatch_message(subscription)
       return if params[:renews_after_duration].to_s.empty? || !product.offers_membership_length_choice?
 
-      restart_renews = !subscription.has_fixed_length?
-      return if product.renews_after_duration?(params[:renews_after_duration]) == restart_renews
+      picked_months = product.duration_in_months unless product.renews_after_duration?(params[:renews_after_duration])
+      earlier_months = subscription.fixed_length_in_months
+      return if picked_months == earlier_months
+      return "You weren't charged. To restart your earlier membership, choose \"Renews automatically\"." if earlier_months.nil?
 
-      if restart_renews
-        "You weren't charged. Your earlier membership renews until you cancel. To restart it, choose \"Renews automatically\"."
-      else
-        months = product.duration_in_months
-        length = months == 1 ? "one month" : "#{months} months"
-        "You weren't charged. Your earlier membership has a fixed length. To restart it, choose \"Ends after #{length}\"."
-      end
+      length = earlier_months == 1 ? "one month" : "#{earlier_months} months"
+      return "You weren't charged. To restart your earlier membership, choose \"Ends after #{length}\"." if earlier_months == product.duration_in_months
+
+      "You weren't charged. Your earlier membership was for #{length}. To restart it, select Manage membership in your receipt."
     end
 
     def build_purchase(params_for_purchase)

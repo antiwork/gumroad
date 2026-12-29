@@ -60,7 +60,7 @@ export const DurationEditor = () => {
                 <Switch
                   checked={!!product.membership_renews_by_default}
                   onChange={(e) => updateProduct({ membership_renews_by_default: e.target.checked })}
-                  label="Preselect renewing"
+                  label='Select "Renews automatically" by default'
                 />
               ) : null}
             </>

@@ -1870,6 +1870,12 @@ class Subscription < ApplicationRecord
     charge_occurrence_count.present?
   end
 
+  def fixed_length_in_months
+    return unless has_fixed_length?
+
+    charge_occurrence_count * BasePrice::Recurrence.number_of_months_in_recurrence(recurrence)
+  end
+
   # True for fixed-length subscriptions that only ever charge the buyer once,
   # e.g. a 12-month membership billed yearly. These are effectively one-time
   # payments, so buyer-facing copy avoids recurring wording for them.
