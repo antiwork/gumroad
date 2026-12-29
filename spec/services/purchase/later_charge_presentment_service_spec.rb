@@ -122,6 +122,39 @@ describe Purchase::LaterChargePresentmentService do
     expect(result.processor_amount_cents).to eq(899 + 125)
   end
 
+  context "when the listed price includes tax" do
+    before do
+      renewal_purchase.update!(was_priced_tax_inclusive: true, price_cents: 833, gumroad_tax_cents: 167,
+                               total_transaction_cents: 1000)
+    end
+
+    it "charges the stored price with the tax inside it, whatever the rate is today" do
+      amounts = [0.5, 0.9, 1.4].map do |rate|
+        allow(StripeFxQuote).to receive(:create).and_return(double(id: "fxq", fx_rate: rate, expires_at: 1.day.from_now))
+        charge.charge_presentment&.destroy!
+        service.perform.processor_amount_cents
+      end
+
+      expect(amounts).to eq([899, 899, 899])
+      expect(renewal_purchase.reload.purchase_presentment).to have_attributes(
+        presentment_price_cents: 749,
+        presentment_gumroad_tax_cents: 150,
+        presentment_total_cents: 899
+      )
+    end
+
+    it "leaves the tax out of the stored price for a business buyer" do
+      renewal_purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 167, total_transaction_cents: 833)
+
+      expect(service(amount_cents: 833).perform.processor_amount_cents).to eq(749)
+      expect(renewal_purchase.reload.purchase_presentment).to have_attributes(
+        presentment_price_cents: 749,
+        presentment_gumroad_tax_cents: 0,
+        presentment_total_cents: 749
+      )
+    end
+  end
+
   context "when the subscription has no stored amount" do
     let!(:stored) { nil }
 

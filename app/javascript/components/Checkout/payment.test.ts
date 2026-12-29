@@ -1730,6 +1730,28 @@ describe("direct-listed card element", () => {
     expect(getStripePaymentElementAmount(s)).toBeNull();
   });
 
+  it("does not mount a listed amount when removed tax has no matching per-line allocations", () => {
+    const s = state({
+      checkoutPayment: directListedCardConfig,
+      products: [product({ listedChargePriceCents: 1_200 })],
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: true,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          tax_removed_cents: 150,
+          subtotal: 750,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+
+    expect(getStripePaymentElementAmount(s)).toBeNull();
+  });
+
   it("mounts a method-forced element on the per-line allocations, not the converted aggregate", () => {
     // Two 1c USD tax lines at rate 1.5: the charge rounds each line (2 + 2 = 4 listed cents),
     // while converting the 2c aggregate once would mount 3 and disagree with the intent.
@@ -4301,6 +4323,23 @@ describe("canUsePaypalOneTimeOrder", () => {
       surcharges: { type: "loaded", result: { ...base.surcharges.result, tax_cents: 190 } },
     });
 
+    expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
+  });
+
+  it("keeps the saved-agreement flow when the listed price includes the tax", () => {
+    const base = state();
+    if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
+    const price = nativeProduct().price;
+    // The order would match the total here, but it cannot tell Gumroad's tax from the seller's money.
+    const taxed = state({
+      products: [nativeProduct()],
+      surcharges: {
+        type: "loaded",
+        result: { ...base.surcharges.result, subtotal: price, tax_included_cents: 167 },
+      },
+    });
+
+    expect(getChargeTodayPrice(taxed)).toBe(price);
     expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
   });
 

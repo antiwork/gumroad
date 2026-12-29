@@ -190,6 +190,31 @@ describe ReceiptPresenter::PaymentInfo do
           end
         end
 
+        context "when the listed price includes the tax" do
+          before do
+            purchase.update!(was_priced_tax_inclusive: true, was_purchase_taxable: true, displayed_price_cents: 10_00,
+                             gumroad_tax_cents: 1_67, total_transaction_cents: 10_00)
+            # Skip validation that triggers "Validation failed: We couldn't charge your card. Try again or use a different card."
+            purchase.update_column(:price_cents, 8_33)
+            allow(purchase.subscription).to receive(:next_charge_price_cents).and_return(10_00)
+          end
+
+          it "announces the listed price as the next payment, with no tax on top" do
+            expect(upcoming_payment_attributes).to eq(
+              [
+                { label: "Upcoming payment", value: nil },
+                { label: "Membership product", value: "$10 on Feb 1, 2023" },
+              ]
+            )
+          end
+
+          it "announces the price without the tax to a business that does not pay it" do
+            purchase.update!(was_purchase_taxable: false, gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, total_transaction_cents: 8_33)
+
+            expect(upcoming_payment_attributes).to include({ label: "Membership product", value: "$8.33 on Feb 1, 2023" })
+          end
+        end
+
         context "when the purchase is a free trial" do
           let(:purchase) do
             create(
@@ -500,6 +525,91 @@ describe ReceiptPresenter::PaymentInfo do
 
               it "returns empty upcoming payment attributes" do
                 expect(upcoming_payment_attributes).to eq([])
+              end
+            end
+
+            context "when the listed price includes the tax" do
+              let(:vat_rate) { create(:zip_tax_rate, country: "DE", state: nil, zip_code: nil, combined_rate: 0.2, is_seller_responsible: false) }
+
+              before do
+                purchase.update!(
+                  was_priced_tax_inclusive: true,
+                  was_purchase_taxable: true,
+                  zip_tax_rate: vat_rate,
+                  displayed_price_cents: 10_00,
+                  price_cents: 8_33,
+                  gumroad_tax_cents: 1_67,
+                  total_transaction_cents: 10_00
+                )
+              end
+
+              it "shows the listed price and the tax inside it" do
+                expect(today_payment_attributes).to eq(
+                  [
+                    { label: "Digital product", value: "$10" },
+                    { label: "VAT (20%, included)", value: "$1.67" },
+                    { label: "Amount paid", value: "$10" },
+                    { label: nil, value: link_to("Generate invoice", invoice_url) },
+                  ]
+                )
+              end
+
+              it "shows the price without the tax to a business that did not pay it" do
+                purchase.update!(was_purchase_taxable: false, zip_tax_rate: nil, gumroad_tax_cents: 0,
+                                 business_tax_removed_cents: 1_67, total_transaction_cents: 8_33)
+
+                expect(today_payment_attributes).to eq(
+                  [
+                    { label: "Digital product", value: "$8.33" },
+                    { label: nil, value: link_to("Generate invoice", invoice_url) },
+                  ]
+                )
+              end
+
+              it "shows the price without the tax after the tax was refunded" do
+                create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 1_67, total_transaction_cents: 1_67)
+                purchase.reload
+
+                expect(today_payment_attributes).to include(
+                  { label: "Digital product", value: "$8.33" },
+                  { label: "VAT (20%, included)", value: "$0" }
+                )
+              end
+
+              context "when the buyer paid in another currency" do
+                before do
+                  charge = create(:charge, seller:, purchases: [purchase])
+                  charge_presentment = create(:charge_presentment, charge:, presentment_total_cents: 13_00)
+                  create(:purchase_presentment,
+                         purchase:,
+                         charge_presentment:,
+                         presentment_price_cents: 10_83,
+                         presentment_tip_cents: 0,
+                         presentment_seller_tax_cents: 0,
+                         presentment_gumroad_tax_cents: 2_17,
+                         presentment_shipping_cents: 0,
+                         presentment_total_cents: 13_00)
+                  purchase.reload
+                end
+
+                it "shows the listed price and the tax inside it in that currency" do
+                  expect(today_payment_attributes).to include(
+                    { label: "Digital product", value: "CAD$13" },
+                    { label: "VAT (20%, included)", value: "CAD$2.17" },
+                    { label: "Amount paid", value: "CAD$13" }
+                  )
+                end
+
+                it "shows the price without the tax after the tax was refunded" do
+                  create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 1_67, total_transaction_cents: 1_67,
+                                  presentment_currency: Currency::CAD, presentment_amount_cents: 2_17, presentment_gumroad_tax_cents: 2_17)
+                  purchase.reload
+
+                  expect(today_payment_attributes).to include(
+                    { label: "Digital product", value: "CAD$10.83" },
+                    { label: "VAT (20%, included)", value: "CAD$0" }
+                  )
+                end
               end
             end
 

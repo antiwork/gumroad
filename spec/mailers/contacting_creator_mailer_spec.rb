@@ -1640,6 +1640,39 @@ describe ContactingCreatorMailer do
       expect_push_alert(seller.id, mail.subject)
     end
 
+    context "when the listed price includes the tax" do
+      let(:product) { create(:product, price_cents: 10_00) }
+      let(:purchase) do
+        create(:purchase,
+               link: product,
+               seller: product.user,
+               displayed_price_cents: 10_00,
+               price_cents: 8_33,
+               gumroad_tax_cents: 1_67,
+               total_transaction_cents: 10_00,
+               was_priced_tax_inclusive: true,
+               was_purchase_taxable: true,
+               was_tax_excluded_from_price: false,
+               zip_tax_rate: create(:zip_tax_rate, country: "DE", combined_rate: 0.2))
+      end
+
+      def details
+        body = Nokogiri::HTML(ContactingCreatorMailer.notify(purchase.id).body.decoded)
+        body.css("table.details tr").to_h { [_1.at("th")&.text, _1.at("td")&.text&.strip] }
+      end
+
+      it "shows the tax inside the price and what the buyer paid" do
+        expect(details).to include("Product price" => "$10", "VAT (20%, included)" => "$1.67", "Order total" => "$10")
+        expect(ContactingCreatorMailer.notify(purchase.id).subject).to eq("New sale of #{product.name} for $10")
+      end
+
+      it "shows the tax that was taken off for a business" do
+        purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, total_transaction_cents: 8_33, was_purchase_taxable: false, zip_tax_rate: nil)
+
+        expect(details).to include("Product price" => "$10", "Tax removed (business tax ID)" => "-$1.67", "Order total" => "$8.33")
+      end
+    end
+
     it "does not include tax if it is 0" do
       seller = create(:user, email: "bob@gumroad.com")
       buyer = create(:user, email: "bob2@gumroad.com")

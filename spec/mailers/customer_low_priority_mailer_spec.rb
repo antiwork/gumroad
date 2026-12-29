@@ -313,6 +313,14 @@ describe CustomerLowPriorityMailer do
       expect(mail.body.encoded).to include "$9.99 a month (plus taxes)"
     end
 
+    it "says that the tax is included when the member's price includes it" do
+      purchase.update!(was_purchase_taxable: true, was_priced_tax_inclusive: true)
+
+      mail = CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: subscription.id, new_price:)
+      expect(mail.body.encoded).to include "$5 a month (including taxes)"
+      expect(mail.body.encoded).to include "$9.99 a month (including taxes)"
+    end
+
     it "includes custom message if set" do
       tier.update!(subscription_price_change_message: "<p>hi!</p>")
 

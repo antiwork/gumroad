@@ -815,6 +815,98 @@ describe Subscription::RestartAtCheckoutService do
         end
       end
 
+      context "when the membership was sold under another tax rule" do
+        let(:product) { create(:membership_product, user: seller, price_cents: 1_000) }
+        let(:country) { "Germany" }
+        let(:sold_tax_inclusive) { false }
+        let(:credit_card) { create(:indian_stripe_credit_card, card_country: "US") }
+        let!(:subscription) do
+          travel_to(3.months.ago) do
+            create(:subscription, link: product, user: buyer, credit_card:).tap do |subscription|
+              create(:purchase, link: product, purchaser: buyer, email:, subscription:, is_original_subscription_purchase: true, credit_card:,
+                                price_cents: 1_000, variant_attributes: product.tiers.to_a, country:, ip_country: country,
+                                was_priced_tax_inclusive: sold_tax_inclusive)
+            end
+          end.tap { _1.update!(cancelled_at: 1.month.ago, cancelled_by_buyer: true, deactivated_at: 1.month.ago) }
+        end
+
+        before do
+          create(:zip_tax_rate, country: "DE", zip_code: nil, state: nil, combined_rate: 0.2, is_seller_responsible: false)
+        end
+
+        def restart_charge
+          charge = nil
+          allow(subscription).to receive(:process_purchase!) do |purchase|
+            purchase.skip_preparing_for_charge = true
+            purchase.prepare_for_charge!
+            allow(purchase).to receive(:successful?).and_return(true)
+            charge = purchase
+          end
+          expect(yield).to include(success: true)
+          charge
+        end
+
+        def restart_at_checkout
+          params = base_params.deep_merge(purchase: { perceived_price_cents: 1_000 })
+          described_class.new(subscription:, product:, params:, buyer:).perform
+        end
+
+        context "when the feature is on" do
+          before { Feature.activate_user(TaxInclusivePricing::FEATURE, seller) }
+          after { Feature.deactivate_user(TaxInclusivePricing::FEATURE, seller) }
+
+          it "charges the listed price with the tax inside it, now and on later renewals" do
+            expect(restart_charge { restart_at_checkout })
+              .to have_attributes(price_cents: 833, gumroad_tax_cents: 167, total_transaction_cents: 1_000)
+
+            expect(subscription.reload.original_purchase).to have_attributes(was_priced_tax_inclusive: true, displayed_price_cents: 1_000)
+          end
+
+          it "keeps adding the tax when the buyer restarts on the Manage page" do
+            params = { variants: [product.tiers.first.external_id], price_id: subscription.price.external_id, quantity: 1,
+                       use_existing_card: true, perceived_price_cents: 1_000, perceived_upgrade_price_cents: 1_000 }
+
+            charge = restart_charge do
+              Subscription::UpdaterService.new(subscription:, params:, logged_in_user: buyer, gumroad_guid: browser_guid, remote_ip: "127.0.0.1").perform
+            end
+
+            expect(charge).to have_attributes(gumroad_tax_cents: 200, total_transaction_cents: 1_200)
+            expect(subscription.reload.original_purchase).not_to be_was_priced_tax_inclusive
+          end
+
+          it "sends a fixed-length membership to the Manage page, because its terms cannot change" do
+            subscription.update!(charge_occurrence_count: 12)
+            expect(subscription).not_to receive(:process_purchase!)
+
+            expect(restart_at_checkout).to include(success: false, error_message: /select Manage membership in your receipt/)
+            expect(subscription.reload).not_to be_alive
+          end
+
+          context "when the buyer is in the United States" do
+            let(:country) { "United States" }
+
+            it "changes nothing about the membership" do
+              original_purchase = subscription.original_purchase
+
+              restart_charge { restart_at_checkout }
+
+              expect(subscription.reload.original_purchase).to eq(original_purchase)
+              expect(original_purchase).not_to be_was_priced_tax_inclusive
+            end
+          end
+        end
+
+        context "when the feature is off again" do
+          let(:sold_tax_inclusive) { true }
+
+          it "adds the tax on top, as checkout shows it" do
+            expect(restart_charge { restart_at_checkout }).to have_attributes(gumroad_tax_cents: 200, total_transaction_cents: 1_200)
+
+            expect(subscription.reload.original_purchase).not_to be_was_priced_tax_inclusive
+          end
+        end
+      end
+
       context "when the buyer enters a code limited to one billing cycle", :vcr do
         let(:product) { create(:membership_product, user: seller, price_cents: 600) }
         let(:credit_card) { create(:credit_card, user: buyer) }

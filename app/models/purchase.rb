@@ -2581,10 +2581,10 @@ class Purchase < ApplicationRecord
 
   # The refund amounts a seller sees and types are on the price the buyer saw. For a tax-inclusive
   # price that includes the tax.
-  def listed_amount_refundable_cents
-    return amount_refundable_cents if !was_priced_tax_inclusive? || amount_refundable_cents.zero?
+  def listed_amount_refundable_cents(refundable_cents = amount_refundable_cents)
+    return refundable_cents if !was_priced_tax_inclusive? || refundable_cents.zero?
 
-    amount_refundable_cents + gumroad_tax_cents - refunds_that_moved_money.sum { _1.gumroad_tax_cents.to_i }
+    refundable_cents + gumroad_tax_cents - refunds_that_moved_money.sum { _1.gumroad_tax_cents.to_i }
   end
 
   def amount_refundable_in_currency
@@ -6308,7 +6308,7 @@ class Purchase < ApplicationRecord
       elsif is_preorder_charge?
         preorder.authorization_purchase
       elsif is_recurring_subscription_charge || is_updated_original_subscription_purchase
-        subscription.original_purchase
+        subscription&.original_purchase
       end
     end
 

@@ -315,6 +315,39 @@ describe InvoicePresenter::OrderInfo do
 
     it_behaves_like "chargeable"
 
+    context "when the listed price includes the tax" do
+      before do
+        purchase.update!(
+          was_priced_tax_inclusive: true,
+          was_purchase_taxable: true,
+          zip_tax_rate: create(:zip_tax_rate, country: "DE", state: nil, zip_code: nil, combined_rate: 0.2, is_seller_responsible: false),
+          displayed_price_cents: 10_00,
+          price_cents: 8_33,
+          gumroad_tax_cents: 1_67,
+          total_transaction_cents: 10_00
+        )
+      end
+
+      it "states the listed price, the tax inside it and a total equal to the listed price" do
+        expect(presenter.pdf_attributes).to include(
+          { label: product.name, value: "$10" },
+          { label: "VAT (20%, included)", value: "$1.67" },
+          { label: "Payment Total", value: "$10" }
+        )
+      end
+
+      it "takes the tax out of the price after it was refunded to a business" do
+        create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 1_67, total_transaction_cents: 1_67)
+        purchase.reload
+
+        expect(presenter.pdf_attributes).to include(
+          { label: product.name, value: "$8.33" },
+          { label: "VAT (20%, included)", value: "$0" },
+          { label: "Payment Total", value: "$8.33" }
+        )
+      end
+    end
+
     context "when the purchase was charged in the buyer's own currency" do
       let(:charge) { create(:charge, seller:, purchases: [purchase]) }
       let(:charge_presentment) { create(:charge_presentment, charge:, presentment_total_cents: 24_98) }
