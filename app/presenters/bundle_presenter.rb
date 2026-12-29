@@ -88,8 +88,6 @@ class BundlePresenter
 
   def self.bundle_product(product:, quantity: 1, selected_variant_id: nil)
     variants = product.variants_or_skus
-    # A printed copy makes every buyer enter an address, so the seller has to choose it.
-    default_variant = variants.find { !_1.ships_as_printed_edition? } || variants.first
     ProductPresenter.card_for_web(product:).merge(
       {
         is_quantity_enabled: product.quantity_enabled,
@@ -97,7 +95,7 @@ class BundlePresenter
         price_cents: product.price_cents,
         created_at: product.created_at.iso8601,
         variants: variants.present? ? {
-          selected_id: selected_variant_id || default_variant.external_id,
+          selected_id: selected_variant_id || BundleProduct.default_variant(variants).external_id,
           list: variants.map do |variant|
             {
               id: variant.external_id,

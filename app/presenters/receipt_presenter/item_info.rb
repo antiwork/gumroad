@@ -139,8 +139,10 @@ class ReceiptPresenter::ItemInfo
 
     # The bundle's own purchase is the one that ships, but the receipt lists its products instead.
     def printed_copy_in_bundle?
-      purchase.is_bundle_product_purchase? && purchase.bundle_purchase&.printed_edition? &&
-        purchase.variant_attributes.any?(&:ships_as_printed_edition?)
+      return false unless purchase.is_bundle_product_purchase?
+
+      printed_ids = purchase.bundle_purchase&.printed_bundle_variant_ids
+      printed_ids.present? && purchase.variant_attributes.any? { printed_ids.include?(_1.id) }
     end
 
     def rental_product_note

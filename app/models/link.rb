@@ -1343,15 +1343,16 @@ class Link < ApplicationRecord
   # The printed copies a bundle includes. A bundle has no shipping settings of its own, so each copy
   # ships where its own product ships, at that product's rate.
   def printed_bundle_products
-    return [] if !is_bundle? || is_physical
+    return [] unless is_bundle?
 
-    bundle_products.alive.joins(:variant).merge(BaseVariant.is_printed_edition).includes(:product, :variant).select(&:ships_as_printed_edition?)
+    bundle_products.alive.printed_editions.includes(:product, :variant).select(&:ships_as_printed_edition?)
   end
 
   # What earlier buyers of a bundle can be given for free. They gave no address and paid no shipping, so
   # a printed copy added later is for new buyers only.
   def bundle_products_for_earlier_buyers
-    bundle_products.alive.where.not(id: printed_bundle_products.map(&:id))
+    # Disabling printed sales must not grant past buyers copies they never paid to ship.
+    bundle_products.alive.where.not(id: bundle_products.alive.printed_editions.select(:id))
   end
 
   # USD cents to ship one sale, or nil when a part of it can't ship to the country.
@@ -1383,8 +1384,15 @@ class Link < ApplicationRecord
     ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:).present?
   end
 
+  # A book can still ship in a live bundle when the seller unpublishes the book itself.
+  def enforce_bundle_shipping_destinations!
+    BundleProduct.alive.printed_editions.where(product: self).includes(:bundle).each do |member|
+      member.bundle.enforce_shipping_destinations_presence! if member.bundle.published?
+    end
+  end
+
   def enforce_shipping_destinations_presence!
-    printed_edition = !is_physical && (sells_printed_editions? || printed_bundle_products.any?)
+    printed_edition = sells_printed_editions? || printed_bundle_products.any?
     return unless is_physical || printed_edition
     # Not just destinations: a destination the product excludes still leaves nothing to ship to.
     return if shippable_country_codes.present?

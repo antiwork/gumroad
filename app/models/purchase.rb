@@ -106,6 +106,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :custom_fee_per_thousand
   attr_json_data_accessor :last_content_page_id
   attr_json_data_accessor :default_offer_code_id
+  attr_json_data_accessor :printed_bundle_variant_ids
   # Buyer-presentment purchases only: the canonical USD gross the dispute-loss balance
   # debit actually booked. Snapshotted at debit time so the dispute-won re-credit books
   # exactly the same amount, even when refunds land between the debit and the win.
@@ -5110,6 +5111,7 @@ class Purchase < ApplicationRecord
   private
     def record_printed_edition
       self.is_printed_edition_purchase = printed_edition?
+      self.printed_bundle_variant_ids = link.printed_bundle_products.map(&:variant_id) if is_printed_edition_purchase? && link.is_bundle?
     end
 
     # Unsaved and read-only, so nothing can persist it as a presentment row: a row would turn

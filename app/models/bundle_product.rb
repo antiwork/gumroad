@@ -9,6 +9,8 @@ class BundleProduct < ApplicationRecord
   belongs_to :product, class_name: "Link"
   belongs_to :variant, class_name: "BaseVariant", optional: true
 
+  before_validation :select_only_printed_edition, if: -> { !deleted? && variant_id.nil? }
+
   validate :product_belongs_to_bundle_seller
   validate :versioned_product_has_variant
   validate :variant_belongs_to_product
@@ -22,6 +24,13 @@ class BundleProduct < ApplicationRecord
   attribute :quantity, default: 1
 
   scope :in_order, -> { order(position: :asc) }
+
+  scope :printed_editions, -> { joins(:variant).merge(BaseVariant.is_printed_edition) }
+
+  # New members default to digital when the buyer has a choice.
+  def self.default_variant(variants)
+    variants.find { !_1.ships_as_printed_edition? } || variants.first
+  end
 
   def standalone_price_cents
     (product.price_cents + (variant&.price_difference_cents || 0)) * quantity
@@ -42,6 +51,12 @@ class BundleProduct < ApplicationRecord
   end
 
   private
+    # The API can omit the version for a product with one version. A missing printed version would skip shipping.
+    def select_only_printed_edition
+      variants = product.variants_or_skus.take(2)
+      self.variant = variants.first if variants.one? && variants.first.is_printed_edition?
+    end
+
     def product_belongs_to_bundle_seller
       if bundle.user != product.user
         errors.add(:base, "The product must belong to the bundle's seller")

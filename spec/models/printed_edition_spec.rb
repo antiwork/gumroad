@@ -376,6 +376,16 @@ describe "Printed editions of a digital product" do
         .to raise_error(Link::LinkInvalid, "Your bundle needs a country that every printed edition in it can ship to: the United States, Canada, or the United Kingdom. Add it in each product's shipping settings.")
     end
 
+    it "rejects a change that leaves a published bundle with no shared destination" do
+      include_in_bundle(paperback, hardcover)
+      expect(bundle.shippable_country_codes).to eq(["US"])
+
+      product.shipping_destinations.alive.sole.update!(country_code: "CA")
+      expect { product.enforce_bundle_shipping_destinations! }.to raise_error(Link::LinkInvalid, /every printed edition/)
+      bundle.unpublish!
+      expect { product.enforce_bundle_shipping_destinations! }.to_not raise_error
+    end
+
     it "tells checkout to ask for an address and where the bundle ships" do
       include_in_bundle(paperback, download)
       props = -> { CheckoutPresenter.new(logged_in_user: nil, ip: nil).checkout_product(bundle.reload, bundle.cart_item({}), {})[:product] }
@@ -455,6 +465,15 @@ describe "Printed editions of a digital product" do
         expect(notes[download]).to eq([])
       end
 
+      it "keeps the shipping note on an existing receipt after printed editions are disabled" do
+        item = sale.product_purchases.find_by!(link: product)
+        notes = ReceiptPresenter::ItemInfo.new(item).props[:notes]
+        expect(notes).to be_present
+
+        Feature.deactivate_user(:printed_editions, product.user)
+        expect(ReceiptPresenter::ItemInfo.new(item.reload).props[:notes]).to eq(notes)
+      end
+
       it "keeps what checkout decided when the seller changes the bundle later" do
         sale
         bundle.bundle_products.find_by(product:).update!(variant: ebook)
@@ -471,6 +490,18 @@ describe "Printed editions of a digital product" do
 
       Purchase::UpdateBundlePurchaseContentService.new(earlier).perform
       expect(earlier.reload.product_purchases.map { _1.link.name }).to match_array(%w[Workbook Audio])
+    end
+
+    it "does not grant earlier buyers a printed version while the feature is off" do
+      include_in_bundle(download)
+      earlier = create(:purchase, link: bundle, seller: product.user, is_bundle_purchase: true)
+      earlier.create_artifacts_and_send_receipt!
+      include_in_bundle(paperback)
+
+      Feature.deactivate_user(:printed_editions, product.user)
+      Purchase::UpdateBundlePurchaseContentService.new(earlier).perform
+
+      expect(earlier.reload.product_purchases.pluck(:link_id)).to eq([download.id])
     end
 
     it "lets the seller choose the printed version but does not choose it for them" do
