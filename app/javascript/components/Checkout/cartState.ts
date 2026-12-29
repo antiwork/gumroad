@@ -199,15 +199,23 @@ export const ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE = "accepted_offer_unavailable
 // Refused lines go back into the cart for the buyer to retry. The server's refreshed product never carries
 // the accepted offer, so keep it from the cart item: dropping it charges list price after a reload. Only the
 // server knows whether the offer still applies, so drop it once a refusal says it doesn't.
+// It also answers with defaults for the buyer's other choices and for who referred them, so those stay as the
+// cart has them. Installments go only when the seller no longer offers a plan.
 export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResult | undefined }[]): CartItem[] =>
   lines.flatMap(({ item, result }) => {
     if (!result || result.success) return [];
     const updated = result.updated_product;
     const offerRefused = "error_code" in result && result.error_code === ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE;
+    const { installment_plan } = updated?.product ?? item.product;
     return {
       ...item,
       ...updated,
       quantity: updated?.quantity || item.quantity,
+      pay_in_installments: item.pay_in_installments && installment_plan !== null,
+      call_start_time: item.call_start_time,
+      force_new_subscription: item.force_new_subscription,
+      affiliate_id: item.affiliate_id,
+      recommender_model_name: item.recommender_model_name,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
     };
   });
