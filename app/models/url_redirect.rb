@@ -621,6 +621,29 @@ class UrlRedirect < ApplicationRecord
     end
   end
 
+  # Set by .preload_download_grants! so that serializing many url redirects in one
+  # request (mobile purchases list/search) reads the per-buyer download grants
+  # from a single batched query instead of one per purchase row.
+  attr_writer :cached_granted_product_file_ids
+
+  # Batch-loads the per-buyer download grants for all the given url redirects in one
+  # query and caches the granted product file ids on each instance, so the per-instance
+  # granted_product_file_ids lookup below doesn't hit the database. A redirect without
+  # grants gets an empty set, so it does not run its own query either.
+  def self.preload_download_grants!(url_redirects)
+    return if url_redirects.empty?
+
+    granted_product_file_ids_by_redirect_id = ProductFileDownloadGrant
+      .where(url_redirect_id: url_redirects.map(&:id))
+      .pluck(:url_redirect_id, :product_file_id)
+      .group_by(&:first)
+
+    url_redirects.each do |url_redirect|
+      url_redirect.cached_granted_product_file_ids =
+        (granted_product_file_ids_by_redirect_id[url_redirect.id] || []).map(&:last).to_set
+    end
+  end
+
   def product_file_json_data_for_mobile
     media_locations = latest_mobile_media_locations_by_product_file_id
     alive_product_files.map do |file|
@@ -728,8 +751,13 @@ class UrlRedirect < ApplicationRecord
     end
 
     # One query per redirect however many stream-only files the download page maps.
+    # .preload_download_grants! sets the set for the whole page in one query.
     def granted_product_file_ids
-      @granted_product_file_ids ||= product_file_download_grants.pluck(:product_file_id).to_set
+      @granted_product_file_ids ||= if defined?(@cached_granted_product_file_ids)
+        @cached_granted_product_file_ids
+      else
+        product_file_download_grants.pluck(:product_file_id).to_set
+      end
     end
 
     def latest_mobile_media_locations_by_product_file_id
