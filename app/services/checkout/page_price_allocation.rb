@@ -96,9 +96,12 @@ class Checkout::PagePriceAllocation
     # not added. A business with a valid tax ID does not pay it.
     def components_with_tax_inside(line_item, price_cents, tip_cents, shipping_cents, tax_rate)
       total_cents = price_cents + tip_cents
-      tax_cents = TaxInclusivePricing.tax_cents_in(total_cents, tax_rate)
+      net_cents = total_cents - TaxInclusivePricing.tax_cents_in(total_cents, tax_rate)
+      # Only a buyer who pays the net amount needs it rounded to a valid charge.
+      net_cents = StripeChargeProcessor.align_charge_amount_cents(net_cents, buyer_currency) if line_item.removed_tax_rate
+      tax_cents = total_cents - net_cents
       tip_without_tax_cents = total_cents.zero? ? 0 : tip_cents - (tax_cents * tip_cents.to_r / total_cents).round
-      price_without_tax_cents = total_cents - tax_cents - tip_without_tax_cents
+      price_without_tax_cents = net_cents - tip_without_tax_cents
       seller_tax = line_item.seller_tax_cents.to_i.positive?
 
       listed = [price_without_tax_cents, tip_without_tax_cents, seller_tax ? tax_cents : 0, seller_tax ? 0 : tax_cents, shipping_cents]

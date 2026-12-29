@@ -278,6 +278,30 @@ describe "the product page price and the charged amount" do
       expect(allocation.presentment_listed_price_cents + allocation.presentment_tip_cents - tip_cents).to eq(page_cents)
     end
 
+    it "quotes and charges whole TWD after removing tax" do
+      lines = [cart_line(product, price_cents: 22_50, removed_tax_cents: 4_50, removed_tax_rate: BigDecimal("0.2"))]
+      quote = quote_for(lines, "twd")
+      charged = charge(quote, lines, "twd").sole
+
+      expect(page_price_cents(product, "twd")).to eq(866_00)
+      expect(quote.line_allocations.sole).to have_attributes(
+        presentment_listed_price_cents: 866_00, presentment_removed_tax_cents: 144_00, presentment_total_cents: 722_00
+      )
+      expect(quote.presentment_total_cents).to eq(722_00)
+      expect(charged[:total_cents]).to eq(722_00)
+      expect(charged[:lines].sole.presentment_price_cents).to eq(722_00)
+    end
+
+    it "keeps the tip and listed price when the net charge rounds down to whole TWD" do
+      lines = [cart_line(product, price_cents: 22_30, tip_cents: 1_18, presentment_tip_cents: 38_00, removed_tax_cents: 4_70, removed_tax_rate: BigDecimal("0.2"))]
+      allocation = quote_for(lines, "twd").line_allocations.sole
+
+      expect(charged_cents(lines, "twd")).to eq(753_00)
+      expect(allocation.presentment_listed_tip_cents).to eq(38_00)
+      expect(allocation.presentment_listed_price_cents + allocation.presentment_tip_cents - 38_00).to eq(page_price_cents(product, "twd"))
+      expect(allocation.presentment_removed_tax_cents).to eq(151_00)
+    end
+
     it "charges a business with a tax ID the page price without the tax" do
       lines = [cart_line(product, price_cents: 22_50, removed_tax_cents: 4_50, removed_tax_rate: BigDecimal("0.2"))]
       allocation = quote_for(lines, "eur").line_allocations.sole
