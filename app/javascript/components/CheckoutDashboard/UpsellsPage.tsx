@@ -920,7 +920,7 @@ const Form = ({
                     <FieldsetDescription>
                       {isSavedProduct && upsell.affiliate_offer?.active === false
                         ? getUnavailableMessage(affiliateOffer.seller_name)
-                        : `${affiliateOffer.seller_name} makes the sale, and you earn your affiliate commission.`}
+                        : `Sold by ${affiliateOffer.seller_name}. You earn your affiliate commission.`}
                     </FieldsetDescription>
                   ) : null}
                 </Fieldset>

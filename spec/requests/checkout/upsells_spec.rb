@@ -806,7 +806,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Offer text", with: "Add the matching posters"
       select_combo_box_option search: "Product 1", from: "Apply to these products"
       select_combo_box_option search: "Poster pack", from: "Product to offer"
-      expect(page).to have_text("Example Studio makes the sale, and you earn your affiliate commission.")
+      expect(page).to have_text("Sold by Example Studio. You earn your affiliate commission.")
 
       check "Add a discount code from Example Studio"
       fill_in "Discount code", with: "nope"
