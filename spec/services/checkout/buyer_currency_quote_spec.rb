@@ -148,6 +148,17 @@ describe Checkout::BuyerCurrencyQuote do
           expect(result).to have_attributes(presentment_total_cents: 6_67, rounding_delta_cents: 8)
         end
 
+        it "keeps the total whole in a currency that Stripe takes only in whole units" do
+          allow(StripeFxQuote).to receive(:create).with(hash_including(from_currency: Currency::TWD)).and_return(stripe_fx_quote)
+          convert_ten_dollars_to(325_20)
+
+          quote = described_class.create(line_items:, canonical_total_cents: 8_33, ip: "24.48.0.1", currency: Currency::TWD)
+
+          # NT$325 without 20% tax is NT$270.83, which Stripe rejects.
+          expect(quote).to have_attributes(currency: Currency::TWD, presentment_total_cents: 271_00, rounding_delta_cents: 0)
+          expect(quote.line_allocations.sole).to have_attributes(presentment_listed_price_cents: 325_00, presentment_removed_tax_cents: 54_00)
+        end
+
         context "with a rate of 19%" do
           let(:rate) { BigDecimal("0.19") }
 

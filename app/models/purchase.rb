@@ -1943,8 +1943,8 @@ class Purchase < ApplicationRecord
     TaxInclusivePricing.tax_cents_in(listed_cents, business_tax_removed_rate.to_d)
   end
 
-  # A business with a valid tax ID does not owe the tax inside a listed price. It never paid that tax,
-  # or got it back after adding the ID to its invoice. This takes the tax out of a listed amount.
+  # A listed amount of this sale without the tax that the buyer did not pay in the end: a business with
+  # a valid tax ID never paid it, or it was refunded.
   def without_unowed_tax(listed_cents)
     return listed_cents unless was_priced_tax_inclusive?
     return listed_cents - business_tax_removed_from(listed_cents) if business_tax_removed_rate.present?
@@ -1954,6 +1954,17 @@ class Purchase < ApplicationRecord
 
     listed_usd_cents = get_usd_cents(displayed_price_currency_type, displayed_price_cents, rate: rate_converted_to_usd)
     (listed_cents * (1 - refunded_tax_cents.to_r / listed_usd_cents)).round
+  end
+
+  # What this buyer pays for a listed amount at a later charge: the next payment of a membership or the
+  # rest of a commission. A business does not pay the tax inside it.
+  def later_charge_cents_for(listed_cents)
+    unowed_tax_rate = business_tax_removed_rate.presence&.to_d
+    # A tax ID that was added to an invoice after this sale counts from the next payment on.
+    unowed_tax_rate ||= included_tax_rate if subscription&.business_vat_id.present?
+    return listed_cents if unowed_tax_rate.nil?
+
+    listed_cents - TaxInclusivePricing.tax_cents_in(listed_cents, unowed_tax_rate)
   end
 
   # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.

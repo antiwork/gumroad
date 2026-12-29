@@ -213,6 +213,23 @@ describe ReceiptPresenter::PaymentInfo do
 
             expect(upcoming_payment_attributes).to include({ label: "Membership product", value: "$8.33 on Feb 1, 2023" })
           end
+
+          context "when the tax of this payment was refunded" do
+            before do
+              purchase.update!(zip_tax_rate: create(:zip_tax_rate, country: "DE", state: nil, zip_code: nil, combined_rate: 0.2, is_seller_responsible: false))
+              create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 1_67, total_transaction_cents: 1_67)
+            end
+
+            it "announces the price without the tax when a business added its tax ID to the invoice" do
+              purchase.subscription.update!(business_vat_id: "DE123456789")
+
+              expect(upcoming_payment_attributes).to include({ label: "Membership product", value: "$8.33 on Feb 1, 2023" })
+            end
+
+            it "announces the listed price when there is no tax ID, because the next payment is the listed price" do
+              expect(upcoming_payment_attributes).to include({ label: "Membership product", value: "$10 on Feb 1, 2023" })
+            end
+          end
         end
 
         context "when the purchase is a free trial" do
@@ -1171,6 +1188,21 @@ describe ReceiptPresenter::PaymentInfo do
       expect(payment_info.notes[2]).to eq(
         "The charge will be listed as GUMRD.COM* on your credit card statement."
       )
+    end
+
+    context "when a business did not pay the tax inside the listed price" do
+      before do
+        purchase.update!(was_priced_tax_inclusive: true, business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2")
+      end
+
+      it "says why the price is lower than the listed one, and names the tax as checkout does" do
+        purchase.update!(country: "United Kingdom")
+        expect(payment_info.notes.size).to eq(4)
+        expect(payment_info.notes.last).to eq("VAT was removed from the listed price because a business tax ID was given.")
+
+        purchase.update!(country: "Australia")
+        expect(payment_info.notes.last).to eq("GST was removed from the listed price because a business tax ID was given.")
+      end
     end
   end
 

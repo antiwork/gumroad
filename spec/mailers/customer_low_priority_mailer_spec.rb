@@ -244,6 +244,15 @@ describe CustomerLowPriorityMailer do
 
         expect(mail.body.encoded).to include "You're paying NT$297 a month."
       end
+
+      it "shows a business the price without the tax that it does not pay" do
+        purchase = create(:membership_purchase, price_cents: 10_00)
+        purchase.update!(was_priced_tax_inclusive: true, business_tax_removed_rate: "0.2")
+
+        mail = CustomerLowPriorityMailer.subscription_renewal_reminder(purchase.subscription.id)
+
+        expect(mail.body.encoded).to include "You're paying $8.33 a month."
+      end
     end
 
     context "installment plans" do
@@ -319,6 +328,17 @@ describe CustomerLowPriorityMailer do
       mail = CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: subscription.id, new_price:)
       expect(mail.body.encoded).to include "$5 a month (including taxes)"
       expect(mail.body.encoded).to include "$9.99 a month (including taxes)"
+    end
+
+    it "shows a business both prices without the tax that it does not pay" do
+      vat_rate = create(:zip_tax_rate, country: "DE", state: nil, zip_code: nil, combined_rate: 0.25, is_seller_responsible: false)
+      purchase.update!(was_purchase_taxable: true, was_priced_tax_inclusive: true, zip_tax_rate: vat_rate)
+      subscription.update!(business_vat_id: "DE123456789")
+
+      mail = CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: subscription.id, new_price: 10_00)
+      expect(mail.body.encoded).to include "$4 a month"
+      expect(mail.body.encoded).to include "$8 a month"
+      expect(mail.body.encoded).not_to include "taxes"
     end
 
     it "includes custom message if set" do

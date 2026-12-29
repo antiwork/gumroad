@@ -1000,6 +1000,8 @@ class Checkout::BuyerCurrencyQuote
     # A business with a valid tax ID sees the same listed price as every buyer and pays it without
     # the tax, so only the listed total has the seller's price ending. The part of its rounding
     # difference that is not tax stays between zero and that difference, which Gumroad can absorb.
+    # Where Stripe takes only whole units (TWD), no ending moves the listed total, so the difference
+    # is zero and the total stays whole.
     def rounding_without_removed_tax(listed_rounding, listed_line_allocations, converted_total_cents)
       total_without_tax_cents = listed_line_allocations.sum { _1.presentment_total_cents - _1.presentment_included_tax_cents }
       delta_cents = (total_without_tax_cents - converted_total_cents).clamp(*[0, listed_rounding.delta_cents].minmax)

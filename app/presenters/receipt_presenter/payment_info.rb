@@ -28,7 +28,8 @@ class ReceiptPresenter::PaymentInfo
     [
       recurring_subscription_notes,
       usd_currency_note,
-      credit_card_note
+      credit_card_note,
+      business_tax_removed_note
     ].flatten.compact
   end
 
@@ -191,6 +192,16 @@ class ReceiptPresenter::PaymentInfo
 
       # TODO: Update when multiple charges per receipt are supported
       "The charge will be listed as GUMRD.COM* on your credit card statement."
+    end
+
+    # Checkout shows the removed tax in a row of its own. The receipt has only the price without it, so
+    # it says why that price is lower than the listed one.
+    def business_tax_removed_note
+      purchase = chargeable.successful_purchases.find { _1.business_tax_removed_rate.present? }
+      return if purchase.nil?
+
+      country_code = Compliance::Countries.find_by_name(purchase.country_or_ip_country)&.alpha2
+      "#{Compliance::Countries.tax_name_for(country_code)} was removed from the listed price because a business tax ID was given."
     end
 
     def today_payment_heading_attribute
@@ -372,7 +383,7 @@ class ReceiptPresenter::PaymentInfo
           label: price_attribute_label(purchase),
           value: "#{formatted_price(
               purchase.displayed_price_currency_type,
-              purchase.without_unowed_tax(purchase.commission.completion_display_price_cents)
+              purchase.later_charge_cents_for(purchase.commission.completion_display_price_cents)
             )} on completion".html_safe
         }
       else
@@ -383,7 +394,7 @@ class ReceiptPresenter::PaymentInfo
         next_price_cents = subscription.next_charge_price_cents(as_of: next_payment_date)
 
         if purchase.was_priced_tax_inclusive?
-          next_price_cents = purchase.without_unowed_tax(next_price_cents)
+          next_price_cents = purchase.later_charge_cents_for(next_price_cents)
           next_payment_tax_cents = 0
         elsif next_price_cents == purchase.displayed_price_cents
           next_payment_tax_cents = purchase.tax_in_purchase_currency
