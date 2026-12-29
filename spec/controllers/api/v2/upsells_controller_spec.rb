@@ -496,7 +496,7 @@ describe Api::V2::UpsellsController do
 
       create(:offer_code, user: owner, products: [affiliated_product], code: "bulk", minimum_quantity: 2)
       put :update, params: @params.merge(offer_code: { code: "bulk" })
-      expect(response.parsed_body).to eq("success" => false, "message" => "This discount code can't be used in an upsell. Ask Owner for one that works for every customer, version and membership payment, with no minimum purchase.")
+      expect(response.parsed_body).to eq("success" => false, "message" => "This discount code can't be used in an upsell. Ask Owner for one with no minimum purchase or other conditions.")
     end
 
     it "keeps the owner's code alive on delete" do

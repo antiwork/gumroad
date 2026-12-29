@@ -1,7 +1,7 @@
 <%= header_section(@subject) %>
 <div>
   <% if @affiliate_request.product %>
-    <p>If you approve, they become an affiliate for this product and earn the commission below on each sale they refer, at their checkout or through their affiliate link.</p>
+    <p>If you approve, they become an affiliate for this product. They earn the commission below on each sale from their checkout or affiliate link.</p>
   <% end %>
   <%= render("affiliate_request_mailer/request", affiliate_request: @affiliate_request) %>
 </div>

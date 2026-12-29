@@ -831,19 +831,19 @@ describe("Checkout upsells page", type: :system, js: true) do
       visit checkout_upsells_path
       find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
       within_modal "Poster upsell" do
-        expect(page).to have_text("You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
+        expect(page).to have_text("This upsell won't appear at checkout because you're no longer an affiliate for the offered product. Ask Example Studio to add you back.")
         expect(page).not_to have_text("You earn")
         click_on "Pause upsell"
       end
       expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
       click_on "Resume upsell"
-      expect(page).to have_alert(text: "Upsell resumed. You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
+      expect(page).to have_alert(text: "Upsell resumed, but it won't appear at checkout.")
 
       click_on "Edit"
       within_fieldset "Status" do
-        expect(page).to have_text("You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
+        expect(page).to have_text("This upsell won't appear at checkout because you're no longer an affiliate for the offered product. Ask Example Studio to add you back.")
         choose "Paused"
-        expect(page).not_to have_text("You're no longer an affiliate for this product")
+        expect(page).not_to have_text("This upsell won't appear at checkout")
       end
       click_on "Cancel"
 
@@ -883,7 +883,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Your commission", with: "30"
       click_on "Save"
       expect(page).to have_unchecked_field("Ask Sample Works to make me an affiliate for this product", focused: true)
-      expect(page).to have_text("Check this box to send the request, or choose another product to offer.")
+      expect(page).to have_text("Check this box to offer this product.")
       check "Ask Sample Works to make me an affiliate for this product"
       expect(page).not_to have_text("Check this box to send the request")
       click_on "Save"
@@ -932,14 +932,14 @@ describe("Checkout upsells page", type: :system, js: true) do
       visit checkout_upsells_path
       find(:table_row, { "Upsell" => "Font upsell", "Status" => "Declined" }).click
       within_modal "Font upsell" do
-        expect(page).to have_text("Sample Works declined your request, so this upsell won't appear at checkout. Choose another product to offer.")
+        expect(page).to have_text("This upsell won't appear at checkout because Sample Works declined your request. Choose another product to offer.")
         expect(page).to have_text("Sold by Sample Works. You asked for 30% commission.")
       end
 
       click_on "Duplicate"
       expect(find_field("Name").value).to eq("Font upsell (copy)")
       expect(page).to have_text("Sample Works declined your request for this product. Choose another one.")
-      expect(page).not_to have_text("so this upsell won't appear at checkout")
+      expect(page).not_to have_text("This upsell won't appear at checkout")
       click_on "Save"
       expect(page).to have_alert(text: "Please choose another product.")
       expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)

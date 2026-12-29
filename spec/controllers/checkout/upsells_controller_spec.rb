@@ -452,7 +452,7 @@ describe Checkout::UpsellsController do
       owner_code.update!(minimum_amount_cents: 5000)
       upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true)
       put :update, params: { id: upsell.external_id, **upsell_params, offer_code: { code: "half" } }, as: :json
-      expect(response.parsed_body).to eq("success" => false, "error" => "This discount code can't be used in an upsell. Ask Owner for one that works for every customer, version and membership payment, with no minimum purchase.", "field" => "offer_code")
+      expect(response.parsed_body).to eq("success" => false, "error" => "This discount code can't be used in an upsell. Ask Owner for one with no minimum purchase or other conditions.", "field" => "offer_code")
 
       affiliate.mark_deleted!
       post :create, params: upsell_params, as: :json
