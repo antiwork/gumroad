@@ -15,6 +15,22 @@ describe "Checkout in a frame on the seller's site, in a browser that blocks thi
     session.response
   end
 
+  def frame_ancestors(**params)
+    headers = without_cookies { _1.get checkout_path(product: product.unique_permalink, **params) }.headers
+    headers["Content-Security-Policy"][/frame-ancestors ([^;]+)/, 1]
+  end
+
+  it "tells the browser to show the frame only on the websites that the seller lists" do
+    expect(frame_ancestors(embed: true)).to eq("'self'")
+
+    seller.update!(embedded_checkout_sites: ["https://example.com", "http://localhost:3000"])
+    expect(frame_ancestors(embed: true)).to eq("'self' https://example.com https://www.example.com http://localhost:3000")
+  end
+
+  it "sets no limit on the checkout that is not in a frame" do
+    expect(frame_ancestors).to be_nil
+  end
+
   it "opens, saves an edit and takes the order, all without a cookie" do
     page = without_cookies { _1.get checkout_path(product: product.unique_permalink, embed: true) }
     props = JSON.parse(CGI.unescapeHTML(page.body[/data-page="([^"]+)"/, 1])).fetch("props")
