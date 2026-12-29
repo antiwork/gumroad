@@ -126,6 +126,7 @@ class SettingsPresenter
       blocked_customer_emails: seller.blocked_customer_objects.active.email.pluck(:object_value).join("\n"),
       custom_domain_verification_status:,
       custom_domain_name: seller.custom_domain&.domain || "",
+      embedded_checkout_sites: (seller.embedded_checkout_sites.join("\n") if Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, seller)),
       applications: seller.oauth_applications.alive.map do |oauth_application|
         {
           id: oauth_application.external_id,

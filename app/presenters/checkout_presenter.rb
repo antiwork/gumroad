@@ -130,9 +130,11 @@ class CheckoutPresenter
   def embeddable?(params:)
     return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
 
-    sellers = url_products(params).map(&:user).uniq
+    sellers = url_sellers(params)
     sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
   end
+
+  def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))
 
   # Gift-wishlist arrivals replace the saved cart; all other URL products extend it.
   def checkout_seller_context(arrival_props:)
@@ -540,6 +542,8 @@ class CheckoutPresenter
     def checkout_user(params)
       params[:username] && User.find_by_username(params[:username])
     end
+
+    def url_sellers(params) = url_products(params).map(&:user).uniq
 
     # `product` is one permalink, or a list of them (one link that fills the cart). Unknown and
     # deleted permalinks are skipped, and the list stops at what a cart can hold.
