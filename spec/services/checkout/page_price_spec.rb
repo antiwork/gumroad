@@ -14,6 +14,7 @@ describe Checkout::PagePrice do
   end
 
   before do
+    Current.reset
     @listed_rates = %w[EUR GBP].index_with { currency_namespace.get(_1) }
     currency_namespace.set("EUR", "0.9")
     currency_namespace.set("GBP", "0.75")
