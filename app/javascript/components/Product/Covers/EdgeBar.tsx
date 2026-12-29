@@ -70,9 +70,10 @@ export const EdgeBar = ({
   length: number;
 }) => {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
-  // The edge is averaged in parts that are at least as long as the bar is wide. Fewer parts make a narrow bar
-  // stand out from the cover beside it, and more of them pull shapes at the edge out into streaks.
-  const parts = Math.max(2, 2 ** Math.floor(Math.log2(length / size)));
+  // The edge is averaged in parts. A narrow bar reads as a piece of the cover, so its colors follow the edge
+  // closely. A wide bar gets one gradient between two colors: with more of them, a shape that touches the edge
+  // turns into a stripe across the bar.
+  const parts = length / size < 8 ? 2 : 2 ** Math.floor(Math.log2(length / size));
 
   // Before the browser paints, so that a bar that appears in the middle of a swipe has its color at once.
   React.useLayoutEffect(() => {

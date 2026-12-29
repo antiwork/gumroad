@@ -395,8 +395,11 @@ describe("Covers", () => {
       ]);
     });
 
-    it("keeps text at the middle of an edge out of a wide bar", async () => {
-      const { container } = renderCovers([image(1000, 2000)]);
+    it.each([
+      { coverWidth: 188, barWidth: 241 },
+      { coverWidth: 520, barWidth: 75 },
+    ])("keeps text at the middle of an edge out of a $barWidth px wide bar", async ({ coverWidth }) => {
+      const { container } = renderCovers([image(coverWidth, 376)]);
 
       await loadPictures(container);
 
