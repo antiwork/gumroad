@@ -169,7 +169,8 @@ class CustomerLowPriorityMailer < ApplicationMailer
       end
     @date = @subscription.renews_at.strftime("%B %e, %Y")
     original_purchase = @subscription.original_purchase
-    @price = original_purchase.format_displayed_price_cents(@subscription.next_charge_price_cents(as_of: @subscription.renews_at))
+    next_price_cents = @subscription.next_charge_price_cents(as_of: @subscription.renews_at)
+    @price = original_purchase.format_displayed_price_cents(original_purchase.later_charge_cents_for(next_price_cents))
     @delivery_options = { reply_to: @subscription.seller.support_or_form_email }
   end
 
@@ -188,12 +189,8 @@ class CustomerLowPriorityMailer < ApplicationMailer
       ) + "You can modify or cancel your membership at any time."
     @next_payment_date = @subscription.end_time_of_subscription.strftime("%B %e, %Y")
     original_purchase = @subscription.original_purchase
-    @previous_price = original_purchase.format_displayed_price_cents(@subscription.current_subscription_price_cents)
-    @new_price = original_purchase.format_displayed_price_cents(new_price)
-    if original_purchase.has_tax_label?
-      @previous_price += " (plus taxes)"
-      @new_price += " (plus taxes)"
-    end
+    @previous_price = price_with_tax_note(original_purchase, @subscription.current_subscription_price_cents)
+    @new_price = price_with_tax_note(original_purchase, new_price)
     @payment_method = original_purchase.card_type.present? && original_purchase.card_visual.present? ? "#{original_purchase.card_type.upcase} *#{original_purchase.card_visual.delete("*").delete(" ")}" : nil
     @seller_name = original_purchase.seller.display_name
     @delivery_options = { reply_to: @subscription.seller.support_or_form_email }
@@ -552,6 +549,14 @@ class CustomerLowPriorityMailer < ApplicationMailer
       else
         user_unsubscribe_review_reminders_url
       end
+    end
+
+    def price_with_tax_note(purchase, listed_cents)
+      paid_cents = purchase.later_charge_cents_for(listed_cents)
+      price = purchase.format_displayed_price_cents(paid_cents)
+      return price if !purchase.has_tax_label? || paid_cents < listed_cents
+
+      "#{price} #{purchase.was_priced_tax_inclusive? ? "(including taxes)" : "(plus taxes)"}"
     end
 
     def deliver_subscription_email

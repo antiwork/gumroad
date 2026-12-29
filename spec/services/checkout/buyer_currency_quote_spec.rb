@@ -55,6 +55,161 @@ describe Checkout::BuyerCurrencyQuote do
   end
 
   describe ".create" do
+    describe "a listed price that includes tax" do
+      let(:vat_rate) { create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false) }
+
+      def allocation_for(tax_result, canonical_total_cents:, tip_cents: 0)
+        line_item = described_class::LineItem.from_surcharge(permalink: product.unique_permalink, product:, tax_result:,
+                                                             tip_cents:, shipping_usd_cents: 0)
+        described_class.create(line_items: [line_item], canonical_total_cents:, ip: "24.48.0.1").line_allocations.sole
+      end
+
+      it "converts the listed price once and splits the tax out of it" do
+        tax_result = SalesTaxCalculation.new(price_cents: 8_33, tax_cents: 1_67, zip_tax_rate: vat_rate, tax_inclusive: true)
+
+        expect(allocation_for(tax_result, canonical_total_cents: 10_00)).to have_attributes(
+          presentment_total_cents: 12_50,
+          presentment_listed_price_cents: 12_50,
+          presentment_price_cents: 10_42,
+          presentment_gumroad_tax_cents: 2_08,
+          presentment_included_tax_cents: 2_08,
+          presentment_added_tax_cents: 0
+        )
+      end
+
+      it "still knows the tip that the buyer entered when part of the tax comes out of it" do
+        tax_result = SalesTaxCalculation.new(price_cents: 12_50, tax_cents: 2_50, zip_tax_rate: vat_rate, tax_inclusive: true)
+
+        allocation = allocation_for(tax_result, canonical_total_cents: 15_00, tip_cents: 14_00)
+
+        # $15 converts to 18.75 and the $14 tip in it to 17.50.
+        expect(allocation).to have_attributes(presentment_total_cents: 18_75, presentment_listed_tip_cents: 17_50)
+        expect(allocation.presentment_tip_cents).to be_within(1).of(15_63)
+      end
+
+      it "takes the tax out of the total the buyer sees when the price ending moves it" do
+        seller.update!(disable_buyer_currency_rounding: false)
+        product.update!(price_cents: 9_99)
+        tax_result = SalesTaxCalculation.new(price_cents: 8_33, tax_cents: 1_66, zip_tax_rate: vat_rate, tax_inclusive: true)
+
+        allocation = allocation_for(tax_result, canonical_total_cents: 9_99)
+
+        # 9.99 converts to 12.49.
+        expect(allocation.presentment_total_cents).not_to eq(12_49)
+        expect(allocation.presentment_price_cents).to eq((allocation.presentment_total_cents / 1.2).round)
+        expect(allocation.presentment_included_tax_cents).to eq(allocation.presentment_total_cents - allocation.presentment_price_cents)
+        expect(allocation.presentment_added_tax_cents).to eq(0)
+      end
+
+      it "keeps the listed price and shows what came off for a business buyer" do
+        tax_result = SalesTaxCalculation.zero_business_vat(10_00, removed_tax_cents: 1_67, removed_tax_rate: BigDecimal("0.2"))
+
+        expect(allocation_for(tax_result, canonical_total_cents: 8_33)).to have_attributes(
+          presentment_total_cents: 10_41,
+          presentment_listed_price_cents: 12_50,
+          presentment_removed_tax_cents: 2_09,
+          presentment_included_tax_cents: 0,
+          presentment_added_tax_cents: 0
+        )
+      end
+
+      context "when the seller's price ending moves the listed price" do
+        let(:rate) { BigDecimal("0.2") }
+        let(:line_items) { [business_line(10_00)] }
+        let(:result) { described_class.create(line_items:, canonical_total_cents: line_items.sum(&:canonical_total_cents), ip: "24.48.0.1") }
+
+        before { seller.update!(disable_buyer_currency_rounding: false) }
+
+        def business_line(listed_cents, tip_cents: 0, listed_product: product)
+          tax_result = SalesTaxCalculation.zero_business_vat(listed_cents, removed_tax_cents: TaxInclusivePricing.tax_cents_in(listed_cents, rate), removed_tax_rate: rate)
+          described_class::LineItem.from_surcharge(permalink: listed_product.unique_permalink, product: listed_product, tax_result:, tip_cents:, shipping_usd_cents: 0)
+        end
+
+        # The rate at which $10 converts to this many cents.
+        def convert_ten_dollars_to(cents)
+          stripe_fx_quote.fx_rate = BigDecimal("1000") / cents
+        end
+
+        it "shows a business the listed price that a consumer sees and takes the tax off it" do
+          consumer = SalesTaxCalculation.new(price_cents: 8_33, tax_cents: 1_67, zip_tax_rate: vat_rate, tax_inclusive: true)
+
+          expect(allocation_for(consumer, canonical_total_cents: 10_00)).to have_attributes(
+            presentment_total_cents: 12_00,
+            presentment_listed_price_cents: 12_00,
+            presentment_included_tax_cents: 2_00
+          )
+          expect(result.line_allocations.sole).to have_attributes(
+            presentment_total_cents: 10_00,
+            presentment_listed_price_cents: 12_00,
+            presentment_removed_tax_cents: 2_00
+          )
+          # $8.33 converts to 10.41.
+          expect(result).to have_attributes(presentment_total_cents: 10_00, rounding_delta_cents: -41)
+        end
+
+        it "does the same when the ending moves the price up" do
+          convert_ten_dollars_to(7_91)
+
+          expect(result.line_allocations.sole).to have_attributes(
+            presentment_total_cents: 6_67,
+            presentment_listed_price_cents: 8_00,
+            presentment_removed_tax_cents: 1_33
+          )
+          expect(result).to have_attributes(presentment_total_cents: 6_67, rounding_delta_cents: 8)
+        end
+
+        it "keeps the total whole in a currency that Stripe takes only in whole units" do
+          allow(StripeFxQuote).to receive(:create).with(hash_including(from_currency: Currency::TWD)).and_return(stripe_fx_quote)
+          convert_ten_dollars_to(325_20)
+
+          quote = described_class.create(line_items:, canonical_total_cents: 8_33, ip: "24.48.0.1", currency: Currency::TWD)
+
+          # NT$325 without 20% tax is NT$270.83, which Stripe rejects.
+          expect(quote).to have_attributes(currency: Currency::TWD, presentment_total_cents: 271_00, rounding_delta_cents: 0)
+          expect(quote.line_allocations.sole).to have_attributes(presentment_listed_price_cents: 325_00, presentment_removed_tax_cents: 54_00)
+        end
+
+        context "with a rate of 19%" do
+          let(:rate) { BigDecimal("0.19") }
+
+          it "takes 19% out of the listed price" do
+            convert_ten_dollars_to(9_11)
+
+            expect(result.line_allocations.sole).to have_attributes(
+              presentment_total_cents: 7_56,
+              presentment_listed_price_cents: 9_00,
+              presentment_removed_tax_cents: 1_44
+            )
+          end
+        end
+
+        context "with a tip and a second product" do
+          let(:line_items) { [business_line(12_00, tip_cents: 2_00), business_line(5_00, listed_product: create(:product, user: seller, price_cents: 5_00))] }
+
+          it "takes the tax off each line and off the total" do
+            # $17 converts to 21.25, which the ending moves to 21.00.
+            expect(result.line_allocations.sum { _1.presentment_total_cents + _1.presentment_removed_tax_cents }).to eq(21_00)
+            expect(result.line_allocations.sum(&:presentment_total_cents)).to eq(result.presentment_total_cents)
+            result.line_allocations.each do |allocation|
+              listed_cents = allocation.presentment_total_cents + allocation.presentment_removed_tax_cents
+              expect(allocation.presentment_removed_tax_cents).to be_within(1).of(TaxInclusivePricing.tax_cents_in(listed_cents, rate))
+            end
+          end
+        end
+      end
+
+      it "still reports tax added on top for a price without tax" do
+        tax_result = SalesTaxCalculation.new(price_cents: 10_00, tax_cents: 2_00, zip_tax_rate: vat_rate)
+
+        expect(allocation_for(tax_result, canonical_total_cents: 12_00)).to have_attributes(
+          presentment_total_cents: 15_00,
+          presentment_listed_price_cents: 12_50,
+          presentment_added_tax_cents: 2_50,
+          presentment_included_tax_cents: 0
+        )
+      end
+    end
+
     it "quotes the requested currency instead of the IP currency" do
       allow(StripeFxQuote).to receive(:create).with(
         to_currency: Currency::USD,
@@ -382,7 +537,8 @@ describe Checkout::BuyerCurrencyQuote do
         expect(allocation.presentment_gumroad_tax_cents).to eq((BigDecimal(allocation.presentment_total_cents) / 11).round)
 
         purchase = instance_double(Purchase, total_transaction_cents: 10_99, total_transaction_amount_for_gumroad_cents: 0, tip: nil,
-                                             tax_cents: 0, gumroad_tax_cents: 1_00, shipping_cents: 0, zip_tax_rate: au_gst_rate)
+                                             tax_cents: 0, gumroad_tax_cents: 1_00, shipping_cents: 0, zip_tax_rate: au_gst_rate,
+                                             included_tax_rate: nil)
         charge_time = Charge::PresentmentAllocator.new(
           purchases: [purchase],
           presentment_total_cents: result.presentment_total_cents - result.rounding_delta_cents,
@@ -1231,7 +1387,7 @@ describe Checkout::BuyerCurrencyQuote do
       posted_price_cents = purchase.total_transaction_cents
       expect(posted_price_cents).not_to eq(eur_product.price_cents), "expected the purchase total to be converted USD, not the listed EUR cents"
 
-      tax_result = double(price_cents: posted_price_cents, tax_cents: 0, zip_tax_rate: nil, used_taxjar: false, gumroad_is_mpf: false)
+      tax_result = SalesTaxCalculation.new(price_cents: posted_price_cents, tax_cents: 0, zip_tax_rate: nil)
       line_item = described_class::LineItem.from_surcharge(
         permalink: eur_product.unique_permalink,
         product: eur_product,
@@ -1869,7 +2025,7 @@ describe Checkout::BuyerCurrencyQuote do
       purchase.set_price_and_rate(locked_rate: rate)
       posted_price_cents = purchase.total_transaction_cents
 
-      tax_result = double(price_cents: posted_price_cents, tax_cents: 0, zip_tax_rate: nil, used_taxjar: false, gumroad_is_mpf: false)
+      tax_result = SalesTaxCalculation.new(price_cents: posted_price_cents, tax_cents: 0, zip_tax_rate: nil)
       described_class::LineItem.from_surcharge(
         permalink: eur_product.unique_permalink,
         product: eur_product,

@@ -28,6 +28,8 @@ class Purchase < ApplicationRecord
   GUMROAD_FIXED_FEE_CENTS = 50
   PROCESSOR_FEE_PER_THOUSAND = 29
   PROCESSOR_FIXED_FEE_CENTS = 30
+  # What a seller keeps of a sale at the lowest price, $0.99.
+  LOWEST_PRICE_PAYMENT_CENTS = 6
   # Brazilian IOF (3.5%) on Pix that leaves Brazil. This constant is the RECOVERY fee, billed
   # only when Gumroad absorbed the tax (Gumroad-held account, amount_includes_iof=always).
   # Direct charge to a connected account: no Gumroad cost, so no fee — whether or not IOF
@@ -126,6 +128,10 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :paypal_charge_currency_amounts
   # When a buyer gave this purchase to another account from their Library; see `transferred_to_another_user?`.
   attr_json_data_accessor :library_transferred_at
+  # Tax-inclusive prices only: the tax inside the listed price that a business with a valid tax ID did
+  # not pay, in USD cents, and its rate.
+  attr_json_data_accessor :business_tax_removed_cents, default: 0
+  attr_json_data_accessor :business_tax_removed_rate
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -713,6 +719,9 @@ class Purchase < ApplicationRecord
             37 => :is_discount_duration_start,
             # What checkout decided. The seller can change the version's switch after the sale.
             38 => :is_printed_edition_purchase,
+            # The buyer was promised that the listed price is the price they pay (see TaxInclusivePricing).
+            # Set even when no tax was due, because later charges for the same sale keep this promise.
+            39 => :was_priced_tax_inclusive,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -727,7 +736,8 @@ class Purchase < ApplicationRecord
                 :installment_plan, :authenticated_offer_code_buyer, :ip_location_inherited,
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
-                :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country
+                :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country,
+                :tax_inclusive_pricing_at_restart
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -1708,7 +1718,10 @@ class Purchase < ApplicationRecord
       # Name the tax the way a buyer in that country knows it (GST in India, CT in Japan, and so
       # on) instead of calling everything "VAT". Matches what the checkout UI shows them.
       label = Compliance::Countries.tax_name_for(country)
-      label += " (#{(zip_tax_rate.combined_rate * 100).to_i}%)" if include_tax_rate
+      if include_tax_rate
+        rate = "#{(zip_tax_rate.combined_rate * 100).to_i}%"
+        label += was_priced_tax_inclusive? && tax_only_refunds.none? ? " (#{rate}, included)" : " (#{rate})"
+      end
       label
     else
       label = "Sales tax"
@@ -1758,7 +1771,8 @@ class Purchase < ApplicationRecord
   end
 
   def formatted_total_price
-    amount_in_purchase_currency = usd_cents_to_currency(displayed_price_currency_type, price_cents, rate_converted_to_usd)
+    total_cents = was_priced_tax_inclusive? ? price_cents + gumroad_tax_cents.to_i : price_cents
+    amount_in_purchase_currency = usd_cents_to_currency(displayed_price_currency_type, total_cents, rate_converted_to_usd)
     format_price_in_cents(amount_in_purchase_currency)
   end
 
@@ -1806,7 +1820,7 @@ class Purchase < ApplicationRecord
   def buyer_presentment_price_per_unit_cents
     return unless buyer_presentment?
 
-    (buyer_presentment_price_cents - purchase_presentment.presentment_tip_cents) / quantity
+    document_price_per_unit_cents
   end
 
   def buyer_presentment_tax_cents
@@ -1902,14 +1916,80 @@ class Purchase < ApplicationRecord
 
     price_cents = presentment.presentment_price_cents + presentment.presentment_tip_cents
     price_cents += presentment.presentment_seller_tax_cents unless was_tax_excluded_from_price
+    if was_priced_tax_inclusive?
+      price_cents += presentment.presentment_gumroad_tax_cents
+      price_cents -= tax_only_refunds.sum { _1.presentment_gumroad_tax_cents.to_i }
+    end
     price_cents
+  end
+
+  # The tax inside the price the buyer saw, paid or taken off for a business with a valid tax ID.
+  def tax_in_listed_price_cents
+    return 0 unless was_priced_tax_inclusive?
+
+    gumroad_tax_cents.to_i + business_tax_removed_cents.to_i
+  end
+
+  # Nil when the tax is not in the price the buyer saw.
+  def included_tax_rate
+    zip_tax_rate&.combined_rate if was_priced_tax_inclusive?
+  end
+
+  # The tax inside a listed amount that a business with a valid tax ID did not pay. Taken by the rate,
+  # in every currency, so it is the same amount as the tax that other buyers pay.
+  def business_tax_removed_from(listed_cents)
+    return 0 if business_tax_removed_rate.blank?
+
+    TaxInclusivePricing.tax_cents_in(listed_cents, business_tax_removed_rate.to_d)
+  end
+
+  # A listed amount of this sale without the tax that the buyer did not pay in the end: a business with
+  # a valid tax ID never paid it, or it was refunded.
+  def without_unowed_tax(listed_cents)
+    return listed_cents unless was_priced_tax_inclusive?
+    return listed_cents - business_tax_removed_from(listed_cents) if business_tax_removed_rate.present?
+
+    refunded_tax_cents = tax_only_refunds.sum { _1.gumroad_tax_cents.to_i }
+    return listed_cents if refunded_tax_cents.zero?
+
+    listed_usd_cents = get_usd_cents(displayed_price_currency_type, displayed_price_cents, rate: rate_converted_to_usd)
+    (listed_cents * (1 - refunded_tax_cents.to_r / listed_usd_cents)).round
+  end
+
+  # What this buyer pays for a listed amount at a later charge: the next payment of a membership or the
+  # rest of a commission. A business does not pay the tax inside it.
+  def later_charge_cents_for(listed_cents)
+    unowed_tax_rate = business_tax_removed_rate.presence&.to_d
+    # A tax ID that was added to an invoice after this sale counts from the next payment on.
+    unowed_tax_rate ||= included_tax_rate if subscription&.business_vat_id.present?
+    return listed_cents if unowed_tax_rate.nil?
+
+    listed_cents - TaxInclusivePricing.tax_cents_in(listed_cents, unowed_tax_rate)
   end
 
   # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.
   def document_price_per_unit_cents
     return if document_presentment.nil?
 
-    (document_price_cents - document_presentment.presentment_tip_cents) / quantity
+    (document_price_cents - document_tip_cents) / quantity
+  end
+
+  # The tip as the buyer saw it. The stored tip is smaller when the price could not hold all the tax,
+  # so part of the tax came out of the tip.
+  def document_tip_cents
+    presentment = document_presentment
+    return if presentment.nil?
+
+    tip_cents = presentment.presentment_tip_cents
+    tax_cents = was_priced_tax_inclusive? ? presentment.presentment_gumroad_tax_cents : 0
+    if tax_cents.positive? && tip.present?
+      tip_share = tip.value_cents.to_r / displayed_price_cents
+      usd_cents_without_tax = price_cents - shipping_cents.to_i
+      if tip_share * (usd_cents_without_tax + gumroad_tax_cents) > usd_cents_without_tax
+        tip_cents = (tip_share * (presentment.presentment_price_cents + tip_cents + tax_cents)).round
+      end
+    end
+    [tip_cents, document_price_cents].min
   end
 
   def document_tax_cents
@@ -1957,7 +2037,7 @@ class Purchase < ApplicationRecord
   end
 
   def formatted_document_tip
-    format_document_amount(document_presentment.presentment_tip_cents)
+    format_document_amount(document_tip_cents)
   end
 
   def formatted_buyer_presentment_price
@@ -1992,6 +2072,10 @@ class Purchase < ApplicationRecord
     format_price_in_cents(seller_taxes_in_purchase_currency)
   end
 
+  def formatted_business_tax_removed_amount
+    format_price_in_cents(business_tax_removed_from(displayed_price_cents))
+  end
+
   def formatted_display_price
     format_price_in_cents(displayed_price_cents)
   end
@@ -2002,13 +2086,21 @@ class Purchase < ApplicationRecord
 
   # The tip is for the whole purchase, so it comes off before dividing by the quantity.
   def formatted_total_display_price_per_unit
-    total_cents = commission&.total_display_price_cents || displayed_price_cents
-    format_price_in_cents((total_cents - total_tip_cents) / quantity)
+    format_price_in_cents((without_unowed_tax(total_displayed_price_cents) - total_tip_cents) / quantity)
   end
 
-  # Each payment of a commission has its own part of the tip. This is the tip of both.
+  # Each payment of a commission has its own part of the price and of the tip. These are for both.
+  def total_displayed_price_cents
+    commission&.total_display_price_cents || displayed_price_cents
+  end
+
+  # Tax that a business does not owe comes out of the price first, and out of the tip only when the
+  # price cannot hold it.
   def total_tip_cents
-    commission&.total_tip_value_cents || tip&.value_cents.to_i
+    tip_cents = commission&.total_tip_value_cents || tip&.value_cents.to_i
+    return tip_cents unless was_priced_tax_inclusive?
+
+    [tip_cents, without_unowed_tax(total_displayed_price_cents)].min
   end
 
   def total_in_purchase_currency
@@ -2548,19 +2640,41 @@ class Purchase < ApplicationRecord
     price_cents - amount_refunded_cents
   end
 
+  # The refund amounts a seller sees and types are on the price the buyer saw. For a tax-inclusive
+  # price that includes the tax.
+  def listed_amount_refundable_cents(refundable_cents = amount_refundable_cents)
+    return refundable_cents if !was_priced_tax_inclusive? || refundable_cents.zero?
+
+    refundable_cents + gumroad_tax_cents - refunds_that_moved_money.sum { _1.gumroad_tax_cents.to_i }
+  end
+
   def amount_refundable_in_currency
-    amount_in_cents = usd_cents_to_currency(displayed_price_currency_type, amount_refundable_cents, rate_converted_to_usd)
+    amount_in_cents = usd_cents_to_currency(displayed_price_currency_type, listed_amount_refundable_cents, rate_converted_to_usd)
     # Sales JSON display path: soft-fail unknown codes via MoneyFormatter.
     MoneyFormatter.format(amount_in_cents, displayed_price_currency_type, no_cents_if_whole: true, symbol: false)
   end
 
   def amount_refundable_cents_in_currency
-    usd_cents_to_currency(displayed_price_currency_type, amount_refundable_cents, rate_converted_to_usd)
+    usd_cents_to_currency(displayed_price_currency_type, listed_amount_refundable_cents, rate_converted_to_usd)
   end
 
-  def refunding_amount_cents(amount)
+  # The entered amount in USD. For a tax-inclusive price it is what the buyer gets back.
+  def entered_refund_amount_cents(amount)
     amount_cents = (amount.to_d * unit_scaling_factor(displayed_price_currency_type)).to_i
     get_usd_cents(displayed_price_currency_type, amount_cents, rate: rate_converted_to_usd)
+  end
+
+  # The part of the amount that is price, in USD. The refund adds the tax for it.
+  def refunding_amount_cents(amount)
+    price_in_refund_cents(entered_refund_amount_cents(amount))
+  end
+
+  # A refund on a tax-inclusive price takes price and tax in the proportion that is left of them, so
+  # that several partial refunds never return more of one than was paid.
+  def price_in_refund_cents(refund_cents)
+    return refund_cents if !was_priced_tax_inclusive? || amount_refundable_cents.zero?
+
+    (refund_cents * amount_refundable_cents.to_r / listed_amount_refundable_cents).round
   end
 
   def gumroad_tax_refundable_cents
@@ -4703,9 +4817,10 @@ class Purchase < ApplicationRecord
         **vat_exempt_territory_location,
       },
       buyer_vat_id:,
-      from_discover: was_discover_fee_charged?
+      from_discover: was_discover_fee_charged?,
+      tax_inclusive: was_priced_tax_inclusive?
     ).calculate
-    price_cents + shipping_cents.to_i + tax.tax_cents.to_i
+    tax.price_cents + shipping_cents.to_i + tax.tax_cents.to_i
   end
 
   # `fixed_rate` pins the displayed-to-USD conversion the free-trial branch needs, so a
@@ -5045,6 +5160,11 @@ class Purchase < ApplicationRecord
       association(:refunds).loaded? ? refunds.select(&:effective?) : refunds.effective.to_a
     end
 
+    # Made by #refund_gumroad_taxes!, which returns the tax and none of the price.
+    def tax_only_refunds
+      refunds_that_moved_money.select { _1.amount_cents.to_i.zero? && _1.gumroad_tax_cents.to_i.positive? }
+    end
+
     # Refund counterpart of presentment_canonical_issued_amount: the processor refund is
     # issued in the buyer's currency, but the balance debit must be booked against the
     # canonical gross refund amount recorded on the refund row.
@@ -5299,6 +5419,7 @@ class Purchase < ApplicationRecord
 
       create_sales_tax_info!
 
+      self.was_priced_tax_inclusive = priced_tax_inclusive?
       calculate_shipping(locked_rate:)
       save
 
@@ -5491,15 +5612,20 @@ class Purchase < ApplicationRecord
         # price. A credit that is not positive is never posted (`increment_affiliates_balance!`
         # skips it), so it has to count as zero here too — otherwise the seller's net is debited a
         # credit nobody received.
-        direct_cents = (direct_affiliate_cut * displayed_price_usd_cents - determine_direct_affiliate_fee_cents).floor
-        collaborator_cents = (affiliate_cut * (1 - direct_affiliate_cut) * displayed_price_usd_cents - determine_affiliate_fee_cents).floor
+        direct_cents = (direct_affiliate_cut * commissionable_price_usd_cents - determine_direct_affiliate_fee_cents).floor
+        collaborator_cents = (affiliate_cut * (1 - direct_affiliate_cut) * commissionable_price_usd_cents - determine_affiliate_fee_cents).floor
         self.direct_affiliate_credit_cents = direct_cents.clamp(0, nil)
         return self.direct_affiliate_credit_cents + collaborator_cents.clamp(0, nil)
       end
 
-      affiliate_cents = affiliate_cut * displayed_price_usd_cents
+      affiliate_cents = affiliate_cut * commissionable_price_usd_cents
       affiliate_cents -= determine_affiliate_fee_cents
       affiliate_cents.floor
+    end
+
+    # Nobody earns a share of the tax inside a tax-inclusive price.
+    def commissionable_price_usd_cents
+      was_priced_tax_inclusive? ? price_cents - shipping_cents : displayed_price_usd_cents
     end
 
     def affiliate_cut
@@ -6093,6 +6219,10 @@ class Purchase < ApplicationRecord
       end
 
       self.fee_cents = variable_fee_cents + fixed_fee_cents
+      # Without its tax, a price near $1 does not cover the fee. A seller must not pay to make a sale.
+      if tax_in_listed_price_cents.positive?
+        self.fee_cents = [fee_cents, [price_cents - LOWEST_PRICE_PAYMENT_CENTS, 0].max].min
+      end
       self.affiliate_credit_cents = determine_affiliate_balance_cents
     end
 
@@ -6185,7 +6315,8 @@ class Purchase < ApplicationRecord
                                           quantity:,
                                           buyer_location: { postal_code:, country: country_code, state:, ip_address:, **vat_exempt_territory_location },
                                           buyer_vat_id: business_vat_id,
-                                          from_discover: was_product_recommended)
+                                          from_discover: was_product_recommended,
+                                          tax_inclusive: was_priced_tax_inclusive?)
 
       return unless in_eu_country || in_australia || in_singapore || in_norway || (in_other_taxable_country && Feature.active?("collect_tax_#{country_code.downcase}")) || calculator.is_us_taxable_state || calculator.is_ca_taxable
 
@@ -6224,8 +6355,39 @@ class Purchase < ApplicationRecord
         end
       end
 
+      if was_priced_tax_inclusive?
+        self.price_cents = tax_calculation.price_cents
+        if tax_calculation.removed_tax_cents.positive?
+          self.business_tax_removed_cents = tax_calculation.removed_tax_cents
+          self.business_tax_removed_rate = tax_calculation.removed_tax_rate.to_s
+        end
+        # The tax comes out of the price first and out of the tip only when the price cannot hold it.
+        tip.value_usd_cents = [tip.value_usd_cents, price_cents].min if tip.present?
+      end
+
       self.was_purchase_taxable = gumroad_tax_cents > 0 || tax_cents > 0
-      self.was_tax_excluded_from_price = true
+      self.was_tax_excluded_from_price = !was_priced_tax_inclusive?
+    end
+
+    def priced_tax_inclusive?
+      country_code = Compliance::Countries.find_by_name(country_or_ip_country)&.alpha2
+      first_sale = first_sale_of_later_charge
+      return TaxInclusivePricing.applies_to?(seller:, country_code:) if first_sale.nil?
+
+      promised = tax_inclusive_pricing_at_restart
+      promised = first_sale.was_priced_tax_inclusive? if promised.nil?
+      promised && Compliance::Countries.listed_price_includes_tax?(country_code)
+    end
+
+    # The sale that set the terms of this charge, when this is not a new sale.
+    def first_sale_of_later_charge
+      if is_commission_completion_purchase?
+        commission.deposit_purchase
+      elsif is_preorder_charge?
+        preorder.authorization_purchase
+      elsif is_recurring_subscription_charge || is_updated_original_subscription_purchase
+        subscription&.original_purchase
+      end
     end
 
     def calculate_shipping(locked_rate: nil)

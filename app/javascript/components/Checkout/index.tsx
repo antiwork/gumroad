@@ -566,8 +566,14 @@ export const Checkout = ({
     tipCents: computeTipForListedLines(state, listedTipLines),
     usdTaxCents: summarySurcharges?.tax_cents ?? 0,
     usdTaxIncludedCents: summarySurcharges?.tax_included_cents ?? 0,
+    usdTaxRemovedCents: summarySurcharges?.tax_removed_cents ?? 0,
     usdShippingCents: summarySurcharges?.shipping_rate_cents ?? 0,
     listedTaxCents: listedAllocations?.reduce((sum, allocation) => sum + allocation.tax_cents, 0),
+    listedTaxIncludedCents: listedAllocations?.reduce(
+      (sum, allocation) => sum + (allocation.tax_included_cents ?? 0),
+      0,
+    ),
+    listedTaxRemovedCents: listedAllocations?.reduce((sum, allocation) => sum + (allocation.tax_removed_cents ?? 0), 0),
     listedShippingCents: listedAllocations?.reduce((sum, allocation) => sum + allocation.shipping_cents, 0),
   });
   // The one currency the whole summary is formatted in: the FX-quoted buyer currency when a quote
@@ -582,6 +588,8 @@ export const Checkout = ({
     discountCents: number;
     tipCents: number;
     taxCents: number;
+    taxIncludedCents: number;
+    taxRemovedCents: number;
     shippingCents: number;
     subtotalCents: number;
     totalCents: number;
@@ -612,8 +620,9 @@ export const Checkout = ({
       .filter((item) => hasFreeTrial(item, isGift) && item.recurrence)
       .map((item) => toDisplayedCents(convertToUSD(item, getDiscountedPrice(cart, item).price))),
     localAmounts?.subtotalCents ?? toDisplayedCents(subtotal),
-    listedAmounts?.taxIncludedCents ?? toDisplayedCents(summarySurcharges?.tax_included_cents ?? 0),
+    localAmounts?.taxIncludedCents ?? toDisplayedCents(summarySurcharges?.tax_included_cents ?? 0),
     localAmounts?.taxCents ?? toDisplayedCents(summarySurcharges?.tax_cents ?? 0),
+    localAmounts?.taxRemovedCents ?? toDisplayedCents(summarySurcharges?.tax_removed_cents ?? 0),
     localAmounts?.shippingCents ?? toDisplayedCents(summarySurcharges?.shipping_rate_cents ?? 0),
     localAmounts?.discountCents ?? toDisplayedCents(discount),
     localAmounts?.tipCents ?? toDisplayedCents(computeTip(state)),
@@ -884,8 +893,8 @@ export const Checkout = ({
                         <CartPriceItem
                           title={`${nameOfSalesTaxForCountry(state.country)} (included)`}
                           price={
-                            listedAmounts && listedCurrency
-                              ? formatPresentmentCents(listedAmounts.taxIncludedCents, listedCurrency, {
+                            localAmounts && localCurrency
+                              ? formatPresentmentCents(localAmounts.taxIncludedCents, localCurrency, {
                                   noCentsIfWhole,
                                 })
                               : formatCheckoutPrice(summarySurcharges.tax_included_cents, localCurrency, {
@@ -897,11 +906,28 @@ export const Checkout = ({
                       ) : null}
                       {summarySurcharges.tax_cents ? (
                         <CartPriceItem
-                          title={nameOfSalesTaxForCountry(state.country)}
+                          title={
+                            summarySurcharges.tax_included_cents
+                              ? `${nameOfSalesTaxForCountry(state.country)} (added)`
+                              : nameOfSalesTaxForCountry(state.country)
+                          }
                           price={
                             localAmounts && localCurrency
                               ? formatPresentmentCents(localAmounts.taxCents, localCurrency, { noCentsIfWhole })
                               : formatCheckoutPrice(summarySurcharges.tax_cents, localCurrency, { noCentsIfWhole })
+                          }
+                          isRequoting={isRequoting}
+                        />
+                      ) : null}
+                      {summarySurcharges.tax_removed_cents ? (
+                        <CartPriceItem
+                          title={`${nameOfSalesTaxForCountry(state.country)} removed`}
+                          price={
+                            localAmounts && localCurrency
+                              ? formatPresentmentCents(-localAmounts.taxRemovedCents, localCurrency, { noCentsIfWhole })
+                              : formatCheckoutPrice(-summarySurcharges.tax_removed_cents, localCurrency, {
+                                  noCentsIfWhole,
+                                })
                           }
                           isRequoting={isRequoting}
                         />

@@ -4,6 +4,20 @@ require "spec_helper"
 
 describe Compliance do
   describe Countries do
+    describe ".listed_price_includes_tax?" do
+      it "is false for the US and Canada, where tax is added at checkout" do
+        %w[US CA].each { expect(Compliance::Countries.listed_price_includes_tax?(_1)).to be(false) }
+      end
+
+      it "is true for every other country" do
+        %w[DE GB AU IN JP SG BR].each { expect(Compliance::Countries.listed_price_includes_tax?(_1)).to be(true) }
+      end
+
+      it "is false when the country is not known" do
+        [nil, ""].each { expect(Compliance::Countries.listed_price_includes_tax?(_1)).to be(false) }
+      end
+    end
+
     describe ".mapping" do
       it "returns a Hash of country codes to countries" do
         expect(Compliance::Countries.mapping).to eq(mapping_expected)

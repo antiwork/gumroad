@@ -117,9 +117,22 @@ class Purchase::FixLaterChargePresentmentService
       presentment_price_cents = if purchase.is_installment_payment?
         presentment_cents_for(canonical_price_cents, fx_rate, presentment.presentment_currency)
       else
-        presentment.presentment_price_cents
+        presentment.presentment_price_cents + tax_in_listed_price_presentment_cents(presentment)
       end
       [presentment.presentment_currency, fx_rate, presentment_price_cents]
+    end
+
+    # Later charges repeat the price the buyer saw, with the tax that was inside it.
+    def tax_in_listed_price_presentment_cents(presentment)
+      return 0 unless purchase.was_priced_tax_inclusive?
+      return presentment.presentment_gumroad_tax_cents if purchase.business_tax_removed_rate.blank?
+      return purchase.business_tax_removed_from(purchase.displayed_price_cents) if presentment.charge_presentment&.fx_rate.blank?
+
+      # Only the price without the tax is stored in a converted currency, so the rate puts the tax back.
+      # That can miss the price the buyer saw by a cent, but taking the tax out again gives what they paid.
+      paid_cents = presentment.presentment_price_cents + presentment.presentment_tip_cents
+      listed_cents = (paid_cents * (1 + purchase.business_tax_removed_rate.to_d)).round
+      StripeChargeProcessor.align_charge_amount_cents(listed_cents, presentment.presentment_currency) - paid_cents
     end
 
     def presentment_cents_for(canonical_usd_cents, fx_rate, currency)
