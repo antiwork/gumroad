@@ -150,6 +150,17 @@ describe ReceiptPresenter do
         expect(items.to_s.scan("30-day money back guarantee").size).to eq(1)
       end
 
+      it "prints the statements the buyer confirmed at checkout once" do
+        purchase.update!(withdrawal_consent_version: "2026-12-23", withdrawal_consent_at: "2026-12-24T10:00:00Z")
+        purchase.create_artifacts_and_send_receipt!
+
+        expect(items.first[:notes]).to contain_exactly(a_string_starting_with("You confirmed these two statements at checkout on Dec 24, 2026"))
+
+        bundle.update!(combined_receipt_enabled: false)
+        separate_items = described_class.new(Purchase.find(purchase.id), for_email: true).items_infos.map(&:props)
+        expect(separate_items.map { _1[:notes].size }).to eq([1, 1])
+      end
+
       it "shows one item per product when the setting or the feature is off" do
         purchase.create_artifacts_and_send_receipt!
         separate = ["Bundle Product 1", "Bundle Product 2"]
