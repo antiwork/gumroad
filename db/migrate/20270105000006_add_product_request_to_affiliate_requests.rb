@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 class AddProductRequestToAffiliateRequests < ActiveRecord::Migration[8.1]
-  # This migration first ran as 20270105000003 on this branch's preview database, which already has the
-  # columns. main now uses that number for AddProfileLayoutToSellerProfiles, so it is recorded nearly
-  # everywhere, and down keeps the columns there, as CONTRIBUTING.md asks for a renumbered migration.
-  SUPERSEDED_VERSION = "20270105000003"
+  # This migration first ran as 20270105000003, then as 20270105000005, on this branch's preview database,
+  # which already has the columns. main now uses the first number for AddProfileLayoutToSellerProfiles, so
+  # it is recorded nearly everywhere, and down keeps the columns there, as CONTRIBUTING.md asks for a
+  # renumbered migration.
+  SUPERSEDED_VERSIONS = %w[20270105000003 20270105000005].freeze
 
   # All of it is one ALTER, so a table with the first column has the others and the index too.
   def up
@@ -19,7 +20,7 @@ class AddProductRequestToAffiliateRequests < ActiveRecord::Migration[8.1]
   end
 
   def down
-    return if select_value("SELECT 1 FROM schema_migrations WHERE version = #{connection.quote(SUPERSEDED_VERSION)}").present?
+    return if select_values("SELECT version FROM schema_migrations").intersect?(SUPERSEDED_VERSIONS)
 
     change_table :affiliate_requests, bulk: true do |t|
       t.remove_index [:requester_id, :product_id]
