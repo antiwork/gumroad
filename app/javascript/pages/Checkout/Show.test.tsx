@@ -13,6 +13,7 @@ import { cast } from "$app/utils/cast";
 
 import { type CartItem, type CartState } from "$app/components/Checkout/cartState";
 import { type CartSaveCallbacks } from "$app/components/Checkout/checkoutPaymentRefresh";
+import { useCheckoutAppearance, useCheckoutTheme } from "$app/components/Checkout/checkoutTheme";
 import { type CheckoutPaymentConfig, useState } from "$app/components/Checkout/payment";
 import { showAlert } from "$app/components/server-components/Alert";
 
@@ -170,6 +171,8 @@ vi.mock("$app/components/Checkout", () => ({
         <p>{state.warning}</p>
         <p aria-label="refusal">{refusal}</p>
         <p aria-label="buyer currency">{state.buyerCurrency}</p>
+        <p aria-label="accent color">{useCheckoutTheme()?.accent_color}</p>
+        <p aria-label="compact">{String(useCheckoutAppearance()?.compact)}</p>
         <button
           onClick={() =>
             dispatch({
@@ -877,6 +880,10 @@ describe("checkout in a frame on the seller's site", () => {
     await act(() => vi.advanceTimersByTimeAsync(400));
     await pay();
   };
+  const askForLook = (appearance: unknown) => {
+    window.location.hash = `appearance=${encodeURIComponent(JSON.stringify(appearance))}`;
+  };
+  const styles = () => Array.from(document.body.querySelectorAll("style"), (style) => style.textContent);
   const answerCartSave = async () => {
     await act(() => vi.advanceTimersByTimeAsync(1000));
     // Taken off the list: each answer needs a save of its own.
@@ -900,6 +907,7 @@ describe("checkout in a frame on the seller's site", () => {
   afterEach(() => {
     messages.mockReset();
     scrollTo.mockReset();
+    vi.stubGlobal("parent", window);
     window.history.replaceState({}, "", "/");
   });
 
@@ -1012,8 +1020,48 @@ describe("checkout in a frame on the seller's site", () => {
     expect(orderRequest(1).lineItems.map(({ permalink }) => permalink)).toEqual(["second-product"]);
   });
 
+  it("wears the look of the page around it, up to the receipt, over the seller's own", async () => {
+    mocks.props.checkout_style = {
+      css: "",
+      seller_id: item().product.creator.id,
+      theme: {
+        accent_color: "#0000ff",
+        indicator_color: "#0000ff",
+        background_color: "#ffffff",
+        text_color: "#000000",
+        danger_color: "#dc341e",
+        font_family: "serif",
+        border_radius: "4px",
+      },
+    };
+    vi.stubGlobal("parent", { postMessage: messages });
+    render(<CheckoutPage />);
+    expect(screen.getByLabelText("accent color").textContent).toBe("#0000ff");
+    expect(screen.getByLabelText("compact").textContent).toBe("undefined");
+    expect(styles()).toEqual([]);
+    cleanup();
+
+    askForLook({ layout: "compact", variables: { colorPrimary: "#ff0000" } });
+    mocks.order.mockResolvedValue({
+      lineItems: { "test-product ": sale("test-product") },
+      canBuyerSignUp: false,
+      offerCodes: [],
+    });
+    render(<CheckoutPage />);
+    expect(screen.getByLabelText("accent color").textContent).toBe("#ff0000");
+    expect(screen.getByLabelText("compact").textContent).toBe("true");
+    expect(styles()).toEqual([expect.stringContaining("--colorPrimary:#ff0000")]);
+
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await pay();
+    expect(screen.getByRole("region", { name: "Receipt" })).toBeTruthy();
+    expect(styles()).toHaveLength(1);
+  });
+
   it("changes nothing outside a frame", async () => {
     mocks.props.embed = false;
+    vi.stubGlobal("parent", { postMessage: messages });
+    askForLook({ layout: "compact" });
     mocks.order.mockResolvedValue({
       lineItems: { "test-product ": { ...sale("test-product"), content_url: null } },
       canBuyerSignUp: true,
@@ -1029,6 +1077,7 @@ describe("checkout in a frame on the seller's site", () => {
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(new Set(mocks.saveUrls)).toEqual(new Set(["/checkout"]));
     expect(mocks.checkout).toHaveBeenLastCalledWith({ embedded: false, recommendationsAbovePaymentForm: false });
+    expect(styles()).toEqual([]);
   });
 
   it("still opens the receipt page for a refused payment outside a frame", async () => {

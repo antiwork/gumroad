@@ -7,7 +7,9 @@ import type { SurchargesResponse } from "$app/data/customer_surcharge";
 import { computeOfferDiscount } from "$app/data/offer_code";
 import type { CardProduct } from "$app/parsers/product";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
 import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
+import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { Checkout } from "$app/components/Checkout/index";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
 
@@ -2522,5 +2524,121 @@ describe("Checkout in a frame on the seller's site", () => {
     renderFramed(one, {}, false);
     expect(window.location.search).toBe("?product=prod&embed=true");
     window.history.replaceState({}, "", "/");
+  });
+});
+
+describe("Checkout in the look of the page around its frame", () => {
+  const seat: CartProduct["options"][number] = {
+    id: "seat",
+    name: "Seat on our server",
+    quantity_left: null,
+    description: "",
+    price_difference_cents: 0,
+    recurrence_price_values: null,
+    is_pwyw: false,
+    duration_in_minutes: null,
+    upsell_offered_variant_id: null,
+  };
+  const membership = cartProduct({ name: "Harbor Tools", is_multiseat_license: true, options: [seat] });
+  const three = cartItem({ product: membership, option_id: seat.id, quantity: 3 });
+  const cartOf = (...items: CartItem[]): CartState => ({ items, discountCodes: [] });
+  const loaded = (tax_cents = 0): State["surcharges"] => ({
+    type: "loaded",
+    result: {
+      vat_id_valid: false,
+      has_vat_id_input: false,
+      shipping_rate_cents: 0,
+      tax_cents,
+      tax_included_cents: 0,
+      subtotal: 3_000,
+      buyer_currency_quote: null,
+    },
+  });
+  const renderLook = (
+    appearance: unknown,
+    cart = cartOf(three),
+    state = buildState({ products: [stateProduct({ price: 3_000, quantity: 3 })], surcharges: loaded() }),
+  ) =>
+    render(
+      <CheckoutThemeProvider
+        value={{ theme: null, stripe_fonts_css_source: "", appearance: parseAppearance(appearance) }}
+      >
+        <StateContext.Provider value={[state, vi.fn()]}>
+          <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} embedded />
+        </StateContext.Provider>
+      </CheckoutThemeProvider>,
+    );
+
+  it("only says what is bought in the compact layout, since the page around it asked for it", () => {
+    const today = renderLook({});
+    expect(today.getByRole("link", { name: "Harbor Tools" })).toBeTruthy();
+    expect(today.getByRole("link", { name: "Seller A" })).toBeTruthy();
+    expect(today.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(today.getByText("Qty: 3")).toBeTruthy();
+    expect(today.container.querySelector("figure")).toBeTruthy();
+    cleanup();
+
+    const compact = renderLook({ layout: "compact" });
+    expect(compact.getByText("Harbor Tools")).toBeTruthy();
+    expect(compact.getByText("3 × Seat on our server")).toBeTruthy();
+    expect(compact.getByLabelText("Price").textContent).toBe("US$30");
+    expect(compact.queryByRole("link")).toBeNull();
+    expect(compact.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(compact.queryByText("Seller A")).toBeNull();
+    expect(compact.container.querySelector("figure")).toBeNull();
+  });
+
+  it("names the quantity in the compact layout only when more than one is bought", () => {
+    expect(
+      renderLook({ layout: "compact" }, cartOf(cartItem({ ...three, quantity: 1 }))).getByText("Seat on our server"),
+    ).toBeTruthy();
+    cleanup();
+
+    expect(renderLook({ layout: "compact" }, cartOf(cartItem({ quantity: 2 }))).getByText("Qty: 2")).toBeTruthy();
+    cleanup();
+
+    expect(renderLook({ layout: "compact" }, cartOf(cartItem())).queryByText(/Qty/u)).toBeNull();
+  });
+
+  it("still lets the buyer remove one of two products in the compact layout", () => {
+    const cart = cartOf(three, cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) }));
+    expect(renderLook({ layout: "compact" }, cart).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+  });
+
+  it("leaves out a subtotal that repeats the total in the compact layout", () => {
+    const products = [stateProduct({ price: 3_000, quantity: 3 })];
+    const subtotal = (appearance: unknown, surcharges: State["surcharges"]) => {
+      const view = renderLook(appearance, cartOf(three), buildState({ products, surcharges }));
+      expect(view.getByText("Total")).toBeTruthy();
+      const shown = view.queryByText("Subtotal") !== null;
+      cleanup();
+      return shown;
+    };
+
+    expect(subtotal({}, loaded())).toBe(true);
+    expect(subtotal({ layout: "compact" }, loaded())).toBe(false);
+    expect(subtotal({ layout: "compact" }, loaded(250))).toBe(true);
+    expect(subtotal({}, { type: "pending" })).toBe(true);
+    expect(subtotal({ layout: "compact" }, { type: "pending" })).toBe(false);
+  });
+
+  it("says under the tip what is wrong with it", () => {
+    const cart = cartOf(cartItem({ product: cartProduct({ has_tipping_enabled: true }) }));
+    const state = buildState({
+      products: [stateProduct({ hasTippingEnabled: true })],
+      surcharges: loaded(),
+      tip: { type: "fixed", amount: null },
+      status: { type: "input", errors: new Set(["tip"]) },
+    });
+
+    const today = renderLook(null, cart, state);
+    expect(today.getByLabelText("Tip").getAttribute("aria-invalid")).toBe("true");
+    expect(today.queryByText("Enter a tip amount.")).toBeNull();
+    cleanup();
+
+    const themed = renderLook({}, cart, state);
+    expect(themed.getByLabelText("Tip").getAttribute("aria-describedby")).toBe(
+      themed.getByText("Enter a tip amount.").id,
+    );
   });
 });
