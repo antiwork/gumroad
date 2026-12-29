@@ -15,7 +15,7 @@ class GoogleCalendarApi
       client_secret: GlobalConfig.get("GOOGLE_CLIENT_SECRET"),
     }
 
-    HTTParty.post("#{GOOGLE_CALENDAR_OAUTH_URL}/token", body: URI.encode_www_form(body))
+    HTTParty.post("#{GOOGLE_CALENDAR_OAUTH_URL}/token", body: URI.encode_www_form(body), headers: form_header)
   end
 
   def calendar_list(token)
@@ -38,7 +38,7 @@ class GoogleCalendarApi
       client_secret: GlobalConfig.get("GOOGLE_CLIENT_SECRET"),
     }
 
-    HTTParty.post("#{GOOGLE_CALENDAR_OAUTH_URL}/token", body: URI.encode_www_form(body))
+    HTTParty.post("#{GOOGLE_CALENDAR_OAUTH_URL}/token", body: URI.encode_www_form(body), headers: form_header)
   end
 
   def insert_event(calendar_id, event, access_token:)
@@ -55,6 +55,10 @@ class GoogleCalendarApi
   private
     def request_header(token)
       { "Authorization" => "Bearer #{token}" }
+    end
+
+    def form_header
+      { "Content-Type" => "application/x-www-form-urlencoded" }
     end
 
     def rate_limited_call(&block)
