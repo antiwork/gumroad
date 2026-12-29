@@ -60,7 +60,7 @@ class Checkout::BuyerCurrencyQuote
   # (price, tip, seller tax, Gumroad tax, shipping), so the quote-time allocation and the
   # persisted purchase rows are computed from identical inputs.
   LineItem = Struct.new(:permalink, :uid, :line_index, :product, :price_cents, :tip_cents,
-                        :presentment_tip_cents,
+                        :listed_tip_cents, :presentment_tip_cents,
                         :seller_tax_cents, :gumroad_tax_cents, :shipping_cents,
                         :charge_price_cents, :charge_tip_cents,
                         :charge_seller_tax_cents, :charge_gumroad_tax_cents,
@@ -102,6 +102,8 @@ class Checkout::BuyerCurrencyQuote
       # nested/non-scalar tip has no #to_i — sanitize both so a malformed request falls
       # back to canonical USD (no quote) instead of erroring the surcharge endpoint.
       tip_cents = tip_cents.is_a?(String) || tip_cents.is_a?(Numeric) ? tip_cents.to_i : 0
+      # The tip the buyer sees. It is more than tip_cents when the price cannot hold all the tax inside it.
+      listed_tip_cents = tip_cents.clamp(0, [tax_result.listed_price_cents.to_i, 0].max)
       tip_cents = tip_cents.clamp(0, [price_cents, 0].max)
       presentment_tip_cents = presentment_tip_cents.is_a?(String) || presentment_tip_cents.is_a?(Numeric) ? presentment_tip_cents.to_i : nil
       presentment_tip_cents = [presentment_tip_cents, 0].max if presentment_tip_cents
@@ -130,6 +132,7 @@ class Checkout::BuyerCurrencyQuote
         product:,
         price_cents: price_cents - tip_cents,
         tip_cents:,
+        listed_tip_cents:,
         presentment_tip_cents:,
         seller_tax_cents: seller_responsible ? tax_cents : 0,
         gumroad_tax_cents: seller_responsible ? 0 : tax_cents,
@@ -188,6 +191,14 @@ class Checkout::BuyerCurrencyQuote
       later_charge_kind.in?(%w[installment preorder commission])
     end
 
+    # The buyer's tip as a part of the whole listed amount. Nil when the price holds all the tax, and the
+    # tip is then listed as it is charged.
+    def listed_tip_share
+      return unless listed_tip_cents.to_i > tip_cents.to_i
+
+      listed_tip_cents.to_r / (price_cents + tip_cents + included_tax_cents + removed_tax_cents)
+    end
+
     # The line a buyer who pays the tax sees.
     def with_removed_tax
       return self unless removed_tax_cents.to_i.positive?
@@ -210,10 +221,18 @@ class Checkout::BuyerCurrencyQuote
                               :presentment_total_cents,
                               :presentment_included_tax_cents,
                               :presentment_removed_tax_cents,
+                              :listed_tip_share,
                               keyword_init: true) do
     # What the buyer saw as the price, with the tax that is inside it.
     def presentment_listed_price_cents
       presentment_price_cents + presentment_included_tax_cents + presentment_removed_tax_cents
+    end
+
+    # What the buyer saw as the tip.
+    def presentment_listed_tip_cents
+      return presentment_tip_cents if listed_tip_share.nil?
+
+      ((presentment_listed_price_cents + presentment_tip_cents) * listed_tip_share).round
     end
 
     def presentment_added_tax_cents
@@ -992,7 +1011,8 @@ class Checkout::BuyerCurrencyQuote
           presentment_total_cents: line_allocation.presentment_total_cents,
           presentment_included_tax_cents: line_item.included_tax_cents.to_i.positive? ? component_shares[3] : 0,
           # Nobody pays this tax, so it is not one of the components the allocator splits.
-          presentment_removed_tax_cents: listed_line_allocations ? listed_line_allocations[index].presentment_total_cents - line_allocation.presentment_total_cents : 0
+          presentment_removed_tax_cents: listed_line_allocations ? listed_line_allocations[index].presentment_total_cents - line_allocation.presentment_total_cents : 0,
+          listed_tip_share: line_item.listed_tip_share
         )
       end
     end

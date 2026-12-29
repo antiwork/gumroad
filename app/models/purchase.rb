@@ -1820,7 +1820,7 @@ class Purchase < ApplicationRecord
   def buyer_presentment_price_per_unit_cents
     return unless buyer_presentment?
 
-    (buyer_presentment_price_cents - purchase_presentment.presentment_tip_cents) / quantity
+    document_price_per_unit_cents
   end
 
   def buyer_presentment_tax_cents
@@ -1971,7 +1971,25 @@ class Purchase < ApplicationRecord
   def document_price_per_unit_cents
     return if document_presentment.nil?
 
-    (document_price_cents - document_presentment.presentment_tip_cents) / quantity
+    (document_price_cents - document_tip_cents) / quantity
+  end
+
+  # The tip as the buyer saw it. The stored tip is smaller when the price could not hold all the tax,
+  # so part of the tax came out of the tip.
+  def document_tip_cents
+    presentment = document_presentment
+    return if presentment.nil?
+
+    tip_cents = presentment.presentment_tip_cents
+    tax_cents = was_priced_tax_inclusive? ? presentment.presentment_gumroad_tax_cents : 0
+    if tax_cents.positive? && tip.present?
+      tip_share = tip.value_cents.to_r / displayed_price_cents
+      usd_cents_without_tax = price_cents - shipping_cents.to_i
+      if tip_share * (usd_cents_without_tax + gumroad_tax_cents) > usd_cents_without_tax
+        tip_cents = (tip_share * (presentment.presentment_price_cents + tip_cents + tax_cents)).round
+      end
+    end
+    [tip_cents, document_price_cents].min
   end
 
   def document_tax_cents
@@ -2019,7 +2037,7 @@ class Purchase < ApplicationRecord
   end
 
   def formatted_document_tip
-    format_document_amount(document_presentment.presentment_tip_cents)
+    format_document_amount(document_tip_cents)
   end
 
   def formatted_buyer_presentment_price

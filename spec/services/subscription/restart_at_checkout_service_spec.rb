@@ -882,6 +882,17 @@ describe Subscription::RestartAtCheckoutService do
             expect(subscription.reload).not_to be_alive
           end
 
+          context "when no tax is due in the buyer's country" do
+            let(:country) { "Brazil" }
+
+            it "restarts a fixed-length membership at the listed price" do
+              subscription.update!(charge_occurrence_count: 12)
+
+              expect(restart_charge { restart_at_checkout })
+                .to have_attributes(price_cents: 1_000, gumroad_tax_cents: 0, total_transaction_cents: 1_000)
+            end
+          end
+
           context "when the buyer is in the United States" do
             let(:country) { "United States" }
 

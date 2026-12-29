@@ -781,6 +781,23 @@ describe CustomerSurchargeController, :vcr do
       )
     end
 
+    it "shows the price and the tip as listed when the price cannot hold all the tax" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      line = { permalink: @product.unique_permalink, price: 15_00, tip_cents: 14_00, quantity: 1 }
+
+      rows = [nil, "IE6388047V"].map do |vat_id|
+        post "calculate_all", params: { products: [line], country: "DE", postal_code: 10115, vat_id: }, as: :json
+        response.parsed_body["buyer_currency_quote"]["line_allocations"].sole
+      end
+
+      expect(rows).to match([
+                              include("price_cents" => 1_25, "tip_cents" => 17_50, "tax_included_cents" => 3_12, "total_cents" => 18_75),
+                              include("price_cents" => 1_25, "tip_cents" => 17_50, "tax_removed_cents" => 3_12, "total_cents" => 15_63),
+                            ])
+    end
+
     it "takes the tax off the converted total for a business with a valid tax ID" do
       Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
       create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)

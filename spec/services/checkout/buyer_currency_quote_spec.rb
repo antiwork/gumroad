@@ -58,9 +58,9 @@ describe Checkout::BuyerCurrencyQuote do
     describe "a listed price that includes tax" do
       let(:vat_rate) { create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false) }
 
-      def allocation_for(tax_result, canonical_total_cents:)
+      def allocation_for(tax_result, canonical_total_cents:, tip_cents: 0)
         line_item = described_class::LineItem.from_surcharge(permalink: product.unique_permalink, product:, tax_result:,
-                                                             tip_cents: 0, shipping_usd_cents: 0)
+                                                             tip_cents:, shipping_usd_cents: 0)
         described_class.create(line_items: [line_item], canonical_total_cents:, ip: "24.48.0.1").line_allocations.sole
       end
 
@@ -75,6 +75,16 @@ describe Checkout::BuyerCurrencyQuote do
           presentment_included_tax_cents: 2_08,
           presentment_added_tax_cents: 0
         )
+      end
+
+      it "still knows the tip that the buyer entered when part of the tax comes out of it" do
+        tax_result = SalesTaxCalculation.new(price_cents: 12_50, tax_cents: 2_50, zip_tax_rate: vat_rate, tax_inclusive: true)
+
+        allocation = allocation_for(tax_result, canonical_total_cents: 15_00, tip_cents: 14_00)
+
+        # $15 converts to 18.75 and the $14 tip in it to 17.50.
+        expect(allocation).to have_attributes(presentment_total_cents: 18_75, presentment_listed_tip_cents: 17_50)
+        expect(allocation.presentment_tip_cents).to be_within(1).of(15_63)
       end
 
       it "takes the tax out of the total the buyer sees when the price ending moves it" do

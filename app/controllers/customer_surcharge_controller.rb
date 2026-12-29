@@ -224,10 +224,11 @@ class CustomerSurchargeController < ApplicationController
         # line itself) so the visible lines sum to the locked total and match the amounts
         # later persisted on the purchases' presentment rows.
         line_allocations: quote.line_allocations.map do |allocation|
+          tip_cents = allocation.presentment_listed_tip_cents
           {
             permalink: allocation.permalink,
-            price_cents: allocation.presentment_listed_price_cents,
-            tip_cents: allocation.presentment_tip_cents,
+            price_cents: allocation.presentment_listed_price_cents + allocation.presentment_tip_cents - tip_cents,
+            tip_cents:,
             tax_cents: allocation.presentment_added_tax_cents,
             shipping_cents: allocation.presentment_shipping_cents,
             total_cents: allocation.presentment_total_cents,

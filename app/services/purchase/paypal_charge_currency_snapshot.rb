@@ -110,7 +110,8 @@ class Purchase::PaypalChargeCurrencySnapshot
     # leaves stays in the price so the parts add up to what was charged.
     def build(line_cents, shipping_cents, order_tax_cents)
       line_usd = PaypalChargeProcessor.price_cents(purchase).to_i
-      tip_cents = proportion(line_cents, tip_usd_cents, line_usd)
+      # The line has no Gumroad tax in it, so it can be less than a tip that has some of that tax inside it.
+      tip_cents = proportion(line_cents, [tip_usd_cents, line_usd].min, line_usd)
       included_tax_cents = tax_included_in_price? ? proportion(line_cents, purchase.tax_cents.to_i, line_usd) : 0
       return if tip_cents + included_tax_cents > line_cents
 

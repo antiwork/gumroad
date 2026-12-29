@@ -305,6 +305,71 @@ describe "Purchase tax-inclusive pricing" do
       expect(purchase.total_transaction_cents).to eq(9_17)
       expect(receipt_rows(purchase)).to include("Product price" => "$0", "Tip" => "$9.17")
     end
+
+    describe "on a receipt in the buyer's currency" do
+      let(:cheap_product) { create(:product, user: seller, price_cents: 1_00) }
+
+      # The parts are what checkout stores: the tax comes out of the price first and then out of the tip.
+      def charge_in_cad(purchase, price_cents: 0, tip_cents: 0, tax_cents: 0, shipping_cents: 0)
+        total_cents = price_cents + tip_cents + tax_cents + shipping_cents
+        charge_presentment = create(:charge_presentment, charge: create(:charge, seller:, purchases: [purchase]), presentment_total_cents: total_cents)
+        create(:purchase_presentment, purchase:, charge_presentment:, presentment_price_cents: price_cents, presentment_tip_cents: tip_cents,
+                                      presentment_gumroad_tax_cents: tax_cents, presentment_shipping_cents: shipping_cents, presentment_total_cents: total_cents)
+        purchase.reload
+      end
+
+      it "keeps its face value when part of the tax came out of it" do
+        purchase = charge_in_cad(buy_with_tip(14_00, link: cheap_product), tip_cents: 17_13, tax_cents: 3_42)
+
+        # $15 was charged as CAD$20.55.
+        expect(receipt_rows(purchase)).to include("Product price" => "CAD$1.37", "Tip" => "CAD$19.18")
+      end
+
+      it "is the whole amount when the product is free" do
+        purchase = charge_in_cad(buy_with_tip(5_00, link: create(:product, user: seller, price_cents: 0, customizable_price: true)), tip_cents: 5_71, tax_cents: 1_14)
+
+        expect(receipt_rows(purchase)).to include("Product price" => "CAD$0", "Tip" => "CAD$6.85")
+      end
+
+      it "keeps its face value when the price could hold the tax" do
+        purchase = charge_in_cad(buy_with_tip(2_00), price_cents: 10_96, tip_cents: 2_74, tax_cents: 2_74)
+
+        expect(receipt_rows(purchase)).to include("Product price" => "CAD$13.70", "Tip" => "CAD$2.74")
+      end
+
+      it "is the amount from checkout when the price could just hold the tax" do
+        purchase = charge_in_cad(buy_with_tip(50_00), price_cents: 8, tip_cents: 39_09, tax_cents: 7_83)
+
+        expect(receipt_rows(purchase)).to include("Product price" => "CAD$7.91", "Tip" => "CAD$39.09")
+      end
+
+      it "is what a business paid when the price could not hold the tax" do
+        accept_business_tax_id
+
+        purchase = charge_in_cad(buy_with_tip(14_00, link: cheap_product, business_vat_id: "GB123456789"), tip_cents: 17_13)
+
+        expect(receipt_rows(purchase)).to include("Product price" => "CAD$0", "Tip" => "CAD$17.13")
+      end
+
+      it "is what is left after the tax is refunded" do
+        purchase = charge_in_cad(buy_with_tip(14_00, link: cheap_product), tip_cents: 17_13, tax_cents: 3_42)
+        create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 2_50, total_transaction_cents: 2_50,
+                        presentment_currency: Currency::CAD, presentment_amount_cents: 3_42, presentment_gumroad_tax_cents: 3_42)
+
+        expect(receipt_rows(purchase.reload)).to include("Product price" => "CAD$0", "Tip" => "CAD$17.13")
+      end
+
+      it "leaves shipping out" do
+        product = create(:physical_product, user: seller, price_cents: 1_00)
+        product.shipping_destinations = [build(:shipping_destination, country_code: "GB", one_item_rate_cents: 5_00, multiple_items_rate_cents: 0)]
+        purchase = buy_with_tip(14_00, link: product, variant_attributes: [product.skus.is_default_sku.first],
+                                       full_name: "Ada", street_address: "1 High Street", city: "London", state: "London", zip_code: "N1 1AA")
+
+        expect(purchase.total_transaction_cents).to eq(20_00)
+        expect(receipt_rows(charge_in_cad(purchase, tip_cents: 17_13, tax_cents: 3_42, shipping_cents: 6_85)))
+          .to include("Product price" => "CAD$1.37", "Tip" => "CAD$19.18")
+      end
+    end
   end
 
   describe "a later charge for the same sale" do

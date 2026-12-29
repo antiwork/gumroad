@@ -12,8 +12,7 @@ class Subscription::RestartAtCheckoutService
   end
 
   def perform(inventory_locked: false)
-    # A fixed-length membership cannot take on a new tax rule, so the charge would add tax to the total shown.
-    if subscription.has_fixed_length? && tax_inclusive_pricing? && !subscription.original_purchase.was_priced_tax_inclusive?
+    if fixed_length_charge_adds_tax?
       return { success: false, error_message: "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership." }
     end
 
@@ -37,9 +36,12 @@ class Subscription::RestartAtCheckoutService
       params.with_indifferent_access
     end
 
+    def perceived_price_cents
+      @_perceived_price_cents ||= params.dig(:purchase, :perceived_price_cents)&.to_i ||
+                                  subscription.current_subscription_price_cents(authenticated_offer_code_buyer: buyer)
+    end
+
     def updater_service_params
-      perceived_price_cents = params.dig(:purchase, :perceived_price_cents)&.to_i ||
-                              subscription.current_subscription_price_cents(authenticated_offer_code_buyer: buyer)
       original_discount = subscription.original_purchase.purchase_offer_code_discount
       new_discount_code = params.dig(:purchase, :discount_code)
       allocation_offer_code_id = params.dig(:once_per_cart_discount_allocation, :offer_code_id)
@@ -76,8 +78,26 @@ class Subscription::RestartAtCheckoutService
 
     # Checkout shows its price under today's tax rule. The membership can be from before that rule.
     def tax_inclusive_pricing?
-      country_code = ISO3166::Country[params.dig(:purchase, :country).to_s]&.alpha2 || saved_country_code
-      TaxInclusivePricing.applies_to?(seller: product.user, country_code:)
+      TaxInclusivePricing.applies_to?(seller: product.user, country_code: buyer_country_code)
+    end
+
+    # A fixed-length membership keeps the tax rule it was sold under. Where tax is due, the old rule adds
+    # it to the total that checkout shows. Where none is due, both rules charge the same.
+    def fixed_length_charge_adds_tax?
+      original_purchase = subscription.original_purchase
+      return false unless subscription.has_fixed_length? && tax_inclusive_pricing? && !original_purchase.was_priced_tax_inclusive?
+
+      buyer_location = {
+        country: buyer_country_code,
+        postal_code: params.dig(:purchase, :zip_code) || original_purchase.zip_code,
+        ip_address: original_purchase.ip_address,
+        vat_exempt_territory: subscription.vat_exempt_territory?,
+      }
+      SalesTaxCalculator.new(product:, price_cents: perceived_price_cents, buyer_location:).calculate.tax_cents.positive?
+    end
+
+    def buyer_country_code
+      ISO3166::Country[params.dig(:purchase, :country).to_s]&.alpha2 || saved_country_code
     end
 
     # The checkout's current location, set by the server. The flag only says which price the buyer was shown.

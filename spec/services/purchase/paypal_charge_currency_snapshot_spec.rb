@@ -119,6 +119,21 @@ describe Purchase::PaypalChargeCurrencySnapshot do
     end
   end
 
+  context "with a tip that has part of the included tax inside it" do
+    let(:purchase) do
+      create(:purchase, link: product, seller:, price_cents: 12_50, displayed_price_cents: 15_00, gumroad_tax_cents: 2_50,
+                        total_transaction_cents: 15_00, was_purchase_taxable: true, was_priced_tax_inclusive: true,
+                        charge_processor_id: PaypalChargeProcessor.charge_processor_id, merchant_account:)
+    end
+    let(:unit) { purchase_unit(total: "13.50", item_total: "11.25", tax: "2.25", items: [[product.unique_permalink, 1, "11.25"]]) }
+
+    before { create(:tip, purchase:, value_cents: 14_00, value_usd_cents: 12_50) }
+
+    it "gives the whole line to the tip" do
+      expect(amounts).to include("price_cents" => 0, "tip_cents" => 11_25, "gumroad_tax_cents" => 2_25, "total_cents" => 13_50)
+    end
+  end
+
   context "with a cart charged as one PayPal order" do
     let(:other_product) { create(:product, user: seller, price_cents: 20_00) }
     let(:other_purchase) do
