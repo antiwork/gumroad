@@ -2565,7 +2565,7 @@ describe("Checkout in the look of the page around its frame", () => {
   const membership = cartProduct({ name: "Harbor Tools", is_multiseat_license: true, options: [seat] });
   const three = cartItem({ product: membership, option_id: seat.id, quantity: 3 });
   const cartOf = (...items: CartItem[]): CartState => ({ items, discountCodes: [] });
-  const loaded = (tax_cents = 0): State["surcharges"] => ({
+  const loaded = (tax_cents = 0, subtotal = 3_000): State["surcharges"] => ({
     type: "loaded",
     result: {
       vat_id_valid: false,
@@ -2573,7 +2573,7 @@ describe("Checkout in the look of the page around its frame", () => {
       shipping_rate_cents: 0,
       tax_cents,
       tax_included_cents: 0,
-      subtotal: 3_000,
+      subtotal,
       buyer_currency_quote: null,
     },
   });
@@ -2628,22 +2628,45 @@ describe("Checkout in the look of the page around its frame", () => {
     expect(renderLook({ layout: "compact" }, cart).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
   });
 
-  it("leaves out a subtotal that repeats the total in the compact layout", () => {
-    const products = [stateProduct({ price: 3_000, quantity: 3 })];
-    const subtotal = (appearance: unknown, surcharges: State["surcharges"]) => {
-      const view = renderLook(appearance, cartOf(three), buildState({ products, surcharges }));
-      expect(view.getByText("Total")).toBeTruthy();
-      const shown = view.queryByText("Subtotal") !== null;
-      cleanup();
-      return shown;
-    };
+  const other = cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) });
 
-    expect(subtotal({}, loaded())).toBe(true);
-    expect(subtotal({ layout: "compact" }, loaded())).toBe(false);
-    expect(subtotal({ layout: "compact" }, loaded(250))).toBe(true);
-    expect(subtotal({}, { type: "pending" })).toBe(true);
-    expect(subtotal({ layout: "compact" }, { type: "pending" })).toBe(false);
-  });
+  it.each<[string, CartItem[], { tax?: number; tip?: number; quoted?: boolean }, string[], string[]]>([
+    ["one line", [three], {}, ["Subtotal", "Total"], []],
+    ["one line and a tax", [three], { tax: 250 }, ["Subtotal", "Sales tax", "Total"], ["Sales tax", "Total"]],
+    ["one line and a tip", [three], { tip: 300 }, ["Subtotal", "Total"], ["Total"]],
+    ["one line before its quote", [three], { quoted: false }, ["Subtotal", "Total"], []],
+    ["two lines", [three, other], {}, ["Subtotal", "Total"], ["Total"]],
+    ["two lines before their quote", [three, other], { quoted: false }, ["Subtotal", "Total"], ["Total"]],
+    [
+      "two lines and a tax",
+      [three, other],
+      { tax: 250 },
+      ["Subtotal", "Sales tax", "Total"],
+      ["Subtotal", "Sales tax", "Total"],
+    ],
+  ])(
+    "sums up %s, and says no amount twice in the compact layout",
+    (_, items, { tax = 0, tip = 0, quoted = true }, withBoxes, compact) => {
+      const products = items.map(({ price, quantity }) =>
+        stateProduct({ price: price * quantity, quantity, hasTippingEnabled: true }),
+      );
+      const subtotal = products.reduce((sum, { price }) => sum + price, tip);
+      const state = buildState({
+        products,
+        surcharges: quoted ? loaded(tax, subtotal) : { type: "pending" },
+        tip: { type: "fixed", amount: tip },
+      });
+      const rows = (appearance: unknown) => {
+        const { container } = renderLook(appearance, cartOf(...items), state);
+        const titles = [...container.querySelectorAll("h4")].map((title) => title.textContent);
+        cleanup();
+        return titles.filter((title) => ["Subtotal", "Sales tax", "Total"].includes(title));
+      };
+
+      expect(rows({})).toEqual(withBoxes);
+      expect(rows({ layout: "compact" })).toEqual(compact);
+    },
+  );
 
   it("says under the tip what is wrong with it", () => {
     const cart = cartOf(cartItem({ product: cartProduct({ has_tipping_enabled: true }) }));

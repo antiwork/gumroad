@@ -297,6 +297,7 @@ const ZipCodeInput = () => {
 // `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
 // requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
 const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+  const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
   const [state, dispatch] = useState();
@@ -499,7 +500,8 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min((20rem - 100%) * 1000, 100%), 1fr))",
+            // Without its boxes a compact form keeps the pair together on a phone 375 pixels wide.
+            gridTemplateColumns: `repeat(auto-fit, minmax(min((${compact ? "18rem" : "20rem"} - 100%) * 1000, 100%), 1fr))`,
             gap: "var(--gridRowSpacing, var(--spacer-4)) var(--gridColumnSpacing, var(--spacer-4))",
           }}
         >
@@ -2061,7 +2063,13 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
   return <CreditCardPayButtonContent isTestPurchase={isTestPurchase} />;
 };
 
-const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
+const PaymentMethodsSection = ({
+  isTestPurchase,
+  abovePay,
+}: {
+  isTestPurchase: boolean;
+  abovePay: React.ReactNode;
+}) => {
   const [state, dispatch] = useState();
   const paypal = usePayPalImplementation();
   // Hiding or showing PayPal can remount the card field, so the last quoted answer holds while a new quote loads.
@@ -2120,6 +2128,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
           flatPaymentMethodsList
           paymentMethodsAppendix={isPayPalAvailable ? <FlatPayPalRow /> : null}
         />
+        {abovePay}
         {state.paymentMethod === "paypal" ? <PayPalContent {...paypal} /> : null}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
@@ -2139,6 +2148,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
           onPaymentElementReadyChange={handlePaymentElementReadyChange}
           walletClickSubmitRef={walletClickSubmitRef}
         />
+        {abovePay}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
             disabled={cardPayDisabled}
@@ -2187,6 +2197,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
         ) : null}
         <StripePaymentRequestRadioOption canPay={canPay} isGooglePay={isGooglePay} />
       </div>
+      {abovePay}
       {state.paymentMethod === "paypal" ? (
         payWithSavedPayPal ? (
           <SavedPayPalPayButtonContent isTestPurchase={isTestPurchase} />
@@ -2354,9 +2365,9 @@ export const PaymentForm = ({
                 </div>
               ) : null}
               <StripeElementsProvider>
-                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
+                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} abovePay={compact ? refusalAlert : null} />
               </StripeElementsProvider>
-              {refusalAlert}
+              {compact ? null : refusalAlert}
             </div>
           </CardContent>
           {notice ? (
@@ -2374,8 +2385,9 @@ export const PaymentForm = ({
           <CardContent className="sm:p-5">
             <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <SharedInputs awaitingFreeQuote={!isFreePurchase} />
+              {compact ? refusalAlert : null}
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
-              {refusalAlert}
+              {compact ? null : refusalAlert}
             </div>
           </CardContent>
         </Card>
