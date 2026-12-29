@@ -1,4 +1,4 @@
-import { Text } from "@/components/ui/text";
+import { LineIcon } from "@/components/icon";
 import { useRouter } from "expo-router";
 import { Platform, TouchableOpacity } from "react-native";
 
@@ -8,10 +8,11 @@ export const HeaderCloseButton = () => {
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel="Close"
+      hitSlop={8}
       onPress={() => router.back()}
-      className={Platform.OS === "android" ? "mr-4 ml-3" : "ml-3"}
+      className={Platform.OS === "android" ? "mr-6" : "size-9 items-center justify-center"}
     >
-      <Text className="font-sans text-white">Close</Text>
+      <LineIcon name="x" size={26} className="text-foreground" />
     </TouchableOpacity>
   );
 };

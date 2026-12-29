@@ -18,6 +18,7 @@
   --color-info: #90a8ed;
   --color-info-foreground: #000000;
   --color-border: #000000;
+  --color-separator: #e3e3dd;
   --color-card: var(--color-background);
   --color-card-foreground: var(--color-foreground);
   --color-popover: var(--color-background);
@@ -50,6 +51,7 @@
       --color-info: #90a8ed;
       --color-info-foreground: #000000;
       --color-border: #000000;
+      --color-separator: #e3e3dd;
       --color-card: var(--color-background);
       --color-card-foreground: var(--color-foreground);
       --color-popover: var(--color-background);
@@ -78,6 +80,7 @@
       --color-info: #90a8ed;
       --color-info-foreground: #000000;
       --color-border: #555555;
+      --color-separator: #333332;
       --color-card: var(--color-background);
       --color-card-foreground: var(--color-foreground);
       --color-popover: var(--color-background);

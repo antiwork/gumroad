@@ -13,6 +13,7 @@ import { safeOpenURL } from "@/lib/open-url";
 import { useWebViewSession } from "@/lib/use-webview-session";
 import { buildAuthenticatedWebViewUrl, isWebBuildContentPageUrl, isWebBuildPlayerUrl } from "@/lib/webview-url";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -106,6 +107,7 @@ const BuildPlayerScreen = () => {
   if (isLoading || url === null) {
     return (
       <View className="flex-1 items-center justify-center bg-player">
+        <StatusBar style="light" />
         <Stack.Screen options={{ title: title ?? "", headerShown: false }} />
         <LoadingSpinner size="large" />
       </View>
@@ -114,6 +116,7 @@ const BuildPlayerScreen = () => {
 
   return (
     <View className="flex-1 bg-player">
+      <StatusBar style="light" />
       <Stack.Screen
         options={{
           title: title ?? "",

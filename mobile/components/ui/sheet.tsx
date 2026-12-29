@@ -1,8 +1,10 @@
 import { LineIcon } from "@/components/icon";
 import { Text } from "@/components/ui/text";
+import { hasLiquidGlass } from "@/lib/liquid-glass";
 import { cn } from "@/lib/utils";
+import { GlassView } from "expo-glass-effect";
 import * as React from "react";
-import { Modal, Platform, Pressable, View, type ModalProps } from "react-native";
+import { Modal, Platform, Pressable, StyleSheet, View, type ModalProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type SheetProps = Omit<ModalProps, "animationType" | "presentationStyle"> & {
@@ -40,8 +42,19 @@ type SheetHeaderProps = {
 const SheetHeader = ({ children, className, onClose }: SheetHeaderProps) => (
   <View className={cn("flex-row items-center justify-between border-b border-border px-4 py-3", className)}>
     <View className="flex-1">{children}</View>
-    <Pressable onPress={onClose} className="p-2">
-      <LineIcon name="x" size={24} className="text-foreground" />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Close"
+      onPress={onClose}
+      className={hasLiquidGlass ? undefined : "p-2"}
+    >
+      {hasLiquidGlass ? (
+        <GlassView isInteractive style={styles.closeButton}>
+          <LineIcon name="x" size={24} className="text-foreground" />
+        </GlassView>
+      ) : (
+        <LineIcon name="x" size={24} className="text-foreground" />
+      )}
     </Pressable>
   </View>
 );
@@ -60,5 +73,17 @@ type SheetContentProps = {
 const SheetContent = ({ children, className }: SheetContentProps) => (
   <View className={cn("flex-1", className)}>{children}</View>
 );
+
+const CLOSE_BUTTON_SIZE = 44;
+
+const styles = StyleSheet.create({
+  closeButton: {
+    width: CLOSE_BUTTON_SIZE,
+    height: CLOSE_BUTTON_SIZE,
+    borderRadius: CLOSE_BUTTON_SIZE / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
 
 export { Sheet, SheetContent, SheetHeader, SheetTitle };

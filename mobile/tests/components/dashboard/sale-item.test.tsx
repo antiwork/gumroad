@@ -28,10 +28,10 @@ describe("SaleItem", () => {
   });
 
   it("renders placeholder when no thumbnail URL", () => {
-    const { queryByTestId, getByText } = render(
+    const { queryByTestId, UNSAFE_queryAllByProps } = render(
       <SaleItem sale={makeSale({ product_thumbnail_url: null })} onPress={jest.fn()} />,
     );
     expect(queryByTestId("styled-image")).toBeNull();
-    expect(getByText("📦")).toBeTruthy();
+    expect(UNSAFE_queryAllByProps({ name: "package" }).length).toBeGreaterThan(0);
   });
 });

@@ -4555,7 +4555,7 @@ expo-font@~58.0.11:
   resolved "https://registry.npmjs.org/expo-font/-/expo-font-58.0.11.tgz"
   integrity sha512-6r7s6xk2L2orvum+x+TY1fzEcMtuCBRQTLgC/Su2uLzNPpT4L+E+S4IAGy8ZIjeVvwk2j2pj+HiZ23O7eh1PGQ==
 
-expo-glass-effect@^58.0.5:
+expo-glass-effect@^58.0.5, expo-glass-effect@~58.0.5:
   version "58.0.5"
   resolved "https://registry.npmjs.org/expo-glass-effect/-/expo-glass-effect-58.0.5.tgz"
   integrity sha512-PkL1X/r0cTs6NG47Xp3TxRvtqSeRmPYhPOHp3GDmZB2oOxpjXge6qLi/bSSv0asFWqf+MLOlXZ+hq2Imuh0Z1g==
@@ -7659,7 +7659,7 @@ react-native-css@^3.0.1:
     comment-json "^4.2.5"
     debug "^4.4.1"
 
-react-native-drawer-layout@^4.2.1, react-native-drawer-layout@^4.2.12:
+react-native-drawer-layout@^4.2.12:
   version "4.2.12"
   resolved "https://registry.npmjs.org/react-native-drawer-layout/-/react-native-drawer-layout-4.2.12.tgz"
   integrity sha512-qYmntEctkMSodN7pnC2llV21nswImLFPHJeT3PJXSJqZdU4jzDATR8iVi66sXkrtoOLJ2+EvXxgd7sMMpV4ViA==

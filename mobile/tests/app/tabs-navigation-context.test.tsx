@@ -1,57 +1,52 @@
 /* eslint-disable import/first -- jest.mock must precede imports */
-import { renderRouter } from "expo-router/testing-library";
+import { router } from "expo-router";
+import { act, renderRouter, screen, waitFor } from "expo-router/testing-library";
 import { Text } from "react-native";
 
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context"));
-jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
-jest.mock("@/components/ui/loading-spinner", () => ({ LoadingSpinner: () => null }));
-jest.mock("@/components/use-user", () => ({ useUser: () => ({ data: undefined, isLoading: false }) }));
-jest.mock("@/lib/tab-preference", () => ({ saveLastTab: jest.fn() }));
+jest.mock("react-native-track-player", () => ({ useActiveTrack: () => undefined }));
 jest.mock("react-native-webview", () => ({ WebView: () => null }));
 jest.mock("uniwind", () => ({
   ...jest.requireActual("uniwind"),
-  useCSSVariable: () => ["#000000", "#ffffff", "#cccccc"],
+  useCSSVariable: (names: string | string[]) => (Array.isArray(names) ? names.map(() => "#000000") : "#000000"),
 }));
-jest.mock("@/lib/auth-context", () => ({
-  useAuth: () => ({
-    accounts: [
-      {
-        accountId: "member",
-        name: "Member",
-        username: "member",
-        avatarUrl: null,
-        accessToken: null,
-        refreshToken: null,
-      },
-    ],
-    activeAccountId: "member",
-    isSwitchingAccount: false,
-    switchAccount: jest.fn(),
-    logout: jest.fn(),
-  }),
-}));
+jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
+jest.mock("@/components/use-user", () => ({ useUser: () => ({ data: undefined, isLoading: false }) }));
+jest.mock("@/lib/tab-preference", () => ({ saveLastTab: jest.fn() }));
 
 import TabsLayout from "@/app/(tabs)/_layout";
+import { TabScreen } from "@/components/tab-screen";
+import { useHasBeenOpened } from "@/components/use-has-been-opened";
 
-const Stub = () => <Text>stub</Text>;
+const stubTab = (name: string) => {
+  const StubTab = () => {
+    const hasBeenOpened = useHasBeenOpened();
+    return <TabScreen>{hasBeenOpened ? <Text>{`${name} opened`}</Text> : null}</TabScreen>;
+  };
+  return StubTab;
+};
 
 describe("(tabs) layout", () => {
-  it("renders the custom tab bar inside the navigator's own theme", async () => {
-    const { getByText } = await renderRouter(
+  it("renders tab screens inside the navigator's own context", async () => {
+    await renderRouter(
       {
         "(tabs)/_layout": TabsLayout,
-        "(tabs)/dashboard": Stub,
-        "(tabs)/products": Stub,
-        "(tabs)/analytics": Stub,
-        "(tabs)/agent": Stub,
-        "(tabs)/library": Stub,
+        "(tabs)/dashboard": stubTab("dashboard"),
+        "(tabs)/products": stubTab("products"),
+        "(tabs)/analytics": stubTab("analytics"),
+        "(tabs)/library": stubTab("library"),
+        "(tabs)/search": stubTab("search"),
       },
       { initialUrl: "/dashboard" },
     );
 
-    // Reaching the labels proves the bar read the navigator's own theme: a bar from the
-    // installed @react-navigation/bottom-tabs throws "Couldn't find a theme" here.
-    expect(getByText("Products")).toBeTruthy();
-    expect(getByText("Library")).toBeTruthy();
+    // Reaching the text proves the screen read focus from the navigator's own context: a hook from the
+    // installed @react-navigation/native throws "Couldn't find a navigation object" here.
+    expect(screen.getByText("dashboard opened")).toBeTruthy();
+    expect(screen.queryByText("library opened", { includeHiddenElements: true })).toBeNull();
+
+    act(() => router.navigate("/library"));
+
+    await waitFor(() => expect(screen.getByText("library opened")).toBeTruthy());
   });
 });
