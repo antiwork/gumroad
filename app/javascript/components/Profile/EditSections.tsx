@@ -325,12 +325,7 @@ export const SectionLayout = ({
               </button>
             </CardContent>
             <CardContent asChild>
-              <button
-                className="cursor-pointer all-unset"
-                onClick={() => void remove()}
-                style={{ color: "rgb(var(--danger))" }}
-                type="button"
-              >
+              <button className="cursor-pointer text-danger-text all-unset" onClick={() => void remove()} type="button">
                 <h5 className="grow font-bold">Remove</h5>
                 <Trash className="size-5" />
               </button>

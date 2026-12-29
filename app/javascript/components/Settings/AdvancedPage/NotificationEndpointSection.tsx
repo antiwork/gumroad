@@ -234,7 +234,7 @@ const NotificationEndpointSection = ({
             <Button
               outline
               color="danger"
-              className="self-start text-danger"
+              className="self-start text-danger-text"
               onClick={() => setPendingSigningChange("disable")}
               disabled={isUpdatingSigning}
             >
