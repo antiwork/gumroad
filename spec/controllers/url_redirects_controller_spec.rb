@@ -1245,6 +1245,12 @@ describe UrlRedirectsController, inertia: true do
 
         expect(response).to redirect_to(custom_domain_coffee_url(host: url_redirect.seller.subdomain_with_protocol, purchase_email: "test@gumroad.com"))
       end
+
+      it "forwards purchase_free, so a free sign-up gets its own confirmation" do
+        get :download_page, params: { id: url_redirect.token, purchase_email: "test@gumroad.com", purchase_free: "true" }
+
+        expect(response).to redirect_to(custom_domain_coffee_url(host: url_redirect.seller.subdomain_with_protocol, purchase_email: "test@gumroad.com", purchase_free: "true"))
+      end
     end
 
     describe "mobile app webview" do

@@ -58,6 +58,7 @@ import { Sheet, SheetHeader } from "$app/components/ui/Sheet";
 import { Switch } from "$app/components/ui/Switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { Textarea } from "$app/components/ui/Textarea";
+import { usePageHeaderOffset } from "$app/components/ui/usePageHeaderOffset";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { Sort, useSortingTableDriver } from "$app/components/useSortingTableDriver";
 
@@ -950,11 +951,13 @@ const Form = ({
   useLoadCartItem(offeredProductId.value);
   useLoadCartItem(selectedProductIds.value[0] ?? null);
 
+  const headerRef = usePageHeaderOffset();
   const handlePausedChange = (evt: React.ChangeEvent<HTMLInputElement>) => setPaused(evt.target.value === "true");
 
   return (
     <>
       <PageHeader
+        ref={headerRef}
         className="sticky top-0 z-10 bg-body"
         title={title}
         actions={
