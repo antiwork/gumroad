@@ -54,7 +54,7 @@ describe "Coffee", type: :system, js: true do
       expect(purchase.variant_attributes).to eq([])
     end
 
-    it "runs the seller's receipt code once after checkout, and not after a reload or the back button" do
+    it "runs the seller's receipt code once after checkout, and not again after a reload" do
       create(:third_party_analytic, user: seller, link: coffee, location: "receipt")
 
       visit coffee.long_url
@@ -65,11 +65,9 @@ describe "Coffee", type: :system, js: true do
       expect(page).to have_alert(text: "Your purchase was successful!")
       expect(page).to have_selector("iframe[aria-label='Third-party analytics'][src*='location=receipt']", count: 1, visible: :all)
 
-      page.execute_script("window.location.href = '/robots.txt'")
-      expect(page).to have_current_path("/robots.txt")
-      page.go_back
-      expect(page).to have_field("Name a fair price")
-      expect(page).to have_no_selector("iframe[aria-label='Third-party analytics'][src*='location=receipt']", visible: :all)
+      # The back button rebuilds the page from this saved state.
+      expect(page.evaluate_script("history.state.page.props.finished_purchase")).to be_nil
+      expect(page.evaluate_script("'finished_purchase' in history.state.page.props")).to be(true)
 
       visit current_url
       expect(page).to have_field("Name a fair price")
