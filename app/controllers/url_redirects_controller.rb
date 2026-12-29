@@ -586,7 +586,7 @@ class UrlRedirectsController < ApplicationController
     def redirect_to_coffee_page_if_needed
       return unless @url_redirect.referenced_link&.native_type == Link::NATIVE_TYPE_COFFEE
 
-      redirect_to custom_domain_coffee_url(host: @url_redirect.seller.subdomain_with_protocol, purchase_email: params[:purchase_email]), allow_other_host: true
+      redirect_to custom_domain_coffee_url(host: @url_redirect.seller.subdomain_with_protocol, purchase_email: params[:purchase_email], purchase_free: params[:purchase_free]), allow_other_host: true
     end
 
     def register_that_user_has_downloaded_product
