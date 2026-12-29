@@ -192,7 +192,7 @@ class CustomerMailer < ApplicationMailer
     mail(
       to: email,
       from: from_email_address_with_name(@product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
-      reply_to: from_email_address_with_name(@product.user.name, @product.user.email),
+      reply_to: @product.user.support_or_form_email,
       subject: "You have been #{@refund_type} refunded.",
       delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: email)
     )
