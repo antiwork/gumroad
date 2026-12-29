@@ -31,6 +31,13 @@ describe "Finishing one purchase from two processes at the same time" do
     purchases.delete_all
     Affiliate.where(seller_id: users.select(:id)).delete_all
     Price.where(link_id: products.select(:id)).delete_all
+    variant_categories = VariantCategory.where(link_id: products.select(:id))
+    variants = Variant.where(variant_category_id: variant_categories.select(:id))
+    BaseVariantsPurchase.where(base_variant_id: variants.select(:id)).delete_all
+    ActiveRecord::Base.connection.execute("DELETE FROM skus_variants WHERE variant_id IN (#{variants.select(:id).to_sql})")
+    VariantPrice.where(variant_id: variants.select(:id)).delete_all
+    variants.delete_all
+    variant_categories.delete_all
     products.delete_all
     users.delete_all
   end
