@@ -170,7 +170,7 @@ const useLuluEditionState = (version: Version) => {
       return;
     }
     if (file.size > MAX_PDF_BYTES) {
-      showAlert("The PDF can be up to 1 GB.", "error");
+      showAlert("This file is larger than 1 GB. Upload a smaller one.", "error");
       return;
     }
     const key = `lulu_${kind}_${GuidGenerator.generate()}`;
@@ -336,7 +336,7 @@ export const LuluEditionEditor = () => {
                   (width x height).
                 </>
               ) : (
-                "The exact size to make it depends on the page count. You see it here when the inside pages pass."
+                "The inside pages come first. When they pass, the exact cover size appears here."
               )
             }
             {...fileProps("cover")}
@@ -363,7 +363,7 @@ export const LuluEditionEditor = () => {
             </>
           }
         >
-          This removes the PDFs of this version right away. To turn it on again, you upload them again.
+          This removes this version's PDFs right away. To print with Lulu later, you'll need to upload them again.
         </Modal>
       ) : null}
     </>

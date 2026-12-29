@@ -7,7 +7,7 @@ class Lulu::CheckEditionService
   MAX_FILE_SIZE = 1.gigabyte
   FILE_TOO_LARGE = "This file is larger than 1 GB. Upload a smaller one."
   FILE_NOT_FOUND = "We could not open this file. Upload it again."
-  FORMAT_REFUSED = "Lulu does not print this book in this format. Choose another one."
+  FORMAT_REFUSED = "Lulu can't print this book with these choices. Choose another binding, ink or page size."
   # Lulu's own message for this shows our signed URL.
   FETCH_FAILURE = /\AFailed to fetch/
 
