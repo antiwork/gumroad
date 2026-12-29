@@ -118,3 +118,51 @@ describe "GET /api/v2 endpoints with non-scalar query params", type: :request do
     it_behaves_like "rejects a non-scalar page_key"
   end
 end
+
+describe "POST /api/v2/licenses/verify with non-scalar body params", type: :request do
+  let(:product) { create(:product, is_licensed: true) }
+  let!(:license) { create(:license, link: product) }
+
+  before { host! "test.gumroad.com" }
+
+  def post_json(body)
+    post "/api/v2/licenses/verify", params: body.to_json, headers: { "CONTENT_TYPE" => "application/json" }
+  end
+
+  it "answers 400 when license_key is an empty object" do
+    post_json({ product_id: product.external_id, license_key: {} })
+
+    expect(response).to have_http_status(:bad_request)
+    expect(response.parsed_body).to eq({
+                                         "success" => false,
+                                         "message" => "The 'license_key' parameter must be a string."
+                                       })
+  end
+
+  it "answers 400 when product_id is an empty object" do
+    post_json({ product_id: {}, license_key: license.serial })
+
+    expect(response).to have_http_status(:bad_request)
+    expect(response.parsed_body).to eq({
+                                         "success" => false,
+                                         "message" => "The 'product_id' parameter must be a string."
+                                       })
+  end
+
+  it "answers 400 when license_key is an empty array" do
+    post_json({ product_id: product.external_id, license_key: [] })
+
+    expect(response).to have_http_status(:bad_request)
+    expect(response.parsed_body).to eq({
+                                         "success" => false,
+                                         "message" => "The 'license_key' parameter must be a string."
+                                       })
+  end
+
+  it "still verifies a string license_key and product_id" do
+    post_json({ product_id: product.external_id, license_key: license.serial })
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body["success"]).to be(true)
+  end
+end

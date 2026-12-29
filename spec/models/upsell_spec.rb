@@ -351,7 +351,15 @@ describe Upsell do
     it "is offerable while the owner keeps the seller as an affiliate for the product" do
       expect(upsell).to be_offerable
       expect(upsell.affiliation).to eq(affiliate)
-      expect(upsell.as_json[:affiliate_offer]).to eq(status: "active", seller_name: "Owner", discount_code: "half")
+      expect(upsell.as_json[:affiliate_offer]).to eq(status: "active", commission_percentage: 30, seller_name: "Owner", discount_code: "half")
+    end
+
+    it "tells the seller the commission for this product while the offer is live" do
+      affiliate.product_affiliates.find_by!(link_id: affiliated_product.id).update!(affiliate_basis_points: 1500)
+      expect(upsell.as_json[:affiliate_offer]).to include(status: "active", commission_percentage: 15)
+
+      affiliate.mark_deleted!
+      expect(Upsell.find(upsell.id).as_json[:affiliate_offer]).to include(status: "unavailable", commission_percentage: nil)
     end
 
     it "is invalid when the feature is off" do
@@ -447,7 +455,7 @@ describe Upsell do
     end
   end
 
-  describe "#affiliate_offer_status" do
+  describe "#affiliate_offer_terms" do
     let(:seller) { create(:user) }
     let(:requested_product) { create(:product) }
     let!(:affiliate_request) { create(:affiliate_request, seller: requested_product.user, requester: seller, email: seller.email, product: requested_product, affiliate_basis_points: 3000) }
@@ -456,24 +464,28 @@ describe Upsell do
       create(:upsell, seller:, product: requested_product, cross_sell: true)
     end
 
-    def status
-      Upsell.find(upsell.id).as_json[:affiliate_offer][:status]
+    def terms
+      Upsell.find(upsell.id).affiliate_offer_terms
     end
 
     it "follows the owner's answer and the affiliation" do
-      expect(status).to eq("pending")
+      expect(terms).to eq(status: "pending", commission_percentage: 30)
       expect(upsell).not_to be_offerable
 
       affiliate_request.approve!
-      expect(status).to eq("active")
+      expect(terms).to eq(status: "active", commission_percentage: 30)
 
-      requested_product.user.direct_affiliates.last.mark_deleted!
-      expect(status).to eq("unavailable")
+      affiliate = requested_product.user.direct_affiliates.last
+      affiliate.product_affiliates.sole.update!(affiliate_basis_points: 1500)
+      expect(terms).to eq(status: "active", commission_percentage: 15)
+
+      affiliate.mark_deleted!
+      expect(terms).to eq(status: "unavailable", commission_percentage: nil)
     end
 
     it "is declined when the owner ignores the request, and the upsell stays editable" do
       affiliate_request.ignore!
-      expect(status).to eq("declined")
+      expect(terms).to eq(status: "declined", commission_percentage: 30)
       expect(Upsell.find(upsell.id).update(name: "Renamed")).to be(true)
     end
 

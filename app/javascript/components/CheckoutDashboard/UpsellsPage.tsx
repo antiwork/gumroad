@@ -89,13 +89,13 @@ export type Upsell = {
     selected_variant: Variant;
     offered_variant: Variant;
   }[];
-  affiliate_offer?: AffiliateOffer;
+  affiliate_offer?: AffiliateOffer & { discount_code: string | null };
 };
 
 type AffiliateOffer = {
   status: "active" | "pending" | "declined" | "unavailable";
   seller_name: string;
-  discount_code: string | null;
+  commission_percentage: number | null;
 };
 
 export type Product = {
@@ -131,13 +131,19 @@ const AFFILIATE_OFFER_STATUS_LABELS = {
 const getStatus = ({ paused, affiliate_offer }: Upsell) =>
   paused ? "Paused" : AFFILIATE_OFFER_STATUS_LABELS[affiliate_offer?.status ?? "active"];
 
-const getAffiliateOfferMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status" | "seller_name">) =>
+const getSellerMessage = ({ status, seller_name, commission_percentage }: AffiliateOffer) => {
+  if (commission_percentage !== null)
+    return `Sold by ${seller_name}. You ${status === "active" ? "earn" : "asked for"} ${commission_percentage}% commission.`;
+  return `Sold by ${seller_name}.${status === "active" ? " You earn your affiliate commission." : ""}`;
+};
+
+const getAffiliateOfferMessage = (offer: AffiliateOffer) =>
   ({
-    active: `Sold by ${seller_name}. You earn your affiliate commission.`,
-    pending: `This upsell will appear at checkout once ${seller_name} approves your request.`,
-    declined: `${seller_name} declined your request, so this upsell won't appear at checkout.`,
-    unavailable: `This upsell won't appear at checkout. Ask ${seller_name} if you're still an affiliate for this product.`,
-  })[status];
+    active: getSellerMessage(offer),
+    pending: `This upsell will appear at checkout once ${offer.seller_name} approves your request.`,
+    declined: `${offer.seller_name} declined your request, so this upsell won't appear at checkout. Choose another product to offer.`,
+    unavailable: `This upsell won't appear at checkout. Ask ${offer.seller_name} if you're still an affiliate for this product.`,
+  })[offer.status];
 
 const getResumedMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status" | "seller_name">) =>
   ({
@@ -150,7 +156,7 @@ const getResumedMessage = ({ status, seller_name }: Pick<AffiliateOffer, "status
 const getFoundProductMessage = ({ product, status, commission_percentage }: AffiliateProduct) => {
   if (status === "affiliated") return `You're already an affiliate and earn ${commission_percentage}% commission.`;
   if (status === "pending")
-    return `You asked for ${commission_percentage}% commission. ${getAffiliateOfferMessage({ status, seller_name: product.affiliate_offer.seller_name })}`;
+    return `You asked for ${commission_percentage}% commission. ${getAffiliateOfferMessage({ status, seller_name: product.affiliate_offer.seller_name, commission_percentage })}`;
   return commission_percentage === null ? null : `The commission is ${commission_percentage}%.`;
 };
 
@@ -366,6 +372,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
                           </div>
                           <FieldsetDescription>
                             {formatOfferedProductName(upsell.product.name, upsell.product.variant?.name)}
+                            {upsell.affiliate_offer ? ` (by ${upsell.affiliate_offer.seller_name})` : null}
                           </FieldsetDescription>
                         </div>
                       </TableCell>
@@ -412,9 +419,6 @@ const UpsellsPage = (props: UpsellsPageProps) => {
             onTogglePause={handleTogglePause}
             onClose={handleCancel}
             isLoading={isLoading}
-            canDuplicate={
-              !selectedUpsell.affiliate_offer || props.products.some(({ id }) => id === selectedUpsell.product.id)
-            }
           />
         ) : null}
       </section>
@@ -451,7 +455,6 @@ const UpsellDrawer = ({
   onTogglePause,
   onClose,
   isLoading,
-  canDuplicate,
 }: {
   selectedUpsell: Upsell;
   statistics: UpsellStatistics | null;
@@ -461,11 +464,12 @@ const UpsellDrawer = ({
   onTogglePause: () => void;
   onClose: () => void;
   isLoading: boolean;
-  canDuplicate: boolean;
 }) => {
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
   const status = getStatus(selectedUpsell);
+  // A copy needs what the original needed: the affiliation, or a request the owner has not answered.
+  const canDuplicate = ["active", "pending"].includes(selectedUpsell.affiliate_offer?.status ?? "active");
   return (
     <Sheet open onOpenChange={onClose}>
       <SheetHeader>{selectedUpsell.name}</SheetHeader>
@@ -505,7 +509,7 @@ const UpsellDrawer = ({
                 {statistics.uses.total}
               </CardContent>
               <CardContent>
-                <h5 className="grow font-bold">Revenue</h5>
+                <h5 className="grow font-bold">{selectedUpsell.affiliate_offer ? "Commission earned" : "Revenue"}</h5>
                 {formatRevenue(statistics.revenue_cents)}
               </CardContent>
             </>
@@ -575,12 +579,7 @@ const UpsellDrawer = ({
               {selectedUpsell.offer_matching_version ? (
                 <p>Offers the version the buyer selected, matched by name.</p>
               ) : null}
-              {selectedUpsell.affiliate_offer ? (
-                <p>
-                  Sold by {selectedUpsell.affiliate_offer.seller_name}.
-                  {selectedUpsell.affiliate_offer.status === "active" ? " You earn your affiliate commission." : null}
-                </p>
-              ) : null}
+              {selectedUpsell.affiliate_offer ? <p>{getSellerMessage(selectedUpsell.affiliate_offer)}</p> : null}
             </CardContent>
           </section>
         </Card>
@@ -604,9 +603,11 @@ const UpsellDrawer = ({
         </Card>
       )}
       <section className="grid auto-cols-fr grid-flow-row gap-4 sm:grid-flow-col">
-        <Button onClick={onCreate} disabled={isLoading || isReadOnly || !canDuplicate}>
-          Duplicate
-        </Button>
+        {canDuplicate ? (
+          <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
+            Duplicate
+          </Button>
+        ) : null}
         <Button onClick={onEdit} disabled={isLoading || isReadOnly}>
           Edit
         </Button>
@@ -1044,10 +1045,13 @@ const Form = ({
                   />
                   {affiliateOffer && !foundProduct ? (
                     <FieldsetDescription>
-                      {getAffiliateOfferMessage({
-                        status: (isSavedProduct && upsell.affiliate_offer?.status) || "active",
-                        seller_name: affiliateOffer.seller_name,
-                      })}
+                      {getAffiliateOfferMessage(
+                        (isSavedProduct && upsell.affiliate_offer) || {
+                          status: "active",
+                          seller_name: affiliateOffer.seller_name,
+                          commission_percentage: null,
+                        },
+                      )}
                     </FieldsetDescription>
                   ) : null}
                 </Fieldset>
@@ -1089,7 +1093,7 @@ const Form = ({
                             {getFoundProductMessage(foundProduct)}
                           </>
                         ) : (
-                          "Paste the link to another seller's product page."
+                          "Paste the link to another seller's product page instead of choosing one above."
                         ))}
                     </FieldsetDescription>
                     {needsRequest ? (
@@ -1134,7 +1138,10 @@ const Form = ({
                             Ask {foundProduct.product.affiliate_offer.seller_name} to make me an affiliate for this
                             product
                           </Label>
-                          <FieldsetDescription id={`${uid}askOwnerDescription`}>
+                          <FieldsetDescription
+                            id={`${uid}askOwnerDescription`}
+                            className={askOwner.error ? undefined : "text-foreground"}
+                          >
                             When you save, we'll send them your name and email address with the request. The upsell will
                             appear at checkout once they approve it.
                           </FieldsetDescription>
@@ -1183,7 +1190,11 @@ const Form = ({
                           if (affiliateOffer) setDiscountCode(evt.target.checked ? { value: "" } : null);
                           else setDiscount(evt.target.checked ? { type: "percent", value: 0 } : null);
                         }}
-                        label="Add discount to the offered product"
+                        label={
+                          affiliateOffer
+                            ? `Add a discount code from ${affiliateOffer.seller_name}`
+                            : "Add discount to the offered product"
+                        }
                       />
                     </DetailsToggle>
                     {affiliateOffer ? (

@@ -129,13 +129,14 @@ describe AffiliateRequestMailer do
     let(:product) { create(:product, user: creator, name: "Poster pack") }
     let(:affiliate_request) { create(:affiliate_request, seller: creator, requester:, email: requester_email, product:, affiliate_basis_points: 3000) }
 
-    it "shows the seller the product and the commission, and says what approving does" do
+    it "shows the seller who asks, the product and the commission, and says what approving does" do
       mail = described_class.notify_seller_of_new_request(affiliate_request.id)
 
       expect(mail.subject).to eq("John Doe wants to offer Poster pack as an upsell")
       body = mail.body.encoded.squish
-      expect(body).to include("<th>Product</th>", product.long_url, "<th>Commission</th> <td>30%</td>")
-      expect(body).to include("30% of each sale they refer")
+      expect(body).to include("<th>Name</th> <td><a href=\"#{requester.profile_url}\">John Doe</a></td>")
+      expect(body).to include("<th>Product</th>", product.long_url, "<th>Requested commission</th> <td>30%</td>")
+      expect(body).to include("earn the commission below on each sale they refer")
       expect(body).to include(approve_affiliate_request_url(affiliate_request), ignore_affiliate_request_url(affiliate_request), "Decline")
       expect(body).not_to include("<blockquote>")
     end

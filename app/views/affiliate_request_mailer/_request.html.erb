@@ -2,7 +2,7 @@
 <table class="details">
   <tr>
     <th>Name</th>
-    <td><%= affiliate_request.name %></td>
+    <td><%= affiliate_request.product ? link_to(affiliate_request.name, affiliate_request.requester.profile_url) : affiliate_request.name %></td>
   </tr>
   <tr>
     <th>Email</th>
@@ -14,7 +14,7 @@
       <td><%= link_to affiliate_request.product.name, affiliate_request.product.long_url %></td>
     </tr>
     <tr>
-      <th>Commission</th>
+      <th>Requested commission</th>
       <td><%= affiliate_request.affiliate_percentage %>%</td>
     </tr>
   <% end %>

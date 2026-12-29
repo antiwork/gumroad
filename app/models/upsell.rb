@@ -63,14 +63,17 @@ class Upsell < ApplicationRecord
     affiliate if affiliate&.eligible_for_purchase_credit?(product:)
   end
 
-  # "pending" and "declined" are the owner's answer to this seller's request to become an affiliate.
-  def affiliate_offer_status
-    return "active" if offerable?
+  # What this seller earns on the offered product. "pending" and "declined" are the owner's answer
+  # to this seller's request to become an affiliate, with the commission the request asks for.
+  def affiliate_offer_terms
+    affiliate = affiliation
+    return { status: "active", commission_percentage: affiliate.basis_points(product_id:) / 100 } if affiliate
 
-    case affiliate_request&.state
-    when "created" then "pending"
-    when "ignored" then "declined"
-    else "unavailable"
+    request = affiliate_request
+    case request&.state
+    when "created" then { status: "pending", commission_percentage: request.affiliate_percentage }
+    when "ignored" then { status: "declined", commission_percentage: request.affiliate_percentage }
+    else { status: "unavailable", commission_percentage: nil }
     end
   end
 
@@ -133,7 +136,7 @@ class Upsell < ApplicationRecord
       end,
     }
     if offers_affiliated_product?
-      json[:affiliate_offer] = { status: affiliate_offer_status, seller_name: product.user.display_name, discount_code: offer_code&.code }
+      json[:affiliate_offer] = { **affiliate_offer_terms, seller_name: product.user.display_name, discount_code: offer_code&.code }
     end
     json
   end

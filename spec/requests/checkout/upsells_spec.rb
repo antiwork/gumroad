@@ -808,7 +808,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       select_combo_box_option search: "Poster pack", from: "Product to offer"
       expect(page).to have_text("Sold by Example Studio. You earn your affiliate commission.")
 
-      check "Add discount to the offered product"
+      check "Add a discount code from Example Studio"
       fill_in "Discount code", with: "nope"
       click_on "Save"
       expect(page).to have_alert(text: "Discount code not found. Enter one from Example Studio for this product.")
@@ -820,9 +820,11 @@ describe("Checkout upsells page", type: :system, js: true) do
       upsell = seller.upsells.last
       expect(upsell).to have_attributes(product: affiliated_product, offer_code: owner_code, selected_products: [product1])
 
-      find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Live" }).click
+      find(:table_row, { "Upsell" => "Poster pack (by Example Studio)", "Status" => "Live" }).click
       within_modal "Poster upsell" do
-        expect(page).to have_text("Sold by Example Studio. You earn your affiliate commission.")
+        expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
+        expect(page).to have_text("Commission earned $0", normalize_ws: true)
+        expect(page).to have_button("Duplicate")
       end
 
       affiliate.mark_deleted!
@@ -830,8 +832,8 @@ describe("Checkout upsells page", type: :system, js: true) do
       find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
       within_modal "Poster upsell" do
         expect(page).to have_text("This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
-        expect(page).not_to have_text("You earn your affiliate commission.")
-        expect(page).to have_button("Duplicate", disabled: true)
+        expect(page).not_to have_text("commission.")
+        expect(page).not_to have_button("Duplicate", disabled: :all)
         click_on "Pause upsell"
       end
       expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
@@ -869,6 +871,8 @@ describe("Checkout upsells page", type: :system, js: true) do
       find(:table_row, { "Upsell" => "Font upsell", "Status" => "Waiting for approval" }).click
       within_modal "Font upsell" do
         expect(page).to have_text("This upsell will appear at checkout once Sample Works approves your request.")
+        expect(page).to have_text("Sold by Sample Works. You asked for 30% commission.")
+        expect(page).to have_button("Duplicate")
       end
 
       request.approve!
@@ -905,7 +909,9 @@ describe("Checkout upsells page", type: :system, js: true) do
       visit checkout_upsells_path
       find(:table_row, { "Upsell" => "Font upsell", "Status" => "Declined" }).click
       within_modal "Font upsell" do
-        expect(page).to have_text("Sample Works declined your request, so this upsell won't appear at checkout.")
+        expect(page).to have_text("Sample Works declined your request, so this upsell won't appear at checkout. Choose another product to offer.")
+        expect(page).to have_text("Sold by Sample Works. You asked for 30% commission.")
+        expect(page).not_to have_button("Duplicate", disabled: :all)
       end
     end
   end

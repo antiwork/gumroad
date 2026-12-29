@@ -330,10 +330,10 @@ describe SaveUpsellService do
     it "saves the upsell with a request, and offers it once the owner approves" do
       upsell = save
       expect(upsell.errors).to be_empty
-      expect(upsell.reload).to have_attributes(product: requested_product, affiliate_offer_status: "pending", offerable?: false)
+      expect(upsell.reload).to have_attributes(product: requested_product, affiliate_offer_terms: { status: "pending", commission_percentage: 30 }, offerable?: false)
 
       owner.affiliate_requests.last.approve!
-      expect(Upsell.find(upsell.id)).to have_attributes(affiliate_offer_status: "active", offerable?: true)
+      expect(Upsell.find(upsell.id)).to have_attributes(affiliate_offer_terms: { status: "active", commission_percentage: 30 }, offerable?: true)
     end
 
     it "offers the product at the URL, whatever product_id says" do
@@ -361,7 +361,7 @@ describe SaveUpsellService do
 
       duplicate = save(affiliate_request: nil, product_id: requested_product.external_id)
       expect(duplicate).to be_persisted
-      expect(duplicate.affiliate_offer_status).to eq("pending")
+      expect(duplicate.affiliate_offer_terms).to include(status: "pending")
       expect(owner.affiliate_requests.count).to eq(1)
     end
 
@@ -369,7 +369,7 @@ describe SaveUpsellService do
       upsell = save(affiliate_request: nil, product_id: other_product.external_id)
 
       expect(save(upsell:).errors).to be_empty
-      expect(upsell.reload).to have_attributes(product: requested_product, affiliate_offer_status: "pending")
+      expect(upsell.reload).to have_attributes(product: requested_product, affiliate_offer_terms: a_hash_including(status: "pending"))
     end
 
     it "is live at once when the owner approves affiliates automatically at a published rate" do
