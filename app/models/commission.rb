@@ -113,6 +113,15 @@ class Commission < ApplicationRecord
     (deposit_purchase.displayed_price_cents / COMMISSION_DEPOSIT_PROPORTION) - deposit_purchase.displayed_price_cents
   end
 
+  # The deposit and the completion payment together, tip included.
+  def total_display_price_cents
+    (deposit_purchase.displayed_price_cents + completion_display_price_cents).to_i
+  end
+
+  def total_tip_value_cents
+    (deposit_purchase.tip&.value_cents.to_i + completion_tip_value_cents).to_i
+  end
+
   # Keyed on the completion charge, not the status alone: a completion still settling in the
   # buyer's presentment currency leaves the commission in_progress with the buyer already
   # charged, and the files justify that charge. Serialized to the seller UI so its affordances

@@ -200,18 +200,23 @@ export const ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE = "accepted_offer_unavailable
 // the affiliate or the accepted offer, so keep them from the cart item: dropping them costs the affiliate
 // their commission and charges list price after a reload. Only the server knows whether the offer still
 // applies, so drop it once a refusal says it doesn't.
-export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResult | undefined }[]): CartItem[] =>
+export const cartItemsForRetry = (
+  lines: { item: CartItem; result: LineItemResult | undefined }[],
+  embedded = false,
+): CartItem[] =>
   lines.flatMap(({ item, result }) => {
     if (!result || result.success) return [];
     const updated = result.updated_product;
     const offerRefused = "error_code" in result && result.error_code === ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE;
-    return {
+    const line = {
       ...item,
       ...updated,
       quantity: updated?.quantity || item.quantity,
       affiliate_id: item.affiliate_id,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
     };
+    // The refreshed line does not know that the seller's page asked for a new membership.
+    return embedded ? { ...line, force_new_subscription: item.force_new_subscription } : line;
   });
 
 type DiscountedPrice = {

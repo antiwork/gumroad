@@ -188,6 +188,17 @@ describe Api::V2::TaxFormsController do
         pdf_tempfile.unlink
       end
 
+      it "sends the file when Ruby frees memory before the download starts" do
+        allow_any_instance_of(StripeTaxFormsApi).to receive(:download_tax_form) do
+          Tempfile.new(["tax_form", ".pdf"]).tap { _1.write("PDF content") }
+        end
+
+        get :download, params: @params
+        GC.start
+
+        expect(response.body).to eq("PDF content")
+      end
+
       it "proxies the S3 fallback bytes when Stripe returns nil for 1099-K" do
         allow_any_instance_of(StripeTaxFormsApi).to receive(:download_tax_form).and_return(nil)
         allow_any_instance_of(User).to receive(:tax_form_1099_s3_bytes).with(year: 2025).and_return("S3 PDF bytes")

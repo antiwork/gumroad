@@ -924,10 +924,12 @@ class Order::PreparePaymentIntentService
       end
 
       expected = actual_allocations.map do |allocation|
+        tip_cents = allocation.purchase.tip&.value_cents.to_i
         {
           "permalink" => allocation.purchase.link.unique_permalink,
-          "price_cents" => allocation.presentment_price_cents,
-          "tip_cents" => allocation.presentment_tip_cents,
+          # The listed price, because the allocation holds a tax-inclusive price without its tax.
+          "price_cents" => allocation.purchase.displayed_price_cents - tip_cents,
+          "tip_cents" => tip_cents,
           "shipping_cents" => allocation.presentment_shipping_cents,
         }
       end

@@ -204,7 +204,7 @@ export function useRecaptcha({
 // branding disclosure appears inline in the protected flow — render this wherever a
 // useRecaptcha surface submits.
 export const RecaptchaDisclosure = ({ className }: { className?: string }) => (
-  <p className={classNames("text-xs text-muted", className)}>
+  <p data-slot="terms" className={classNames("text-xs text-muted", className)}>
     This site is protected by reCAPTCHA and the Google{" "}
     <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
       Privacy Policy

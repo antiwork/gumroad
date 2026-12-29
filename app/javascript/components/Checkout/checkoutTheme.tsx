@@ -4,6 +4,7 @@ import * as React from "react";
 import { getContrastColor, hexToRgb } from "$app/utils/color";
 import { getCssVariable } from "$app/utils/styles";
 
+import { type CheckoutAppearance } from "$app/components/Checkout/appearance";
 import { useIsDarkTheme } from "$app/components/useIsDarkTheme";
 import { useRefToLatest } from "$app/components/useRefToLatest";
 
@@ -13,6 +14,7 @@ export type CheckoutTheme = {
   background_color: string;
   text_color: string;
   danger_color: string;
+  border_color?: string;
   font_family: string;
   border_radius: string;
 };
@@ -59,6 +61,7 @@ export const useCheckoutStyle = (checkoutStyle: CheckoutStyle | null | undefined
 type CheckoutThemeContext = {
   theme: CheckoutTheme | null;
   stripe_fonts_css_source: string;
+  appearance?: CheckoutAppearance | null;
 };
 
 const Context = React.createContext<CheckoutThemeContext | null>(null);
@@ -66,6 +69,8 @@ const Context = React.createContext<CheckoutThemeContext | null>(null);
 export const CheckoutThemeProvider = Context.Provider;
 
 export const useCheckoutTheme = () => React.useContext(Context)?.theme ?? null;
+
+export const useCheckoutAppearance = () => React.useContext(Context)?.appearance ?? null;
 
 export const shouldInvertNativePayPalButton = (theme: CheckoutTheme | null, isDarkTheme: boolean | null) =>
   theme ? getContrastColor(theme.background_color) === "#FFFFFF" : isDarkTheme === true;
@@ -85,7 +90,7 @@ export const getCheckoutThemeColors = (theme: CheckoutTheme) => {
     text: `rgb(${text})`,
     placeholder: `rgb(${text}, 0.5)`,
     background: `rgb(${rgb(theme.background_color)})`,
-    border: `rgb(${text})`,
+    border: theme.border_color ?? `rgb(${text})`,
     accent: `rgb(${rgb(theme.accent_color)})`,
     indicator: `rgb(${rgb(theme.indicator_color)})`,
     danger: `rgb(${rgb(theme.danger_color)})`,

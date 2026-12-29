@@ -1415,7 +1415,7 @@ describe Order::CreateService, :vcr do
       buyer = create(:user, email: "buyer@gumroad.com")
       cart = create(:cart, user: buyer, browser_guid:)
 
-      order, = Order::CreateService.new(params:, buyer:, keep_saved_cart: true).perform
+      order, = Order::CreateService.new(params:, buyer:, embedded: true).perform
 
       expect(order.purchases.map(&:purchase_state).uniq).to eq(["in_progress"])
       expect(cart.reload).to be_alive
@@ -1430,7 +1430,7 @@ describe Order::CreateService, :vcr do
         line_items: [{ uid: "unique-id-0", permalink: product_1.unique_permalink, perceived_price_cents: 0, quantity: 1, discount_code: "firstorder" }]
       }.merge(common_order_params_without_payment).merge(email: "repeat.buyer@example.com")
 
-      _, purchase_responses, _ = Order::CreateService.new(params: guest_params, keep_saved_cart: true).perform
+      _, purchase_responses, _ = Order::CreateService.new(params: guest_params, embedded: true).perform
 
       expect(purchase_responses["unique-id-0"]).to include(success: false, new_customer_offer_code_refused: true)
       expect(purchase_responses["unique-id-0"]).not_to have_key(:cart_retained)

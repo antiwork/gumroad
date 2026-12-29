@@ -44,6 +44,11 @@ export type DirectListedLineAllocation = {
   price_cents: number;
   tip_cents: number;
   tax_cents: number;
+  // Already inside `price_cents`, for display only. Optional for rolling deploy compatibility.
+  tax_included_cents?: number | undefined;
+  // Taken out of `price_cents` by a business tax ID, so `total_cents` is without it. Optional for
+  // rolling deploy compatibility.
+  tax_removed_cents?: number | undefined;
   shipping_cents: number;
   total_cents: number;
 };
@@ -54,6 +59,9 @@ export type SurchargesResponse = {
   shipping_rate_cents: number;
   tax_cents: number;
   tax_included_cents: number;
+  // Tax that a business tax ID takes out of the listed prices. `subtotal` is already without it.
+  // Optional for rolling deploy compatibility.
+  tax_removed_cents?: number | undefined;
   subtotal: number;
   // The canonical-currency amount charged now. Optional for rolling deploy compatibility.
   charge_canonical_total_cents?: number | null | undefined;
@@ -104,6 +112,9 @@ export type SurchargesResponse = {
           price_cents: number;
           tip_cents: number;
           tax_cents: number;
+          // As on DirectListedLineAllocation. Optional for rolling deploy compatibility.
+          tax_included_cents?: number | undefined;
+          tax_removed_cents?: number | undefined;
           shipping_cents: number;
           total_cents: number;
         }[]

@@ -2634,6 +2634,17 @@ describe CustomerMailer do
       expect(mail.html_body.encoded).to include("$5")
     end
 
+    it "sends replies to the seller's support email when one is set" do
+      seller.update!(support_email: "help@example.com")
+      mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially")
+      expect(mail.reply_to).to eq(["help@example.com"])
+    end
+
+    it "sends replies to the seller's account email when no support email is set" do
+      mail = CustomerMailer.partial_refund("test@example.com", product.id, purchase.id, 500, "partially")
+      expect(mail.reply_to).to eq([seller.form_email])
+    end
+
     context "when the refund carries a presentment amount" do
       before do
         create(:purchase_presentment, purchase:, presentment_currency: Currency::CAD)
