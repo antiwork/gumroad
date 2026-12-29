@@ -32,6 +32,7 @@ import {
   CartItemActions,
 } from "$app/components/CartItemList";
 import { useCheckoutAppearance } from "$app/components/Checkout/checkoutTheme";
+import { useHoldsBackReady } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
 import { useFieldError } from "$app/components/Checkout/useFieldError";
@@ -446,6 +447,7 @@ export const Checkout = ({
   // The first quote fills the Subtotal and Total rows. Holding their space while it loads keeps the
   // payment form below from jumping when it lands, which on phones is mid-tap on the email field.
   const awaitingFirstQuote = quoteInFlight && summarySurcharges === null;
+  useHoldsBackReady(awaitingFirstQuote);
 
   const total = getTotalPriceFromSurcharges(summarySurcharges);
   const visibleDiscounts = cart.discountCodes.filter((code) => {
