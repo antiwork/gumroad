@@ -1762,7 +1762,7 @@ describe("Checkout renewal reminder notice", () => {
     view.unmount();
 
     const renewing = renderCheckout(buildState(), membershipCart({ renews_after_duration: true }, choice));
-    expect(renewing.queryByText(/Renews until you cancel/u)).not.toBeNull();
+    expect(renewing.queryByText(/Renews automatically/u)).not.toBeNull();
     expect(renewing.queryByText(yearlyNotice)).not.toBeNull();
     renewing.unmount();
 

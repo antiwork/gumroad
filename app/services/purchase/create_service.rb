@@ -625,7 +625,7 @@ class Purchase::CreateService < Purchase::BaseService
         # earlier would be charged past that. A plan change does not copy the pick to its purchase.
         return unless product.duration_in_months.present? && !subscription.has_fixed_length? && subscription.true_original_purchase.renews_after_duration?
 
-        return "You weren't charged for this membership. Your earlier membership renews until you cancel. To restart it, select Manage membership in your receipt."
+        return "You weren't charged for this membership. Your earlier membership had no end date. To restart it, select Manage membership in your receipt."
       end
 
       picked_months = product.duration_in_months unless product.renews_after_duration?(params[:renews_after_duration])

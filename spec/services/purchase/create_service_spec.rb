@@ -5643,7 +5643,7 @@ describe Purchase::CreateService, :vcr do
               purchase, error = restart_without_choice
 
               expect(purchase).to be_nil
-              expect(error).to eq("You weren't charged for this membership. Your earlier membership renews until you cancel. To restart it, select Manage membership in your receipt.")
+              expect(error).to eq("You weren't charged for this membership. Your earlier membership had no end date. To restart it, select Manage membership in your receipt.")
             end.not_to change(Purchase, :count)
           end
 

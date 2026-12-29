@@ -1455,7 +1455,7 @@ const CartItemComponent = ({
           {item.product.membership_length_choice && !isGift ? (
             <span>
               <strong>Length:</strong>{" "}
-              {durationInMonths ? `Ends after ${formatDurationInMonths(durationInMonths)}` : "Renews until you cancel"}
+              {durationInMonths ? `Ends after ${formatDurationInMonths(durationInMonths)}` : "Renews automatically"}
             </span>
           ) : null}
           {item.call_start_time ? (
