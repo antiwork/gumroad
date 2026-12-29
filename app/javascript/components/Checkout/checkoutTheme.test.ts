@@ -7,6 +7,7 @@ import {
   type CheckoutTheme,
   getApplicableCheckoutStyle,
   getCheckoutIndicatorCss,
+  getCheckoutThemeColors,
   shouldInvertNativePayPalButton,
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
@@ -32,6 +33,13 @@ describe("shouldInvertNativePayPalButton", () => {
   it("uses the OS theme for neutral checkouts", () => {
     expect(shouldInvertNativePayPalButton(null, false)).toBe(false);
     expect(shouldInvertNativePayPalButton(null, true)).toBe(true);
+  });
+});
+
+describe("getCheckoutThemeColors", () => {
+  it("draws borders in the color of the text unless the theme has one for them", () => {
+    expect(getCheckoutThemeColors(theme("#ffffff")).border).toBe(getCheckoutThemeColors(theme("#ffffff")).text);
+    expect(getCheckoutThemeColors({ ...theme("#ffffff"), border_color: "#2c2c31" }).border).toBe("#2c2c31");
   });
 });
 

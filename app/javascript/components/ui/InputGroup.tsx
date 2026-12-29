@@ -59,6 +59,7 @@ export const InputGroup = React.forwardRef<
     <InputGroupContext.Provider value={contextValue}>
       <div
         ref={ref}
+        data-slot="input-group"
         className={classNames(inputGroupVariants({ disabled, readOnly }), stateBorderStyles[state], className)}
         {...props}
       >

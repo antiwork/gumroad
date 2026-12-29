@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cast } from "$app/utils/cast";
 import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
 import { type CheckoutTheme, CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import {
   STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
@@ -37,6 +38,7 @@ const elementsRender = vi.hoisted<{
     paymentMethodTypes?: string[];
     paymentMethodOptions?: { us_bank_account?: { verification_method?: string } };
     appearance?: {
+      theme?: string;
       variables?: Record<string, string>;
       rules?: Record<string, Record<string, string>>;
     };
@@ -263,6 +265,47 @@ describe("PaymentElementInput", () => {
       focusOutline: "2px solid rgb(0,154,73)",
     });
     expect(elementsRender.options?.appearance?.rules?.[".Input"]?.borderColor).toBe("rgb(0,0,0)");
+  });
+
+  it("gives the card fields the look of the page around the checkout, and keeps a typed card when it changes", () => {
+    const checkout = (appearance: ReturnType<typeof parseAppearance>) => (
+      <CheckoutThemeProvider
+        value={{ theme: appearance?.theme ?? null, stripe_fonts_css_source: stripeFontsCssSource, appearance }}
+      >
+        <PaymentElementInput {...props} flatLayout amount={1_625} mountCurrency="usd" />
+      </CheckoutThemeProvider>
+    );
+    const { rerender } = render(
+      checkout(
+        parseAppearance({
+          theme: "night",
+          variables: { colorText: "#f5f5f7", colorBorder: "#2c2c31", borderRadius: "12px" },
+          rules: { ".Input": { padding: "13px 14px" }, ".Tab": { border: "none" } },
+        }),
+      ),
+    );
+
+    expect(elementsRender.options?.appearance).toMatchObject({
+      theme: "night",
+      variables: { colorText: "#f5f5f7", borderRadius: "12px", fontSizeBase: "1rem" },
+      rules: {
+        ".Input": { borderColor: "#2c2c31", padding: "13px 14px" },
+        ".Tab": { border: "none" },
+        ".AccordionItem": { borderColor: "#2c2c31" },
+      },
+    });
+
+    const light = parseAppearance({ theme: "stripe", variables: { colorText: "#111113" } });
+    rerender(checkout(light));
+
+    expect(elementsRender.options?.appearance?.theme).toBeUndefined();
+    expect(elementsRender.options?.appearance?.variables).toMatchObject({ colorText: "#111113" });
+
+    // Only what goes to Stripe is new here: the colors of our own page stay the same.
+    rerender(checkout(light && { ...light, stripe: { variables: {}, rules: { ".Tab": { opacity: "0.5" } } } }));
+
+    expect(elementsRender.options?.appearance?.rules?.[".Tab"]).toEqual({ opacity: "0.5" });
+    expect(elementsMounts.unmounts).toBe(0);
   });
 
   it("draws the focus ring and selected-method marker from the floored indicator, not the saved accent", () => {
@@ -789,6 +832,13 @@ describe("PaymentElementInput", () => {
       spacedAccordionItems: true,
     });
     expect(paymentElementRender.options?.wallets).toEqual({ applePay: "never", googlePay: "never", link: "auto" });
+  });
+
+  it("renders the flat list as tabs, without hiding them, when a checkout without boxes asks for it", () => {
+    render(<PaymentElementInput {...props} flatLayout tabs amount={1_000} mountCurrency="usd" />);
+
+    expect(paymentElementRender.options?.layout).toEqual({ type: "tabs" });
+    expect(elementsRender.options?.appearance?.rules).not.toHaveProperty([".Tab"]);
   });
 
   it("keeps the legacy tabs layout when the flat list is off", () => {
