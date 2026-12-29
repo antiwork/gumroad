@@ -1309,7 +1309,7 @@ describe OrdersController, :vcr do
               line_items: contain_exactly(hash_including(uid: "unique-id-0"))
             ),
             manage_cookie_verifier: anything,
-            keep_saved_cart: false
+            embedded: false
           ).and_return(create_service)
           allow(Order::ChargeService).to receive(:new).and_return(charge_service)
 
