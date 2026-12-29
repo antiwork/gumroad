@@ -64,7 +64,7 @@ export const ContentPageNav = ({
       </View>
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetHeader className="pb-0" onClose={() => setSheetOpen(false)}>
+        <SheetHeader onClose={() => setSheetOpen(false)}>
           <SheetTitle>Table of contents</SheetTitle>
         </SheetHeader>
         <SheetContent>

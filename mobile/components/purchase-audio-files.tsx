@@ -39,7 +39,7 @@ export const PurchaseAudioFiles = ({
         <LineIcon name="chevron-up" size={20} className="text-muted" />
       </PressableRow>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetHeader className="pb-0" onClose={() => setOpen(false)}>
+        <SheetHeader onClose={() => setOpen(false)}>
           <SheetTitle>Audio files</SheetTitle>
         </SheetHeader>
         <SheetContent>

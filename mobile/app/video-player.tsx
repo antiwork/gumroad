@@ -1133,7 +1133,7 @@ export default function VideoPlayerScreen() {
         />
         {externalFullscreenOpen ? null : renderVideoSurface(false)}
         <Sheet open={captionSheetOpen} onOpenChange={setCaptionSheetOpen}>
-          <SheetHeader className="pb-0" onClose={() => setCaptionSheetOpen(false)}>
+          <SheetHeader onClose={() => setCaptionSheetOpen(false)}>
             <SheetTitle>Captions</SheetTitle>
           </SheetHeader>
           <SheetContent>
