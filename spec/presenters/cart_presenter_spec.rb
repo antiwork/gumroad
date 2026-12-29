@@ -313,6 +313,24 @@ describe CartPresenter do
         create(:cart_product, cart:, product:)
       end
 
+      it "checks all saved affiliate offers in one query for product assignments" do
+        Feature.activate_user(:affiliate_cross_sells, seller)
+        source = create(:product, user: seller)
+        offers = 3.times.map do
+          owner = create(:user)
+          product = create(:product, user: owner)
+          create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [product])
+          offer = create(:upsell, seller:, product:, cross_sell: true, replace_selected_products: true, selected_products: [source])
+          create(:cart_product, cart:, product:, accepted_offer: offer, accepted_offer_details: { original_product_id: source.external_id })
+          offer
+        end
+
+        queries = count_queries do
+          expect(presenter.cart_props[:items].map { _1.dig(:accepted_offer, :id) }).to match_array(offers.map(&:external_id))
+        end
+        expect(queries.grep(/JOIN `affiliates_links`/).size).to eq(1)
+      end
+
       it "keeps per-product query growth bounded" do
         3.times { add_cart_product! }
         baseline = count_queries { described_class.new(logged_in_user: user, ip:, browser_guid:).cart_props }.size
@@ -592,6 +610,47 @@ describe CartPresenter do
               ),
             ]
           ))
+        end
+
+        context "when the accepted cross-sell is an affiliated product with a limited code" do
+          let(:owner) { create(:user) }
+          let(:offered_product) { create(:product, user: owner) }
+          let(:offer_code) { create(:offer_code, user: owner, products: [offered_product], max_purchase_count: 1) }
+          let(:cross_sell) do
+            Feature.activate_user(:affiliate_cross_sells, seller)
+            create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [offered_product])
+            create(:upsell, seller:, product: offered_product, selected_products: [product], offer_code:, cross_sell: true)
+          end
+          let(:accepted_offer) { presenter.cart_props[:items].find { _1[:product][:permalink] == offered_product.unique_permalink }[:accepted_offer] }
+
+          it "drops the saved offer when the owner removes the affiliate" do
+            owner.direct_affiliates.sole.mark_deleted!
+
+            expect(accepted_offer).to be_nil
+          end
+
+          it "drops the saved offer when the seller pauses it" do
+            cross_sell.update!(paused: true)
+
+            expect(accepted_offer).to be_nil
+          end
+
+          it "drops the saved offer when the seller switches the offered product" do
+            cross_sell.update!(product: create(:product, user: seller), offer_code: nil)
+
+            expect(accepted_offer).to be_nil
+          end
+
+          it "shows the discount while the code covers the quantity in the cart" do
+            expect(accepted_offer[:discount]).to include(type: "fixed", cents: 100)
+          end
+
+          it "omits the discount when the quantity exceeds the code's remaining uses" do
+            cart.cart_products.find_by!(product: offered_product).update!(quantity: 2)
+
+            expect(accepted_offer).to include(id: cross_sell.external_id)
+            expect(accepted_offer[:discount]).to be_nil
+          end
         end
 
         context "when the accepted cross-sell has an existing-customer discount" do

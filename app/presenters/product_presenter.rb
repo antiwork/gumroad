@@ -383,7 +383,7 @@ class ProductPresenter
       currency_type: product.price_currency_type,
       is_tiered_membership: product.is_tiered_membership,
       can_close_membership_tiers: product.is_tiered_membership && Feature.active?(BaseVariant::CLOSE_TO_NEW_BUYERS_FEATURE, product.user),
-      can_set_printed_editions: BaseVariant.printed_editions_allowed?(product),
+      can_set_printed_editions: BaseVariant.printed_editions_allowed?(product) && (product.sells_printed_editions? || product.user.can_create_physical_products?),
       is_listed_on_discover: product.recommendable?,
       # The gates behind is_listed_on_discover, so the Share tab can name the one the seller is
       # failing instead of only saying "not listed" (gumroad-private#5132).

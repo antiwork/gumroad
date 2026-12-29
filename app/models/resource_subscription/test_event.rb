@@ -115,6 +115,8 @@ class ResourceSubscription::TestEvent
         short_product_id: "sample",
         email: "buyer@example.com",
         price: 1000,
+        price_including_listed_tax_cents: 1000,
+        tax_cents: 0,
         gumroad_fee: 100,
         currency: "usd",
         quantity: 1,

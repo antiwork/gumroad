@@ -263,6 +263,7 @@ const CtaBar = ({
               selection.quantity,
             )}
             buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
+            buyerLocalPricing={product.buyer_local_pricing}
           />
         )}
         <h3 className="hidden flex-1 lg:block">{product.name}</h3>

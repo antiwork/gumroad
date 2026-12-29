@@ -263,6 +263,52 @@ describe CheckoutPresenter do
       expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first[:product][:cross_sells]).to be_empty
     end
 
+    context "when a cross-sell offers an affiliated product" do
+      let(:seller) { create(:named_user) }
+      let(:product) { create(:product, user: seller) }
+      let(:owner) { create(:user) }
+      let(:offered_product) { create(:product, user: owner, price_cents: 1000) }
+      let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [offered_product]) }
+      let(:offer_code) { create(:offer_code, user: owner, products: [offered_product], code: "half", amount_cents: nil, amount_percentage: 50) }
+
+      before do
+        Feature.activate_user(:affiliate_cross_sells, seller)
+        create(:upsell, selected_products: [product], seller:, product: offered_product, cross_sell: true, offer_code:)
+      end
+
+      def cross_sells
+        CheckoutPresenter.new(logged_in_user: nil, ip: "104.193.168.19").checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:cross_sells]
+      end
+
+      it "credits the seller as the affiliate and shows the owner's discount" do
+        expect(cross_sells.sole[:offered_product]).to include(affiliate_id: affiliate.external_id_numeric.to_s)
+        expect(cross_sells.sole[:discount]).to include(percents: 50)
+      end
+
+      it "ignores an accepted offer in a checkout link after the owner removes the affiliate" do
+        params = { product: offered_product.unique_permalink, accepted_offer_id: cross_sells.sole[:id] }
+
+        expect(@instance.checkout_props(params:, browser_guid:)[:add_products].sole[:accepted_offer]).to include(discount: a_hash_including(percents: 50))
+
+        affiliate.mark_deleted!
+        expect(@instance.checkout_props(params:, browser_guid:)[:add_products].sole[:accepted_offer]).to be_nil
+      end
+
+      it "drops the discount when the owner deletes the code" do
+        offer_code.mark_deleted!
+        expect(cross_sells.sole[:discount]).to be_nil
+      end
+
+      it "is hidden when the affiliation ends or the feature is off" do
+        Feature.deactivate_user(:affiliate_cross_sells, seller)
+        expect(cross_sells).to be_empty
+
+        Feature.activate_user(:affiliate_cross_sells, seller)
+        affiliate.mark_deleted!
+        expect(cross_sells).to be_empty
+      end
+    end
+
     it "returns an empty description for cross-sells without a description" do
       product = create(:product, user: create(:named_user))
       offered_product = create(:product, user: product.user)

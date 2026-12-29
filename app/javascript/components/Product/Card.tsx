@@ -167,6 +167,7 @@ const CardPriceTag = ({ product }: { product: CardProduct }) => (
     buyerLocalCurrencySubunitToUnit={product.buyer_local_currency_subunit_to_unit}
     buyerLocalPriceCents={product.buyer_local_price_cents}
     buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
+    buyerLocalPricing={product.buyer_local_pricing}
   />
 );
 

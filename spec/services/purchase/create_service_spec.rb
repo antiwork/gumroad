@@ -1129,6 +1129,60 @@ describe Purchase::CreateService, :vcr do
     end
   end
 
+  context "when a cross-sell offers an affiliated product" do
+    let(:seller) { create(:user) }
+    let(:selected_product) { create(:product, user: seller) }
+    let(:product) { create(:product, user:, price_cents: 1000) }
+    let(:owner_code) { create(:offer_code, user:, products: [product], code: "half", amount_cents: nil, amount_percentage: 50) }
+    let!(:affiliate) { create(:direct_affiliate, seller: user, affiliate_user: seller, affiliate_basis_points: 3000, products: [product]) }
+    let(:cross_sell) { create(:upsell, seller:, product:, selected_products: [selected_product], offer_code: owner_code, cross_sell: true) }
+
+    before do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      params[:purchase].merge!(perceived_price_cents: 500, affiliate_id: affiliate.id)
+      params[:accepted_offer] = { id: cross_sell.external_id, original_product_id: selected_product.external_id }
+      params[:cart_items] = [{ permalink: product.unique_permalink, price_cents: 500 }, { permalink: selected_product.unique_permalink, price_cents: 100 }]
+    end
+
+    def perform
+      Purchase::CreateService.new(product:, params:, buyer:).perform
+    end
+
+    it "sells the owner's product at the owner's discount and credits the seller's commission" do
+      purchase, error = perform
+
+      expect(error).to be_nil
+      expect(purchase).to have_attributes(seller: user, price_cents: 500, offer_code: owner_code, affiliate:)
+      expect(purchase.upsell_purchase.upsell).to eq(cross_sell)
+      expect(purchase.affiliate_credit_cents).to eq(106)
+    end
+
+    it "refuses the offer once the affiliation has ended" do
+      affiliate.mark_deleted!
+
+      purchase, error = perform
+      expect(error).to eq("Sorry, this offer is no longer available.")
+      expect(purchase.error_code).to eq(PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE)
+    end
+
+    it "does not apply the owner's code after it is used up" do
+      owner_code.update!(max_purchase_count: 1)
+      create(:free_purchase, link: product, offer_code: owner_code)
+
+      purchase, error = perform
+      expect(error).to be_present
+      expect(purchase.offer_code).to be_nil
+    end
+
+    it "matches a universal cross-sell against the offering seller's products" do
+      cross_sell.update!(universal: true, selected_products: [])
+      params[:cart_items] = [{ permalink: product.unique_permalink, price_cents: 500 }, { permalink: create(:product, user:).unique_permalink, price_cents: 100 }]
+
+      _, error = perform
+      expect(error).to eq("The cart does not have any products to which the upsell applies.")
+    end
+  end
+
   context "when the purchase has a cross-sell" do
     let(:selected_product) { create(:product, user:) }
     let(:product) { create(:product_with_digital_versions, user:) }

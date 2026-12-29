@@ -457,4 +457,53 @@ describe Api::V2::UpsellsController do
       end
     end
   end
+
+  describe "an upsell for an affiliated product" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:affiliated_product) { create(:product, user: owner, price_cents: 1000) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: @user, affiliate_basis_points: 3000, products: [affiliated_product]) }
+    let(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "half") }
+
+    before do
+      Feature.activate_user(:affiliate_cross_sells, @user)
+      @upsell = create(:upsell, seller: @user, product: affiliated_product, cross_sell: true, offer_code: owner_code)
+      token = create("doorkeeper/access_token", application: @app, resource_owner_id: @user.id, scopes: "edit_products")
+      @params = { id: @upsell.external_id, access_token: token.token }
+    end
+
+    it "keeps the owner's code on an update that omits the discount" do
+      put :update, params: @params.merge(name: "Renamed")
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(@upsell.reload).to have_attributes(name: "Renamed", offer_code: owner_code)
+    end
+
+    it "drops the seller's own discount when only the product changes to an affiliated one" do
+      own_product = create(:product, user: @user, price_cents: 1000)
+      own_code = create(:offer_code, user: @user, products: [own_product], amount_cents: 100)
+      upsell = create(:upsell, seller: @user, product: own_product, cross_sell: true, offer_code: own_code)
+
+      put :update, params: @params.merge(id: upsell.external_id, product_id: affiliated_product.external_id)
+
+      expect(response.parsed_body["success"]).to be(true)
+      expect(upsell.reload).to have_attributes(product: affiliated_product, offer_code: nil)
+      expect(own_code.reload).to be_deleted
+    end
+
+    it "says why the owner's discount code is refused" do
+      put :update, params: @params.merge(offer_code: { code: "nope" })
+      expect(response.parsed_body).to eq("success" => false, "message" => "Discount code not found. Enter one from Owner for this product.")
+
+      create(:offer_code, user: owner, products: [affiliated_product], code: "bulk", minimum_quantity: 2)
+      put :update, params: @params.merge(offer_code: { code: "bulk" })
+      expect(response.parsed_body).to eq("success" => false, "message" => "This discount code can't be used in an upsell. Ask Owner for one with no minimum purchase or other conditions.")
+    end
+
+    it "keeps the owner's code alive on delete" do
+      delete :destroy, params: @params
+
+      expect(@upsell.reload).to be_deleted
+      expect(owner_code.reload).to be_alive
+    end
+  end
 end

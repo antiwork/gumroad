@@ -392,17 +392,19 @@ class ReceiptPresenter::PaymentInfo
 
         next_payment_date = purchase.is_free_trial_purchase? ? subscription.free_trial_ends_at : purchase.created_at + subscription.period
         next_price_cents = subscription.next_charge_price_cents(as_of: next_payment_date)
+        # Only installment plans bill a printed copy again, and the first payment covered its shipping.
+        next_payment_ships = !purchase.printed_edition?
 
         if purchase.was_priced_tax_inclusive?
           next_price_cents = purchase.later_charge_cents_for(next_price_cents)
           next_payment_tax_cents = 0
-        elsif next_price_cents == purchase.displayed_price_cents
+        elsif next_payment_ships && next_price_cents == purchase.displayed_price_cents
           next_payment_tax_cents = purchase.tax_in_purchase_currency
         else
           tax_calculation = SalesTaxCalculator.new(
             product: purchase.link,
             price_cents: next_price_cents,
-            shipping_cents: purchase.shipping_cents,
+            shipping_cents: next_payment_ships ? purchase.shipping_cents : 0,
             quantity: purchase.quantity,
             buyer_location:
               {
@@ -410,7 +412,8 @@ class ReceiptPresenter::PaymentInfo
                 country: Compliance::Countries.find_by_name(purchase.country)&.alpha2,
                 ip_address: purchase.ip_address
               },
-            buyer_vat_id: purchase.business_vat_id, from_discover: purchase.was_product_recommended
+            buyer_vat_id: purchase.business_vat_id, from_discover: purchase.was_product_recommended,
+            printed_edition: purchase.printed_edition?
           ).calculate
           next_payment_tax_cents = usd_cents_to_currency(
             purchase.link.price_currency_type,
@@ -423,7 +426,7 @@ class ReceiptPresenter::PaymentInfo
           label: price_attribute_label(purchase) + upcoming_price_attribute_label_notes(purchase),
           value: "#{formatted_price(
               purchase.displayed_price_currency_type,
-              next_price_cents + purchase.shipping_in_purchase_currency + next_payment_tax_cents
+              next_price_cents + (next_payment_ships ? purchase.shipping_in_purchase_currency : 0) + next_payment_tax_cents
             )} on #{next_payment_date.to_fs(:formatted_date_abbrev_month)}".html_safe
         }
       end

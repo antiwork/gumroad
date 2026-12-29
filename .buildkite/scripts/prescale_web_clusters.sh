@@ -1,11 +1,10 @@
 #!/bin/bash
 # Raises both web ASGs to the size the deploy's scale_up asks for, while the
 # assets compile, so the deploy finds those instances already booted. scale_up_clusters
-# doubles the desired capacity, capped at the ASG's max; with min at least half of max,
-# as today, that is always the max. This step only ever writes the max, because AWS has
-# no compare-and-set on desired capacity and any lower write could undo a scale-out
-# that lands between the read and the write. The write also pins min-size to the same
-# number, in the same API call: with desired alone, a CPU target-tracking scale-in that was
+# doubles the desired capacity up to DOUBLING_CAP, and goes past that only when traffic needs
+# it; this step does the doubling. It writes min-size alone: AWS raises the desired capacity to a
+# larger min-size by itself and never lowers it, so a scale-out that lands between the read
+# and the write is not undone. With desired alone, a CPU target-tracking scale-in that was
 # already in ALARM can set it straight back, and the OldestInstance termination policy then
 # removes the serving instances first and keeps the ones still booting (gumroad-private#4859).
 # The deploy's scale_up_clusters pins min-size too, but runs minutes later. A deploy lowers
@@ -21,6 +20,8 @@ logger() {
   echo -e "${GREEN}$(date "+%Y/%m/%d %H:%M:%S") prescale_web_clusters.sh: $1${NC}"
 }
 
+# WEB_CLUSTER_MAX_INSTANCES_DEFAULT in the deployer. The ASGs' own max may be higher.
+DOUBLING_CAP=14
 DEADLINE_SECONDS=${PRESCALE_DEADLINE_SECONDS:-240}
 KILL_AFTER_SECONDS=5
 AWS_ATTEMPTS=3
@@ -57,20 +58,19 @@ for asg in "${WEB_ASGS[@]}"; do
     continue
   fi
 
-  if [ "$desired" -ge "$max" ]; then
-    logger "$asg is already at $desired of $max; nothing to do"
-    continue
-  fi
-  if [ $((desired * 2)) -lt "$max" ]; then
-    logger "WARNING: doubling $asg's $desired stays below its max of $max; leaving it to the deploy's scale_up"
+  target=$((desired * 2))
+  [ "$target" -le "$DOUBLING_CAP" ] || target=$DOUBLING_CAP
+  [ "$target" -le "$max" ] || target=$max
+  if [ "$desired" -ge "$target" ]; then
+    logger "$asg is already at $desired, and the deploy's doubling stops at $target; nothing to do"
     continue
   fi
 
   if output=$(aws autoscaling update-auto-scaling-group "${AWS_LIMITS[@]}" --auto-scaling-group-name "$asg" \
-      --desired-capacity "$max" --min-size "$max" 2>&1); then
-    logger "Raised $asg from $desired to $max and pinned min-size at $max, so target tracking cannot scale it back in"
+      --min-size "$target" 2>&1); then
+    logger "Raised $asg from $desired to $target by pinning min-size there, so target tracking cannot scale it back in"
   else
-    logger "WARNING: could not raise $asg to $max ($output); leaving it to the deploy's scale_up"
+    logger "WARNING: could not raise $asg to $target ($output); leaving it to the deploy's scale_up"
   fi
 done
 

@@ -27,6 +27,40 @@ describe("ProductMoreOptionScenario", type: :system, js: true) do
 
   include_context "with switching account to user as admin for seller"
 
+  describe "printed edition of a digital product" do
+    let(:product) { create(:product, user: seller) }
+    let!(:paperback) { create(:variant, variant_category: create(:variant_category, link: product), name: "Paperback") }
+
+    before { Feature.activate_user(:printed_editions, seller) }
+
+    it "saves the switch and the countries it ships to, and needs at least one country" do
+      # The switch shows to a seller who may sell physical products; one who already sells one may.
+      create(:physical_product, user: seller)
+      visit_product_edit(product)
+
+      expect(page).to_not have_text("Add shipping destinations")
+      within version_rows[0] do
+        within version_option_rows[0] do
+          check "Printed edition: ask buyers for a shipping address"
+        end
+      end
+      expect(page).to have_text("Choose where you're able to ship your printed edition to")
+      save_change(expect_message: "Your printed edition needs at least one country it can ship to.")
+      expect(paperback.reload.is_printed_edition).to eq(false)
+
+      click_on("Add shipping destination")
+      within shipping_rows[0] do
+        page.select("United States", from: "Country")
+        page.fill_in("Amount alone", with: "5")
+        page.fill_in("Amount with others", with: "2")
+      end
+      save_change
+
+      expect(paperback.reload.is_printed_edition).to eq(true)
+      expect(product.reload.shipping_destinations.alive.sole).to have_attributes(country_code: "US", one_item_rate_cents: 5_00, multiple_items_rate_cents: 2_00)
+    end
+  end
+
   describe "variants & skus" do
     it "allows user to add and remove variants" do
       visit_product_edit(product)

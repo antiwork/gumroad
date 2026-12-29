@@ -63,12 +63,13 @@ class Exports::PurchaseExportService
       ]
     }
     purchases_with_includes = @purchases.includes(
-      :link, :variant_attributes, :license, :purchaser, :offer_code, :product_review, :purchase_custom_fields, :upsell_purchase, :merchant_account,
+      :link, :variant_attributes, :license, :purchaser, :offer_code, :product_review, :purchase_custom_fields, :merchant_account,
       # Buyer-currency columns: the presentment row holds the charged total, and the
       # refunded buyer-currency total is derived in memory from the refund snapshots
       # (see Purchase#buyer_presentment_refunded_cents) — preload both so neither
       # column costs a query per purchase.
       :purchase_presentment, :refunds,
+      upsell_purchase: :upsell,
       subscription: [{ true_original_purchase: :product_review }],
       order: { cart: { sent_abandoned_cart_emails: :installment } },
       gift_received: gift_includes,
@@ -225,7 +226,7 @@ class Exports::PurchaseExportService
         "Stripe Fee Amount" => (purchase.processor_fee_dollars if purchase.charged_using_stripe_connect_account?),
         "Stripe Fee Currency" => (purchase.processor_fee_cents_currency if purchase.charged_using_stripe_connect_account?),
         "Purchasing Power Parity Discounted?" => purchase.is_purchasing_power_parity_discounted ? 1 : 0,
-        "Upsold?" => purchase.upsell_purchase.present? ? 1 : 0,
+        "Upsold?" => purchase.seller_upsell_purchase.present? ? 1 : 0,
         "Sent Abandoned Cart Email?" => purchase.sent_abandoned_cart_email? ? 1 : 0,
         "UTM Source" => utm_link&.utm_source,
         "UTM Medium" => utm_link&.utm_medium,

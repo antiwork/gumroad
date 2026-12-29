@@ -53,6 +53,17 @@ class Charge::PresentmentAllocator
   # touching only the non-tax ones. The returned line totals therefore sum to
   # presentment_total_cents + rounding_delta_cents, which is what the buyer is charged.
   def self.allocate_lines(presentment_total_cents:, lines:, rounding_delta_cents: 0, presentment_component_overrides: nil)
+    if complete_component_overrides?(presentment_component_overrides, lines)
+      component_shares = presentment_component_overrides.map { |components| components.map(&:to_i) }
+      # The quote already priced every component from the prices the buyer saw
+      # (Checkout::PagePriceAllocation), so there is nothing left to split.
+      unless component_shares.flatten.sum == presentment_total_cents + rounding_delta_cents.to_i
+        raise ArgumentError, "presentment components do not add up to the charged total"
+      end
+
+      return build_line_allocations(apply_inclusive_tax_display(component_shares, lines))
+    end
+
     line_total_shares = Charge.allocate_by_largest_remainder(
       presentment_total_cents,
       lines.map(&:canonical_total_cents),
@@ -70,10 +81,22 @@ class Charge::PresentmentAllocator
     component_shares = apply_presentment_component_overrides(component_shares, presentment_component_overrides) if presentment_component_overrides.present?
     component_shares = apply_inclusive_tax_display(component_shares, lines)
 
+    build_line_allocations(component_shares)
+  end
+
+  def self.build_line_allocations(component_shares)
     component_shares.map do |shares|
       LineAllocation.new(presentment_total_cents: shares.sum, presentment_component_cents: shares)
     end
   end
+  private_class_method :build_line_allocations
+
+  def self.complete_component_overrides?(overrides, lines)
+    overrides.present? &&
+      overrides.size == lines.size &&
+      overrides.all? { |components| components.present? && components.size == 5 && components.none?(&:nil?) }
+  end
+  private_class_method :complete_component_overrides?
 
   # Spreads the rounding difference over the non-tax components of the cart, proportionally
   # to how large each of those components is, so a multi-line cart's lines each carry the

@@ -21,6 +21,7 @@ import {
   RatingsWithPercentages,
 } from "$app/parsers/product";
 import { SellerReputation } from "$app/parsers/profile";
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { classNames } from "$app/utils/classNames";
 import {
   BuyerLocalCurrencyContext,
@@ -162,6 +163,7 @@ export type Product = {
   buyer_local_currency_subunit_to_unit?: number;
   buyer_local_price_cents?: number;
   buyer_local_original_price_cents?: number;
+  buyer_local_pricing?: BuyerLocalPricing;
   buyer_currency_display?: BuyerCurrencyDisplay;
   pwyw: { suggested_price_cents: number | null; default_price_cents?: number | null } | null;
   installment_plan: InstallmentPlan | null;
@@ -286,6 +288,7 @@ export const formatDiscountAmount = (discount: Discount, buyerLocalContext: Buye
 
   return formatBuyerLocalOrSetPrice(discount.once_per_cart_amount_cents ?? discount.cents, buyerLocalContext, {
     symbolFormat: "long",
+    exact: true,
   });
 };
 
@@ -570,6 +573,7 @@ export const Product = ({
         selection.quantity,
       )}
       buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
+      buyerLocalPricing={product.buyer_local_pricing}
     />
   ) : null;
 
@@ -686,12 +690,7 @@ export const Product = ({
             {product.bundle_products.map((bundleProduct) => {
               const price =
                 bundleProduct.currency_code === product.currency_code
-                  ? formatBuyerLocalOrSetPrice(bundleProduct.price, {
-                      currencyCode: product.currency_code,
-                      buyerCurrency: product.buyer_currency,
-                      buyerLocalCurrencyRate: product.buyer_local_currency_rate,
-                      buyerLocalCurrencySubunitToUnit: product.buyer_local_currency_subunit_to_unit,
-                    })
+                  ? formatBuyerLocalOrSetPrice(bundleProduct.price, buyerLocalContextFor(product))
                   : formatPriceCentsWithCurrencySymbol(bundleProduct.currency_code, bundleProduct.price, {
                       symbolFormat: "long",
                     });
@@ -907,12 +906,12 @@ export const Product = ({
                               ? `This discount will apply when you spend ${formatBuyerLocalOrSetPrice(
                                   discountCode.discount.minimum_amount_cents,
                                   buyerLocalContextFor(product),
-                                  { symbolFormat: "short" },
+                                  { symbolFormat: "short", exact: true },
                                 )} or more.`
                               : `This discount will apply when you spend ${formatBuyerLocalOrSetPrice(
                                   discountCode.discount.minimum_amount_cents,
                                   buyerLocalContextFor(product),
-                                  { symbolFormat: "short" },
+                                  { symbolFormat: "short", exact: true },
                                 )} or more in ${
                                   !discountCode.discount.product_ids && product.seller
                                     ? `${product.seller.name}'s`

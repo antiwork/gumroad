@@ -19,6 +19,8 @@ describe PostToPingEndpointsWorker, :vcr do
         short_product_id: link.unique_permalink,
         email: purchase.email,
         price: purchase.price_cents,
+        price_including_listed_tax_cents: purchase.price_cents,
+        tax_cents: 0,
         gumroad_fee: purchase.fee_cents,
         currency: purchase.link.price_currency_type,
         quantity: purchase.quantity,
@@ -111,7 +113,10 @@ describe PostToPingEndpointsWorker, :vcr do
     params = @default_params.call(giftee_purchase).merge(
       email: "giftee@gumroad.com",
       price: 0,
+      price_including_listed_tax_cents: 0,
+      tax_cents: 0,
       gift_price: 500,
+      gift_price_including_listed_tax_cents: 500,
       is_gift_receiver_purchase: true,
       gifter_email: gifter_purchase.email
     )

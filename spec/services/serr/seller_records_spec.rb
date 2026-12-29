@@ -153,6 +153,101 @@ describe Serr::SellerRecords do
     expect(records.map(&:id)).to eq([smaller.external_id])
   end
 
+  describe "the payout account" do
+    let(:connected_seller) { seller_in("Australia", phone: "+61 412 345 678").tap { _1.update!(payment_address: nil) } }
+
+    def connect_stripe(user, merchant_id, **attributes)
+      create(:merchant_account_stripe_connect, user:, country: "AU", charge_processor_merchant_id: merchant_id, created_at: before_period, **attributes)
+    end
+
+    def stripe_payout(user, account_id, **attributes)
+      create(:payment_completed, user:, processor: PayoutProcessorType::STRIPE, stripe_transfer_id: "po_1",
+                                 stripe_connect_account_id: account_id, created_at: Time.utc(2024, 9, 1), **attributes)
+    end
+
+    def account_of(user)
+      sale(created_at: Time.utc(2024, 8, 1), link: create(:product, user:))
+      records.find { _1.id == user.external_id }.financial_account
+    end
+
+    it "is the seller's connected Stripe account when Gumroad made no payout, so the record is complete" do
+      connect_stripe(connected_seller, "acct_connected")
+
+      account = account_of(connected_seller)
+
+      expect(account).to have_attributes(kind: :online, account_identifier: "acct_connected")
+      builder = Serr::ReportBuilder.new(platform: nil, period_start:, period_end: Date.new(2024, 12, 31))
+      expect(builder.missing_fields(records.find { _1.id == connected_seller.external_id })).not_to include("payout account")
+    end
+
+    it "is the connected account live in the period, not one removed before it or added after it" do
+      connect_stripe(connected_seller, "acct_removed", created_at: Time.utc(2024, 1, 1), deleted_at: before_period)
+      connect_stripe(connected_seller, "acct_live", deleted_at: Time.utc(2025, 2, 1))
+      connect_stripe(connected_seller, "acct_later", created_at: Time.utc(2025, 3, 1))
+
+      expect(account_of(connected_seller).account_identifier).to eq("acct_live")
+    end
+
+    it "stays missing when the only Stripe account is one Gumroad manages" do
+      create(:merchant_account, user: connected_seller, country: "AU", created_at: before_period)
+
+      expect(account_of(connected_seller)).to be_nil
+    end
+
+    it "is the bank account a payout went to, not the Stripe account Gumroad manages for it" do
+      create(:merchant_account, user: seller, country: "AU", charge_processor_merchant_id: "acct_managed", created_at: before_period)
+      bank_account = seller.active_bank_account
+      stripe_payout(seller, "acct_managed", bank_account:)
+
+      expect(account_of(seller)).to have_attributes(kind: :domestic, bank_identifier: bank_account.routing_number)
+    end
+
+    it "is the connected account a payout went to, also when the seller has a bank account" do
+      connect_stripe(seller, "acct_connected")
+      stripe_payout(seller, "acct_connected", bank_account: seller.active_bank_account)
+
+      expect(account_of(seller)).to have_attributes(kind: :online, account_identifier: "acct_connected")
+    end
+
+    it "is the connected account when its sales came after the last bank payout" do
+      connected = connect_stripe(seller, "acct_connected")
+      stripe_payout(seller, "acct_managed", bank_account: seller.active_bank_account, created_at: Time.utc(2024, 3, 1))
+      sale(created_at: Time.utc(2024, 10, 1), merchant_account: connected)
+
+      expect(account_of(seller)).to have_attributes(kind: :online, account_identifier: "acct_connected")
+    end
+
+    it "is the connected account when its sales came after the last PayPal payout" do
+      connected = connect_stripe(connected_seller, "acct_connected")
+      create(:payment_completed, user: connected_seller, payment_address: "old@example.com", created_at: Time.utc(2024, 3, 1))
+      sale(created_at: Time.utc(2024, 10, 1), link: create(:product, user: connected_seller), merchant_account: connected)
+
+      expect(account_of(connected_seller).account_identifier).to eq("acct_connected")
+    end
+
+    it "is the bank account on file when nothing was paid out and the connected account took no sale" do
+      connect_stripe(seller, "acct_unused")
+
+      expect(account_of(seller).kind).to eq(:domestic)
+    end
+
+    it "is the connected account when its sales are the only payments, also with a bank account on file" do
+      connected = connect_stripe(seller, "acct_connected")
+      sale(created_at: Time.utc(2024, 10, 1), merchant_account: connected)
+
+      expect(account_of(seller).account_identifier).to eq("acct_connected")
+    end
+
+    it "is the bank account when a payout to it came after the last sale on the connected account" do
+      connected = connect_stripe(seller, "acct_connected", deleted_at: Time.utc(2024, 8, 15))
+      sale(created_at: Time.utc(2024, 8, 1), merchant_account: connected)
+      stripe_payout(seller, "acct_managed", bank_account: seller.active_bank_account, created_at: Time.utc(2024, 11, 1))
+      sale(created_at: Time.utc(2025, 1, 5), merchant_account: connected)
+
+      expect(account_of(seller).kind).to eq(:domestic)
+    end
+  end
+
   it "refuses to run without a rate for every quarter" do
     expect do
       described_class.new(period_start:, aud_per_usd_by_quarter: rates.except(Date.new(2024, 10, 1)))

@@ -458,7 +458,7 @@ describe Api::V2::Workflows::EmailsController do
         body: %(<upsell-card productid="#{product.external_id}"></upsell-card>),
       )
 
-      expect_bad_request("The offered product must belong to the current seller.")
+      expect_bad_request("You can't offer this product. Choose another one.")
       expect(@email.reload.message).to eq("<p>Original body</p>")
       expect(@user.upsells).to be_empty
     end

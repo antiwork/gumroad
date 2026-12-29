@@ -224,6 +224,16 @@ describe CustomerPresenter do
       )
     end
 
+    it "leaves out the upsell of the affiliate who made the sale" do
+      product = create(:product, user: seller)
+      affiliate = create(:direct_affiliate, seller:, products: [product])
+      Feature.activate_user(:affiliate_cross_sells, affiliate.affiliate_user)
+      upsell = create(:upsell, seller: affiliate.affiliate_user, product:, cross_sell: true)
+      purchase = create(:upsell_purchase, upsell:, purchase: create(:purchase, link: product, affiliate:)).purchase
+
+      expect(described_class.new(purchase:).customer(pundit_user:)).to include(upsell: nil, affiliate: include(email: affiliate.affiliate_user.form_email))
+    end
+
     context "when a digital product requires shipping" do
       let(:digital_product) { create(:product, user: seller, require_shipping: true) }
       let(:digital_purchase) do

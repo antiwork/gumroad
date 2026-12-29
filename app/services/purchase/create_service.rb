@@ -142,14 +142,14 @@ class Purchase::CreateService < Purchase::BaseService
 
       if params[:accepted_offer].present?
         upsell = Upsell.available_to_customers.find_by_external_id(params[:accepted_offer][:id])
-        unless upsell.present?
+        unless upsell&.offerable?
           purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
           raise Purchase::PurchaseInvalid, "Sorry, this offer is no longer available."
         end
         if upsell.cross_sell?
           if upsell.not_replace_selected_products?
             cart_product_permalinks = params[:cart_items].reject { _1[:permalink] == product.unique_permalink }.map { _1[:permalink] }
-            if upsell.not_is_content_upsell? && (upsell.universal ? product.user.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
+            if upsell.not_is_content_upsell? && (upsell.universal ? upsell.seller.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
               purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
               raise Purchase::PurchaseInvalid, "The cart does not have any products to which the upsell applies."
             end
@@ -160,9 +160,10 @@ class Purchase::CreateService < Purchase::BaseService
           # because it doesn't have a "code". Thus, upsell discount should only
           # be applied when the purchase does not already have a discount code.
           # A gift gets no ownership-based discount (see Purchase#resolved_offer_code_discount_for_buyer).
-          if purchase.offer_code.blank? && upsell.offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
-             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(upsell.offer_code))
-            purchase.offer_code = upsell.offer_code
+          accepted_offer_code = upsell.redeemable_offer_code(quantity: purchase.quantity)
+          if purchase.offer_code.blank? && accepted_offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
+             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(accepted_offer_code))
+            purchase.offer_code = accepted_offer_code
           end
         end
         purchase.build_upsell_purchase(
@@ -515,6 +516,8 @@ class Purchase::CreateService < Purchase::BaseService
     # Records nothing unless the consent applied to this sale, whatever the client sent.
     def record_withdrawal_consent
       return unless product.requires_withdrawal_consent?
+      # The consent is about giving up the 14 days for digital content. A printed copy keeps them.
+      return if purchase.printed_edition?
       return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
 
       # Only the final price reflects this product's share of a cart discount. A tip alone needs no consent.

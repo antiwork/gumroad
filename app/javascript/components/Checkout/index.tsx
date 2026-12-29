@@ -517,6 +517,8 @@ export const Checkout = ({
         item,
         hasFreeTrial(item, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
       ),
+      unitPriceCents: item.price,
+      quantity: item.quantity,
     })),
   );
   // The direct-listed lane: the buyer is charged the listed price as-is, so the summary shows
@@ -656,11 +658,13 @@ export const Checkout = ({
     futureInstallmentsWithoutTipsTotal > 0 ||
     state.products.some((item) => item.isPreorder || item.testPurchase);
   const hasSettledQuote = state.surcharges.type === "loaded" && !state.checkoutPaymentStale;
+  const totalText =
+    localAmounts && localCurrency
+      ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
+      : formatCheckoutPrice(total ?? 0, localCurrency, { noCentsIfWhole });
   const payRecapAmount =
     total != null && total > 0 && hasSettledQuote && !awaitingBuyerAction && !isRequoting && !hasSplitCharge
-      ? localAmounts && localCurrency
-        ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
-        : formatCheckoutPrice(total, localCurrency, { noCentsIfWhole })
+      ? totalText
       : null;
   // What each line costs today, after discounts, in the displayed currency. Whether a line is free comes
   // from the cart itself, so it is already current while a requote is in flight.
@@ -680,6 +684,14 @@ export const Checkout = ({
           : formatCheckoutPrice(canonicalCents, localCurrency, { noCentsIfWhole }),
     };
   });
+  const subtotalText =
+    localAmounts && localCurrency
+      ? formatPresentmentCents(localAmounts.subtotalCents, localCurrency, { noCentsIfWhole })
+      : formatCheckoutPrice(subtotal, localCurrency, { noCentsIfWhole });
+  // A compact summary says no amount twice: the price of an only line is the subtotal, and the total too when nothing
+  // comes on top.
+  const hasOnlyLine = compact && cart.items.length === 1;
+  const repeatsTheLine = (amount: string) => hasOnlyLine && amount === linePrices[0]?.price;
   // A mixed free and paid cart names what is paid for. The line stays put while the cart is requoted so the
   // pay button doesn't jump, but its prices are only shown alongside a settled amount (null means pending),
   // so it never shows a stale price. A failed quote has nothing coming, so the line goes rather than spin.
@@ -900,16 +912,8 @@ export const Checkout = ({
                     </p>
                   ) : summarySurcharges ? (
                     <>
-                      {compact && subtotal === total ? null : (
-                        <CartPriceItem
-                          title="Subtotal"
-                          price={
-                            localAmounts && localCurrency
-                              ? formatPresentmentCents(localAmounts.subtotalCents, localCurrency, { noCentsIfWhole })
-                              : formatCheckoutPrice(subtotal, localCurrency, { noCentsIfWhole })
-                          }
-                          isRequoting={isRequoting}
-                        />
+                      {(compact && subtotal === total) || repeatsTheLine(subtotalText) ? null : (
+                        <CartPriceItem title="Subtotal" price={subtotalText} isRequoting={isRequoting} />
                       )}
                       {summarySurcharges.tax_included_cents ? (
                         <CartPriceItem
@@ -1063,18 +1067,11 @@ export const Checkout = ({
                 </div>
                 {awaitingBuyerAction ? null : total != null ? (
                   <>
-                    <footer className="grid gap-4 border-t border-border p-4 sm:px-5" aria-busy={isRequoting}>
-                      <CartPriceItem
-                        title="Total"
-                        price={
-                          localAmounts && localCurrency
-                            ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
-                            : formatCheckoutPrice(total, localCurrency, { noCentsIfWhole })
-                        }
-                        variant="large"
-                        isRequoting={isRequoting}
-                      />
-                    </footer>
+                    {subtotal === total && repeatsTheLine(totalText) ? null : (
+                      <footer className="grid gap-4 border-t border-border p-4 sm:px-5" aria-busy={isRequoting}>
+                        <CartPriceItem title="Total" price={totalText} variant="large" isRequoting={isRequoting} />
+                      </footer>
+                    )}
                     <CurrencyPicker
                       configuredDirectListedCurrency={configuredDirectListedCurrency}
                       selectableDirectListedCurrency={selectableDirectListedCurrency}
@@ -1125,7 +1122,7 @@ export const Checkout = ({
                       </div>
                     ) : null}
                   </>
-                ) : awaitingFirstQuote ? (
+                ) : awaitingFirstQuote && !hasOnlyLine ? (
                   <footer className="grid gap-4 border-t border-border p-4 sm:px-5" aria-busy>
                     <CartPriceItem title="Total" price={null} variant="large" isRequoting />
                   </footer>

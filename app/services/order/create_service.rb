@@ -367,13 +367,13 @@ class Order::CreateService
       accepted_offer_id = line_item.dig(:accepted_offer, :id)
       return if accepted_offer_id.blank?
 
-      upsell = Upsell.available_to_customers.includes(:offer_code).find_by_external_id(accepted_offer_id)
-      return unless upsell&.cross_sell? && upsell.product == product
-
-      discount = upsell.offer_code&.evaluate_for_buyer(params[:is_gift] ? nil : buyer, product:)
-      return unless discount
+      upsell = Upsell.find_by_external_id(accepted_offer_id)
+      return unless upsell&.cross_sell? && upsell.available_for_checkout?(product)
 
       quantity = [Integer(line_item[:quantity], exception: false).to_i, 1].max
+      discount = upsell.redeemable_offer_code(quantity:)&.evaluate_for_buyer(params[:is_gift] ? nil : buyer, product:)
+      return unless discount
+
       unit_price = full_price / quantity
       discounted_unit_price = if discount[:type] == "fixed"
         [unit_price - discount[:cents].to_i, 0].max

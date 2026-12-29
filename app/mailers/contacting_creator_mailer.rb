@@ -68,7 +68,7 @@ class ContactingCreatorMailer < ApplicationMailer
       @price = @product.price_formatted
     end
 
-    if @product.require_shipping
+    if @product.require_shipping || @purchase&.require_shipping?
       @shipping_info = shipping_info || {
         "full_name" => @purchase.full_name,
         "street_address" => @purchase.street_address,

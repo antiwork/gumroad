@@ -148,6 +148,19 @@ describe Api::V2::SalesController do
         expect(sale["is_following"]).to eq(true)
       end
 
+      it "leaves out the upsell of the affiliate who made the sale" do
+        affiliate = create(:direct_affiliate, seller: @seller, products: [@product])
+        Feature.activate_user(:affiliate_cross_sells, affiliate.affiliate_user)
+        upsell = create(:upsell, seller: affiliate.affiliate_user, product: @product, cross_sell: true)
+        purchase = create(:upsell_purchase, upsell:, selected_product: create(:product, user: affiliate.affiliate_user)).purchase
+
+        get :index, params: @params
+
+        sale = response.parsed_body["sales"].find { _1["id"] == purchase.external_id }
+        expect(sale["product_id"]).to eq(@product.external_id)
+        expect(sale).not_to have_key("upsell")
+      end
+
       it "serializes a full page without per-sale association lookups" do
         # This spec budgets queries per association, not the shipped page size: stub a small page so
         # the eleven-row-per-purchase fixtures stay cheap now that a real page is 100 sales.
@@ -310,6 +323,7 @@ describe Api::V2::SalesController do
           "shipping_cents" => 456,
           "tax_label" => "Sales tax",
           "tax_included_in_price" => true,
+          "price_including_listed_tax_cents" => @purchase.price_cents,
           "payment_processor" => "stripe_connect",
           "processor_transaction_id" => "ch_123",
           "processor_fee_cents" => 78,

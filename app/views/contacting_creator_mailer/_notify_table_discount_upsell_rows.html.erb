@@ -10,9 +10,9 @@
     <th>Upsell</th>
     <td><%= @offer_code.upsell.name %> <span class="nowrap">(<%= display_offer_code.displayed_amount_off(@product.price_currency_type, with_symbol: true) %> off)</span></td>
   </tr>
-<% elsif @purchase.upsell_purchase.present? %>
+<% elsif @purchase.seller_upsell_purchase.present? %>
   <tr>
     <th>Upsell</th>
-    <td><%= @purchase.upsell_purchase.upsell.name %></td>
+    <td><%= @purchase.seller_upsell_purchase.upsell.name %></td>
   </tr>
 <% end %>
