@@ -2,7 +2,9 @@
 
 describe Order::PreparePaymentIntentService do
   let(:seller) { build_stubbed(:user) }
-  let(:purchase) { double(seller:, link: double(unique_permalink: "product")) }
+  let(:purchase) do
+    double(seller:, link: double(unique_permalink: "product"), displayed_price_cents: 1300, tip: double(value_cents: 100))
+  end
   let(:order) { double(id: 123) }
   let(:params) { {} }
   let(:service) { described_class.new(order:, params:, confirmation_token: "unused") }

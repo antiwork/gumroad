@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { AssetPreview, CustomButtonTextOption, RatingsWithPercentages } from "$app/parsers/product";
+import { AssetPreview, CustomButtonTextOption, ProductLayoutName, RatingsWithPercentages } from "$app/parsers/product";
 import { CurrencyCode } from "$app/utils/currency";
 
 import { useProductUrl } from "$app/components/BundleEdit/Layout";
@@ -28,6 +28,7 @@ type ProductPreviewBundle = {
   hide_bundle_item_strikethrough?: boolean;
   quantity_enabled: boolean;
   should_show_sales_count: boolean;
+  product_layout?: ProductLayoutName;
   custom_button_text_option: CustomButtonTextOption | null;
   custom_summary: string | null;
   custom_attributes: Attribute[];
@@ -110,6 +111,7 @@ export const ProductPreview = ({
           is_multiseat_license: false,
           is_licensed: false,
           hide_sold_out_variants: false,
+          product_layout: bundle.product_layout ?? "classic",
           native_type: "bundle",
           sales_count: bundle.should_show_sales_count ? salesCountForInventory : null,
           custom_button_text_option: bundle.custom_button_text_option,

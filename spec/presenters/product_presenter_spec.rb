@@ -93,6 +93,22 @@ describe ProductPresenter do
     end
   end
 
+  describe "product layout" do
+    let(:seller) { create(:named_user) }
+    let(:product) { create(:product, user: seller, product_layout: "side") }
+    let(:request) { instance_double(ActionDispatch::Request, host: "test.gumroad.com", host_with_port: "test.gumroad.com:1234", protocol: "http", remote_ip: "0.0.0.0", params: {}, cookie_jar: {}) }
+    let(:presenter) { described_class.new(product:, request:, pundit_user: SellerContext.logged_out) }
+
+    it "reaches the editor and the product page only when the seller has product layouts" do
+      expect(presenter.edit_props[:product]).not_to have_key(:product_layout)
+      expect(presenter.product_props(seller_custom_domain_url: nil)[:product]).not_to have_key(:product_layout)
+
+      Feature.activate_user(:product_layouts, seller)
+      expect(presenter.edit_props[:product][:product_layout]).to eq("side")
+      expect(presenter.product_props(seller_custom_domain_url: nil)[:product][:product_layout]).to eq("side")
+    end
+  end
+
   describe "#edit_props receipt From preview" do
     it "quotes a seller name containing an RFC 5322 special" do
       seller = create(:named_user, name: "Smith, John")
@@ -852,6 +868,7 @@ describe ProductPresenter do
           ],
           is_tiered_membership: false,
           can_close_membership_tiers: false,
+          can_set_printed_editions: false,
           is_listed_on_discover: false,
           is_physical: false,
           earliest_membership_price_change_date: BaseVariant::MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE.days.from_now.in_time_zone(product.user.timezone).iso8601,
@@ -1010,6 +1027,13 @@ describe ProductPresenter do
 
       Feature.activate_user(:description_image_gallery, product.user)
       expect(presenter.edit_props[:description_image_gallery_enabled]).to eq(true)
+    end
+
+    it "enables the media embed display settings only when the seller has the flag" do
+      expect(presenter.edit_props).not_to have_key(:media_embed_display_settings_enabled)
+
+      Feature.activate_user(:media_embed_display_settings, product.user)
+      expect(presenter.edit_props[:media_embed_display_settings_enabled]).to eq(true)
     end
 
     context "when the price_checker feature flag is enabled for the seller" do
@@ -1362,6 +1386,7 @@ describe ProductPresenter do
             refund_policies: [],
             is_tiered_membership: true,
             can_close_membership_tiers: false,
+            can_set_printed_editions: false,
             is_listed_on_discover: false,
             is_physical: false,
             earliest_membership_price_change_date: BaseVariant::MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE.days.from_now.in_time_zone(membership.user.timezone).iso8601,
@@ -1642,6 +1667,7 @@ describe ProductPresenter do
             refund_policies: [],
             is_tiered_membership: false,
             can_close_membership_tiers: false,
+            can_set_printed_editions: false,
             is_listed_on_discover: false,
             is_physical: false,
             earliest_membership_price_change_date: BaseVariant::MINIMUM_DAYS_TIL_EXISTING_MEMBERSHIP_PRICE_CHANGE.days.from_now.in_time_zone(new_product.user.timezone).iso8601,

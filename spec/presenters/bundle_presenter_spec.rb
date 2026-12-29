@@ -8,6 +8,7 @@ describe BundlePresenter do
 
     it "returns the correct props" do
       props = ProductPresenter.card_for_web(product:).merge({
+                                                              has_printed_edition: false,
                                                               is_quantity_enabled: true,
                                                               price_cents: 100,
                                                               quantity: 2,
@@ -93,6 +94,18 @@ describe BundlePresenter do
   describe "#edit_product_props" do
     let(:seller) { create(:named_seller, :eligible_for_service_products) }
     let(:bundle) { create(:product, :bundle, user: seller) }
+
+    it "has the layout only when the seller can choose one and no custom page replaces the product page" do
+      layout_props = -> { described_class.new(bundle: Link.find(bundle.id)).edit_product_props[:bundle].slice(:product_layout) }
+      expect(layout_props.call).to eq({})
+
+      Feature.activate_user(:product_layouts, seller)
+      expect(layout_props.call).to eq(product_layout: "classic")
+
+      Feature.activate_user(:custom_html_pages, seller)
+      bundle.update!(custom_html: "<p>My own page</p>")
+      expect(layout_props.call).to eq({})
+    end
 
     it "includes shared props plus product-specific props" do
       presenter = described_class.new(bundle:)
@@ -243,6 +256,31 @@ describe BundlePresenter do
 
         expect(described_class.new(bundle:).edit_content_props).to include(has_outdated_purchases: false, has_bundle_purchases: false, has_pre_bundle_purchases: false)
       end
+    end
+  end
+
+  describe "#edit_receipt_props" do
+    let(:seller) { create(:named_seller) }
+    let(:bundle) { create(:product, :bundle, user: seller, custom_receipt_text: "Thanks!", custom_view_content_button_text: "Start") }
+
+    it "returns the receipt settings of the bundle" do
+      expect(described_class.new(bundle:).edit_receipt_props).to include(
+        id: bundle.external_id,
+        unique_permalink: bundle.unique_permalink,
+        combined_receipt_enabled: false,
+        custom_receipt_text: "Thanks!",
+        custom_receipt_text_max_length: Product::Validations::MAX_CUSTOM_RECEIPT_TEXT_LENGTH,
+        custom_view_content_button_text: "Start",
+        custom_view_content_button_text_max_length: Product::Validations::MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH
+      )
+    end
+
+    it "offers the Receipt tab only when the feature is on" do
+      expect(described_class.new(bundle:).edit_product_props[:bundle]).not_to have_key(:receipt_tab_enabled)
+
+      Feature.activate_user(:bundle_combined_receipt, seller)
+
+      expect(described_class.new(bundle:).edit_product_props[:bundle][:receipt_tab_enabled]).to eq(true)
     end
   end
 

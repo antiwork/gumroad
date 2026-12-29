@@ -558,13 +558,14 @@ describe "Purchase Process", :vcr do
       let(:link) { create(:product, price_cents: 100, customizable_price: true) }
       before do
         @chargeable = build(:chargeable)
-        @purchase = build(:purchase, link:, chargeable: @chargeable, perceived_price_cents: 500_001, save_card: false,
-                                     ip_address:, price_range: "5000.01")
+        @purchase = build(:purchase, link:, chargeable: @chargeable, perceived_price_cents: 1_000_000_00, save_card: false,
+                                     ip_address:, price_range: "1000000")
         @purchase.process!
       end
 
       it "creates the purchase object with the right error code" do
         expect(@purchase.errors).to be_present
+        expect(@purchase.errors.full_messages).to include "Sorry, we limit purchases to $999,999.99."
         expect(@purchase.reload.error_code).to eq "price_too_high"
       end
     end

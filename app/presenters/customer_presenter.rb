@@ -43,12 +43,12 @@ class CustomerPresenter
           sku: purchase.sku.custom_name_or_external_id,
           order_number: purchase.external_id_numeric.to_s,
         } : nil,
-      shipping: purchase.link.require_shipping? ?
+      shipping: purchase.require_shipping? ?
         {
           address: purchase.shipping_information,
           price: purchase.formatted_shipping_amount,
-          # Address collection can stay on; the clerk is physical-only.
-          tracking: purchase.link.is_physical? ?
+          # A digital product can ask for an address too; only a parcel has tracking.
+          tracking: purchase.ships_physical_good? ?
             purchase.shipment.present? ?
               {
                 shipped: purchase.shipment.shipped?,

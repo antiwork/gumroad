@@ -64,7 +64,11 @@ class Charge::DirectListedPresentment
 
       tip_cents = purchase.tip&.value_cents.to_i
       seller_tax_cents = usd_cents_to_currency(currency, purchase.tax_cents.to_i, rate)
-      gumroad_tax_cents = usd_cents_to_currency(currency, purchase.gumroad_tax_cents.to_i, rate)
+      gumroad_tax_cents = if purchase.included_tax_rate
+        TaxInclusivePricing.tax_cents_in(purchase.displayed_price_cents, purchase.included_tax_rate)
+      else
+        usd_cents_to_currency(currency, purchase.gumroad_tax_cents.to_i, rate)
+      end
       shipping_cents = usd_cents_to_currency(currency, purchase.shipping_cents.to_i, rate)
 
       # displayed_price_cents already includes the tip (the buyer's chosen add-on is
@@ -75,12 +79,16 @@ class Charge::DirectListedPresentment
       # failure contract.
       raise "displayed_price_cents must include tip (purchase #{purchase.id}: tip #{tip_cents} > displayed #{purchase.displayed_price_cents})" if tip_cents > purchase.displayed_price_cents
 
-      presentment_total_cents = purchase.displayed_price_cents +
-                                (purchase.was_tax_excluded_from_price ? seller_tax_cents : 0) +
-                                gumroad_tax_cents + shipping_cents
+      added_tax_cents = (purchase.was_tax_excluded_from_price ? seller_tax_cents : 0) +
+                        (purchase.was_priced_tax_inclusive? ? 0 : gumroad_tax_cents)
+      removed_tax_cents = purchase.business_tax_removed_from(purchase.displayed_price_cents)
+      presentment_total_cents = purchase.displayed_price_cents + added_tax_cents - removed_tax_cents + shipping_cents
       # Mirror Charge::PresentmentAllocator's canonical decomposition: price is what
-      # remains of the total after the separately-tracked components.
-      price_cents = [presentment_total_cents - tip_cents - seller_tax_cents - gumroad_tax_cents - shipping_cents, 0].max
+      # remains of the total after the separately-tracked components. Tax inside the listed price
+      # comes out of the tip only when the price cannot hold it, as in Purchase#calculate_taxes.
+      price_and_tip_cents = presentment_total_cents - seller_tax_cents - gumroad_tax_cents - shipping_cents
+      tip_cents = [tip_cents, price_and_tip_cents].min if purchase.was_priced_tax_inclusive?
+      price_cents = [price_and_tip_cents - tip_cents, 0].max
       # The Gumroad share is converted independently of the listed-price-based total, so
       # adverse double-rounding (e.g. a ~100% Gumroad cut) could put it a cent above the
       # purchase total and fail PurchasePresentment's gumroad-amount validation. Cap it

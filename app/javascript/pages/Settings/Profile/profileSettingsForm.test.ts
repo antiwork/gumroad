@@ -11,11 +11,13 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   name: "Seller",
   bio: "Original bio",
   profile_picture_blob_id: "avatar-1",
+  banner_blob_id: "banner-1",
   font: "ABC Favorit",
   background_color: "#ffffff",
   highlight_color: "#ff90e8",
   border_radius: "small",
   button_hover: "lift",
+  profile_layout: "classic",
   product_page_storefront_enabled: false,
   hide_follow_form: false,
   ...overrides,
@@ -49,6 +51,20 @@ describe("profile settings synchronization", () => {
     });
   });
 
+  it("includes a removed banner among dirty settings", () => {
+    expect(changedProfileSettings(settings({ banner_blob_id: null }), settings())).toEqual({ banner_blob_id: null });
+  });
+
+  it("keeps a local banner while adopting a refreshed avatar", () => {
+    const current = settings({ banner_blob_id: "banner-2" });
+    const incoming = settings({ banner_blob_id: "banner-3", profile_picture_blob_id: "avatar-2" });
+
+    expect(rebaseProfileSettings(current, settings(), incoming)).toEqual({
+      ...incoming,
+      banner_blob_id: "banner-2",
+    });
+  });
+
   it("includes hide_follow_form among dirty settings", () => {
     const baseline = settings();
     const current = settings({ hide_follow_form: true });
@@ -61,6 +77,14 @@ describe("profile settings synchronization", () => {
     const current = settings({ border_radius: "none", button_hover: "none" });
 
     expect(changedProfileSettings(current, baseline)).toEqual({ border_radius: "none", button_hover: "none" });
+  });
+
+  it("keeps a local layout choice while adopting a refreshed corner choice", () => {
+    const current = settings({ profile_layout: "centered" });
+    const incoming = settings({ border_radius: "large" });
+
+    expect(changedProfileSettings(current, settings())).toEqual({ profile_layout: "centered" });
+    expect(rebaseProfileSettings(current, settings(), incoming)).toEqual({ ...incoming, profile_layout: "centered" });
   });
 
   it("keeps a local corner choice while adopting a refreshed button hover", () => {

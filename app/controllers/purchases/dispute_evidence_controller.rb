@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class Purchases::DisputeEvidenceController < ApplicationController
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: %i[show success]
+
   layout "inertia"
 
   SECURE_ID_SCOPE = "dispute_evidence"

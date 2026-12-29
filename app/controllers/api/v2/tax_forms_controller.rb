@@ -2,6 +2,7 @@
 
 class Api::V2::TaxFormsController < Api::V2::BaseController
   include Api::V2::TaxCenterAccess
+  include SendsTempfile
 
   def index
     forms = current_resource_owner.user_tax_forms.order(:tax_year, :tax_form_type)
@@ -35,8 +36,7 @@ class Api::V2::TaxFormsController < Api::V2::BaseController
     pdf_tempfile = StripeTaxFormsApi.new(stripe_account_id:, form_type: tax_form_type, year:).download_tax_form
 
     if pdf_tempfile
-      send_file pdf_tempfile.path, filename:, type: "application/pdf", disposition: "attachment"
-      pdf_tempfile.close
+      send_tempfile pdf_tempfile, filename:, type: "application/pdf", disposition: "attachment"
       return
     end
 

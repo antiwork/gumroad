@@ -80,6 +80,14 @@ class ProfileSectionsPresenter
     props
   end
 
+  # The same virtual section on its own, for the preview in the profile editor. The editor payload
+  # never contains it, so it can't be edited or saved. Nil when the seller has nothing to show.
+  def default_products_section(request:, pundit_user:, seller_custom_domain_url:)
+    return unless self.class.default_products_section_available?(seller:, sections: [])
+
+    section_props(nil, cached_props: cached_default_products_section, request:, pundit_user:, seller_custom_domain_url:, editing: false)
+  end
+
   def cached_sections
     sections_cache_key = query.cache_key_with_version
     cache_key = "#{CACHE_KEY_PREFIX}_#{REVISION}-#{products_cache_key}-#{sections_cache_key}"

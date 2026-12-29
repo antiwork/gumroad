@@ -350,6 +350,17 @@ module Compliance
       CAN, # Canada
     ].map(&:alpha2).freeze
 
+    # Shops in these countries show prices without sales tax and add it at checkout. Everywhere else
+    # people expect the listed price to be the price they pay, tax included.
+    TAX_ADDED_AT_CHECKOUT_COUNTRY_CODES = [
+      USA, # United States
+      CAN, # Canada
+    ].map(&:alpha2).freeze
+
+    def self.listed_price_includes_tax?(country_code)
+      country_code.present? && TAX_ADDED_AT_CHECKOUT_COUNTRY_CODES.exclude?(country_code)
+    end
+
     # Some countries are left out of these lists on purpose (e.g. Uganda): Gumroad registers only
     # where it can do so directly. See "Where Gumroad Does Not Register" in docs/taxes.md.
     COUNTRIES_THAT_COLLECT_TAX_ON_ALL_PRODUCTS = [

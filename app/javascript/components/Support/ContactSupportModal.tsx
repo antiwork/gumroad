@@ -304,7 +304,7 @@ const ContactSupportForm = ({ open, onClose, referrerPath }: ContactSupportModal
             className="hidden"
           />
           {error ? (
-            <p role="alert" className="text-danger">
+            <p role="alert" className="text-danger-text">
               {error}
             </p>
           ) : null}

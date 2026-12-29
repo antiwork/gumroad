@@ -536,6 +536,10 @@ class Payment < ApplicationRecord
       # A failed drain says nothing about the live bank, so it cannot be the payout that trips the hold.
       return if retired_account_drain
 
+      # A failure on our side is left out of the count, so it must not run the count either:
+      # older failures would then pause the seller on the day our own books failed the payout.
+      return if (FailureReason::TRANSIENT_REASONS + FailureReason::INTERNAL_RECONCILIATION_REASONS).include?(failure_reason)
+
       destination, failed_payouts = failed_payouts_counted_toward_hold
       return if destination.nil?
 

@@ -22,6 +22,7 @@ class Purchase
     NO_TAX_TO_REFUND_ERROR_MESSAGE = "The tax on this purchase has already been refunded or there is no tax left to refund."
 
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
+    #   For a tax-inclusive price, out of what the buyer paid: the tax in this amount is part of it.
     # * reason - free-text explanation of why the sale is being refunded. It is stored on
     #   the refund record and shown to the creator in the notification email when a Gumroad
     #   team member issues the refund. Required for team-member refunds (except fraud
@@ -40,7 +41,8 @@ class Purchase
           # Short-circuit this, so we don't need to handle edge cases about taxes
           refund_and_save!(refunding_user_id, reason:)
         else
-          refund_and_save!(refunding_user_id, amount_cents: refund_amount_cents, reason:)
+          gross_amount_cents = entered_refund_amount_cents(amount) if was_priced_tax_inclusive?
+          refund_and_save!(refunding_user_id, amount_cents: refund_amount_cents, gross_amount_cents:, reason:)
         end
       end
     end
@@ -57,7 +59,8 @@ class Purchase
     # refunding_user_id can't be enforced from console, in which case it will be nil
     #
     # * amount - the amount to refund (out of `Purchase#price_cents`, VAT-exclusive). VAT will be refunded proportinally to this amount.
-    def refund_and_save!(refunding_user_id, amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil, paypal_request_id: nil)
+    # * gross_amount_cents - the same amount with its VAT, when the caller knows it to the cent.
+    def refund_and_save!(refunding_user_id, amount_cents: nil, gross_amount_cents: nil, is_for_fraud: false, reason: nil, block_job_id: nil, paypal_request_id: nil)
       @refund_refused = false
       @refund_refusal_code = nil
 
@@ -129,10 +132,12 @@ class Purchase
         # as without amount_cents set, Stripe/PayPal would refund the entire charge which contains multiple purchases
         if is_part_of_combined_charge? && charge&.purchases&.many? && amount_cents.blank?
           amount_cents = amount_refundable_cents
+          # All that is left. The tax share computed below is rounded down and can be a cent short of it.
+          gross_amount_cents = gross_amount_refundable_cents if was_priced_tax_inclusive?
         end
 
         # If this is a partial refund and we have previously charged VAT, calculate a proportional amount of VAT to refund in addition to `amount_cents`
-        gross_amount_cents = if amount_cents.present? && gumroad_responsible_for_tax?
+        gross_amount_cents ||= if amount_cents.present? && gumroad_responsible_for_tax?
           proportional_tax_cents = (amount_cents * gumroad_tax_cents / price_cents.to_f).floor
           # Some VAT could have been refunded separately from the purchase price and we may not have enough refundable VAT left
           tax_cents = [proportional_tax_cents, gumroad_tax_refundable_cents].min
@@ -284,7 +289,10 @@ class Purchase
       gumroad_tax_cents_refunded = 0
       refund_amount_cents = gross_refund_amount
 
-      if gumroad_responsible_for_tax? && gumroad_tax_refundable_cents > 0
+      if was_priced_tax_inclusive?
+        refund_amount_cents = price_in_refund_cents(gross_refund_amount)
+        gumroad_tax_cents_refunded = gross_refund_amount - refund_amount_cents
+      elsif gumroad_responsible_for_tax? && gumroad_tax_refundable_cents > 0
         tax_rate = gumroad_tax_cents / total_transaction_cents.to_f
         tax_refund_amount = (gross_refund_amount * tax_rate).floor
 

@@ -34,6 +34,10 @@
 
   <%= render("customer_mailer/receipt/attributes", attributes: item_props[:gift_attributes]) %>
   <%= render("customer_mailer/receipt/attributes", attributes: item_props[:general_attributes]) %>
+  <% if item_props[:included_attributes].present? %>
+    <h4>What's included</h4>
+    <%= render("customer_mailer/receipt/attributes", attributes: item_props[:included_attributes], headings: true) %>
+  <% end %>
   <% if item_props[:manage_subscription_note].present? %>
     <p><%= item_props[:manage_subscription_note] %></p>
   <% end %>

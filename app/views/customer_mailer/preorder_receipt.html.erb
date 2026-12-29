@@ -1,6 +1,6 @@
 <%= header_section("You pre-ordered #{@product.name}!") %>
 
-<% if @product.is_physical %>
+<% if @product.is_physical || @shipping_info %>
   <div>
     <p>You have successfully pre-ordered <%= @product.name %>. You'll be charged on <%= displayable_release_at_date_and_time(@product.preorder_link.release_at, @product.user.timezone) %>, and shipment will occur soon after.</p>
     <p>If you need to update your address, contact the creator immediately with your updated address by replying to this email.</p>

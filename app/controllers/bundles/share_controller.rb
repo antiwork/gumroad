@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Bundles::ShareController < Bundles::BaseController
+  enable_mobile_app_web_view only: :edit
+
   before_action :ensure_published
 
   def edit

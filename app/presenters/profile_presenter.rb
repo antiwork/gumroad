@@ -36,7 +36,7 @@ class ProfilePresenter
     # Public page uses the visitor section shape (inline editor lives at /profile).
     # include_default_products_section synthesizes a products section when the creator
     # has products but no saved sections; the editor never requests it.
-    shared_profile_props(seller_custom_domain_url:, request:, editing: false, include_default_products_section: true).merge(creator_profile:, seller_analytics:)
+    shared_profile_props(seller_custom_domain_url:, request:, editing: false, include_default_products_section: true).merge(creator_profile:, seller_analytics:, banner_url:, profile_layout:)
   end
 
   def profile_settings_props(request:)
@@ -72,11 +72,16 @@ class ProfilePresenter
           highlight_color: HexColorValidator.normalize(seller.seller_profile.highlight_color),
           border_radius: seller.seller_profile.border_radius,
           button_hover: seller.seller_profile.button_hover,
+          profile_layout:,
           profile_picture_blob_id: seller.avatar.signed_id,
+          banner_blob_id: seller.seller_profile.banner.signed_id,
           product_page_storefront_enabled: seller.product_page_storefront_enabled?,
           hide_follow_form: seller.hide_follow_form?,
         },
         editable_profile: shared_profile_props(seller_custom_domain_url: nil, request:, known_product_id_limit:),
+        # What visitors see while the profile has no sections, for the preview only. Sent to sellers
+        # with saved sections too, because they can remove the last one and look before saving.
+        default_products_section: profile_sections_presenter.default_products_section(request:, pundit_user: SellerContext.logged_out, seller_custom_domain_url: nil),
         # Version stamp for optimistic concurrency: the editor sends it back on save so the server
         # can reject a stale pages/sections write. Unsaved empty profiles use the same fingerprint
         # as a newly persisted profile whose layout is still empty.
@@ -90,6 +95,9 @@ class ProfilePresenter
           button_hover_offsets: SellerProfile::BUTTON_HOVER_OFFSETS.symbolize_keys,
         },
         email_confirmation:,
+        profile_banner_enabled: seller.seller_profile.banner_enabled?,
+        banner_url:,
+        profile_layouts_enabled: seller.seller_profile.layouts_enabled?,
         # Custom-HTML profile landing page (#5553). Authored solely via the seller's agent + the
         # `gumroad user page` CLI (no inline editor) - these props drive the "Build with your agent"
         # affordance: the live-status banner, the copy-prompt block, and the reset button. The
@@ -129,6 +137,15 @@ class ProfilePresenter
         bio: seller.bio,
         tabs:,
       }
+    end
+
+    # With the feature off every profile has the classic layout, and a saved choice waits in the row.
+    def profile_layout
+      seller.seller_profile.layouts_enabled? ? seller.seller_profile.profile_layout : "classic"
+    end
+
+    def banner_url
+      seller.seller_profile.banner_url if seller.seller_profile.banner_enabled?
     end
 
     def profile_sections_presenter

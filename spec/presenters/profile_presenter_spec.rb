@@ -140,7 +140,9 @@ describe ProfilePresenter do
             },
             has_universal_third_party_analytics: false,
             username: seller.username,
-          }
+          },
+          banner_url: nil,
+          profile_layout: "classic",
         }
       )
     end
@@ -201,6 +203,24 @@ describe ProfilePresenter do
         props = described_class.new(pundit_user:, seller: new_seller).profile_settings_props(request:)
 
         expect(props[:editable_profile][:sections]).to eq([])
+        expect(props[:editable_profile][:tabs]).to eq([])
+      end
+
+      it "gives the profile editor's preview the same section visitors see" do
+        pundit_user = SellerContext.new(user: new_seller, seller: new_seller)
+        settings_props = described_class.new(pundit_user:, seller: new_seller).profile_settings_props(request:)
+        public_props = described_class.new(pundit_user: SellerContext.logged_out, seller: new_seller).profile_props(seller_custom_domain_url: nil, request:)
+
+        expect(settings_props[:default_products_section][:search_results][:products].map { _1[:id] }).to eq([new_seller_product.external_id])
+        expect(settings_props[:default_products_section]).to eq(public_props[:sections].first)
+      end
+
+      it "gives the preview no section when no product can be shown" do
+        new_seller_product.update!(archived: true)
+        pundit_user = SellerContext.new(user: new_seller, seller: new_seller)
+        props = described_class.new(pundit_user:, seller: new_seller).profile_settings_props(request:)
+
+        expect(props[:default_products_section]).to be_nil
       end
     end
 
@@ -277,6 +297,48 @@ describe ProfilePresenter do
     end
   end
 
+  describe "banner" do
+    before do
+      seller.seller_profile.banner.attach(io: file_fixture("test.png").open, filename: "test.png", content_type: "image/png")
+    end
+
+    it "serves the banner to visitors and the editor while the flag is on" do
+      Feature.activate_user(:profile_banner, seller)
+      url = seller.seller_profile.banner_url
+      expect(url).to be_present
+
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(banner_url: url)
+      settings_props = presenter.profile_settings_props(request:)
+      expect(settings_props).to include(banner_url: url, profile_banner_enabled: true)
+      expect(settings_props[:profile_settings][:banner_blob_id]).to eq(seller.seller_profile.banner.signed_id)
+    end
+
+    it "serves no banner while the flag is off" do
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(banner_url: nil)
+      expect(presenter.profile_settings_props(request:)).to include(banner_url: nil, profile_banner_enabled: false)
+    end
+  end
+
+  describe "layout" do
+    before { seller.seller_profile.update!(profile_layout: "sidebar") }
+
+    it "serves the saved layout to visitors and the editor while the flag is on" do
+      Feature.activate_user(:profile_layouts, seller)
+
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(profile_layout: "sidebar")
+      settings_props = presenter.profile_settings_props(request:)
+      expect(settings_props).to include(profile_layouts_enabled: true)
+      expect(settings_props[:profile_settings]).to include(profile_layout: "sidebar")
+    end
+
+    it "serves the classic layout while the flag is off" do
+      expect(presenter.profile_props(seller_custom_domain_url: nil, request:)).to include(profile_layout: "classic")
+      settings_props = presenter.profile_settings_props(request:)
+      expect(settings_props).to include(profile_layouts_enabled: false)
+      expect(settings_props[:profile_settings]).to include(profile_layout: "classic")
+    end
+  end
+
   describe "#profile_settings_props" do
     it "returns profile settings props object" do
       Link.import(force: true, refresh: true)
@@ -292,7 +354,9 @@ describe ProfilePresenter do
             highlight_color: seller.seller_profile.highlight_color,
             border_radius: "small",
             button_hover: "lift",
+            profile_layout: "classic",
             profile_picture_blob_id: nil,
+            banner_blob_id: nil,
             product_page_storefront_enabled: seller.product_page_storefront_enabled?,
             hide_follow_form: seller.hide_follow_form?,
           },
@@ -301,6 +365,8 @@ describe ProfilePresenter do
             bio: "Bio",
             tabs: encrypted_tabs,
           },
+          # Sent although this seller has saved sections: the preview needs it once the last one is removed.
+          default_products_section: a_hash_including(id: ProfileSectionsPresenter::DEFAULT_PRODUCTS_SECTION_ID, type: "SellerProfileProductsSection"),
           memberships: [ProductPresenter.card_for_web(product: membership_product, show_seller: false)],
           profile_version: a_kind_of(String),
           known_product_id_limit: a_kind_of(Integer),
@@ -310,12 +376,16 @@ describe ProfilePresenter do
             button_hover_offsets: SellerProfile::BUTTON_HOVER_OFFSETS.symbolize_keys,
           },
           email_confirmation: nil,
+          profile_banner_enabled: false,
+          banner_url: nil,
+          profile_layouts_enabled: false,
           custom_html_pages_enabled: false,
           has_custom_landing_page: false,
           username: seller.username,
           # seller_analytics is only added to the public profile_props — the settings
           # editor never boots visitor tracking.
-          **described_class.new(pundit_user: SellerContext.logged_out, seller:).profile_props(request:, seller_custom_domain_url: nil).except(:seller_analytics),
+          # profile_layout is in profile_settings, where the editor changes it.
+          **described_class.new(pundit_user: SellerContext.logged_out, seller:).profile_props(request:, seller_custom_domain_url: nil).except(:seller_analytics, :profile_layout),
         }
       )
       expect(props[:profile_settings]).not_to have_key(:username)

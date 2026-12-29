@@ -99,6 +99,7 @@ type Props = {
   currency_type: CurrencyCode;
   is_tiered_membership: boolean;
   can_close_membership_tiers: boolean;
+  can_set_printed_editions: boolean;
   is_listed_on_discover: boolean;
   discover_reasons: Record<string, boolean>;
   // Whether a risk review is open on the seller's account, and its category if so. The Discover
@@ -129,6 +130,7 @@ type Props = {
   price_checker_enabled: boolean;
   pdf_reader_controls_enabled?: boolean;
   description_image_gallery_enabled?: boolean;
+  media_embed_display_settings_enabled?: boolean;
   web_build_player_enabled: boolean;
   has_web_builds: boolean;
   custom_html_pages_enabled: boolean;
@@ -155,6 +157,7 @@ const createContextValue = (props: Props) => ({
   currencyType: props.currency_type,
   isTieredMembership: props.is_tiered_membership,
   canCloseMembershipTiers: props.can_close_membership_tiers,
+  canSetPrintedEditions: props.can_set_printed_editions,
   isListedOnDiscover: props.is_listed_on_discover,
   discoverReasons: props.discover_reasons,
   accountUnderReview: props.user_under_review,
@@ -193,6 +196,7 @@ const createContextValue = (props: Props) => ({
   priceCheckerEnabled: props.price_checker_enabled,
   pdfReaderControlsEnabled: props.pdf_reader_controls_enabled ?? false,
   descriptionImageGalleryEnabled: props.description_image_gallery_enabled ?? false,
+  mediaEmbedDisplaySettingsEnabled: props.media_embed_display_settings_enabled ?? false,
   webBuildPlayerEnabled: props.web_build_player_enabled,
   hasWebBuilds: props.has_web_builds,
   customHtmlPagesEnabled: props.custom_html_pages_enabled,

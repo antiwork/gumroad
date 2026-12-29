@@ -50,6 +50,40 @@ describe Api::Internal::ReceiptPreviewsController do
       expect(header.at_css("a.wordmark")).to be_nil
     end
 
+    context "when the product is a bundle" do
+      let(:bundle) { create(:product, :bundle, user: seller) }
+
+      def item_names
+        Nokogiri::HTML(response.parsed_body["html"]).text.scan(/Bundle Product \d/).uniq
+      end
+
+      it "previews one item per product, as the buyer gets it" do
+        get :show, params: { product_id: bundle.unique_permalink }
+
+        expect(response).to be_successful
+        expect(item_names).to eq(["Bundle Product 1", "Bundle Product 2"])
+        expect(response.parsed_body["html"].scan("View content").size).to eq(2)
+      end
+
+      it "previews the bundle as one item from the unsaved setting" do
+        Feature.activate_user(:bundle_combined_receipt, seller)
+
+        get :show, params: { product_id: bundle.unique_permalink, combined_receipt_enabled: "true", custom_receipt_text: "Welcome", custom_view_content_button_text: "Start here" }
+
+        expect(response).to be_successful
+        expect(item_names).to eq(["Bundle Product 1", "Bundle Product 2"])
+        expect(response.parsed_body["html"]).to include("What's included", "Welcome")
+        expect(response.parsed_body["html"].scan("Start here").size).to eq(1)
+        expect(bundle.reload.combined_receipt_enabled).to eq(false)
+      end
+
+      it "ignores the setting when the feature is off" do
+        get :show, params: { product_id: bundle.unique_permalink, combined_receipt_enabled: "true" }
+
+        expect(response.parsed_body["html"]).not_to include("What's included")
+      end
+    end
+
     it "uses the free-product subject for a free product" do
       get :show, params: { product_id: free_product.unique_permalink }
 

@@ -26,11 +26,19 @@ function shouldTrack() {
   return document.querySelector('meta[property="gr:google_analytics:enabled"]')?.getAttribute("content") === "true";
 }
 
-// Query parameters that carry single-use secrets. If these reach an analytics
+// Query parameters that carry secrets. If these reach an analytics
 // provider, anyone with access to the analytics property (or a network
 // intercept of the collect request) can read a live credential — e.g. a
 // password reset link (gumroad-private#1260, external security report).
-const SENSITIVE_QUERY_PARAMS = ["reset_password_token", "confirmation_token", "invitation_token", "unlock_token"];
+const SENSITIVE_QUERY_PARAMS = [
+  "reset_password_token",
+  "confirmation_token",
+  "invitation_token",
+  "unlock_token",
+  // The mobile app opens web pages with its sign-in in the URL.
+  "access_token",
+  "mobile_token",
+];
 
 // GA4 auto-collects the full browser URL as page_location unless we override
 // it. This builds the URL GA should see instead: the real URL with any

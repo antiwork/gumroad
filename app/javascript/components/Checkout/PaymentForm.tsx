@@ -41,7 +41,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { Button } from "$app/components/Button";
 import { persistAcknowledgedEmail } from "$app/components/Checkout/acknowledgedEmails";
 import { getApplePayRecurringPaymentRequest } from "$app/components/Checkout/applePayRecurringPaymentRequest";
-import { useShouldInvertNativePayPalButton } from "$app/components/Checkout/checkoutTheme";
+import { useCheckoutAppearance, useShouldInvertNativePayPalButton } from "$app/components/Checkout/checkoutTheme";
 import { CreditCardInput, StripeElementsProvider } from "$app/components/Checkout/CreditCardInput";
 import { CustomFields } from "$app/components/Checkout/CustomFields";
 import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/components/Checkout/heldWalletPayment";
@@ -60,6 +60,7 @@ import {
   getUnshippableProducts,
   hasShipping,
   isCardReadyToPay,
+  isAbovePayPalMaximum,
   isProcessing,
   isSubmitDisabled,
   PaymentMethodType,
@@ -82,6 +83,7 @@ import {
 } from "$app/components/Checkout/payment";
 import { getPaymentElementApplePayOption } from "$app/components/Checkout/paymentElementApplePayOption";
 import { PaymentElementController, PaymentElementInput } from "$app/components/Checkout/PaymentElementInput";
+import { useFieldError } from "$app/components/Checkout/useFieldError";
 import { applyWalletBillingAddressToCheckout } from "$app/components/Checkout/walletBillingAddress";
 import { needsWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { WithdrawalConsentField } from "$app/components/Checkout/WithdrawalConsentField";
@@ -117,6 +119,7 @@ const CountryInput = () => {
   const [state, dispatch] = useState();
   const uid = React.useId();
   const errors = getErrors(state);
+  const countryError = useFieldError("country", "Choose a country.");
   const shippingCountryCodes = React.useMemo(() => getShippingCountryCodes(state), [state.products]);
   const unshippableProducts = getUnshippableProducts(state);
 
@@ -134,7 +137,7 @@ const CountryInput = () => {
       <Select
         id={`${uid}country`}
         aria-invalid={errors.has("country")}
-        aria-describedby={unshippableCountryName ? `${uid}country-unshippable` : undefined}
+        aria-describedby={unshippableCountryName ? `${uid}country-unshippable` : countryError.describedBy}
         value={state.country}
         onChange={(e) =>
           dispatch({
@@ -167,7 +170,9 @@ const CountryInput = () => {
         >
           This order can't be shipped to your country ({unshippableCountryName}). Choose the country you're shipping to.
         </FieldsetDescription>
-      ) : null}
+      ) : (
+        countryError.message
+      )}
     </Fieldset>
   );
 };
@@ -225,6 +230,7 @@ const StateInput = () => {
       stateLabel = "County";
       break;
   }
+  const error = useFieldError("state", `Enter your ${stateLabel.toLowerCase()}.`);
 
   return (
     <Fieldset state={errors.has("state") ? "danger" : undefined}>
@@ -236,6 +242,7 @@ const StateInput = () => {
           id={`${uid}state`}
           value={state.state}
           aria-invalid={errors.has("state")}
+          aria-describedby={error.describedBy}
           onChange={(e) => dispatch({ type: "set-value", state: e.target.value })}
           disabled={isProcessing(state)}
         >
@@ -250,11 +257,13 @@ const StateInput = () => {
           id={`${uid}state`}
           type="text"
           aria-invalid={errors.has("state")}
+          aria-describedby={error.describedBy}
           disabled={isProcessing(state)}
           value={state.state}
           onChange={(e) => dispatch({ type: "set-value", state: e.target.value })}
         />
       )}
+      {error.message}
     </Fieldset>
   );
 };
@@ -264,6 +273,7 @@ const ZipCodeInput = () => {
   const uid = React.useId();
   const errors = getErrors(state);
   const label = state.country === "US" || state.country === "PH" ? "ZIP code" : "Postal";
+  const error = useFieldError("zipCode", label === "ZIP code" ? "Enter your ZIP code." : "Enter your postal code.");
 
   return (
     <Fieldset state={errors.has("zipCode") ? "danger" : undefined}>
@@ -274,10 +284,12 @@ const ZipCodeInput = () => {
         id={`${uid}zipCode`}
         type="text"
         aria-invalid={errors.has("zipCode")}
+        aria-describedby={error.describedBy}
         value={state.zipCode}
         onChange={(e) => dispatch({ type: "set-value", zipCode: e.target.value })}
         disabled={isProcessing(state)}
       />
+      {error.message}
     </Fieldset>
   );
 };
@@ -285,10 +297,13 @@ const ZipCodeInput = () => {
 // `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
 // requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
 const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+  const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
   const [state, dispatch] = useState();
   const errors = getErrors(state);
+  const emailError = useFieldError("email", "Enter a valid email address.");
+  const fullNameError = useFieldError("fullName", "Enter your full name.");
 
   const checkForEmailTypos = () => {
     if (state.acknowledgedEmails.has(state.email)) return;
@@ -443,6 +458,7 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
                 id={`${uid}email`}
                 type="email"
                 aria-invalid={errors.has("email")}
+                aria-describedby={emailError.describedBy}
                 value={state.email}
                 onChange={(evt) => dispatch({ type: "set-value", email: evt.target.value.toLowerCase() })}
                 disabled={(loggedInUser && loggedInUser.email !== null) || isProcessing(state)}
@@ -461,6 +477,7 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
             </PopoverContent>
           </Popover>
         </div>
+        {emailError.message}
       </Fieldset>
       {showFullNameInput ? (
         <Fieldset state={errors.has("fullName") ? "danger" : undefined}>
@@ -471,18 +488,21 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
             id={`${uid}fullName`}
             type="text"
             aria-invalid={errors.has("fullName")}
+            aria-describedby={fullNameError.describedBy}
             value={state.fullName}
             onChange={(e) => dispatch({ type: "set-value", fullName: e.target.value })}
             disabled={isProcessing(state)}
           />
+          {fullNameError.message}
         </Fieldset>
       ) : null}
       {showCountryInput ? (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min((20rem - 100%) * 1000, 100%), 1fr))",
-            gap: "var(--spacer-4)",
+            // Without its boxes a compact form keeps the pair together on a phone 375 pixels wide.
+            gridTemplateColumns: `repeat(auto-fit, minmax(min((${compact ? "18rem" : "20rem"} - 100%) * 1000, 100%), 1fr))`,
+            gap: "var(--gridRowSpacing, var(--spacer-4)) var(--gridColumnSpacing, var(--spacer-4))",
           }}
         >
           <CountryInput />
@@ -561,6 +581,9 @@ const CustomerDetails = ({ className }: { className?: string }) => {
   const [state, dispatch] = useState();
   const uid = React.useId();
   const errors = getErrors(state);
+  const fullNameError = useFieldError("fullName", "Enter your full name.");
+  const addressError = useFieldError("address", "Enter your street address.");
+  const cityError = useFieldError("city", "Enter your city.");
 
   React.useEffect(() => {
     // Shipping addresses used to be checked against a third-party address-verification service
@@ -575,7 +598,7 @@ const CustomerDetails = ({ className }: { className?: string }) => {
       {hasShipping(state) ? (
         <Card>
           <div className={className}>
-            <div className="flex grow flex-col gap-4">
+            <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <h4 className="text-base sm:text-lg">Shipping information</h4>
               <UnshippableProductsAlert />
               <Fieldset state={errors.has("fullName") ? "danger" : undefined}>
@@ -586,10 +609,12 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                   id={`${uid}fullName`}
                   type="text"
                   aria-invalid={errors.has("fullName")}
+                  aria-describedby={fullNameError.describedBy}
                   disabled={isProcessing(state)}
                   value={state.fullName}
                   onChange={(e) => dispatch({ type: "set-value", fullName: e.target.value })}
                 />
+                {fullNameError.message}
               </Fieldset>
               <Fieldset state={errors.has("address") ? "danger" : undefined}>
                 <FieldsetTitle>
@@ -599,10 +624,12 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                   id={`${uid}address`}
                   type="text"
                   aria-invalid={errors.has("address")}
+                  aria-describedby={addressError.describedBy}
                   disabled={isProcessing(state)}
                   value={state.address}
                   onChange={(e) => dispatch({ type: "set-value", address: e.target.value })}
                 />
+                {addressError.message}
               </Fieldset>
               <div className="grid gap-2 max-sm:grid-cols-2 max-sm:gap-y-4 sm:auto-cols-fr sm:grid-flow-col">
                 <Fieldset state={errors.has("city") ? "danger" : undefined} className="max-sm:col-span-2">
@@ -613,10 +640,12 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                     id={`${uid}city`}
                     type="text"
                     aria-invalid={errors.has("city")}
+                    aria-describedby={cityError.describedBy}
                     disabled={isProcessing(state)}
                     value={state.city}
                     onChange={(e) => dispatch({ type: "set-value", city: e.target.value })}
                   />
+                  {cityError.message}
                 </Fieldset>
                 <StateInput />
                 <ZipCodeInput />
@@ -737,6 +766,8 @@ const CreditCardContent = ({
   const [state, dispatch] = useState();
   const fail = useFail();
   const isLoggedIn = !!useLoggedInUser();
+  // In a checkout without boxes, rows are only for a list that PayPal completes.
+  const asTabs = useCheckoutAppearance()?.compact === true && !paymentMethodsAppendix;
 
   const cardElementRef = React.useRef<StripeCardElement | null>(null);
   const paymentElementRef = React.useRef<PaymentElementController | null>(null);
@@ -1207,9 +1238,12 @@ const CreditCardContent = ({
     // element's surrounding padding) re-selects the card/wallet lane from PayPal. Focus/change
     // events inside the element's iframe are handled separately (see reclaimCardLane); the
     // PayPal row itself stops propagation so selecting it doesn't immediately bounce back.
-    <div className="flex flex-col gap-4" onClick={flatPaymentMethodsList ? reclaimCardLane : undefined}>
+    <div
+      className="flex flex-col gap-[var(--gridRowSpacing,1rem)]"
+      onClick={flatPaymentMethodsList ? reclaimCardLane : undefined}
+    >
       {stripePaymentElementConfig && !useSavedCard ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
           {state.savedCreditCard && paymentElementReady ? (
             <LinkButton
               className="-mt-10 self-end font-normal"
@@ -1231,6 +1265,7 @@ const CreditCardContent = ({
             }
             walletsEnabled={paymentElementWalletsEnabled}
             flatLayout={state.checkoutPayment.flat_payment_methods}
+            tabs={asTabs}
             applePayOption={memoizedPaymentElementApplePayOption}
             disabled={isProcessing(state)}
             defaultEmail={state.email}
@@ -1330,7 +1365,7 @@ const CreditCardPayButtonContent = ({
   const payLabel = usePayLabel();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
       <Button
         color="primary"
@@ -1414,7 +1449,7 @@ const BraintreePayPal = ({ token }: { token: string }) => {
   }, [state.status.type]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
       <Button color="paypal" onClick={() => dispatch({ type: "offer" })} disabled={isSubmitDisabled(state)}>
         <Paypal pack="brands" className="size-5" />
@@ -1945,7 +1980,7 @@ const StripePaymentRequestContent = () => {
   const payLabel = usePayLabel();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
       <Button color="primary" onClick={() => dispatch({ type: "offer" })} disabled={isSubmitDisabled(state)}>
         {payLabel}
@@ -1994,6 +2029,7 @@ const FlatPayPalRow = () => {
       type="button"
       role="radio"
       aria-checked={selected}
+      data-slot="payment-method"
       disabled={disabled}
       className={classNames(
         // all-unset resets box-sizing to content-box, which would make w-full + padding + border
@@ -2027,10 +2063,25 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
   return <CreditCardPayButtonContent isTestPurchase={isTestPurchase} />;
 };
 
-const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
-  const [state] = useState();
+const PaymentMethodsSection = ({
+  isTestPurchase,
+  abovePay,
+}: {
+  isTestPurchase: boolean;
+  abovePay: React.ReactNode;
+}) => {
+  const [state, dispatch] = useState();
   const paypal = usePayPalImplementation();
-  const isPayPalAvailable = !!paypal.implementation;
+  // Hiding or showing PayPal can remount the card field, so the last quoted answer holds while a new quote loads.
+  const lastQuoteAbovePayPalMaximum = React.useRef(false);
+  if (getChargeTodayPrice(state) !== null) lastQuoteAbovePayPalMaximum.current = isAbovePayPalMaximum(state);
+  // A PayPal payment already under way keeps its button mounted; the server refuses it if the total grew too large.
+  const payingWithPayPal = isProcessing(state) && state.paymentMethod === "paypal";
+  const abovePayPalMaximum = !payingWithPayPal && lastQuoteAbovePayPalMaximum.current;
+  const isPayPalAvailable = !!paypal.implementation && !abovePayPalMaximum;
+  React.useEffect(() => {
+    if (abovePayPalMaximum && state.paymentMethod === "paypal") dispatch({ type: "set-value", paymentMethod: "card" });
+  }, [abovePayPalMaximum, state.paymentMethod]);
   const suppressClientConfirmWallets = shouldSuppressClientConfirmWallets(state);
   // The Payment Request Button is disabled when the Payment Element renders wallets itself
   // (payment_element_wallets — see antiwork/gumroad#5768): showing both would give the buyer two
@@ -2052,7 +2103,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
   const [useSavedPayPal, setUseSavedPayPal] = React.useState(true);
   // The saved account needs no PayPal SDK, so it stays selectable while the SDK loads or is
   // unavailable; only switching to a different account needs PayPal's button.
-  const showPayPal = isPayPalAvailable || !!state.savedPayPal;
+  const showPayPal = isPayPalAvailable || (!!state.savedPayPal && !abovePayPalMaximum);
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
   const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);
@@ -2077,6 +2128,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
           flatPaymentMethodsList
           paymentMethodsAppendix={isPayPalAvailable ? <FlatPayPalRow /> : null}
         />
+        {abovePay}
         {state.paymentMethod === "paypal" ? <PayPalContent {...paypal} /> : null}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
@@ -2096,6 +2148,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
           onPaymentElementReadyChange={handlePaymentElementReadyChange}
           walletClickSubmitRef={walletClickSubmitRef}
         />
+        {abovePay}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
             disabled={cardPayDisabled}
@@ -2144,6 +2197,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
         ) : null}
         <StripePaymentRequestRadioOption canPay={canPay} isGooglePay={isGooglePay} />
       </div>
+      {abovePay}
       {state.paymentMethod === "paypal" ? (
         payWithSavedPayPal ? (
           <SavedPayPalPayButtonContent isTestPurchase={isTestPurchase} />
@@ -2180,14 +2234,18 @@ export const PaymentForm = ({
   showCustomFields = true,
   borderless = false,
   shareUrl = null,
+  refusal = null,
 }: React.HTMLAttributes<HTMLDivElement> & {
   notice?: string | null;
   showCustomFields?: boolean;
   borderless?: boolean;
   shareUrl?: string | null;
+  // HTML from the server, like the message of a refused line on the receipt.
+  refusal?: string | null;
 }) => {
   const [state, dispatch] = useState();
   const loggedInUser = useLoggedInUser();
+  const compact = useCheckoutAppearance()?.compact ?? false;
   const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
   const isFreePurchase = isTestPurchase || !requiresPayment(state);
   // Without a quote the total reads as unknown, so a free cart would show the card form and then
@@ -2236,6 +2294,16 @@ export const PaymentForm = ({
     if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
   }, [state.paymentFailedCount]);
 
+  const refusalRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
+  const refusalAlert = refusal ? (
+    <Alert ref={refusalRef} variant="danger">
+      <div dangerouslySetInnerHTML={{ __html: refusal }} />
+    </Alert>
+  ) : null;
+
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
       dispatch({ type: "set-payment-method", paymentMethod: { type: "not-applicable" } });
@@ -2245,7 +2313,7 @@ export const PaymentForm = ({
       if ((process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") && state.recaptchaKey === null) {
         dispatch({ type: "set-recaptcha-response" });
       } else {
-        (state.status.challengeFallback ? challengeRecaptcha : recaptcha)
+        (state.status.challengeOffer ? challengeRecaptcha : recaptcha)
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {
@@ -2270,7 +2338,15 @@ export const PaymentForm = ({
   }, [state.status.type]);
 
   return (
-    <div className={`flex flex-col gap-6 ${className}`} aria-label="Payment form" ref={paymentFormRef}>
+    <div
+      className={classNames(
+        "flex flex-col gap-6",
+        compact && "gap-[var(--gridRowSpacing,1rem)] border-t border-border pt-[var(--gridRowSpacing,1rem)]",
+        className,
+      )}
+      aria-label="Payment form"
+      ref={paymentFormRef}
+    >
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
       <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
@@ -2280,17 +2356,18 @@ export const PaymentForm = ({
         // contact details and payment methods read as a single flow instead of two cards.
         <Card borderless={borderless}>
           <CardContent className="sm:p-5">
-            <div className="flex grow flex-col gap-4">
+            <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <SharedInputs />
-              <h4 className="text-base sm:text-lg">Pay with</h4>
+              <h4 className={compact ? "sr-only" : "text-base sm:text-lg"}>Pay with</h4>
               {state.paymentFailedCount > 0 && isInAppBrowser() ? (
                 <div ref={inAppBrowserNoticeRef}>
                   <InAppBrowserNotice url={shareUrl} />
                 </div>
               ) : null}
               <StripeElementsProvider>
-                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
+                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} abovePay={compact ? refusalAlert : null} />
               </StripeElementsProvider>
+              {compact ? null : refusalAlert}
             </div>
           </CardContent>
           {notice ? (
@@ -2306,16 +2383,18 @@ export const PaymentForm = ({
         // same one-box shape: email (plus any other shared fields) with the download CTA below.
         <Card borderless={borderless}>
           <CardContent className="sm:p-5">
-            <div className="flex grow flex-col gap-4">
+            <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <SharedInputs awaitingFreeQuote={!isFreePurchase} />
+              {compact ? refusalAlert : null}
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
+              {compact ? null : refusalAlert}
             </div>
           </CardContent>
         </Card>
       )}
       {recaptcha.container}
       {challengeRecaptcha.container}
-      {state.recaptchaKey != null ? <RecaptchaDisclosure /> : null}
+      {state.recaptchaKey != null ? <RecaptchaDisclosure className={classNames(compact && "text-center")} /> : null}
     </div>
   );
 };

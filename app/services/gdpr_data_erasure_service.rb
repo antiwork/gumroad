@@ -261,7 +261,7 @@ class GdprDataErasureService
       # behind records a closure removes. Validations are skipped: a legacy row that no longer
       # validates must not abort a mandated erasure (Article 17).
       @user.soft_delete_owned_records!
-      @user.send(:cancel_active_subscriptions!)
+      @user.send(:cancel_active_subscriptions!, cancel_unpaid_installment_plans: true)
       @user.invalidate_active_sessions!
 
       products_deleted
@@ -951,6 +951,16 @@ class GdprDataErasureService
 
     def remove_profile_assets!
       @user.avatar&.purge if @user.respond_to?(:avatar) && @user.avatar&.attached?
+
+      # Read from the model so that an image added to the profile later is erased too. Rescued per
+      # image, for the same reason as the media files below.
+      SellerProfile.where(seller_id: @user.id).find_each do |profile|
+        SellerProfile.reflect_on_all_attachments.each do |attachment|
+          profile.public_send(attachment.name).purge
+        rescue => e
+          Rails.logger.warn("GDPR: Failed to purge #{attachment.name} of seller profile #{profile.id} for user #{@user.id}: #{e.message}")
+        end
+      end
 
       # The user's public media library (files uploaded via Api::V2::MediaController) lives on
       # Gumroad's public CDN. Erasure has to take those files down too — soft-deleting the records

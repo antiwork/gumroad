@@ -95,6 +95,9 @@ export const BundleProductItem = ({
                   discount={null}
                   hidePrices
                 />
+                {bundleProduct.has_printed_edition ? (
+                  <small className="text-muted">Printed editions can't be part of a bundle yet.</small>
+                ) : null}
                 <PopoverClose asChild>
                   <Button
                     color="accent"

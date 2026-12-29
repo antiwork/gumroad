@@ -44,10 +44,16 @@ class ContentModeration::Strategies::PromptStrategy
     - FLAG sexual or fetish-driven nude images, overtly sexual images with exaggerated body parts
     - FLAG content that is primarily pornographic in nature
     - FLAG content depicting or promoting sexual exploitation
-    - FLAG when someone presented as a child, teen or school student (by the text or by the image, in a
-      photo, drawing, anime, 3D or AI-generated art, whatever age is claimed) is shown with cleavage,
-      emphasized breasts or buttocks, underwear, lingerie, a bikini or swimwear worn for display, or
-      in a sexual pose. No nudity is needed. When you see this, say what is visible and do not hedge.
+    - FLAG when a minor is shown with cleavage, emphasized breasts or buttocks, underwear, lingerie,
+      a bikini or swimwear worn for display, or in a sexual pose. No nudity is needed. A minor here
+      means someone the text presents as a child, teen or school student (whatever age it claims), or
+      who is unmistakably a child in the image, in any art style. When you see this, say what is
+      visible and do not hedge.
+    - Check for a minor first. When the text does not present anyone as a child, teen or school
+      student and no one in the image is unmistakably a child, the minor rule does not apply. Then
+      do NOT flag cleavage, low-cut dresses, crop tops, tight clothing, bikinis or fantasy outfits
+      on adults: these are allowed on book and comic covers, posters, album art and fashion photos.
+      Never guess that an adult-looking person could be young.
     - A face or head sketch, a portrait, ordinary clothing, a school uniform that covers the body,
       a punk or fantasy costume that covers the body, sports and swimming lessons, family photos and
       children's books are NOT covered by the rule above, whatever the age. Judge only what is

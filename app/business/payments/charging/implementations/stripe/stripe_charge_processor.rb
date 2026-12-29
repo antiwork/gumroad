@@ -6,6 +6,10 @@ class StripeChargeProcessor
 
   DISPLAY_NAME = "Stripe"
 
+  # The most Stripe accepts in one charge whatever the payment method: cards go higher, other
+  # methods stop at 8 digits. https://docs.stripe.com/currencies#minimum-and-maximum-charge-amounts
+  MAX_CHARGE_USD_CENTS = 999_999_99
+
   class NoRefundFeeTransferError < StandardError; end
   class UnmatchedApplicationFeeRefundError < StandardError; end
 

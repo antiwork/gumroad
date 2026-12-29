@@ -252,7 +252,7 @@ const ZipDownloadCard = ({ item }: { item: ZipDownload }) => {
                 Downloading. Not started? <a href={item.url}>Download</a>
               </>
             ) : (
-              <span className="text-danger">
+              <span className="text-danger-text">
                 {item.failureReason === "timeout"
                   ? "This ZIP is taking longer than expected."
                   : (item.failedMessage ?? folderArchiveFailedMessage)(

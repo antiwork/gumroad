@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Products::CollabsController < Sellers::BaseController
+  enable_mobile_app_web_view only: :index
+
   before_action :authorize
 
   layout "inertia"

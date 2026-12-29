@@ -114,4 +114,13 @@ class User
       super(message)
     end
   end
+
+  class UnpaidInstallmentPlanError < StandardError
+    attr_reader :product_name
+
+    def initialize(product_name)
+      @product_name = product_name
+      super("Installment plan has payments due")
+    end
+  end
 end

@@ -7,12 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // transforming that graph inside a hook exceeds vitest's default hookTimeout.
 import { incrementProductViews } from "$app/data/view_event";
 import CoffeePage from "$app/pages/Users/Coffee";
+import { trackSellerPurchaseEvent } from "$app/utils/user_analytics";
 
 import type { Product } from "$app/components/Product";
 
-const mocks = vi.hoisted(() => ({ usePage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ usePage: vi.fn(), replaceProp: vi.fn(), addThirdPartyAnalytics: vi.fn() }));
 
-vi.mock("@inertiajs/react", () => ({ usePage: mocks.usePage }));
+vi.mock("@inertiajs/react", () => ({ usePage: mocks.usePage, router: { replaceProp: mocks.replaceProp } }));
+vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({
+  useAddThirdPartyAnalytics: () => mocks.addThirdPartyAnalytics,
+}));
+vi.mock("$app/utils/user_analytics", () => ({ trackSellerPurchaseEvent: vi.fn() }));
 vi.mock("$app/components/Profile/Layout", () => ({
   Layout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -96,16 +101,41 @@ const creatorProfile = {
   can_edit: false,
 };
 
-const renderPage = (overrides: Partial<Product> = {}) => {
+const sellerAnalytics = {
+  seller_id: "10",
+  analytics: { google_analytics_id: "G-123", facebook_pixel_id: null, tiktok_pixel_id: null, free_sales: true },
+  purchase_event: {
+    permalink: "support-me",
+    purchase_external_id: "purchase-1",
+    product_name: "Support me",
+    value: 500,
+    currency: "usd",
+    quantity: 1,
+    tax: "0",
+  },
+};
+
+const finishedPurchase = (overrides = {}) => ({
+  id: "purchase-1",
+  product_permalink: "support-me",
+  product_has_third_party_analytics: true,
+  seller_analytics: sellerAnalytics,
+  ...overrides,
+});
+
+const renderPage = (
+  overrides: Partial<Product> = {},
+  finished_purchase: ReturnType<typeof finishedPurchase> | null = null,
+) => {
   mocks.usePage.mockReturnValue({
-    props: { product: product(overrides), purchase: null, creator_profile: creatorProfile },
+    props: { product: product(overrides), purchase: null, creator_profile: creatorProfile, finished_purchase },
   });
   return render(<CoffeePage />);
 };
 
 afterEach(cleanup);
 beforeEach(() => {
-  vi.mocked(incrementProductViews).mockClear();
+  vi.clearAllMocks();
   window.history.pushState({}, "", "/coffee");
 });
 
@@ -132,5 +162,45 @@ describe("coffee page", () => {
       permalink: "support-me",
       recommendedBy: "other-product",
     });
+  });
+
+  it("reports a finished purchase to the seller's pixels and receipt code once", () => {
+    const { rerender } = renderPage({}, finishedPurchase());
+    rerender(<CoffeePage />);
+
+    expect(trackSellerPurchaseEvent).toHaveBeenCalledTimes(1);
+    expect(trackSellerPurchaseEvent).toHaveBeenCalledWith(sellerAnalytics);
+    expect(mocks.addThirdPartyAnalytics).toHaveBeenCalledTimes(1);
+    expect(mocks.addThirdPartyAnalytics).toHaveBeenCalledWith({
+      permalink: "support-me",
+      location: "receipt",
+      purchaseId: "purchase-1",
+    });
+  });
+
+  it("clears the finished purchase from the saved page, so the back button does not report it again", () => {
+    renderPage({}, finishedPurchase());
+
+    expect(mocks.replaceProp).toHaveBeenCalledWith("finished_purchase", null);
+  });
+
+  it("reports only what the seller has set up", () => {
+    renderPage({}, finishedPurchase({ product_has_third_party_analytics: false }));
+    expect(trackSellerPurchaseEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.addThirdPartyAnalytics).not.toHaveBeenCalled();
+
+    cleanup();
+    vi.clearAllMocks();
+    renderPage({}, finishedPurchase({ seller_analytics: null }));
+    expect(trackSellerPurchaseEvent).not.toHaveBeenCalled();
+    expect(mocks.addThirdPartyAnalytics).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports no purchase on an ordinary visit", () => {
+    renderPage();
+
+    expect(trackSellerPurchaseEvent).not.toHaveBeenCalled();
+    expect(mocks.addThirdPartyAnalytics).not.toHaveBeenCalled();
+    expect(mocks.replaceProp).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,8 @@ class PurchasePreview
                 :formatted_total_display_price_per_unit, :shipping_cents,
                 :displayed_price_currency_type, :url_redirect, :displayed_price_cents,
                 :support_email, :charged_amount_cents, :external_id_for_invoice,
-                :unbundled_purchases, :successful_purchases, :orderable, :purchase_refund_policy
+                :unbundled_purchases, :successful_purchases, :orderable, :purchase_refund_policy,
+                :product_purchases, :bundle_purchase, :is_bundle_product_purchase, :variant_names
 
   validates :link, presence: true
   validates :seller, presence: true
@@ -35,9 +36,15 @@ class PurchasePreview
     displayed_price_cents
   end
 
+  alias_method :is_bundle_product_purchase?, :is_bundle_product_purchase
+
   # Without this, method_missing returns nil and ChargeInfo#free? is never true for a preview.
   def free_purchase?
     price_cents == 0 && shipping_cents == 0
+  end
+
+  def without_unowed_tax(listed_cents)
+    listed_cents
   end
 
   # The receipt template uses a lot of fields of `purchase`

@@ -103,6 +103,14 @@
   <ul>
     <li><a href="https://username.gumroad.com/%7BYourProductID%7D/%7BYourOfferCode%7D">https://username.gumroad.com/{YourProductID}/{YourDiscountCode}</a></li>
   </ul>
+  <% if Feature.active?(CheckoutPresenter::CLEAR_CART_LINK_FEATURE) %>
+    <h3 id="Start-with-an-empty-cart">Start with an empty cart</h3>
+    <p>Products a customer added to their cart earlier stay there when they open your checkout link. To show only the products in your link, add <code>clear_cart=true</code>. This removes everything else from their cart, including products from other creators.</p>
+    <p>For example:</p>
+    <ul>
+      <li><code>https://username.gumroad.com/l/product?wanted=true&amp;clear_cart=true</code></li>
+    </ul>
+  <% end %>
   <h3 id="Using-more-than-one-URL-parameter-iD37j">Using more than one URL parameter</h3>
   <p>If you wish to auto-select a version for your customers and also take them directly to the shopping cart, you can easily do so by using both the "variant=" parameter and the "wanted=true" parameter. To work correctly, these parameters must be separated with an ampersand '&amp;' symbol and not another '?'. The '?' symbol is only used for the first parameter. </p>
   <br>

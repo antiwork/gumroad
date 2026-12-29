@@ -3,6 +3,8 @@
 class Products::ArchivedController < Sellers::BaseController
   include ProductsHelper
 
+  enable_mobile_app_web_view only: :index
+
   before_action :fetch_product_and_enforce_ownership, only: %i[create destroy]
 
   layout "inertia", only: [:index]

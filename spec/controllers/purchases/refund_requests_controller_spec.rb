@@ -111,6 +111,23 @@ describe Purchases::RefundRequestsController, type: :controller, inertia: true d
 
       expect(inertia.props[:ineligibility]).to eq("refunded")
     end
+
+    it "says the seller turned requests off" do
+      seller.update!(disable_buyer_refund_requests: true)
+
+      get :show, params: { purchase_id: token }
+
+      expect(inertia.props.slice(:refund_request, :ineligibility)).to eq(refund_request: nil, ineligibility: "seller_disabled")
+    end
+
+    it "still shows a request made before the seller turned requests off" do
+      create(:purchase_refund_request, purchase:)
+      seller.update!(disable_buyer_refund_requests: true)
+
+      get :show, params: { purchase_id: token }
+
+      expect(inertia.props[:refund_request][:status]).to eq("requested")
+    end
   end
 
   describe "POST create" do
@@ -149,6 +166,26 @@ describe Purchases::RefundRequestsController, type: :controller, inertia: true d
       end.not_to change(PurchaseRefundRequest, :count)
 
       expect(response).to redirect_to(purchase_refund_request_path(token))
+    end
+
+    it "refuses a request from a link sent before the seller turned requests off" do
+      token
+      seller.update!(disable_buyer_refund_requests: true)
+
+      expect do
+        post :create, params: { purchase_id: token, reason: "not_as_described" }
+      end.to not_change(PurchaseRefundRequest, :count)
+        .and not_have_enqueued_mail(ContactingCreatorMailer, :refund_requested)
+
+      expect(response).to redirect_to(purchase_refund_request_path(token))
+    end
+
+    it "still takes a request while a refund policy is enforced on the seller who turned them off" do
+      seller.update!(disable_buyer_refund_requests: true, refund_policy_enforced: true)
+
+      expect do
+        post :create, params: { purchase_id: token, reason: "not_as_described" }
+      end.to change(PurchaseRefundRequest, :count).by(1)
     end
 
     it "404s when the flag is off" do

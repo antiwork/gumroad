@@ -27,6 +27,7 @@ const GUMROAD_PARAMS = [
   "call_start_time",
   "pay_in_installments",
   "force_new_subscription",
+  "clear_cart",
 ];
 
 // A buyer holds at most one tier/billing period of a recurring product, so arriving with a

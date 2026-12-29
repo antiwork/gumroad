@@ -9,8 +9,13 @@ class SellerProfile < ApplicationRecord
   # Appearance API, which cannot read CSS variables, so keep them literal lengths.
   BORDER_RADIUS_CHOICES = { "none" => "0rem", "small" => "0.25rem", "medium" => "0.5rem", "large" => "1rem" }.freeze
   BUTTON_HOVER_OFFSETS = { "lift" => "0.25rem", "none" => "0rem" }.freeze
+  # How the profile home arranges the picture, name, bio, sections and products. "classic" is the
+  # look every profile had before there was a choice.
+  PROFILE_LAYOUT_CHOICES = %w[classic centered sidebar].freeze
   ALLOWED_SHARE_IMAGE_CONTENT_TYPES = ["image/png", "image/jpeg", "image/jpg"].freeze
   MAXIMUM_SHARE_IMAGE_FILE_SIZE = 5.megabytes
+  ALLOWED_BANNER_CONTENT_TYPES = ALLOWED_SHARE_IMAGE_CONTENT_TYPES
+  MAXIMUM_BANNER_FILE_SIZE = 5.megabytes
 
   def self.google_fonts_css_source(fonts)
     families = fonts.sort.map { "family=#{_1}:wght@400;600" }.join("&")
@@ -30,6 +35,7 @@ class SellerProfile < ApplicationRecord
   validates :highlight_color, hex_color: true
   validates :border_radius, inclusion: { in: BORDER_RADIUS_CHOICES.keys }
   validates :button_hover, inclusion: { in: BUTTON_HOVER_OFFSETS.keys }
+  validates :profile_layout, inclusion: { in: PROFILE_LAYOUT_CHOICES }
   validate :validate_json_data, if: -> { self[:json_data].present? }
 
   # The home page's search listing. Same limits as a storefront page's.
@@ -42,6 +48,13 @@ class SellerProfile < ApplicationRecord
   has_one_attached :share_image
   validate :share_image_is_valid, if: -> { share_image.attached? && share_image.new_record? }
 
+  # The wide image at the top of the profile home. The variant is twice the 1152px
+  # the storefront shows it at, and a job makes it, so no page view resizes.
+  has_one_attached :banner do |attachable|
+    attachable.variant :display, resize_to_limit: [2304, nil], preprocessed: true
+  end
+  validate :banner_is_valid, if: -> { banner.attached? && banner.new_record? }
+
   before_validation :normalize_colors
   after_commit :clear_custom_style_cache, if: -> { %w[highlight_color background_color font border_radius button_hover].any? { |prop| send(:"saved_change_to_#{prop}?") } }
 
@@ -51,6 +64,7 @@ class SellerProfile < ApplicationRecord
     self.highlight_color ||= "#ff90e8"
     self.border_radius ||= "small"
     self.button_hover ||= "lift"
+    self.profile_layout ||= "classic"
   end
 
   # Fingerprint only the pages/sections editor's state. Theme saves update this row too, so using
@@ -74,6 +88,24 @@ class SellerProfile < ApplicationRecord
     cdn_url_for(share_image.url) if share_image.attached?
   rescue => e
     Rails.logger.warn("SellerProfile#share_image_url error (#{id}): #{e.class} => #{e.message}")
+    nil
+  end
+
+  def layouts_enabled?
+    Feature.active?(:profile_layouts, seller)
+  end
+
+  def banner_enabled?
+    Feature.active?(:profile_banner, seller)
+  end
+
+  # Serves the upload itself until the job has made the variant.
+  def banner_url
+    return unless banner.attached?
+
+    cdn_url_for(banner.variant(:display).url || banner.url)
+  rescue => e
+    Rails.logger.warn("SellerProfile#banner_url error (#{id}): #{e.class} => #{e.message}")
     nil
   end
 
@@ -246,21 +278,29 @@ class SellerProfile < ApplicationRecord
     end
 
     def share_image_is_valid
+      uploaded_image_is_valid(share_image, "share image", ALLOWED_SHARE_IMAGE_CONTENT_TYPES, MAXIMUM_SHARE_IMAGE_FILE_SIZE)
+    end
+
+    def banner_is_valid
+      uploaded_image_is_valid(banner, "banner", ALLOWED_BANNER_CONTENT_TYPES, MAXIMUM_BANNER_FILE_SIZE)
+    end
+
+    def uploaded_image_is_valid(image, name, allowed_content_types, maximum_file_size)
       # Signed ids of attached blobs reach other users (avatars, commission
       # files). Re-sending this profile's own blob reuses its attachment, so
       # this only runs for a blob new to the profile.
-      if share_image.blob.attachments.exists?
-        errors.add(:base, "That image is already used elsewhere. Please upload a new share image.")
+      if image.blob.attachments.exists?
+        errors.add(:base, "That image is already used elsewhere. Please upload a new #{name}.")
         return
       end
 
-      if share_image.byte_size > MAXIMUM_SHARE_IMAGE_FILE_SIZE
-        errors.add(:base, "Please upload a share image smaller than #{ActiveSupport::NumberHelper.number_to_human_size(MAXIMUM_SHARE_IMAGE_FILE_SIZE)}.")
+      if image.byte_size > maximum_file_size
+        errors.add(:base, "Please upload a #{name} smaller than #{ActiveSupport::NumberHelper.number_to_human_size(maximum_file_size)}.")
         return
       end
 
-      unless ALLOWED_SHARE_IMAGE_CONTENT_TYPES.include?(share_image.content_type.to_s.downcase)
-        errors.add(:base, "Please upload a share image in JPG or PNG format.")
+      unless allowed_content_types.include?(image.content_type.to_s.downcase)
+        errors.add(:base, "Please upload a #{name} in JPG or PNG format.")
       end
     end
 end

@@ -461,6 +461,47 @@ describe("Payments Settings Scenario", type: :system, js: true) do
       expect(creator.reload.payout_frequency).to eq(User::PayoutSchedule::MONTHLY)
     end
 
+    it "lets an Australian Stripe Connect user save the details Gumroad reports" do
+      creator = create(:user, payment_address: nil)
+      create(:user_compliance_info_empty, user: creator, country: "Australia")
+      create(:merchant_account_stripe_connect, user: creator, country: "AU")
+      creator.check_merchant_account_is_linked = true
+      creator.save!
+
+      login_as creator
+      visit settings_payments_path
+
+      expect(page).to have_button("Disconnect Stripe account")
+      fill_in "First name", with: "Example"
+      fill_in "Last name", with: "Seller"
+      fill_in "Address", with: "1 Example Street"
+      fill_in "City", with: "Sydney"
+      select "New South Wales", from: "State"
+      fill_in "Postal code", with: "2000"
+      fill_in "Phone number", with: "0412 345 678"
+      select "1", from: "Day"
+      select "January", from: "Month"
+      select "1980", from: "Year"
+
+      click_on "Update settings"
+      wait_for_ajax
+
+      expect(page).to have_alert(text: "Thanks! You're all set.")
+      expect(creator.reload.alive_user_compliance_info).to have_attributes(
+        first_name: "Example",
+        last_name: "Seller",
+        street_address: "1 Example Street",
+        city: "Sydney",
+        state: "NSW",
+        zip_code: "2000",
+        country: "Australia",
+        phone: "+61412345678",
+        birthday: Date.new(1980, 1, 1),
+      )
+      expect(creator.stripe_connect_account).to be_present
+      expect(creator.active_bank_account).to be_nil
+    end
+
     it "does not allow saving placeholder state values" do
       visit settings_payments_path
 

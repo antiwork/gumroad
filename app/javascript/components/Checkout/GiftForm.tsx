@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { Button } from "$app/components/Button";
 import { useState, getErrors, isProcessing } from "$app/components/Checkout/payment";
+import { useFieldError } from "$app/components/Checkout/useFieldError";
 import { Modal } from "$app/components/Modal";
 import { Alert } from "$app/components/ui/Alert";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
@@ -19,6 +20,7 @@ export const GiftForm = ({ isMembership, className }: { isMembership: boolean; c
   const [state, dispatch] = useState();
   const { gift } = state;
   const hasError = getErrors(state).has("gift");
+  const error = useFieldError("gift", "Enter a valid email address.");
   // Toggling the gift option changes what gets charged (free trials are charged immediately
   // when gifted), which invalidates the locked FX quote — so like the tip and address fields,
   // these controls lock while a payment is in flight to keep the confirmed totals stable.
@@ -65,7 +67,9 @@ export const GiftForm = ({ isMembership, className }: { isMembership: boolean; c
                 disabled={processing}
                 onChange={(evt) => dispatch({ type: "set-value", gift: { ...gift, email: evt.target.value } })}
                 aria-invalid={hasError}
+                aria-describedby={error.describedBy}
               />
+              {error.message}
             </Fieldset>
           ) : (
             <Alert variant="info">

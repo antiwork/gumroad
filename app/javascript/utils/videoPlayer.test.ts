@@ -985,6 +985,34 @@ describe("createPlayer", () => {
       expect(video.getAttribute("src")).toBe(CAST_PLAYLIST);
     });
 
+    it.each(["webkitcurrentplaybacktargetiswirelesschanged", "play"])(
+      "gets a new AirPlay link on %s once the one it has is an hour old",
+      async (event) => {
+        vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+        vi.spyOn(navigator, "userAgent", "get").mockReturnValue(SAFARI);
+        vi.stubGlobal("MediaSource", vi.fn());
+        vi.stubGlobal("WebKitPlaybackTargetAvailabilityEvent", vi.fn());
+        const fetchMock = serveCastSource({ url: CAST_PLAYLIST, content_type: "application/x-mpegurl" });
+        const now = vi.spyOn(Date, "now").mockReturnValue(0);
+        const { video } = await setUp([{ sources: [{ file: HLS }], castSourceUrl: CAST_SOURCE_URL }]);
+        await settle();
+        Object.defineProperty(video, "webkitCurrentPlaybackTargetIsWireless", { configurable: true, value: true });
+        fire(video, "webkitcurrentplaybacktargetiswirelesschanged");
+        await settle();
+
+        now.mockReturnValue(59 * 60 * 1000);
+        fire(video, event);
+        await settle();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        now.mockReturnValue(60 * 60 * 1000);
+        fire(video, event);
+        await settle();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(video.getAttribute("src")).toBe(CAST_PLAYLIST);
+      },
+    );
+
     it("stays on its own stream when the cast source cannot be had", async () => {
       vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
       vi.spyOn(navigator, "userAgent", "get").mockReturnValue(SAFARI);

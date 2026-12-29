@@ -3,6 +3,8 @@
 class UtmLinksController < Sellers::BaseController
   include Pagy::Backend
 
+  enable_mobile_app_web_view only: %i[index new edit]
+
   before_action :set_utm_link, only: [:edit, :update, :destroy]
 
   layout "inertia"

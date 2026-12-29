@@ -38,9 +38,17 @@ class ReceiptPresenter
   end
 
   def items_infos
-    chargeable.unbundled_purchases.map do |purchase_item|
-      ReceiptPresenter::ItemInfo.new(purchase_item, presentment_currency:, screen_seller_text: @screen_seller_text)
-    end
+    bundle_purchases = combined_bundle_purchases
+    chargeable.unbundled_purchases
+      .group_by { bundle_purchases[_1] || _1 }
+      .map do |purchase_item, grouped_purchases|
+        ReceiptPresenter::ItemInfo.new(
+          purchase_item,
+          presentment_currency:,
+          screen_seller_text: @screen_seller_text,
+          included_purchases: grouped_purchases - [purchase_item]
+        )
+      end
   end
 
   def receipt_upsell_info
@@ -93,4 +101,21 @@ class ReceiptPresenter
 
   private
     attr_reader :chargeable
+
+    # Each bundled purchase the receipt shows under its bundle, mapped to that bundle's purchase.
+    def combined_bundle_purchases
+      chargeable.successful_purchases
+        .select { combined_receipt?(_1) }
+        .flat_map { |bundle_purchase| bundle_purchase.product_purchases.map { [_1, bundle_purchase] } }
+        .to_h
+    end
+
+    def combined_receipt?(purchase)
+      return false unless purchase.link.combined_receipt?
+      # This buyer also paid for the original content, which has a line of its own.
+      return false if purchase.made_before_bundle?
+
+      # The single button needs the bundle's own download page; a gift sender gets no button either way.
+      purchase.url_redirect.present? || purchase.is_gift_sender_purchase
+    end
 end

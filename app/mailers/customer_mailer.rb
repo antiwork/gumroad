@@ -106,8 +106,8 @@ class CustomerMailer < ApplicationMailer
       @product = @preorder.link
       email = authorization_purchase.email
 
-      if @product.is_physical
-        purchase = @preorder.authorization_purchase
+      if authorization_purchase.ships_physical_good?
+        purchase = authorization_purchase
         @shipping_info = {
           "full_name" => purchase.full_name,
           "street_address" => purchase.street_address,
@@ -192,7 +192,7 @@ class CustomerMailer < ApplicationMailer
     mail(
       to: email,
       from: from_email_address_with_name(@product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
-      reply_to: from_email_address_with_name(@product.user.name, @product.user.email),
+      reply_to: @product.user.support_or_form_email,
       subject: "You have been #{@refund_type} refunded.",
       delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: email)
     )
