@@ -806,7 +806,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Offer text", with: "Add the matching posters"
       select_combo_box_option search: "Product 1", from: "Apply to these products"
       select_combo_box_option search: "Poster pack", from: "Product to offer"
-      expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
+      expect(page).to have_text("You earn 30% commission.")
 
       check "Add a discount code from Example Studio"
       fill_in "Discount code", with: "nope"
@@ -845,6 +845,14 @@ describe("Checkout upsells page", type: :system, js: true) do
         choose "Paused"
         expect(page).not_to have_text("You're no longer an affiliate for this product")
       end
+      click_on "Cancel"
+
+      find(:table_row, { "Upsell" => "Poster upsell" }).click
+      click_on "Duplicate"
+      expect(page).to have_text("You're no longer an affiliate for this product. Choose another one.")
+      click_on "Save"
+      expect(page).to have_alert(text: "Please choose another product to offer.")
+      expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)
     end
 
     it "asks another seller for an affiliation from their product's link and shows their answer" do
@@ -863,10 +871,11 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Your commission", with: "90"
       click_on "Save"
       expect(page).to have_alert(text: "Enter a commission between 1% and 75%.")
+      expect(page).to have_field("Your commission", aria: { invalid: true }, focused: true)
 
       fill_in "Your commission", with: "30"
       click_on "Save"
-      expect(page).to have_unchecked_field("Ask Sample Works to make me an affiliate for this product")
+      expect(page).to have_unchecked_field("Ask Sample Works to make me an affiliate for this product", focused: true)
       expect(page).to have_text("Check this box to send the request, or choose another product to offer.")
       check "Ask Sample Works to make me an affiliate for this product"
       expect(page).not_to have_text("Check this box to send the request")
@@ -922,7 +931,11 @@ describe("Checkout upsells page", type: :system, js: true) do
 
       click_on "Duplicate"
       expect(find_field("Name").value).to eq("Font upsell (copy)")
-      expect(page).to have_text("Sample Works declined your request, so this upsell won't appear at checkout. Choose another product to offer.")
+      expect(page).to have_text("Sample Works declined your request for this product. Choose another one.")
+      expect(page).not_to have_text("so this upsell won't appear at checkout")
+      click_on "Save"
+      expect(page).to have_alert(text: "Please choose another product to offer.")
+      expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)
     end
   end
 end

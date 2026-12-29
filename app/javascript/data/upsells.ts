@@ -23,17 +23,26 @@ export type UpsellPayload = {
   affiliateRequest: { productUrl: string; commissionPercentage: number | null } | null;
 };
 
-// The discount code can't be used, so the form can mark its input.
-export class InvalidDiscountCodeError extends ResponseError {}
+export type InvalidUpsellField = "offer_code" | "product_id";
+
+// One input made the server refuse the upsell, so the form can mark it.
+export class InvalidUpsellFieldError extends ResponseError {
+  field: InvalidUpsellField;
+
+  constructor(message: string, field: InvalidUpsellField) {
+    super(message);
+    this.field = field;
+  }
+}
 
 type SaveUpsellResponse =
   | { success: true; upsells: Upsell[]; pagination: PaginationProps }
-  | { success: false; error: string; field: string | null };
+  | { success: false; error: string; field: InvalidUpsellField | null };
 
 const parseSaveUpsellResponse = async (response: Response) => {
   const responseData = cast<SaveUpsellResponse>(await response.json());
   if (responseData.success) return responseData;
-  if (responseData.field === "offer_code") throw new InvalidDiscountCodeError(responseData.error);
+  if (responseData.field) throw new InvalidUpsellFieldError(responseData.error, responseData.field);
   throw new ResponseError(responseData.error);
 };
 

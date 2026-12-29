@@ -442,7 +442,7 @@ describe Checkout::UpsellsController do
       expect(response.parsed_body["product"]["id"]).to eq(affiliated_product.external_id)
     end
 
-    it "says when a save error belongs to the discount code" do
+    it "names the input that a save error belongs to" do
       Feature.activate_user(:affiliate_cross_sells, seller)
       upsell_params = { name: "Together", text: "Add this", cross_sell: true, product_id: affiliated_product.external_id, product_ids: [product1.external_id] }
 
@@ -456,7 +456,7 @@ describe Checkout::UpsellsController do
 
       affiliate.mark_deleted!
       post :create, params: upsell_params, as: :json
-      expect(response.parsed_body).to eq("success" => false, "error" => "You can't offer this product. Choose another one.", "field" => nil)
+      expect(response.parsed_body).to eq("success" => false, "error" => "You can't offer this product. Choose another one.", "field" => "product_id")
     end
 
     it "deletes the upsell and keeps the owner's code" do
