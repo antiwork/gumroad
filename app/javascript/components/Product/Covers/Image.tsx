@@ -3,6 +3,7 @@ import * as React from "react";
 import { AssetPreview } from "$app/parsers/product";
 
 import { DEFAULT_IMAGE_WIDTH } from "./";
+import { type BarSide, EdgeBar } from "./EdgeBar";
 
 type Props = {
   cover: AssetPreview;
@@ -15,23 +16,37 @@ type Props = {
   // track, so with a 15-cover gallery the browser would otherwise fetch every one on
   // page load. The first stays eager because it is what the buyer lands on.
   loading: "eager" | "lazy";
+  // The empty space the cover leaves in its panel; null when it fills the panel.
+  bars: { sides: readonly BarSide[]; size: number; length: number } | null;
 };
-const Image = ({ cover, dimensions, frameIsShaped, productName, loading }: Props) => (
-  <img
-    // `w-full` alone derives the height from the width, which overflows a frame whose
-    // height is capped — a tall poster or phone screenshot would be cropped top and
-    // bottom. Bounding the height too, with `object-contain`, lets the image shrink to
-    // fit the frame in whichever axis runs out first while keeping its proportions.
-    // Landscape covers are unaffected: their height was already the shorter side.
-    className={frameIsShaped ? "max-h-full w-full object-contain" : "w-full"}
-    src={dimensions == null || dimensions.width > DEFAULT_IMAGE_WIDTH ? cover.original_url : cover.url}
-    // Unlike a thumbnail, a product-page cover is the primary content rather than decoration
-    // beside a heading, so it carries the name. Falls back to empty where there is no product
-    // context to name — the editor preview — because an unnamed img is announced by its filename.
-    alt={productName ?? ""}
-    itemProp="image"
-    loading={loading}
-  />
-);
+const Image = ({ cover, dimensions, frameIsShaped, productName, loading, bars }: Props) => {
+  const [loadedCover, setLoadedCover] = React.useState<{ image: HTMLImageElement } | null>(null);
+
+  return (
+    <>
+      <img
+        // `w-full` alone derives the height from the width, which overflows a frame whose
+        // height is capped — a tall poster or phone screenshot would be cropped top and
+        // bottom. Bounding the height too, with `object-contain`, lets the image shrink to
+        // fit the frame in whichever axis runs out first while keeping its proportions.
+        // Landscape covers are unaffected: their height was already the shorter side.
+        className={frameIsShaped ? "max-h-full w-full object-contain" : "w-full"}
+        src={dimensions == null || dimensions.width > DEFAULT_IMAGE_WIDTH ? cover.original_url : cover.url}
+        // Unlike a thumbnail, a product-page cover is the primary content rather than decoration
+        // beside a heading, so it carries the name. Falls back to empty where there is no product
+        // context to name — the editor preview — because an unnamed img is announced by its filename.
+        alt={productName ?? ""}
+        itemProp="image"
+        loading={loading}
+        onLoad={(event) => setLoadedCover({ image: event.currentTarget })}
+      />
+      {loadedCover && bars
+        ? bars.sides.map((side) => (
+            <EdgeBar key={side} cover={loadedCover} side={side} size={bars.size} length={bars.length} />
+          ))
+        : null}
+    </>
+  );
+};
 
 export { Image };
