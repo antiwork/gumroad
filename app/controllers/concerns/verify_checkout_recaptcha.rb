@@ -111,6 +111,6 @@ module VerifyCheckoutRecaptcha
     end
 
     def find_checkout_recaptcha_pass(purpose:)
-      CheckoutRecaptchaPass.find(params[:checkout_recaptcha_pass], browser_guid: cookies[:_gumroad_guid], purpose:)
+      CheckoutRecaptchaPass.find(params[:checkout_recaptcha_pass], purpose:)
     end
 end

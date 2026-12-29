@@ -159,7 +159,6 @@ describe Stripe::SetupIntentsController, :vcr do
 
       before do
         sign_in buyer
-        cookies[:_gumroad_guid] = "browser"
         allow(GlobalConfig).to receive(:get).and_call_original
         allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SITE_KEY").and_return("money_site_key")
         allow(CardParamsHelper).to receive(:build_chargeable).and_return(chargeable)
@@ -223,8 +222,24 @@ describe Stripe::SetupIntentsController, :vcr do
         post :create, params: card_params.merge("g-recaptcha-response" => "token")
 
         expect(response.parsed_body["card_attempts_left"]).to eq(2)
-        pass = CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], browser_guid: "browser", purpose: "checkout")
+        pass = CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], purpose: "checkout")
         expect(pass.redeem_for_order("pm_test")).to be true
+      end
+
+      it "accepts the pass for the next card from a checkout in a frame, where every request has a new browser guid" do
+        enforce
+        expect(controller).to receive(:valid_recaptcha_response_and_hostname?).once.and_return(true)
+        cookies[:_gumroad_guid] = "first-request"
+        post :create, params: card_params.merge("g-recaptcha-response" => "token")
+        pass_token = response.parsed_body["checkout_recaptcha_pass"]
+
+        # The test request keeps its parsed cookies, which would overwrite a change made through `cookies`.
+        request.cookies["_gumroad_guid"] = "second-request"
+        post :create, params: card_params.merge(checkout_recaptcha_pass: pass_token)
+
+        expect(request.cookie_jar[:_gumroad_guid]).to eq("second-request")
+        expect(response).to be_successful
+        expect(response.parsed_body).to include("checkout_recaptcha_pass" => pass_token, "card_attempts_left" => 1)
       end
 
       it "returns the pass with a declined card so the buyer can try another" do
@@ -240,7 +255,7 @@ describe Stripe::SetupIntentsController, :vcr do
 
       it "refuses a fourth card on the same pass" do
         enforce
-        pass = CheckoutRecaptchaPass.issue(browser_guid: "browser", purpose: "checkout")
+        pass = CheckoutRecaptchaPass.issue(purpose: "checkout")
         3.times { |i| pass.spend_card_attempt("pm_#{i}") }
 
         post :create, params: card_params.merge(checkout_recaptcha_pass: pass.token)
@@ -321,7 +336,7 @@ describe Stripe::SetupIntentsController, :vcr do
         it "returns a pass that covers the stored card" do
           post :create, params: card_params.merge("g-recaptcha-response" => "token")
 
-          pass = CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], browser_guid: "browser", purpose: "checkout")
+          pass = CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], purpose: "checkout")
           expect(pass.redeem_for_order("pm_stored")).to be true
         end
 

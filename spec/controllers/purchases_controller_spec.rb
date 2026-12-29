@@ -1780,9 +1780,8 @@ describe PurchasesController, :vcr do
         it "accepts a pass from the card setup instead of a second CAPTCHA, but not one issued for checkout" do
           allow_any_instance_of(Subscription::UpdaterService).to receive(:perform).and_return({ success: true })
           allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
-          cookies[:_gumroad_guid] = "browser"
           results = %w[subscription checkout].map do |purpose|
-            pass = CheckoutRecaptchaPass.issue(browser_guid: "browser", purpose:)
+            pass = CheckoutRecaptchaPass.issue(purpose:)
             pass.spend_card_attempt("pm_setup")
             put :update_subscription, params: params_existing_card.except(:use_existing_card).merge(stripe_payment_method_id: "pm_setup", checkout_recaptcha_pass: pass.token)
             response.parsed_body["success"]

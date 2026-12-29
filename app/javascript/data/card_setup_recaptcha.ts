@@ -1,6 +1,6 @@
 import { cast } from "$app/utils/cast";
 
-// The server's proof that this browser passed the CAPTCHA while saving a card. Sent with the order in
+// The server's proof that the buyer passed the CAPTCHA while saving a card. Sent with the order in
 // place of a second CAPTCHA token, and with the next card if this one is declined.
 export type CheckoutRecaptchaPass = { token: string; cardAttemptsLeft: number };
 

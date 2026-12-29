@@ -1917,7 +1917,7 @@ describe OrdersController, :vcr do
       end
 
       describe "reCAPTCHA pass from the card setup" do
-        let(:pass) { CheckoutRecaptchaPass.issue(browser_guid: cookies[:_gumroad_guid], purpose: "checkout") }
+        let(:pass) { CheckoutRecaptchaPass.issue(purpose: "checkout") }
         let(:failed_card_params) do
           multiple_purchase_params.except(:stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id)
             .merge(checkout_recaptcha_pass: pass.token, stripe_error: { type: "api_error", message: "Your card was declined.", code: "card_declined" })
@@ -1942,7 +1942,7 @@ describe OrdersController, :vcr do
           expect { post :create, params: failed_card_params }.to change(Purchase.failed, :count).by(2)
             .and change(Purchase.successful, :count).by(0)
 
-          expect(CheckoutRecaptchaPass.find(pass.token, browser_guid: cookies[:_gumroad_guid], purpose: "checkout")).to be_present
+          expect(CheckoutRecaptchaPass.find(pass.token, purpose: "checkout")).to be_present
         end
 
         it "spends the pass when an order with a failed card still delivers a free product" do

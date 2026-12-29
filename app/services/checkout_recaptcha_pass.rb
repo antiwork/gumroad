@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
-# Proof that this browser already passed the CAPTCHA while saving a card, so the order that follows
+# Proof that the buyer already passed the CAPTCHA while saving a card, so the order that follows
 # does not ask for a second one. A reCAPTCHA token is single-use, so the card setup and the order
 # cannot both verify the same token (gumroad-private#6926).
 #
 # One pass covers a few card attempts, so a declined buyer can try another card, and one order paid
 # with a card that was set up under it. It expires a fixed time after the CAPTCHA, however often it is used.
+#
+# Not tied to the browser guid cookie: a checkout in a frame on a seller's site keeps no cookies, so
+# each request arrives with a new guid.
 class CheckoutRecaptchaPass
   FEATURE = :checkout_recaptcha_pass
   ENFORCE_FEATURE = :checkout_recaptcha_pass_enforced
@@ -41,23 +44,22 @@ class CheckoutRecaptchaPass
     def enforced?(user) = enabled?(user) && Feature.active?(ENFORCE_FEATURE, user)
 
     # Nil when the pass cannot be stored; the order then asks for its own CAPTCHA.
-    def issue(browser_guid:, purpose:)
+    def issue(purpose:)
       raise ArgumentError, "Unknown purpose: #{purpose}" unless PURPOSES.include?(purpose)
-      return if browser_guid.blank?
 
       pass = new(SecureRandom.urlsafe_base64(32))
-      pass.store(browser_guid:, purpose:)
+      pass.store(purpose:)
       pass
     rescue *REDIS_TRANSPORT_ERRORS => e
       ErrorNotifier.notify(e)
       nil
     end
 
-    def find(token, browser_guid:, purpose:)
-      return if browser_guid.blank? || !token.is_a?(String) || token.blank?
+    def find(token, purpose:)
+      return if !token.is_a?(String) || token.blank?
 
       pass = new(token)
-      pass if pass.issued_for?(browser_guid:, purpose:)
+      pass if pass.issued_for?(purpose)
     rescue *REDIS_TRANSPORT_ERRORS => e
       ErrorNotifier.notify(e)
       nil
@@ -68,15 +70,15 @@ class CheckoutRecaptchaPass
     @token = token
   end
 
-  def store(browser_guid:, purpose:)
+  def store(purpose:)
     $redis.multi do |transaction|
-      transaction.hset(key, "browser_guid", browser_guid, "purpose", purpose)
+      transaction.hset(key, "purpose", purpose)
       transaction.expire(key, TTL.to_i)
     end
   end
 
-  def issued_for?(browser_guid:, purpose:)
-    $redis.hmget(key, "browser_guid", "purpose") == [browser_guid, purpose]
+  def issued_for?(purpose)
+    $redis.hget(key, "purpose") == purpose
   end
 
   # Counted before the card reaches Stripe, so parallel requests cannot exceed the limit.

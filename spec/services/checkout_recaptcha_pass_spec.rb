@@ -3,22 +3,17 @@
 require "spec_helper"
 
 describe CheckoutRecaptchaPass do
-  let(:pass) { described_class.issue(browser_guid: "browser", purpose: "checkout") }
+  let(:pass) { described_class.issue(purpose: "checkout") }
 
-  def find(token = pass.token, browser_guid: "browser", purpose: "checkout")
-    described_class.find(token, browser_guid:, purpose:)
+  def find(token = pass.token, purpose: "checkout")
+    described_class.find(token, purpose:)
   end
 
-  it "is found only by the browser and purpose it was issued for" do
+  it "is found only by its token and the purpose it was issued for" do
     expect(find).to be_present
-    expect(find(browser_guid: "other")).to be_nil
     expect(find(purpose: "subscription")).to be_nil
     expect(find("unknown")).to be_nil
     expect(find({ "a" => "b" })).to be_nil
-  end
-
-  it "is not issued without a browser guid" do
-    expect(described_class.issue(browser_guid: nil, purpose: "checkout")).to be_nil
   end
 
   it "allows three card attempts" do

@@ -135,7 +135,7 @@ class Stripe::SetupIntentsController < ApplicationController
 
     # True even when the pass could not be stored: the CAPTCHA itself passed, and the order will ask for its own.
     def start_recaptcha_pass
-      pass = CheckoutRecaptchaPass.issue(browser_guid: cookies[:_gumroad_guid], purpose: recaptcha_purpose)
+      pass = CheckoutRecaptchaPass.issue(purpose: recaptcha_purpose)
       @checkout_recaptcha_pass = pass if pass&.spend_card_attempt(submitted_payment_method_id)
       true
     rescue *REDIS_TRANSPORT_ERRORS => e
