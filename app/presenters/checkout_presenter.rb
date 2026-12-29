@@ -3,6 +3,7 @@
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
   CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
+  EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments price quantity call_start_time force_new_subscription accepted_offer_id].freeze
 
   include Rails.application.routes.url_helpers
@@ -65,7 +66,7 @@ class CheckoutPresenter
   # edit, so the configuration the browser holds always describes the cart the buyer is looking
   # at. Bundling it into checkout_props would either make it stale after a cart edit or force a
   # refresh to recompute every unrelated checkout prop (country lists, GeoIP, wishlists).
-  def checkout_payment_props(params:, cart: nil)
+  def checkout_payment_props(params:, cart: nil, embedded: false)
     user = params[:username] && User.find_by_username(params[:username])
     # Mirrors what checkout_props seeds the page's cart with: the items being added by this
     # request's params (the "buy now" links land on checkout before the cart is persisted) on top
@@ -79,7 +80,8 @@ class CheckoutPresenter
       clear_cart: add_products[:clear_cart] || false,
       saved_credit_card: CheckoutPresenter.saved_card(logged_in_user&.credit_card),
       ip:,
-      buyer: logged_in_user
+      buyer: logged_in_user,
+      embedded:
     ).props
   end
 
@@ -121,6 +123,15 @@ class CheckoutPresenter
       "#{product.name} is sold out."
     end
     { message:, url: product.long_url }
+  end
+
+  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
+  # products of sellers the link does not name, so it never opens there.
+  def embeddable?(params:)
+    return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
+
+    sellers = url_products(params).map(&:user).uniq
+    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
   end
 
   # Gift-wishlist arrivals replace the saved cart; all other URL products extend it.

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -188,10 +188,13 @@ describe("Receipt header", () => {
       enabled_integrations: {},
       ...overrides,
     });
-  const renderReceipt = (results: { item: CartItem; result: LineItemResult }[]) =>
+  const renderReceipt = (
+    results: { item: CartItem; result: LineItemResult }[],
+    props: Partial<React.ComponentProps<typeof Receipt>> = {},
+  ) =>
     render(
       <DomainSettingsProvider value={domains}>
-        <Receipt results={results} discoverUrl="https://discover.example.com" canBuyerSignUp={false} />
+        <Receipt results={results} discoverUrl="https://discover.example.com" canBuyerSignUp={false} {...props} />
       </DomainSettingsProvider>,
     );
 
@@ -238,6 +241,80 @@ describe("Receipt header", () => {
     renderReceipt([{ item: item("Starter Pack"), result: succeeded({}) }]);
 
     expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
+  });
+
+  it("leaves the title and the way out to the seller's page in a frame", () => {
+    const bought = [{ item: item("Starter Pack"), result: succeeded({ is_free_purchase: false }) }];
+    renderReceipt(bought);
+    expect(screen.getByText("Checkout")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://discover.example.com");
+    cleanup();
+
+    renderReceipt(bought, { discoverUrl: null });
+    expect(screen.queryByText("Checkout")).toBeNull();
+    expect(screen.queryByLabelText("Close")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Your purchase was successful!");
+  });
+
+  describe("when a part was refused and can be paid again", () => {
+    const refused = (name: string, error_code: string | null = null) => ({
+      item: item(name),
+      result: failedResult({ error_code, formatted_price: "$10" }),
+    });
+    const paid = {
+      item: item("Pro Course"),
+      result: succeeded({ price: "$25", non_formatted_price: 2500, is_free_purchase: false }),
+    };
+    const names = () => screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent?.trim());
+
+    it("says what was charged and offers to pay for the refused item, in its own block", () => {
+      const onRetry = vi.fn();
+      renderReceipt([paid, refused("Starter Pack")], { discoverUrl: null, onRetry });
+
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Some items weren't paid for");
+      expect(
+        screen.getByText("We charged your card for the rest and sent a receipt to repeat.buyer@example.com"),
+      ).toBeTruthy();
+      expect(names()).toEqual(["Starter Pack", "Pro Course"]);
+      expect(screen.getAllByText("Not charged")).toHaveLength(1);
+      expect(screen.queryByText("$10")).toBeNull();
+      expect(screen.getByText("$25")).toBeTruthy();
+      const pay = screen.getByRole("button", { name: "Pay for this item" });
+      expect(pay.closest("section")?.querySelector("h3")?.textContent).toBe("Starter Pack");
+      fireEvent.click(pay);
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+
+    it("pays for several refused items with one button, below the last of them", () => {
+      renderReceipt([refused("Starter Pack"), paid, refused("Field notes", "product_sold_out")], {
+        discoverUrl: null,
+        onRetry: vi.fn(),
+      });
+
+      expect(names()).toEqual(["Starter Pack", "Field notes", "Pro Course"]);
+      expect(screen.getAllByText("Not charged")).toHaveLength(2);
+      const pay = screen.getByRole("button", { name: "Pay for the remaining items" });
+      expect(pay.closest("section")?.querySelector("h3")?.textContent).toBe("Field notes");
+      expect(screen.getAllByRole("button")).toHaveLength(1);
+    });
+
+    it.each(["product_sold_out", "variant_sold_out"])("offers nothing to pay for after %s", (error_code) => {
+      renderReceipt([paid, refused("Starter Pack", error_code)], { discoverUrl: null, onRetry: vi.fn() });
+
+      expect(screen.getByText("Not charged")).toBeTruthy();
+      expect(screen.queryByRole("button")).toBeNull();
+    });
+
+    it("keeps the summary with the price and the order of the lines when there is no retry", () => {
+      renderReceipt([paid, refused("Starter Pack")]);
+
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Summary");
+      expect(screen.getByText("We charged your card and sent a receipt to repeat.buyer@example.com")).toBeTruthy();
+      expect(names()).toEqual(["Pro Course", "Starter Pack"]);
+      expect(screen.getByText("$10")).toBeTruthy();
+      expect(screen.queryByText("Not charged")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Pay/u })).toBeNull();
+    });
   });
 
   describe("in-app browser notice", () => {
