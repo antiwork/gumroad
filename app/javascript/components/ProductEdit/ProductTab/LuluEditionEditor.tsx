@@ -513,7 +513,7 @@ const ShippingRates = ({ cents }: { cents: NonNullable<LuluEdition["shipping_cen
         {rates.map(([place, amount]) => (
           <div key={place} className="flex justify-between gap-4">
             <dt>{place}</dt>
-            <dd className="tabular-nums">
+            <dd className="shrink-0 tabular-nums">
               {formatPriceCentsWithCurrencySymbol("usd", amount, { symbolFormat: "long" })}
             </dd>
           </div>
