@@ -256,7 +256,7 @@ describe "Printed editions of a digital product" do
       allow(product.user).to receive(:can_create_physical_products?).and_return(false)
 
       expect { save!(options) }.to raise_error(Link::LinkInvalid)
-      expect(product.errors.full_messages.first).to include("can't sell printed editions yet")
+      expect(product.errors.full_messages.first).to include("can't sell printed editions or physical products yet")
       expect(ebook.reload.is_printed_edition?).to eq(false)
 
       allow(product.user).to receive(:can_create_physical_products?).and_return(true)

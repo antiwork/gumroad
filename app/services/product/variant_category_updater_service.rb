@@ -443,7 +443,7 @@ class Product::VariantCategoryUpdaterService
       return if stored_variant&.is_printed_edition?
 
       unless product.user.can_create_physical_products?
-        raise Link::LinkInvalid, "Your account can't sell printed editions yet. The rules are the same as for physical products."
+        raise Link::LinkInvalid, "Your account can't sell printed editions or physical products yet. To save your changes, uncheck \"Printed edition\"."
       end
       if stored_variant && BundleProduct.alive.where(variant: stored_variant, bundle: Link.visible).exists?
         raise Link::LinkInvalid, "\"#{stored_variant.name}\" is part of a bundle, and bundles can't include printed editions yet. Remove it from the bundle first."
