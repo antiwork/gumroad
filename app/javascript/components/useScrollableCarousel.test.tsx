@@ -239,4 +239,60 @@ describe("useScrollableCarousel", () => {
 
     expect(onActiveChange).toHaveBeenLastCalledWith(0);
   });
+
+  describe("while the smooth scroll to a picked card is under way", () => {
+    const startAtCard4 = () => {
+      const onActiveChange = vi.fn<(index: number) => void>();
+      const { getByTestId } = render(<Carousel onActiveChange={onActiveChange} />);
+      const track = getByTestId("track");
+      layOut(track);
+      for (let i = 0; i < 4; i++) fireEvent.click(getByTestId("next"));
+      expect(onActiveChange).toHaveBeenLastCalledWith(4);
+      return { onActiveChange, track, getByTestId };
+    };
+
+    it("keeps the picked card when the browser leaves a long gap between scroll events", () => {
+      const { onActiveChange, track } = startAtCard4();
+
+      scrollTo(track, 1 * CARD_WIDTH);
+      scrollTo(track, 3 * CARD_WIDTH);
+      scrollTo(track, 4 * CARD_WIDTH);
+
+      expect(onActiveChange.mock.calls.map(([index]) => index)).toEqual([1, 2, 3, 4, 4]);
+    });
+
+    it("ignores the check that is still due from the scroll before", () => {
+      const { onActiveChange, track, getByTestId } = startAtCard4();
+      track.scrollLeft = 4 * CARD_WIDTH;
+      fireEvent.scroll(track);
+
+      fireEvent.click(getByTestId("previous"));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+
+      expect(onActiveChange).toHaveBeenLastCalledWith(3);
+    });
+
+    it("reports the card in view when a swipe stops the scroll on another card", () => {
+      const { onActiveChange, track } = startAtCard4();
+
+      scrollTo(track, 2 * CARD_WIDTH);
+      expect(onActiveChange).toHaveBeenLastCalledWith(4);
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onActiveChange).toHaveBeenLastCalledWith(2);
+    });
+
+    it("reports the next swipe at once after the track has reached the picked card", () => {
+      const { onActiveChange, track } = startAtCard4();
+
+      scrollTo(track, 4 * CARD_WIDTH);
+      scrollTo(track, 3 * CARD_WIDTH);
+
+      expect(onActiveChange).toHaveBeenLastCalledWith(3);
+    });
+  });
 });
