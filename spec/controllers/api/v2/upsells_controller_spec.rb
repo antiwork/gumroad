@@ -490,6 +490,15 @@ describe Api::V2::UpsellsController do
       expect(own_code.reload).to be_deleted
     end
 
+    it "says why the owner's discount code is refused" do
+      put :update, params: @params.merge(offer_code: { code: "nope" })
+      expect(response.parsed_body).to eq("success" => false, "message" => "Discount code not found. Enter one from Owner for this product.")
+
+      create(:offer_code, user: owner, products: [affiliated_product], code: "bulk", minimum_quantity: 2)
+      put :update, params: @params.merge(offer_code: { code: "bulk" })
+      expect(response.parsed_body).to eq("success" => false, "message" => "This discount code can't be used in an upsell. Ask Owner for one with no minimum purchase and no limits on customers, versions or membership payments.")
+    end
+
     it "keeps the owner's code alive on delete" do
       delete :destroy, params: @params
 

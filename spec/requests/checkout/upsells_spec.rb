@@ -806,12 +806,13 @@ describe("Checkout upsells page", type: :system, js: true) do
       fill_in "Offer text", with: "Add the matching posters"
       select_combo_box_option search: "Product 1", from: "Apply to these products"
       select_combo_box_option search: "Poster pack", from: "Product to offer"
-      expect(page).to have_text("Sold by Example Studio. You earn your affiliate commission.")
+      expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
 
       check "Add a discount code from Example Studio"
       fill_in "Discount code", with: "nope"
       click_on "Save"
       expect(page).to have_alert(text: "Discount code not found. Enter one from Example Studio for this product.")
+      expect(page).to have_field("Discount code", aria: { invalid: true }, described_by: "Discount code not found. Enter one from Example Studio for this product.")
 
       fill_in "Discount code", with: "together"
       click_on "Save"
@@ -820,7 +821,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       upsell = seller.upsells.last
       expect(upsell).to have_attributes(product: affiliated_product, offer_code: owner_code, selected_products: [product1])
 
-      find(:table_row, { "Upsell" => "Poster pack (by Example Studio)", "Status" => "Live" }).click
+      find(:table_row, { "Upsell" => "Poster pack (by Example Studio)", "Revenue" => "Commission", "Status" => "Live" }).click
       within_modal "Poster upsell" do
         expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
         expect(page).to have_text("Commission earned $0", normalize_ws: true)
@@ -830,13 +831,13 @@ describe("Checkout upsells page", type: :system, js: true) do
       visit checkout_upsells_path
       find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
       within_modal "Poster upsell" do
-        expect(page).to have_text("This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
-        expect(page).not_to have_text("commission.")
+        expect(page).to have_text("You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
+        expect(page).not_to have_text("You earn")
         click_on "Pause upsell"
       end
       expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
       click_on "Resume upsell"
-      expect(page).to have_alert(text: "Upsell resumed, but it won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
+      expect(page).to have_alert(text: "Upsell resumed. You're no longer an affiliate for this product, so this upsell won't appear at checkout unless Example Studio adds you back.")
     end
   end
 end

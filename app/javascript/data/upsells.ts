@@ -22,6 +22,20 @@ export type UpsellPayload = {
   paused: boolean;
 };
 
+// The discount code can't be used, so the form can mark its input.
+export class InvalidDiscountCodeError extends ResponseError {}
+
+type SaveUpsellResponse =
+  | { success: true; upsells: Upsell[]; pagination: PaginationProps }
+  | { success: false; error: string; field: string | null };
+
+const parseSaveUpsellResponse = async (response: Response) => {
+  const responseData = cast<SaveUpsellResponse>(await response.json());
+  if (responseData.success) return responseData;
+  if (responseData.field === "offer_code") throw new InvalidDiscountCodeError(responseData.error);
+  throw new ResponseError(responseData.error);
+};
+
 export const createUpsell = async ({
   name,
   text,
@@ -60,12 +74,7 @@ export const createUpsell = async ({
       paused,
     },
   });
-  const responseData = cast<
-    { success: true; upsells: Upsell[]; pagination: PaginationProps } | { success: false; error: string }
-  >(await response.json());
-  if (!responseData.success) throw new ResponseError(responseData.error);
-
-  return responseData;
+  return parseSaveUpsellResponse(response);
 };
 
 export const updateUpsell = async (
@@ -109,12 +118,7 @@ export const updateUpsell = async (
       paused,
     },
   });
-  const responseData = cast<
-    { success: true; upsells: Upsell[]; pagination: PaginationProps } | { success: false; error: string }
-  >(await response.json());
-  if (!responseData.success) throw new ResponseError(responseData.error);
-
-  return responseData;
+  return parseSaveUpsellResponse(response);
 };
 
 export const deleteUpsell = async (id: string) => {

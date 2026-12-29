@@ -54,7 +54,7 @@ class Checkout::UpsellsController < Sellers::BaseController
       pagination, upsells = fetch_upsells
       render json: { success: true, upsells:, pagination: }
     else
-      render json: { success: false, error: @upsell.errors.first.message }
+      render_save_error
     end
   end
 
@@ -68,7 +68,7 @@ class Checkout::UpsellsController < Sellers::BaseController
       pagination, upsells = fetch_upsells
       render json: { success: true, upsells:, pagination: }
     else
-      render json: { success: false, error: @upsell.errors.first.message }
+      render_save_error
     end
   end
 
@@ -120,6 +120,12 @@ class Checkout::UpsellsController < Sellers::BaseController
   end
 
   private
+    # `field` names the form input the message belongs to, when it belongs to one.
+    def render_save_error
+      error = @upsell.errors.first
+      render json: { success: false, error: error.message, field: error.options[:field] }
+    end
+
     def paged_params
       params.permit(:page, sort: [:key, :direction])
     end

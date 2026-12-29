@@ -442,6 +442,23 @@ describe Checkout::UpsellsController do
       expect(response.parsed_body["product"]["id"]).to eq(affiliated_product.external_id)
     end
 
+    it "says when a save error belongs to the discount code" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      upsell_params = { name: "Together", text: "Add this", cross_sell: true, product_id: affiliated_product.external_id, product_ids: [product1.external_id] }
+
+      post :create, params: { **upsell_params, offer_code: { code: "nope" } }, as: :json
+      expect(response.parsed_body).to eq("success" => false, "error" => "Discount code not found. Enter one from Owner for this product.", "field" => "offer_code")
+
+      owner_code.update!(minimum_amount_cents: 5000)
+      upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true)
+      put :update, params: { id: upsell.external_id, **upsell_params, offer_code: { code: "half" } }, as: :json
+      expect(response.parsed_body).to eq("success" => false, "error" => "This discount code can't be used in an upsell. Ask Owner for one with no minimum purchase and no limits on customers, versions or membership payments.", "field" => "offer_code")
+
+      affiliate.mark_deleted!
+      post :create, params: upsell_params, as: :json
+      expect(response.parsed_body).to eq("success" => false, "error" => "You can't offer this product. Choose another one.", "field" => nil)
+    end
+
     it "deletes the upsell and keeps the owner's code" do
       Feature.activate_user(:affiliate_cross_sells, seller)
       upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: owner_code)

@@ -147,7 +147,33 @@ describe Checkout::UpsellsPresenter do
 
       Feature.activate_user(:affiliate_cross_sells, seller)
       expect(presenter.upsells_props[:products].select { _1[:affiliate_offer] })
-        .to eq([{ id: affiliated_product.external_id, name: affiliated_product.name, has_multiple_versions: false, native_type: "digital", affiliate_offer: { seller_name: "Owner" } }])
+        .to eq([{ id: affiliated_product.external_id, name: affiliated_product.name, has_multiple_versions: false, native_type: "digital", affiliate_offer: { seller_name: "Owner", commission_percentage: 3 } }])
+    end
+
+    it "lists the commission each affiliated product pays" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      owner = create(:user)
+      default_rate, product_rate = create_list(:product, 2, user: owner)
+      affiliate = create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 1000, products: [default_rate, product_rate])
+      affiliate.product_affiliates.find_by!(product: product_rate).update!(affiliate_basis_points: 2500)
+      same_rate = create(:product)
+      all_products_affiliate = create(:direct_affiliate, seller: same_rate.user, affiliate_user: seller, affiliate_basis_points: 4000, apply_to_all_products: true, products: [same_rate])
+      all_products_affiliate.product_affiliates.first.update!(affiliate_basis_points: 500)
+
+      queries = []
+      callback = lambda do |_name, _started, _finished, _unique_id, payload|
+        queries << payload[:sql] if payload[:sql].include?("affiliate_basis_points")
+      end
+      props = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { presenter.upsells_props }
+
+      commissions = props[:products].select { _1[:affiliate_offer] }.to_h { [_1[:id], _1[:affiliate_offer][:commission_percentage]] }
+      expect(commissions).to eq(
+        default_rate.external_id => affiliate.basis_points(product_id: default_rate.id) / 100,
+        product_rate.external_id => affiliate.basis_points(product_id: product_rate.id) / 100,
+        same_rate.external_id => all_products_affiliate.basis_points(product_id: same_rate.id) / 100,
+      )
+      expect(commissions.values).to eq([10, 25, 40])
+      expect(queries.size).to eq(1), queries.join("\n")
     end
   end
 end
