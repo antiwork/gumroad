@@ -15,6 +15,7 @@ import {
   COMMISSION_DEPOSIT_PROPORTION,
   CustomButtonTextOption,
   FreeTrial,
+  ProductLayoutName,
   ProductNativeType,
   Ratings,
   RatingsWithPercentages,
@@ -185,6 +186,8 @@ export type Product = {
   is_multiseat_license: boolean;
   is_licensed: boolean;
   hide_sold_out_variants?: boolean;
+  // Sent only when the seller can choose a layout.
+  product_layout?: ProductLayoutName;
   native_type: ProductNativeType;
   sales_count: number | null;
   summary: string | null;
@@ -517,6 +520,14 @@ export const Product = ({
       discount.minimum_amount_cents ||
       discount.expires_at);
 
+  // Below lg, "side" is the classic stacked page. It has nothing to put side by side without a cover.
+  const layout =
+    product.product_layout === "side" && product.covers.length === 0
+      ? "classic"
+      : (product.product_layout ?? "classic");
+  const isSide = layout === "side";
+  const isCentered = layout === "centered";
+
   const saleBanner =
     showSaleLabel && discount ? (
       <div
@@ -525,7 +536,7 @@ export const Product = ({
         // Without covers, the desktop banner fills the card's top-right corner and follows its inner radius.
         className={classNames(
           "flex items-center gap-2 border-b border-border bg-accent-with-text px-6 py-3 font-bold text-accent-foreground",
-          product.covers.length === 0 && "lg:rounded-tr-[calc(var(--radius)_-_var(--border-width))]",
+          product.covers.length === 0 && !isCentered && "lg:rounded-tr-[calc(var(--radius)_-_var(--border-width))]",
           // A long option name moves to its own line instead of squeezing the label mid-word.
           discountScope && "flex-wrap",
         )}
@@ -619,9 +630,9 @@ export const Product = ({
       window.removeEventListener("resize", adopt);
       document.removeEventListener("fullscreenchange", adopt);
     };
-  }, [showsReviews, reviewsHost]);
+  }, [showsReviews, reviewsHost, isCentered]);
   const details = (
-    <div className="[grid-area:details] lg:border-r">
+    <div className={classNames("[grid-area:details]", layout === "classic" && "lg:border-r")}>
       {sellerByline || hasRatings ? (
         <section className="grid grid-cols-1 gap-[1px] border-t border-border p-0 sm:grid-cols-[minmax(0,1fr)_auto]">
           {sellerByline ? (
@@ -629,6 +640,7 @@ export const Product = ({
               className={classNames(
                 "flex min-w-0 flex-wrap items-center gap-2 px-6 py-4 outline outline-offset-0 outline-border",
                 !hasRatings && "sm:col-span-full",
+                isCentered && "justify-center",
               )}
             >
               {product.collaborating_user ? (
@@ -650,6 +662,7 @@ export const Product = ({
               className={classNames(
                 "flex items-center px-6 py-4 outline outline-offset-0 outline-border",
                 !sellerByline && "sm:col-span-full",
+                isCentered && "justify-center",
               )}
             >
               <RatingsSummary ratings={product.ratings} />
@@ -739,20 +752,43 @@ export const Product = ({
       className={classNames(
         // The article's DOM order is the stacked order so focus follows what the narrow layout draws;
         // the named areas below put both back in the desktop columns.
-        "relative grid rounded border border-border bg-background lg:grid-cols-[2fr_1fr]",
+        "relative grid rounded border border-border bg-background",
+        layout === "classic" && "lg:grid-cols-[2fr_1fr]",
+        isSide && "lg:grid-cols-2",
+        isCentered && "mx-auto w-full max-w-[45rem]",
         showsExistingPurchase
           ? "[grid-template-areas:'covers'_'title'_'price'_'details'_'controls'_'social']"
           : "[grid-template-areas:'covers'_'title'_'price'_'controls'_'details'_'social']",
         // The title spans two rows, so a tall title stretches the controls' row instead of the price row.
         // In one shared row, the controls would start below the title and leave a gap under the price.
-        saleBanner || priceTag
-          ? "lg:grid-rows-[auto_auto_auto_1fr] lg:[grid-template-areas:'covers_covers'_'title_price'_'title_controls'_'details_controls']"
-          : "lg:grid-rows-[auto_auto_1fr] lg:[grid-template-areas:'covers_covers'_'title_controls'_'details_controls']",
+        layout === "classic" &&
+          (saleBanner || priceTag
+            ? "lg:grid-rows-[auto_auto_auto_1fr] lg:[grid-template-areas:'covers_covers'_'title_price'_'title_controls'_'details_controls']"
+            : "lg:grid-rows-[auto_auto_1fr] lg:[grid-template-areas:'covers_covers'_'title_controls'_'details_controls']"),
+        // Only the controls' row is `max-content`, so a tall cover stretches that row and leaves no gap under
+        // the title or the price. Controls taller than the cover stretch the details' row.
+        isSide &&
+          (saleBanner || priceTag
+            ? "lg:grid-rows-[auto_auto_max-content_1fr] lg:[grid-template-areas:'covers_title'_'covers_price'_'covers_controls'_'details_controls']"
+            : "lg:grid-rows-[auto_max-content_1fr] lg:[grid-template-areas:'covers_title'_'covers_controls'_'details_controls']"),
       )}
     >
-      <Covers covers={product.covers} mainCoverId={product.main_cover_id} productName={product.name} />
+      <Covers
+        covers={product.covers}
+        mainCoverId={product.main_cover_id}
+        productName={product.name}
+        // The details below the cover draw the line between them.
+        className={isSide ? "lg:self-start lg:rounded-tr-none lg:border-b-0" : undefined}
+      />
       {product.quantity_remaining !== null ? <Ribbon>{product.quantity_remaining} left</Ribbon> : null}
-      <header className="grid gap-4 p-6 [grid-area:title] lg:border-r">
+      <header
+        className={classNames(
+          "grid gap-4 p-6 [grid-area:title]",
+          layout === "classic" && "lg:border-r",
+          isSide && "lg:border-l",
+          isCentered && "text-center",
+        )}
+      >
         {/* dir="auto" lets an RTL product name (Hebrew, Arabic) render right-to-left
               instead of inheriting the document's LTR base direction, which misplaces
               neutral characters like quotes and digits (gumroad-private#1259; same
@@ -776,14 +812,40 @@ export const Product = ({
       </header>
       {/* Align the desktop title and price so both layouts keep one accessible reading order. */}
       {saleBanner || priceTag ? (
-        <section className="border-t [grid-area:price] lg:border-t-0">
+        <section
+          className={classNames(
+            "border-t [grid-area:price]",
+            layout === "classic" && "lg:border-t-0",
+            isSide && "lg:border-l",
+            // The banner is a full-width bar, so it keeps the line between it and the title.
+            isSide && !saleBanner && "lg:border-t-0",
+          )}
+        >
           {saleBanner}
-          {priceTag ? <div className="px-6 py-4 lg:pt-6 lg:pb-0">{priceTag}</div> : null}
+          {priceTag ? (
+            <div
+              className={classNames(
+                "px-6 py-4",
+                layout === "classic" && "lg:pt-6 lg:pb-0",
+                isSide && (saleBanner ? "lg:pt-6 lg:pb-0" : "lg:py-0"),
+                isCentered && "flex justify-center",
+              )}
+            >
+              {priceTag}
+            </div>
+          ) : null}
         </section>
       ) : null}
       {showsExistingPurchase ? details : null}
-      <section className="[grid-area:controls]">
-        <section className="grid gap-4 border-t p-6 lg:border-t-0">
+      <section className={classNames("[grid-area:controls]", isSide && "lg:border-l")}>
+        <section
+          className={classNames(
+            "grid gap-4 border-t p-6",
+            !isCentered && "lg:border-t-0",
+            // The title sits right above and already leaves the space.
+            isSide && !saleBanner && !priceTag && "lg:pt-0",
+          )}
+        >
           {product.waitlist ? (
             <>
               <WaitlistForm product={product} waitlist={product.waitlist} />
@@ -1003,10 +1065,12 @@ export const Product = ({
             />
           ) : null}
         </section>
-        {showsReviews ? <div ref={desktopReviewsSlot} className="max-lg:hidden" /> : null}
+        {showsReviews && !isCentered ? <div ref={desktopReviewsSlot} className="max-lg:hidden" /> : null}
       </section>
       {showsExistingPurchase ? null : details}
-      {showsReviews ? <section ref={narrowReviewsSlot} className="[grid-area:social] lg:hidden" /> : null}
+      {showsReviews ? (
+        <section ref={narrowReviewsSlot} className={classNames("[grid-area:social]", !isCentered && "lg:hidden")} />
+      ) : null}
       {showsReviews
         ? createPortal(
             <>
@@ -1032,10 +1096,12 @@ const Covers = ({
   covers,
   mainCoverId,
   productName,
+  className,
 }: {
   covers: AssetPreview[];
   mainCoverId: string | null;
   productName: string;
+  className?: string | undefined;
 }) => {
   const [activeCoverId, setActiveCoverId] = React.useState(mainCoverId);
   useOnChange(() => setActiveCoverId(mainCoverId), [mainCoverId]);
@@ -1048,7 +1114,7 @@ const Covers = ({
       activeCoverId={activeCoverId}
       setActiveCoverId={setActiveCoverId}
       productName={productName}
-      className={classNames("[grid-area:covers]", !activeCoverId && "pb-[25%]")}
+      className={classNames("[grid-area:covers]", !activeCoverId && "pb-[25%]", className)}
     />
   );
 };

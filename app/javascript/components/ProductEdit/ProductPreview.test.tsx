@@ -17,7 +17,12 @@ vi.mock("$app/components/ProductEdit/RefundPolicy", async (importOriginal) => ({
   RefundPolicyModalPreview: () => null,
 }));
 
-type PreviewedProduct = { refund_policy: unknown; duration_in_months: unknown; membership_length_choice: unknown };
+type PreviewedProduct = {
+  refund_policy: unknown;
+  duration_in_months: unknown;
+  membership_length_choice: unknown;
+  product_layout?: string;
+};
 type PreviewedSelection = { renewsAfterDuration: unknown };
 const captured = vi.hoisted<{ product: PreviewedProduct | undefined; selection: PreviewedSelection | undefined }>(
   () => ({ product: undefined, selection: undefined }),
@@ -198,6 +203,17 @@ const renderPreview = ({
       <ProductPreview />
     </ProductEditContext.Provider>,
   );
+
+describe("ProductPreview layout", () => {
+  it("shows the layout picked in the editor, and today's look when there is none", () => {
+    renderPreview({ product: { ...baseProduct, product_layout: "side" } });
+    expect(captured.product?.product_layout).toBe("side");
+
+    cleanup();
+    renderPreview({ product: baseProduct });
+    expect(captured.product?.product_layout).toBe("classic");
+  });
+});
 
 describe("ProductPreview refund policy", () => {
   it("renders no refund policy when neither the account nor the product has one enabled", () => {

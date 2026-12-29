@@ -94,6 +94,18 @@ describe BundlePresenter do
     let(:seller) { create(:named_seller, :eligible_for_service_products) }
     let(:bundle) { create(:product, :bundle, user: seller) }
 
+    it "has the layout only when the seller can choose one and no custom page replaces the product page" do
+      layout_props = -> { described_class.new(bundle: Link.find(bundle.id)).edit_product_props[:bundle].slice(:product_layout) }
+      expect(layout_props.call).to eq({})
+
+      Feature.activate_user(:product_layouts, seller)
+      expect(layout_props.call).to eq(product_layout: "classic")
+
+      Feature.activate_user(:custom_html_pages, seller)
+      bundle.update!(custom_html: "<p>My own page</p>")
+      expect(layout_props.call).to eq({})
+    end
+
     it "includes shared props plus product-specific props" do
       presenter = described_class.new(bundle:)
       props = presenter.edit_product_props

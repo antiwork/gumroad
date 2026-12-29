@@ -1,0 +1,122 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Mon, 28 Dec 2026 21:53:24 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '17'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a713cc312ec01dae-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Mon, 28 Dec 2026 21:53:24 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX","page_count":200,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"Washington","state_code":"DC","postcode":"20540","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Mon, 28 Dec 2026 21:53:24 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '117'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a713cc31fe62f569-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Washington","postcode":"20540","phone_number":"+1
+        202 555 0100","state":"DC","country":"US","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"US","state_code":"DC","postcode":"20540-0001","city":"Washington","street1":"Not
+        provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"6.99","total_tax":"0.42","tax_rate":"0.060000","quantity":1,"total_cost_excl_tax":"6.99","total_cost_excl_discounts":"6.99","total_cost_incl_tax":"7.41","discounts":[],"unit_tier_cost":"6.99"}],"shipping_cost":{"total_cost_excl_tax":"5.69","total_cost_incl_tax":"6.04","total_tax":"0.35","tax_rate":"0.06"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.80","total_tax":"0.05","tax_rate":"0.06"},"total_tax":"0.82","total_cost_excl_tax":"13.43","total_cost_incl_tax":"14.25","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Mon, 28 Dec 2026 21:53:24 GMT
+recorded_with: VCR 6.2.0

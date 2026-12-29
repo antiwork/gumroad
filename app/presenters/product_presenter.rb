@@ -217,6 +217,8 @@ class ProductPresenter
         can_enable_quantity: product.can_enable_quantity?,
         should_show_sales_count: product.should_show_sales_count,
         hide_sold_out_variants: product.hide_sold_out_variants?,
+        # The editor offers and saves a layout only when it gets this key.
+        **(product.layouts_enabled? ? { product_layout: product.product_layout } : {}),
         waitlist_enabled: product.waitlist_enabled?,
         is_epublication: product.is_epublication?,
         exclude_from_search: product.exclude_from_search?,
