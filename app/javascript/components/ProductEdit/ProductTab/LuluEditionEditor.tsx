@@ -335,8 +335,10 @@ export const LuluEditionEditor = () => {
                   </strong>{" "}
                   (width x height).
                 </>
+              ) : edition?.interior ? (
+                "When the inside pages pass, the exact cover size appears here."
               ) : (
-                "The inside pages come first. When they pass, the exact cover size appears here."
+                "Upload the inside pages first. When they pass, the exact cover size appears here."
               )
             }
             {...fileProps("cover")}

@@ -129,6 +129,7 @@ describe("LuluEditionEditor", () => {
     expect(api.saveLuluEdition).toHaveBeenCalledWith("book", "v1", FORMAT);
     expect(toggle()).toHaveProperty("checked", true);
     expect(screen.getByLabelText("Page size")).toHaveProperty("value", "0600X0900");
+    expect(screen.getByText(/^Upload the inside pages first\./u)).toBeDefined();
   });
 
   it("goes back to off with the server's message when turning on fails", async () => {
@@ -308,6 +309,7 @@ describe("LuluEditionEditor", () => {
     const statusId = input.getAttribute("aria-describedby")?.split(" ")[1] ?? "";
     expect(document.getElementById(statusId)?.textContent).toContain("The fonts are not embedded.");
     expect(screen.getByRole("button", { name: "Replace pages" })).toBeDefined();
+    expect(screen.getByText("When the inside pages pass, the exact cover size appears here.")).toBeDefined();
   });
 
   it("offers to load again when loading fails", async () => {
