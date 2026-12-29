@@ -1498,6 +1498,16 @@ jobs:
           KNAPSACK_PRO_TEST_QUEUE_ID: ${{ github.run_id }}-opensearch
           KNAPSACK_PRO_FIXED_QUEUE_SPLIT: true
           CI: true
+      # These copy from Elasticsearch to OpenSearch, so they need both and skip above.
+      - name: Run the specs of the copy between the two
+        if: steps.specs.outputs.run == 'true' && matrix.ci_node_index == 0 && contains(steps.specs.outputs.files_csv, 'search_migration')
+        run: |
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$ELASTICSEARCH_HOST/_cluster/health?wait_for_status=yellow"
+          bundle exec rspec spec/services/search_migration spec/sidekiq/search_migration
+        env:
+          ELASTICSEARCH_HOST: http://localhost:9200
+          OPENSEARCH_HOST: http://localhost:9201
+          CI: true
       - name: Archive test logs
         if: failure()
         uses: actions/upload-artifact@v4

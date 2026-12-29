@@ -15,6 +15,10 @@ EsClient = Elasticsearch::Model.client = Elasticsearch::Client.new(
   log: true
 ) { |faraday| faraday.use WebSearchLimits::Middleware }
 EsClient.transport.extend(WebSearchLimits::Transport)
+if ENV["OPENSEARCH_HOST"].present?
+  require Rails.root.join("lib", "search_migration_client").to_s
+  EsClient.extend(SearchMigrationClient)
+end
 # Debug adds every request and response body after the one-line summary.
 EsClient.transport.logger.level = Logger::INFO if Rails.env.production? || Rails.env.staging?
 
