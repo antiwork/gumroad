@@ -50,6 +50,14 @@ describe("trackProductEvent", () => {
     );
   });
 
+  it("sends a free sale only when the seller tracks free sales", () => {
+    trackProductEvent(config, { ...purchase, value: 0 });
+    expect(fbq).not.toHaveBeenCalled();
+
+    trackProductEvent({ ...config, trackFreeSales: true }, { ...purchase, value: 0 });
+    expect(fbq).toHaveBeenCalledTimes(1);
+  });
+
   it("sends no event ID with the other events", () => {
     trackProductEvent(config, { action: "viewed", permalink: "demo", product_name: "Demo" });
     trackProductEvent(config, { action: "iwantthis", permalink: "demo", product_name: "Demo" });
