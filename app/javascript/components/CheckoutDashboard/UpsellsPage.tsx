@@ -552,11 +552,9 @@ const UpsellDrawer = ({
         </Card>
       )}
       <section className="grid auto-cols-fr grid-flow-row gap-4 sm:grid-flow-col">
-        {selectedUpsell.affiliate_offer?.active === false ? null : (
-          <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
-            Duplicate
-          </Button>
-        )}
+        <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
+          Duplicate
+        </Button>
         <Button onClick={onEdit} disabled={isLoading || isReadOnly}>
           Edit
         </Button>

@@ -824,7 +824,6 @@ describe("Checkout upsells page", type: :system, js: true) do
       within_modal "Poster upsell" do
         expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
         expect(page).to have_text("Commission earned $0", normalize_ws: true)
-        expect(page).to have_button("Duplicate")
       end
 
       affiliate.mark_deleted!
@@ -833,7 +832,6 @@ describe("Checkout upsells page", type: :system, js: true) do
       within_modal "Poster upsell" do
         expect(page).to have_text("This upsell won't appear at checkout. Ask Example Studio if you're still an affiliate for this product.")
         expect(page).not_to have_text("commission.")
-        expect(page).not_to have_button("Duplicate", disabled: :all)
         click_on "Pause upsell"
       end
       expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
