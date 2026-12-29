@@ -325,7 +325,7 @@ describe("ProductEdit Layout save gating", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Editor section" }), { target: { value: "content" } });
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(showAlert).toHaveBeenCalledWith("Your web app is still uploading, please wait...", "warning");
+    expect(showAlert).toHaveBeenCalledWith("A file is still uploading, please wait...", "warning");
   });
 
   it("keeps the seller on the tab while a web app zip uploads", () => {
@@ -333,7 +333,7 @@ describe("ProductEdit Layout save gating", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Content" }));
 
-    expect(showAlert).toHaveBeenCalledWith("Your web app is still uploading, please wait...", "warning");
+    expect(showAlert).toHaveBeenCalledWith("A file is still uploading, please wait...", "warning");
   });
 
   it("keeps Save disabled while a file is still uploading", () => {

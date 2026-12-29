@@ -35,6 +35,23 @@ describe Lulu::Api do
     )).to have_been_made.once
   end
 
+  it "sends the files and reads the results of the checks" do
+    headers = { "Authorization" => "Bearer lulu-token" }
+    interior = { source_url: "https://example.com/a.pdf", pod_package_id: "0600X0900.BW.STD.PB.060UW444.MXX" }
+    cover = interior.merge(interior_page_count: 200)
+    stub_request(:post, "#{described_class::BASE_URL}/validate-interior/").with(headers:, body: interior.to_json).to_return(json({ id: 1 }, status: 201))
+    stub_request(:post, "#{described_class::BASE_URL}/validate-cover/").with(headers:, body: cover.to_json).to_return(json({ id: 2 }, status: 201))
+    stub_request(:post, "#{described_class::BASE_URL}/cover-dimensions/").with(headers:, body: cover.except(:source_url).to_json).to_return(json({ unit: "pt" }, status: 201))
+    stub_request(:get, "#{described_class::BASE_URL}/validate-interior/1/").with(headers:).to_return(json({ status: "NORMALIZED" }))
+    stub_request(:get, "#{described_class::BASE_URL}/validate-cover/2/").with(headers:).to_return(json({ status: "ERROR" }))
+
+    expect(api.validate_interior(**interior)).to eq("id" => 1)
+    expect(api.validate_cover(**cover)).to eq("id" => 2)
+    expect(api.cover_dimensions(**cover.except(:source_url))).to eq("unit" => "pt")
+    expect(api.interior_validation(1)).to eq("status" => "NORMALIZED")
+    expect(api.cover_validation(2)).to eq("status" => "ERROR")
+  end
+
   it "raises without a request when a credential is not set" do
     allow(GlobalConfig).to receive(:get).and_call_original
     allow(GlobalConfig).to receive(:get).with("LULU_CLIENT_SECRET").and_return(nil)

@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+# How Lulu prints a version of a product: the format, the two files, and what Lulu said about them.
+class LuluEdition < ApplicationRecord
+  # A check that takes longer is lost, for example because its job was dropped.
+  CHECK_TIME_LIMIT = 20.minutes
+  CHECK_TOOK_TOO_LONG = "Lulu did not finish checking this file. Upload it again."
+
+  belongs_to :base_variant
+
+  validate :format_is_offered
+
+  after_commit :enqueue_check, on: %i[create update], if: :saved_change_to_revision?
+
+  def book_format = Lulu::BookFormat.parse(pod_package_id)
+
+  # Checks what the change can break. The page count comes from the interior and sets the size of the cover,
+  # so a new format or interior needs both files checked again.
+  def change!(book_format: nil, interior_url: nil, cover_url: nil)
+    with_lock do
+      new_format = book_format.present? && book_format.pod_package_id != pod_package_id
+      self.pod_package_id = book_format.pod_package_id if new_format
+      if new_format || interior_url
+        self.interior_url = interior_url if interior_url
+        assign_attributes(
+          interior_status: self.interior_url && "checking", interior_validation_id: nil, interior_md5: nil, interior_error: nil,
+          page_count: nil, cover_width_points: nil, cover_height_points: nil, cost_cents_by_country: nil
+        )
+      end
+      if new_format || interior_url || cover_url
+        self.cover_url = cover_url if cover_url
+        assign_attributes(
+          cover_status: self.cover_url && interior_status == "passed" ? "checking" : nil,
+          cover_validation_id: nil, cover_md5: nil, cover_error: nil,
+          revision: SecureRandom.uuid, check_started_at: Time.current
+        )
+      end
+      save!
+    end
+  end
+
+  def checking? = [interior_status, cover_status].include?("checking")
+
+  def check_took_too_long? = checking? && check_started_at < CHECK_TIME_LIMIT.ago
+
+  private
+    def format_is_offered
+      errors.add(:base, "Lulu does not print this format.") unless book_format.valid?
+    end
+
+    def enqueue_check
+      CheckLuluEditionJob.perform_async(id, revision) if checking?
+    end
+end
