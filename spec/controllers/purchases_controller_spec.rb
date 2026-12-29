@@ -1804,6 +1804,76 @@ describe PurchasesController, :vcr do
           expect(response.parsed_body["success"]).to eq true
         end
 
+        describe "logging the outcome for a new card",
+                 vcr: { cassette_name: "PurchasesController/within_consumer_area/PUT_update_subscription/reCAPTCHA_behavior/does_not_attempt_to_verify_the_Google_reCAPTCHA_verification_if_using_an_existing_card" } do
+          let(:logged) { [] }
+          let(:new_card_params) { params.merge(stripe_payment_method_id: "pm_new", perceived_upgrade_price_cents: 0) }
+
+          before do
+            allow(Rails.logger).to receive(:info) { |message| logged << message if message.to_s.start_with?("[new_card_recaptcha]") }
+          end
+
+          def stub_updater(success:, &block)
+            updater = instance_double(Subscription::UpdaterService)
+            allow(updater).to receive(:perform) do
+              block&.call
+              { success: }
+            end
+            allow(Subscription::UpdaterService).to receive(:new).and_return(updater)
+          end
+
+          def save_new_card
+            Subscription.where(id: @subscription.id).update_all(credit_card_id: @subscription.credit_card_id.to_i + 1)
+          end
+
+          def expected_line(outcome)
+            "[new_card_recaptcha] action=update_subscription id=#{@subscription.external_id} #{outcome}"
+          end
+
+          it "logs an accepted CAPTCHA and a saved card" do
+            allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(true)
+            stub_updater(success: true) { save_new_card }
+
+            put :update_subscription, params: new_card_params
+
+            expect(logged).to eq [expected_line("recaptcha=accepted card_saved=true success=true")]
+          end
+
+          it "logs that the card was not saved when the update fails" do
+            allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(true)
+            stub_updater(success: false)
+
+            put :update_subscription, params: new_card_params
+
+            expect(logged).to eq [expected_line("recaptcha=accepted card_saved=false success=false")]
+          end
+
+          it "logs a saved card when the update keeps it but does not succeed" do
+            allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(true)
+            stub_updater(success: false) { save_new_card }
+
+            put :update_subscription, params: new_card_params
+
+            expect(logged).to eq [expected_line("recaptcha=accepted card_saved=true success=false")]
+          end
+
+          it "logs a refused CAPTCHA" do
+            allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+
+            put :update_subscription, params: new_card_params
+
+            expect(logged).to eq [expected_line("recaptcha=refused card_saved=false success=false")]
+          end
+
+          it "logs nothing when the buyer keeps the existing card" do
+            stub_updater(success: true)
+
+            put :update_subscription, params: params_existing_card
+
+            expect(logged).to be_empty
+          end
+        end
+
         it "does not allow the purchase to proceed if reCAPTCHA verification fails" do
           expect_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
 
@@ -1842,6 +1912,19 @@ describe PurchasesController, :vcr do
         post :charge_preorder, params: card_params
 
         expect(response.parsed_body["success"]).to eq false
+      end
+
+      it "logs the CAPTCHA result and whether the new card was saved" do
+        logged = []
+        allow(Rails.logger).to receive(:info) { |message| logged << message if message.to_s.start_with?("[new_card_recaptcha]") }
+        allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(true)
+        allow(CardParamsHelper).to receive(:build_chargeable).and_return(double)
+        allow(CreditCard).to receive(:create).and_return(CreditCard.new)
+        allow_any_instance_of(Preorder).to receive(:credit_card=)
+
+        post :charge_preorder, params: card_params
+
+        expect(logged).to eq ["[new_card_recaptcha] action=charge_preorder id=#{preorder.external_id} recaptcha=accepted card_saved=true success=false"]
       end
     end
 
