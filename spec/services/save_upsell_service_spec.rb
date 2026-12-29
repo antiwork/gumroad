@@ -340,6 +340,14 @@ describe SaveUpsellService do
       expect(save(product_id: create(:product, user: owner).external_id).product).to eq(requested_product)
     end
 
+    it "saves neither an affiliate request nor an upsell for a banned product" do
+      requested_product.update!(banned_at: Time.current)
+
+      expect do
+        expect(save.errors).to be_present
+      end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
+    end
+
     it "sends no request when the upsell can't be saved" do
       expect do
         upsell = save(offer_code: { code: "nope" })

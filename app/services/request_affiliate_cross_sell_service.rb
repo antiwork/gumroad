@@ -106,7 +106,7 @@ class RequestAffiliateCrossSellService
     end
 
     def ineligible_reason(found)
-      return "We couldn't find a product at this URL. Paste the link to its Gumroad product page." if found.nil? || !found.published? || found.archived? || !found.user&.account_active?
+      return "We couldn't find a product at this URL. Paste the link to its Gumroad product page." if found.nil? || !found.published? || found.banned? || found.archived? || !found.user&.account_active?
       return "This is your own product. Choose it from the list instead." if found.user_id == seller.id
       # Someone else's collaboration is fine: checkout credits the affiliate and the collaborator.
       return "You can't offer this product because you already earn a share of it as a collaborator." if seller.collaborator_for?(found)

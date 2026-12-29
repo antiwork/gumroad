@@ -27,6 +27,7 @@ describe RequestAffiliateCrossSellService do
         "https://example.org" => not_found,
         create(:product, user: owner, purchase_disabled_at: Time.current).long_url => not_found,
         create(:product, user: owner, archived: true).long_url => not_found,
+        create(:product, user: owner, banned_at: Time.current).long_url => not_found,
         create(:product, user: create(:user, user_risk_state: "suspended_for_fraud")).long_url => not_found,
         own.long_url => "This is your own product. Choose it from the list instead.",
         call.long_url => "Calls cannot be offered as upsells.",
