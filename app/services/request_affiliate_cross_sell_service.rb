@@ -103,7 +103,7 @@ class RequestAffiliateCrossSellService
       return "You can't offer this product because you already earn a share of it as a collaborator." if seller.collaborator_for?(found)
       return "Calls cannot be offered as upsells." if found.native_type == Link::NATIVE_TYPE_CALL
       return "This seller can't have affiliates. Paste the link to another seller's product." if found.user.has_brazilian_stripe_connect_account?
-      return "You can't offer other sellers' products with a Brazilian Stripe account. Choose one of your own." if seller.has_brazilian_stripe_connect_account?
+      return "You can't offer other sellers' products because you're using a Brazilian Stripe account. Choose one of your own products instead." if seller.has_brazilian_stripe_connect_account?
 
       return if seller.products_to_cross_sell_as_affiliate.exists?(found.id)
       # The owner reads the request beside the seller's email address.

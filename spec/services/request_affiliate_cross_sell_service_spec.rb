@@ -48,6 +48,20 @@ describe RequestAffiliateCrossSellService do
       expect(service.product).to eq(product)
     end
 
+    it "is nil when the owner or the seller uses a Brazilian Stripe account, which affiliates don't support" do
+      create(:merchant_account_stripe_connect, user: owner, country: "BR")
+      owner.update!(check_merchant_account_is_linked: true)
+      request = service.tap(&:product)
+      expect(request.product).to be_nil
+      expect(request.error).to eq("This seller can't have affiliates. Paste the link to another seller's product.")
+
+      create(:merchant_account_stripe_connect, user: seller, country: "BR")
+      seller.update!(check_merchant_account_is_linked: true)
+      request = service(url: create(:product).long_url).tap(&:product)
+      expect(request.product).to be_nil
+      expect(request.error).to eq("You can't offer other sellers' products because you're using a Brazilian Stripe account. Choose one of your own products instead.")
+    end
+
     it "is nil when the feature is off" do
       Feature.deactivate_user(:affiliate_cross_sells, seller)
 
