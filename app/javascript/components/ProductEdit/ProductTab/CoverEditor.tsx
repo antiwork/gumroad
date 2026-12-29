@@ -358,7 +358,7 @@ const CoverUploader = ({
       <Button color="primary" onClick={() => setIsSelecting(true)}>
         <Plus pack="filled" className="size-5" /> Upload images or videos
       </Button>
-      Images should be horizontal, at least 1280x720px, and 72 DPI (dots per inch).
+      Wide, square, and tall images all work. Use one that is at least 1280 pixels on its longest side.
     </>
   );
 };
