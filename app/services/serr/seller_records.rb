@@ -134,13 +134,36 @@ class Serr::SellerRecords
         .where("#{table}.deleted_at IS NULL OR #{table}.deleted_at >= ?", @period_start.beginning_of_day)
     end
 
-    # A seller's details come from the latest compliance record live in the period, or, for a
-    # seller who had none then, the one live now.
+    # A reminder can lead to a new revision after the reporting period. Keep the period's
+    # record and use the current one to fill blanks only for the same Australian individual.
     def compliance_infos(user_ids)
       ids = live_in_period(UserComplianceInfo).where(user_id: user_ids).group(:user_id).maximum(:id)
-      missing = user_ids - ids.keys
-      ids.merge!(UserComplianceInfo.alive.where(user_id: missing).group(:user_id).maximum(:id)) if missing.any?
-      UserComplianceInfo.where(id: ids.values).index_by(&:user_id)
+      infos = UserComplianceInfo.where(id: ids.values).index_by(&:user_id)
+      missing = user_ids - infos.keys
+      revised = infos.values.select { |info| info.deleted_at && info.is_individual? && info.country == AUSTRALIA }
+      return infos if missing.empty? && revised.empty?
+
+      current_ids = UserComplianceInfo.alive.where(user_id: missing + revised.map(&:user_id)).group(:user_id).maximum(:id)
+      current = UserComplianceInfo.where(id: current_ids.values).index_by(&:user_id)
+      infos.merge(current) { |_, original, latest| complete_personal_details(original, latest) }
+    end
+
+    def complete_personal_details(original, latest)
+      return original unless latest.is_individual? && latest.country == AUSTRALIA && latest.created_at > @period_end.end_of_day
+      return original unless %i[first_name last_name birthday].all? { |field| original[field].blank? || original[field] == latest[field] }
+
+      info = original.dup
+      info.first_name = latest.first_name if info.first_name.blank?
+      info.last_name = latest.last_name if info.last_name.blank?
+      info.birthday ||= latest.birthday
+      info.phone = latest.phone.presence || latest.telephone_number if info.phone.blank? && info.telephone_number.blank?
+
+      # Never assemble an address from two different places.
+      address_fields = %i[street_address city state zip_code]
+      if (info.street_address.blank? || info.city.blank?) && address_fields.all? { |field| info[field].blank? || info[field] == latest[field] }
+        address_fields.each { |field| info[field] = latest[field] }
+      end
+      info
     end
 
     # A chargeback the seller won is reversed, so the sale stands and belongs in the quarter it was
@@ -299,20 +322,48 @@ class Serr::SellerRecords
     end
 
     # The account the seller was last paid to in the period, falling back to the most recent one
-    # before it, then to what is on file now.
+    # before it, then to what is on file now, then to their own connected Stripe account live in the
+    # period. A sale on a connected account pays the seller at once and Gumroad makes no payout for
+    # it, so such a sale after the last payout means the connected account was paid last.
     def financial_account(user)
       payment = user.payments.where(state: "completed").where("created_at <= ?", @period_end.end_of_day).order(:created_at).last
-      if payment&.processor == PayoutProcessorType::PAYPAL && payment.payment_address.present?
+      direct_sale = last_direct_sale(user)
+      if direct_sale && (payment.nil? || direct_sale.created_at > payment.created_at)
+        online_account(user, direct_sale.merchant_account.charge_processor_merchant_id)
+      elsif payment&.processor == PayoutProcessorType::PAYPAL && payment.payment_address.present?
         online_account(user, payment.payment_address)
+      elsif payment && paid_to_bank?(user, payment)
+        bank_account(payment.bank_account)
       elsif payment&.stripe_connect_account_id.present?
         online_account(user, payment.stripe_connect_account_id)
-      elsif payment&.bank_account
-        bank_account(payment.bank_account)
       elsif user.active_bank_account
         bank_account(user.active_bank_account)
       elsif user.payment_address.present?
         online_account(user, user.payment_address)
+      elsif (connected_account_id = connected_stripe_account_id(user))
+        online_account(user, connected_account_id)
       end
+    end
+
+    # Every Stripe payout names a Stripe account. Unless it is the seller's own connected account,
+    # Gumroad manages it and the money goes on to the bank account of the payout. A debit card has
+    # only a masked number, which identifies no account.
+    def paid_to_bank?(user, payment)
+      return false if payment.bank_account.nil? || payment.bank_account.is_a?(CardBankAccount)
+
+      !user.merchant_accounts.stripe_connect.exists?(charge_processor_merchant_id: payment.stripe_connect_account_id)
+    end
+
+    def last_direct_sale(user)
+      connected_account_ids = user.merchant_accounts.stripe_connect.ids
+      return if connected_account_ids.empty?
+
+      Purchase.successful.where(seller_id: user.id, merchant_account_id: connected_account_ids).where("purchases.price_cents > 0")
+              .where("purchases.created_at <= ?", @period_end.end_of_day).order(:created_at).last
+    end
+
+    def connected_stripe_account_id(user)
+      live_in_period(user.merchant_accounts.stripe_connect).order(:created_at, :id).last&.charge_processor_merchant_id
     end
 
     def online_account(user, identifier)

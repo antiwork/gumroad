@@ -353,6 +353,7 @@ export const ProductEditContext = React.createContext<{
   }) => void;
   canCloseMembershipTiers: boolean;
   canSetPrintedEditions?: boolean;
+  canPrintWithLulu?: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -419,7 +420,7 @@ export const ProductEditContext = React.createContext<{
   customHtmlGlobalNavPaths: string[];
   contentUpdates: ContentUpdates;
   setContentUpdates: React.Dispatch<React.SetStateAction<ContentUpdates>>;
-  // A web app zip uploading from the version history, which the layout guards like the editor's own files.
+  // A web app zip or a book PDF is uploading outside the product's files, which the layout guards like the editor's own files.
   webAppUploading: boolean;
   setWebAppUploading: React.Dispatch<React.SetStateAction<boolean>>;
   filesById: Map<string, FileEntry>;

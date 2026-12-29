@@ -1,3 +1,4 @@
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { cast } from "$app/utils/cast";
 import type { CurrencyCode } from "$app/utils/currency";
 import { request, ResponseError } from "$app/utils/request";
@@ -21,6 +22,9 @@ export type GetSurchargesRequest = {
     // per-line rounded total the charge path will later persist.
     listed_price_cents?: number | undefined;
     listed_tip_cents?: number | undefined;
+    // The line after its discount, in the product's listed currency and without the tip. The
+    // server prices the line from it exactly as the product page did.
+    listed_line_price_cents?: number | undefined;
     // Commission lines: the tip the order puts on the deposit, and the line's discount code, so
     // the server can quote the deposit and completion the way Purchase and Commission charge them.
     deposit_tip_cents?: number | undefined;
@@ -119,6 +123,8 @@ export type SurchargesResponse = {
           tax_removed_cents?: number | undefined;
           shipping_cents: number;
           total_cents: number;
+          // How the server priced one unit of this line. Absent when it split a converted total.
+          pricing?: BuyerLocalPricing | undefined;
         }[]
       | undefined;
   } | null;

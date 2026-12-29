@@ -356,6 +356,14 @@ class PurchaseExportServiceTest < ActiveSupport::TestCase
     assert_equal "1", field_value(last_data_row, "Upsold?")
   end
 
+  test "does not count the upsell of the affiliate who made the sale as the seller's" do
+    affiliate = create_direct_affiliate(seller: @seller, products: [@product])
+    Feature.activate_user(:affiliate_cross_sells, affiliate.affiliate_user)
+    create_upsell_purchase(purchase: @purchase,
+                           upsell: create_upsell(seller: affiliate.affiliate_user, product: @product, cross_sell: true))
+    assert_equal "0", field_value(last_data_row, "Upsold?")
+  end
+
   test "generates csv with default purchase fields and extra purchase fields" do
     # "Order Number" is deliberately reused: a custom field may share a default
     # field's name, and both columns must appear with their own values.

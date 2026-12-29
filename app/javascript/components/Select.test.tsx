@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Select } from "$app/components/Select";
+import { Fieldset } from "$app/components/ui/Fieldset";
 
 const option = { id: "one", label: "One" };
 afterEach(cleanup);
@@ -27,6 +28,41 @@ describe("Select option state", () => {
     } finally {
       navigatorPlatform.mockRestore();
     }
+  });
+});
+
+describe("Select in an error state", () => {
+  it("takes the border color of its fieldset", () => {
+    render(
+      <Fieldset state="danger">
+        <Select isMulti={false} options={[option]} />
+      </Fieldset>,
+    );
+
+    expect(screen.getByRole("combobox").closest(".border-danger")).toBeTruthy();
+  });
+
+  it("stays closed on focus and opens on a click", () => {
+    render(<Select isMulti={false} options={[option]} aria-invalid />);
+    const input = screen.getByRole("combobox");
+
+    fireEvent.focus(input);
+    expect(screen.queryByRole("option")).toBeNull();
+
+    fireEvent.mouseDown(input, { button: 0 });
+    expect(screen.getByRole("option")).toBeTruthy();
+  });
+
+  it("opens on the first click after a keyboard clear", () => {
+    render(<Select isMulti={false} isClearable value={option} options={[option]} aria-invalid />);
+
+    fireEvent.click(screen.getByLabelText("Clear value"));
+    const input = screen.getByRole("combobox");
+    expect(document.activeElement).toBe(input);
+    expect(screen.queryByRole("option")).toBeNull();
+
+    fireEvent.mouseDown(input, { button: 0 });
+    expect(screen.getByRole("option")).toBeTruthy();
   });
 });
 

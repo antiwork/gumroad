@@ -296,7 +296,7 @@ export const Layout = ({
   const uploadingMessage = isUploadingFiles
     ? "Some files are still uploading, please wait..."
     : webAppUploading
-      ? "Your web app is still uploading, please wait..."
+      ? "A file is still uploading, please wait..."
       : isUploadingFilesOrImages
         ? "Some images are still uploading, please wait..."
         : undefined;

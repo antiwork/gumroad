@@ -17,6 +17,7 @@ import ReactSelect, {
 import { escapeRegExp } from "$app/utils";
 import { classNames } from "$app/utils/classNames";
 
+import { stateBorderStyles, useFieldset } from "$app/components/ui/Fieldset";
 import { Pill } from "$app/components/ui/Pill";
 
 export type Option = { id: string; label: string; isSubOption?: boolean; disabled?: boolean };
@@ -117,7 +118,8 @@ const SelectInner = <IsMulti extends boolean>(
         }}
         getOptionLabel={(option) => option.label}
         getOptionValue={(option) => option.id}
-        openMenuOnFocus
+        // The menu would cover the reason under an invalid select. A click still opens it.
+        openMenuOnFocus={!props["aria-invalid"]}
         menuIsOpen={isMenuOpen}
         onMenuClose={handleMenuClose}
         onMenuOpen={() => {
@@ -224,7 +226,7 @@ const ClearIndicator = <IsMulti extends boolean>(props: ClearIndicatorProps<Opti
           // focus on the body. Put it back on the control's input, where react-select's own mouse
           // path leaves it, without opening the menu on the way.
           if (inputElRef.current && document.activeElement !== inputElRef.current) {
-            suppressMenuOpenRef.current = true;
+            suppressMenuOpenRef.current = props.selectProps.openMenuOnFocus;
             inputElRef.current.focus();
           }
         }}
@@ -249,21 +251,27 @@ const DropdownIndicator = <IsMulti extends boolean>(props: DropdownIndicatorProp
     </components.DropdownIndicator>
   );
 
-const Control = <IsMulti extends boolean>(props: ControlProps<Option, IsMulti>) => (
-  <components.Control
-    className={classNames(
-      "relative inline-flex min-h-12 w-full items-center gap-2 rounded border border-border px-4 py-0",
-      props.menuIsOpen && "rounded-b-none",
-      "bg-background text-foreground mobile-app:border-transparent mobile-app:bg-active-bg",
-      "focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-accent",
-      "[&>.icon]:text-muted",
-      props.isDisabled && "cursor-not-allowed opacity-30 [&_input]:opacity-100",
-    )}
-    {...props}
-  >
-    {props.children}
-  </components.Control>
-);
+const Control = <IsMulti extends boolean>(props: ControlProps<Option, IsMulti>) => {
+  const { state } = useFieldset();
+
+  return (
+    <components.Control
+      className={classNames(
+        "relative inline-flex min-h-12 w-full items-center gap-2 rounded border border-border px-4 py-0",
+        stateBorderStyles[state],
+        state === "default" && "mobile-app:border-transparent",
+        props.menuIsOpen && "rounded-b-none",
+        "bg-background text-foreground mobile-app:bg-active-bg",
+        "focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-accent",
+        "[&>.icon]:text-muted",
+        props.isDisabled && "cursor-not-allowed opacity-30 [&_input]:opacity-100",
+      )}
+      {...props}
+    >
+      {props.children}
+    </components.Control>
+  );
+};
 
 const MENU_VIEWPORT_MARGIN = 8;
 // Never clamp below this; a shorter menu is harder to use than one that overflows the viewport.

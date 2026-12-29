@@ -413,6 +413,34 @@ describe CustomerSurchargeController, :vcr do
       )).to include(price_cents: 12_50, tip_cents: 1_25)
     end
 
+    it "prices each line from its listed price when the product page already did" do
+      @user.update!(disable_buyer_currency_rounding: false)
+      allow(Feature).to receive(:active?).and_call_original
+      allow(Feature).to receive(:active?).with(Checkout::PagePrice::FEATURE_NAME, @user).and_return(true)
+      allow(Checkout::PagePrice).to receive(:stored_rate).with(Currency::CAD).and_return(BigDecimal("0.8"))
+
+      post "calculate_all", params: {
+        products: [{ uid: "line-a", permalink: @product.unique_permalink, price: 19_98, listed_line_price_cents: 19_98, quantity: 2 }],
+        buyer_currency: Currency::CAD,
+      }, as: :json
+
+      quote = response.parsed_body.fetch("buyer_currency_quote")
+      line = quote.fetch("line_allocations").sole
+      # $9.99 is CA$12.49, and CA$11.99 with the seller's ending. The buyer takes two.
+      expect(line).to include("price_cents" => 23_98, "total_cents" => 23_98)
+      expect(line.fetch("pricing")).to include("rate" => 1.25, "exchange_rate" => 1.0)
+      expect(quote.fetch("presentment_total_cents")).to eq(23_98)
+    end
+
+    it "sends no line pricing while the seller's pages show the older prices" do
+      post "calculate_all", params: {
+        products: [{ permalink: @product.unique_permalink, price: 9_99, listed_line_price_cents: 9_99, quantity: 1 }],
+        buyer_currency: Currency::CAD,
+      }, as: :json
+
+      expect(response.parsed_body.fetch("buyer_currency_quote").fetch("line_allocations").sole).not_to have_key("pricing")
+    end
+
     it "keeps the listed currency available when the direct-listed lane can charge it" do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 10_00)
@@ -1253,6 +1281,27 @@ describe CustomerSurchargeController, :vcr do
 
     expect(quote.call(paperback)["shipping_rate_cents"]).to eq(20)
     expect(quote.call(ebook)["shipping_rate_cents"]).to eq(0)
+  end
+
+  it "quotes the shipping of the printed copies in a bundle, the same as the charge" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    Feature.activate_user(:printed_editions, @user)
+    bundle = create(:product, user: @user, is_bundle: true, native_type: "bundle", price_cents: 100)
+    [20, 35].each do |rate|
+      book = create(:product, user: @user)
+      book.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: rate, multiple_items_rate_cents: 5)
+      paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
+      create(:bundle_product, bundle:, product: book, variant: paperback)
+    end
+
+    post "calculate_all", params: { products: [{ permalink: bundle.unique_permalink, price: 200, quantity: 2 }], postal_code: 98039, country: "US" }, as: :json
+    purchase = build(:purchase, link: bundle.reload, seller: @user, quantity: 2, country: "United States")
+    purchase.send(:calculate_shipping)
+
+    expect(response.parsed_body["shipping_rate_cents"]).to eq(20 + 5 + 35 + 5)
+    expect(purchase.shipping_cents).to eq(65)
   end
 
   it "converts each non-USD shipping rate term the same way the charge path does" do

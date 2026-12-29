@@ -48,7 +48,7 @@ module Product::WithdrawalConsent
     # The two statements are only true for digital content. The right on a physical good cannot be
     # waived, and on a service or a membership it follows other rules. A pre-order is not supplied yet.
     def supplies_only_digital_content?
-      return false if is_in_preorder_state?
+      return false if is_in_preorder_state? || printed_bundle_products.any?
 
       products = is_bundle? ? bundle_products.alive.includes(:product).map(&:product) : [self]
       products.none? do |product|

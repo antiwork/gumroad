@@ -427,4 +427,60 @@ describe Checkout::UpsellsController do
       expect(upsell2.reload.offer_code.deleted_at).to be_present
     end
   end
+
+  describe "affiliated products" do
+    let(:owner) { create(:user, name: "Owner") }
+    let(:affiliated_product) { create(:product, user: owner, price_cents: 1000) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 3000, products: [affiliated_product]) }
+    let(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "half") }
+
+    it "loads the cart item only while the feature is on" do
+      expect { get :cart_item, params: { product_id: affiliated_product.external_id } }.to raise_error(ActiveRecord::RecordNotFound)
+
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      get :cart_item, params: { product_id: affiliated_product.external_id }
+      expect(response.parsed_body["product"]["id"]).to eq(affiliated_product.external_id)
+    end
+
+    it "names the input that a save error belongs to" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      upsell_params = { name: "Together", text: "Add this", cross_sell: true, product_id: affiliated_product.external_id, product_ids: [product1.external_id] }
+
+      post :create, params: { **upsell_params, offer_code: { code: "nope" } }, as: :json
+      expect(response.parsed_body).to eq("success" => false, "error" => "Discount code not found. Enter one from Owner for this product.", "field" => "offer_code")
+
+      owner_code.update!(minimum_amount_cents: 5000)
+      upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true)
+      put :update, params: { id: upsell.external_id, **upsell_params, offer_code: { code: "half" } }, as: :json
+      expect(response.parsed_body).to eq("success" => false, "error" => "This discount code can't be used in an upsell. Ask Owner for one with no minimum purchase or other conditions.", "field" => "offer_code")
+
+      affiliate.mark_deleted!
+      post :create, params: upsell_params, as: :json
+      expect(response.parsed_body).to eq("success" => false, "error" => "You can't offer this product. Choose another one.", "field" => "product_id")
+    end
+
+    it "deletes the upsell and keeps the owner's code" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true, offer_code: owner_code)
+
+      delete :destroy, params: { id: upsell.external_id }
+      expect(upsell.reload).to be_deleted
+      expect(owner_code.reload).to be_alive
+    end
+
+    it "reports the seller's commission as the upsell's revenue" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      upsell = create(:upsell, seller:, product: affiliated_product, cross_sell: true)
+      collaborator = create(:collaborator, seller: owner, products: [affiliated_product])
+      2.times do
+        purchase = create(:upsell_purchase, upsell:, selected_product: create(:product, user: seller)).purchase
+        create(:affiliate_credit, purchase:, affiliate:, affiliate_user: seller, amount_cents: 270)
+        create(:affiliate_credit, purchase:, affiliate: collaborator, affiliate_user: collaborator.affiliate_user, amount_cents: 400)
+      end
+
+      get :statistics, params: { id: upsell.external_id }
+      expect(response.parsed_body["uses"]["total"]).to eq(2)
+      expect(response.parsed_body["revenue_cents"]).to eq(540)
+    end
+  end
 end

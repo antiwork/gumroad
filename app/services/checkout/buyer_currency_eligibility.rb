@@ -166,7 +166,7 @@ class Checkout::BuyerCurrencyEligibility
   def self.eur_native_charging_product?(product)
     return false if product.blank?
     return false unless product.price_currency_type.to_s.downcase == Currency::USD
-    return false if product.is_physical? || product.sells_printed_editions?
+    return false if product.is_physical? || product.sells_printed_editions? || product.printed_bundle_products.any?
     return false if product.is_recurring_billing?
     return false if product.is_in_preorder_state?
     return false if product.native_type == Link::NATIVE_TYPE_COMMISSION

@@ -515,6 +515,8 @@ export const Checkout = ({
         item,
         hasFreeTrial(item, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
       ),
+      unitPriceCents: item.price,
+      quantity: item.quantity,
     })),
   );
   // The direct-listed lane: the buyer is charged the listed price as-is, so the summary shows

@@ -564,6 +564,23 @@ describe Order::CreateService, :vcr do
         expect(purchases.fetch(product_2).offer_code).to eq(offer_code)
       end
 
+      it "counts an affiliated cross-sell's limited code as savings only for a quantity it covers" do
+        Feature.activate_user(:affiliate_cross_sells, seller_2)
+        affiliate = create(:direct_affiliate, seller: seller_1, affiliate_user: seller_2, products: [product_1])
+        owner_code = create(:offer_code, user: seller_1, products: [product_1], code: "lastone", amount_cents: 2_00, max_purchase_count: 1)
+        cross_sell = create(:upsell, seller: seller_2, product: product_1, offer_code: owner_code, cross_sell: true)
+        service = Order::CreateService.new(params:)
+        savings = ->(quantity) do
+          service.send(:accepted_offer_savings_cents, { quantity:, accepted_offer: { id: cross_sell.external_id } }, product_1, 10_00 * quantity)
+        end
+
+        expect(savings.call(1)).to eq(2_00)
+        expect(savings.call(2)).to be_nil
+
+        affiliate.mark_deleted!
+        expect(savings.call(1)).to be_nil
+      end
+
       it "uses the explicit PPP preference when ordering allocations" do
         service = Order::CreateService.new(params:)
 

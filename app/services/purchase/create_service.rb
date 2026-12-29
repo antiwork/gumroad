@@ -142,14 +142,14 @@ class Purchase::CreateService < Purchase::BaseService
 
       if params[:accepted_offer].present?
         upsell = Upsell.available_to_customers.find_by_external_id(params[:accepted_offer][:id])
-        unless upsell.present?
+        unless upsell&.offerable?
           purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
           raise Purchase::PurchaseInvalid, "Sorry, this offer is no longer available."
         end
         if upsell.cross_sell?
           if upsell.not_replace_selected_products?
             cart_product_permalinks = params[:cart_items].reject { _1[:permalink] == product.unique_permalink }.map { _1[:permalink] }
-            if upsell.not_is_content_upsell? && (upsell.universal ? product.user.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
+            if upsell.not_is_content_upsell? && (upsell.universal ? upsell.seller.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
               purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
               raise Purchase::PurchaseInvalid, "The cart does not have any products to which the upsell applies."
             end
@@ -160,9 +160,10 @@ class Purchase::CreateService < Purchase::BaseService
           # because it doesn't have a "code". Thus, upsell discount should only
           # be applied when the purchase does not already have a discount code.
           # A gift gets no ownership-based discount (see Purchase#resolved_offer_code_discount_for_buyer).
-          if purchase.offer_code.blank? && upsell.offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
-             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(upsell.offer_code))
-            purchase.offer_code = upsell.offer_code
+          accepted_offer_code = upsell.redeemable_offer_code(quantity: purchase.quantity)
+          if purchase.offer_code.blank? && accepted_offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
+             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(accepted_offer_code))
+            purchase.offer_code = accepted_offer_code
           end
         end
         purchase.build_upsell_purchase(
@@ -631,7 +632,7 @@ class Purchase::CreateService < Purchase::BaseService
       # referred the sale (vetted by OrdersController#fetch_affiliates) is kept as a second credit.
       referring_affiliate = purchase.affiliate
       purchase.affiliate = product.collaborator if product.collaborator.present?
-      should_ship = product.is_physical || product.require_shipping ||
+      should_ship = product.is_physical || product.require_shipping || product.printed_bundle_products.any? ||
         Array(params[:variants]).any? { product.current_base_variants.find_by_external_id(_1)&.ships_as_printed_edition? }
       purchase.country = nil unless should_ship
       purchase.country ||= ISO3166::Country[params_for_purchase[:sales_tax_country_code_election]]&.common_name

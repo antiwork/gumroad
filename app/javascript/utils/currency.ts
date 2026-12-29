@@ -1,3 +1,4 @@
+import { buyerLocalPriceCents, type BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { formatPrice, parseUnitStringToPriceCents, priceCentsToUnit } from "$app/utils/price";
 
 import currenciesInfo from "../../../config/currencies.json";
@@ -149,6 +150,7 @@ export type BuyerLocalCurrencyContext = {
   buyerCurrency?: string | null | undefined;
   buyerLocalCurrencyRate?: number | null | undefined;
   buyerLocalCurrencySubunitToUnit?: number | null | undefined;
+  buyerLocalPricing?: BuyerLocalPricing | null | undefined;
 };
 
 // Formats a price for product-page display: the buyer's approximate local currency when the
@@ -158,14 +160,32 @@ export type BuyerLocalCurrencyContext = {
 // never for amounts the buyer enters/pays or for schema.org microdata, which stay set-currency.
 // TODO(#5281): visible price is buyer-local but schema.org microdata stays set-currency — revisit
 // whether to localize microdata (consistency) or keep set-currency (real charged price).
+//
+// With `buyerLocalPricing` the result is the price the checkout charges, price ending included.
+// Pass `exact` for an amount that is not a product's price, such as a discount or an installment.
 export const formatBuyerLocalOrSetPrice = (
   amountCents: number,
-  { currencyCode, buyerCurrency, buyerLocalCurrencyRate, buyerLocalCurrencySubunitToUnit }: BuyerLocalCurrencyContext,
+  {
+    currencyCode,
+    buyerCurrency,
+    buyerLocalCurrencyRate,
+    buyerLocalCurrencySubunitToUnit,
+    buyerLocalPricing,
+  }: BuyerLocalCurrencyContext,
   {
     symbolFormat = "long",
     fallbackLocalCents,
-  }: { symbolFormat?: "long" | "short"; fallbackLocalCents?: number | null | undefined } = {},
+    exact = false,
+  }: { symbolFormat?: "long" | "short"; fallbackLocalCents?: number | null | undefined; exact?: boolean } = {},
 ): string => {
+  if (buyerCurrency != null && buyerLocalPricing) {
+    return formatMinorUnitPriceWithIntl(
+      buyerCurrency,
+      buyerLocalPriceCents(amountCents, buyerLocalPricing, { exact }),
+      buyerLocalPricing.subunit_to_unit,
+    );
+  }
+
   const localCents =
     buyerLocalCurrencyRate != null ? Math.round(amountCents * buyerLocalCurrencyRate) : fallbackLocalCents;
   return buyerCurrency != null && localCents != null

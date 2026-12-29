@@ -79,7 +79,7 @@ class CustomerPresenter
           { type: "fixed", cents: offer_code.amount_cents, code: offer_code.code } :
           { type: "percent", percents: offer_code.amount_percentage, code: offer_code.code }
         : nil,
-      upsell: purchase.upsell_purchase&.upsell&.name,
+      upsell: purchase.seller_upsell_purchase&.upsell&.name,
       subscription: purchase.subscription.present? ?
         {
           id: purchase.subscription.external_id,

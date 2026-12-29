@@ -21,7 +21,7 @@ class Upsell < ApplicationRecord
   # For an upsell, this is the product on which the buyer is offered a version change.
   belongs_to :product, class_name: "Link"
   belongs_to :variant, class_name: "BaseVariant", optional: true
-  belongs_to :offer_code, optional: true, autosave: true
+  belongs_to :offer_code, optional: true, autosave: true, inverse_of: :upsell
 
   has_many :upsell_variants, autosave: true
   has_many :upsell_purchases
@@ -44,8 +44,66 @@ class Upsell < ApplicationRecord
   scope :cross_sell, -> { where(cross_sell: true) }
   scope :available_to_customers, -> { alive.where(paused: false) }
 
+  # Checkout for one seller can offer another seller's product, but only while that product's owner
+  # keeps this seller as a direct affiliate for it. The affiliation is the owner's consent and sets
+  # what this seller earns, so ending it ends the offer.
+  def offers_affiliated_product?
+    product.present? && product.user_id != seller_id
+  end
+
+  def self.checkout_affiliates(offers)
+    affiliated = offers.select(&:offers_affiliated_product?)
+    return {} if affiliated.empty?
+
+    # Only load the products in this cart. The same affiliate may sell the owner's whole catalog.
+    pairs = affiliated.map { [_1.product.user_id, _1.seller_id] }.uniq
+    DirectAffiliate.alive.joins(:affiliate_user).merge(User.not_suspended)
+      .where([:seller_id, :affiliate_user_id] => pairs)
+      .eager_load(:products).where(links: { id: affiliated.map(&:product_id) })
+      .preload(:seller, :affiliate_user).index_by { [_1.seller_id, _1.affiliate_user_id] }
+  end
+
+  def offerable?(affiliates: nil)
+    !offers_affiliated_product? || affiliation(affiliates:).present?
+  end
+
+  def available_for_checkout?(product, affiliates: nil)
+    alive? && !paused? && product_id == product.id && offerable?(affiliates:)
+  end
+
+  def affiliation(affiliates: nil)
+    return unless offers_affiliated_product? && cross_sell? && not_is_content_upsell?
+    return unless Feature.active?(:affiliate_cross_sells, seller) && product.user&.account_active?
+
+    affiliate = affiliates ? affiliates[[product.user_id, seller_id]] : direct_affiliate
+    affiliate if affiliate&.eligible_for_purchase_credit?(product:)
+  end
+
+  # What this seller earns on the offered product. "ended" means the product's owner no longer has
+  # this seller as an affiliate for it, "unavailable" that the owner does but it can't sell right now.
+  def affiliate_offer_terms
+    affiliate = affiliation if product.alive?
+    return { status: "active", commission_percentage: affiliate.basis_points(product_id:) / 100 } if affiliate
+
+    { status: direct_affiliate ? "unavailable" : "ended", commission_percentage: nil }
+  end
+
+  # The offer code this seller made for the upsell. An affiliated product's code belongs to its
+  # owner and sells outside this upsell too, so nothing here may edit or delete it.
+  def owned_offer_code
+    offer_code if offer_code&.user_id == seller_id
+  end
+
+  # The offer code to price an accepted offer with. Purchase checks a code's own limits only when
+  # the buyer typed it, so another seller's code is checked here.
+  def redeemable_offer_code(quantity: 1)
+    return offer_code if offer_code.nil? || !offers_affiliated_product?
+
+    offer_code if shareable_offer_code? && offer_code.is_valid_for_purchase?(purchase_quantity: quantity)
+  end
+
   def as_json(options = {})
-    {
+    json = {
       id: external_id,
       name:,
       cross_sell:,
@@ -88,6 +146,10 @@ class Upsell < ApplicationRecord
         }
       end,
     }
+    if offers_affiliated_product?
+      json[:affiliate_offer] = { **affiliate_offer_terms, seller_name: product.user.display_name, discount_code: offer_code&.code }
+    end
+    json
   end
 
   # With `offer_matching_version`, a cross-sell follows the version the buyer selected on the
@@ -100,6 +162,10 @@ class Upsell < ApplicationRecord
   end
 
   private
+    def direct_affiliate
+      DirectAffiliate.valid_for_product(product).find_by(seller_id: product.user_id, affiliate_user_id: seller_id)
+    end
+
     # Mirrors `Link#options`: checkout only offers versions from the first variant category,
     # under their displayed name.
     def offerable_versions
@@ -120,9 +186,11 @@ class Upsell < ApplicationRecord
     end
 
     def product_belongs_to_seller
-      if product.user != seller
-        errors.add(:base, "The offered product must belong to the current seller.")
-      end
+      return if offerable?
+      # An affiliation can end at any time, and its upsell must still pause, edit and delete.
+      return if persisted? && !product_id_changed? && !seller_id_changed? && !cross_sell_changed?
+
+      errors.add(:base, "You can't offer this product. Choose another one.", field: :product_id)
     end
 
     def variant_belongs_to_product
@@ -132,9 +200,38 @@ class Upsell < ApplicationRecord
     end
 
     def offer_code_belongs_to_seller_and_product
-      if offer_code.present? && (offer_code.user != seller || offer_code.products.exclude?(product))
+      return if offer_code.blank?
+      return offer_code_is_shareable if offers_affiliated_product?
+
+      if offer_code.user != seller || offer_code.products.exclude?(product)
         errors.add(:base, "The offer code must belong to the seller and the offered product.")
       end
+    end
+
+    def offer_code_is_shareable
+      return if persisted? && !product_id_changed? && !offer_code_id_changed?
+      return if shareable_offer_code?
+
+      errors.add(:base, "This discount code can't be used in an upsell. Ask #{product.user.display_name} for one with no minimum purchase or other conditions.", field: :offer_code)
+    end
+
+    # A code with conditions prices differently per cart or per buyer, which an upsell cannot show
+    # before the buyer accepts, so only a plain code qualifies.
+    def shareable_offer_code?
+      offer_code.user_id == product.user_id &&
+        offer_code.alive? &&
+        !offer_code.inactive? &&
+        offer_code.applicable?(product) &&
+        offer_code.is_currency_valid?(product) &&
+        !offer_code.is_cancellation_discount? &&
+        !offer_code.existing_customers_only? &&
+        !offer_code.new_customers_only? &&
+        !offer_code.tiered? &&
+        !offer_code.once_per_cart? &&
+        !(product.is_recurring_billing? && offer_code.duration_in_billing_cycles.present?) &&
+        offer_code.minimum_quantity.to_i <= 1 &&
+        offer_code.minimum_amount_cents.to_i.zero? &&
+        offer_code.restricted_variants_for(product).empty?
     end
 
     def has_one_upsell_variant_per_selected_variant

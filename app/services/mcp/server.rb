@@ -643,7 +643,7 @@ module Mcp
           tool("create_bundle", "Create a draft bundle: one product that sells several of the creator's own products together at the bundle's own price. It is not for sale until publish_product runs. Confirm the products and the price with the creator first. A bundle counts toward the limit in product_creation from get_account.", {
                  "name" => { type: "string", description: "Bundle name." },
                  "price_cents" => { type: "integer", minimum: 0, description: "Price of the bundle in minor units (cents for USD). It is not derived from the products it contains; use 0 for a free bundle." },
-                 "product_ids" => { type: "array", items: { type: "string" }, minItems: 1, description: "Ids or permalinks of the creator's products the bundle sells, in the order they should appear. A product sold in versions is added at its first version." }
+                 "product_ids" => { type: "array", items: { type: "string" }, minItems: 1, description: "Ids or permalinks of the creator's products the bundle sells, in the order they should appear. For a product with versions, we choose the first digital version if available." }
                }, required: %w[name price_cents product_ids]),
           tool("update_bundle", "Replace the products a bundle sells. The bundle keeps its name, price, description, and published state; use update_product for the name, price, or description, and publish_product or unpublish_product for its state. Confirm the new list with the creator first.", {
                  "id" => { type: "string", description: "Bundle id or permalink." },
@@ -2019,11 +2019,9 @@ module Mcp
           raise Error.new("product_ids[#{position}] must be a non-blank string", code: -32602) unless id.is_a?(String) && id.strip.present?
 
           product = find_product!(id)
-          # The service rewrites the version and quantity of every member it is handed, so a retained
-          # member carries over what it already sells. Only a new member takes the defaults, and its
-          # first version is what the editor's product picker selects.
+          # The service rewrites each member. Keep the version and quantity that the seller chose.
           kept = retained[product.id]
-          variant = kept&.variant || product.variants_or_skus.first
+          variant = kept&.variant || BundleProduct.default_variant(product.variants_or_skus)
           { product_id: product.external_id, variant_id: variant&.external_id, quantity: kept&.quantity || DEFAULT_BUNDLE_MEMBER_QUANTITY, position: }
         end
       end
