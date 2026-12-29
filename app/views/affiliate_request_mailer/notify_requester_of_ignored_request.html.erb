@@ -7,3 +7,6 @@
   <% end %>
   <%= render("affiliate_request_mailer/request", affiliate_request: @affiliate_request) %>
 </div>
+<% if @affiliate_request.product %>
+  <p><%= link_to "View your upsells", checkout_upsells_url, class: "button primary" %></p>
+<% end %>

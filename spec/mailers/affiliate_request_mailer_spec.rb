@@ -152,7 +152,7 @@ describe AffiliateRequestMailer do
       submission = described_class.notify_requester_of_request_submission(affiliate_request.id)
       expect(submission.subject).to eq("We sent your request to #{creator.display_name}")
       expect(submission.body.encoded).to include("an affiliate for Poster pack. Your upsell will appear at checkout once they approve.")
-      expect(described_class.notify_requester_of_ignored_request(affiliate_request.id).body.encoded).to include("offer Poster pack as an upsell")
+      expect(described_class.notify_requester_of_ignored_request(affiliate_request.id).body.encoded).to include("offer Poster pack as an upsell", checkout_upsells_url)
     end
 
     it "sends the requester the commission and link of that product once approved" do
