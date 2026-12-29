@@ -31,7 +31,9 @@ class Checkout::UpsellsController < Sellers::BaseController
   def cart_item
     authorize [:checkout, Upsell]
 
-    product = current_seller.products.find_by_external_id!(params[:product_id])
+    product = current_seller.products.find_by_external_id(params[:product_id]) ||
+      current_seller.products_to_cross_sell_as_affiliate.find_by_external_id(params[:product_id]) ||
+      Link.where(id: current_seller.upsells.alive.cross_sell.select(:product_id)).find_by_external_id!(params[:product_id])
 
     checkout_presenter = CheckoutPresenter.new(logged_in_user: nil, ip: nil)
     render json: checkout_presenter.checkout_product(
@@ -52,7 +54,7 @@ class Checkout::UpsellsController < Sellers::BaseController
       pagination, upsells = fetch_upsells
       render json: { success: true, upsells:, pagination: }
     else
-      render json: { success: false, error: @upsell.errors.first.message }
+      render_save_error
     end
   end
 
@@ -66,7 +68,7 @@ class Checkout::UpsellsController < Sellers::BaseController
       pagination, upsells = fetch_upsells
       render json: { success: true, upsells:, pagination: }
     else
-      render json: { success: false, error: @upsell.errors.first.message }
+      render_save_error
     end
   end
 
@@ -74,7 +76,7 @@ class Checkout::UpsellsController < Sellers::BaseController
     upsell = current_seller.upsells.includes(:offer_code, :upsell_variants).find_by_external_id!(params[:id])
     authorize [:checkout, upsell]
 
-    upsell.offer_code&.mark_deleted
+    upsell.owned_offer_code&.mark_deleted
     upsell.upsell_variants.each(&:mark_deleted)
 
     if upsell.mark_deleted
@@ -89,9 +91,10 @@ class Checkout::UpsellsController < Sellers::BaseController
     upsell = current_seller.upsells.alive.find_by_external_id!(params[:id])
     authorize [:checkout, upsell]
 
-    statistics = upsell.purchases_that_count_towards_volume
+    statistics = Upsell.where(id: upsell.id)
+      .joins(:purchases_that_count_towards_volume)
       .group(:selected_product_id, :upsell_variant_id)
-      .select(:selected_product_id, :upsell_variant_id, "SUM(quantity) as total_quantity", "SUM(price_cents) as total_price_cents")
+      .select(:selected_product_id, :upsell_variant_id, "SUM(purchases.quantity) AS total_quantity", "#{Upsell::REVENUE_CENTS_SQL} AS total_revenue_cents")
 
     selected_products = {}
     upsell_variants = {}
@@ -103,7 +106,7 @@ class Checkout::UpsellsController < Sellers::BaseController
       selected_products[product_id] = (selected_products[product_id] || 0) + record.total_quantity
       upsell_variants[ObfuscateIds.encrypt(record.upsell_variant_id)] = record.total_quantity if record.upsell_variant_id.present?
       total += record.total_quantity
-      revenue_cents += record.total_price_cents
+      revenue_cents += record.total_revenue_cents.to_i
     end
 
     render json: {
@@ -117,6 +120,12 @@ class Checkout::UpsellsController < Sellers::BaseController
   end
 
   private
+    # `field` names the form input the message belongs to, when it belongs to one.
+    def render_save_error
+      error = @upsell.errors.first
+      render json: { success: false, error: error.message, field: error.options[:field] }
+    end
+
     def paged_params
       params.permit(:page, sort: [:key, :direction])
     end

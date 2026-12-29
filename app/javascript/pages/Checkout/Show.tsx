@@ -1220,7 +1220,11 @@ const CheckoutIndexPage = () => {
               ...currentOffer.offered_product,
               product: { ...currentOffer.offered_product.product, cross_sells: [] },
               quantity: 1,
-              url_parameters: originalCartItem.url_parameters,
+              // These reach the product's owner in their sale webhooks, so another seller must not get them.
+              url_parameters:
+                currentOffer.offered_product.product.creator.id === originalCartItem.product.creator.id
+                  ? originalCartItem.url_parameters
+                  : {},
               referrer: originalCartItem.referrer,
               recommender_model_name: null,
               pay_in_installments: originalCartItem.pay_in_installments,

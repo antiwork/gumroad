@@ -788,4 +788,71 @@ describe("Checkout upsells page", type: :system, js: true) do
     expect(upsell.offer_code.amount_percentage).to eq(20)
     expect(upsell.offer_code.products).to eq([product2])
   end
+
+  describe "offering another seller's product as an affiliate" do
+    let(:owner) { create(:user, name: "Example Studio", username: "examplestudio") }
+    let(:affiliated_product) { create(:product, user: owner, name: "Poster pack", price_cents: 2000) }
+    let!(:owner_code) { create(:offer_code, user: owner, products: [affiliated_product], code: "together", amount_cents: nil, amount_percentage: 50) }
+    let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 3000, products: [affiliated_product]) }
+
+    before { Feature.activate_user(:affiliate_cross_sells, seller) }
+
+    it "saves the upsell with the owner's discount code and shows when it can no longer be offered" do
+      visit checkout_upsells_path
+      click_on "New upsell"
+
+      choose "Add another product to the cart"
+      fill_in "Name", with: "Poster upsell"
+      fill_in "Offer text", with: "Add the matching posters"
+      select_combo_box_option search: "Product 1", from: "Apply to these products"
+      select_combo_box_option search: "Poster pack", from: "Product to offer"
+      expect(page).to have_text("You earn 30% commission.")
+
+      check "Add a discount code from Example Studio"
+      fill_in "Discount code", with: "nope"
+      click_on "Save"
+      expect(page).to have_alert(text: "Please check the discount code.")
+      expect(page).to have_field("Discount code", aria: { invalid: true }, described_by: "Discount code not found. Enter one from Example Studio for this product.")
+
+      fill_in "Discount code", with: "together"
+      click_on "Save"
+      expect(page).to have_alert(text: "Successfully created upsell!")
+
+      upsell = seller.upsells.last
+      expect(upsell).to have_attributes(product: affiliated_product, offer_code: owner_code, selected_products: [product1])
+
+      find(:table_row, { "Upsell" => "Poster pack (by Example Studio)", "Revenue" => "Commission", "Status" => "Live" }).click
+      within_modal "Poster upsell" do
+        expect(page).to have_text("Sold by Example Studio. You earn 30% commission.")
+        expect(page).to have_text("Commission earned $0", normalize_ws: true)
+      end
+
+      affiliate.mark_deleted!
+      visit checkout_upsells_path
+      find(:table_row, { "Upsell" => "Poster upsell", "Status" => "Unavailable" }).click
+      within_modal "Poster upsell" do
+        expect(page).to have_text("This upsell won't appear at checkout because you're no longer an affiliate for the offered product. Ask Example Studio to add you back.")
+        expect(page).not_to have_text("You earn")
+        click_on "Pause upsell"
+      end
+      expect(page).to have_alert(text: "Upsell paused and will not appear at checkout.")
+      click_on "Resume upsell"
+      expect(page).to have_alert(text: "Upsell resumed, but it won't appear at checkout.")
+
+      click_on "Edit"
+      within_fieldset "Status" do
+        expect(page).to have_text("This upsell won't appear at checkout because you're no longer an affiliate for the offered product. Ask Example Studio to add you back.")
+        choose "Paused"
+        expect(page).not_to have_text("This upsell won't appear at checkout")
+      end
+      click_on "Cancel"
+
+      find(:table_row, { "Upsell" => "Poster upsell" }).click
+      click_on "Duplicate"
+      expect(page).to have_text("You're no longer an affiliate for this product. Choose another one.")
+      click_on "Save"
+      expect(page).to have_alert(text: "Please choose another product.")
+      expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)
+    end
+  end
 end

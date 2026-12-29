@@ -705,6 +705,14 @@ describe("cartItemsForRetry", () => {
     ]);
   });
 
+  it("keeps the affiliate, which the server's rebuilt line leaves out", () => {
+    const sold = { ...offered, affiliate_id: "123" };
+    const retried = cartItemsForRetry([
+      { item: sold, result: { ...refused(), updated_product: { ...sold, affiliate_id: null, accepted_offer: null } } },
+    ]);
+    expect(retried[0]?.affiliate_id).toBe("123");
+  });
+
   it("drops the accepted offer when the server refused the offer itself", () => {
     const retried = cartItemsForRetry([
       { item: triggering, result: refused() },

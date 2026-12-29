@@ -15,11 +15,34 @@ export type UpsellPayload = {
   universal: boolean;
   productId: string;
   variantId: string | null;
-  offerCode: { amount_cents: number } | { amount_percentage: number } | null;
+  offerCode: { amount_cents: number } | { amount_percentage: number } | { code: string } | null;
   productIds: string[];
   upsellVariants: { selectedVariantId: string; offeredVariantId: string }[];
   offerMatchingVersion: boolean;
   paused: boolean;
+};
+
+export type InvalidUpsellField = "offer_code" | "product_id";
+
+// One input made the server refuse the upsell, so the form can mark it.
+export class InvalidUpsellFieldError extends ResponseError {
+  field: InvalidUpsellField;
+
+  constructor(message: string, field: InvalidUpsellField) {
+    super(message);
+    this.field = field;
+  }
+}
+
+type SaveUpsellResponse =
+  | { success: true; upsells: Upsell[]; pagination: PaginationProps }
+  | { success: false; error: string; field: InvalidUpsellField | null };
+
+const parseSaveUpsellResponse = async (response: Response) => {
+  const responseData = cast<SaveUpsellResponse>(await response.json());
+  if (responseData.success) return responseData;
+  if (responseData.field) throw new InvalidUpsellFieldError(responseData.error, responseData.field);
+  throw new ResponseError(responseData.error);
 };
 
 export const createUpsell = async ({
@@ -60,12 +83,7 @@ export const createUpsell = async ({
       paused,
     },
   });
-  const responseData = cast<
-    { success: true; upsells: Upsell[]; pagination: PaginationProps } | { success: false; error: string }
-  >(await response.json());
-  if (!responseData.success) throw new ResponseError(responseData.error);
-
-  return responseData;
+  return parseSaveUpsellResponse(response);
 };
 
 export const updateUpsell = async (
@@ -109,12 +127,7 @@ export const updateUpsell = async (
       paused,
     },
   });
-  const responseData = cast<
-    { success: true; upsells: Upsell[]; pagination: PaginationProps } | { success: false; error: string }
-  >(await response.json());
-  if (!responseData.success) throw new ResponseError(responseData.error);
-
-  return responseData;
+  return parseSaveUpsellResponse(response);
 };
 
 export const deleteUpsell = async (id: string) => {

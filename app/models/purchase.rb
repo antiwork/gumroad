@@ -1172,7 +1172,7 @@ class Purchase < ApplicationRecord
       can_undo_revoke_access: pundit_user ? Pundit.policy!(pundit_user, [:audience, self]).undo_revoke_access? : nil,
       can_update: pundit_user ? Pundit.policy!(pundit_user, [:audience, self]).update? : nil,
       invoice_url: (invoice_url if version == 2 && has_invoice?),
-      upsell: upsell_purchase&.as_json,
+      upsell: seller_upsell_purchase&.as_json,
       paypal_refund_expired: paypal_refund_expired?,
       **(version == 2 ? web_csv_parity_fields : {}),
       # Opt-in (Sales API only) so other version-2 serializations — like the audience
@@ -3531,7 +3531,7 @@ class Purchase < ApplicationRecord
 
     if options[:include_sale_details]
       json_data[:variants] = variant_details_hash if variant_details_hash.present?
-      json_data[:upsell] = upsell_purchase.as_json if upsell_purchase.present?
+      json_data[:upsell] = seller_upsell_purchase.as_json if seller_upsell_purchase.present?
 
       if sku.present?
         json_data[:sku_id] = sku.custom_name_or_external_id
@@ -4346,6 +4346,12 @@ class Purchase < ApplicationRecord
 
   def displayed_price_per_unit_cents
     displayed_price_cents / quantity
+  end
+
+  # The upsell that sold this product, when it is the product owner's own. An affiliate can sell the
+  # product through theirs, and its name and trigger are not the owner's to see.
+  def seller_upsell_purchase
+    upsell_purchase if upsell_purchase&.upsell&.seller_id == seller_id
   end
 
   def original_offer_code(include_deleted: false)
