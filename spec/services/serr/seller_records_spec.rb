@@ -225,6 +225,19 @@ describe Serr::SellerRecords do
       expect(account_of(connected_seller).account_identifier).to eq("acct_connected")
     end
 
+    it "is the bank account on file when nothing was paid out and the connected account took no sale" do
+      connect_stripe(seller, "acct_unused")
+
+      expect(account_of(seller).kind).to eq(:domestic)
+    end
+
+    it "is the connected account when its sales are the only payments, also with a bank account on file" do
+      connected = connect_stripe(seller, "acct_connected")
+      sale(created_at: Time.utc(2024, 10, 1), merchant_account: connected)
+
+      expect(account_of(seller).account_identifier).to eq("acct_connected")
+    end
+
     it "is the bank account when a payout to it came after the last sale on the connected account" do
       connected = connect_stripe(seller, "acct_connected", deleted_at: Time.utc(2024, 8, 15))
       sale(created_at: Time.utc(2024, 8, 1), merchant_account: connected)

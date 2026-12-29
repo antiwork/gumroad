@@ -299,9 +299,9 @@ class Serr::SellerRecords
     end
 
     # The account the seller was last paid to in the period, falling back to the most recent one
-    # before it, then to their own connected Stripe account live in the period, then to what is on
-    # file now. A sale on a connected account pays the seller at once and Gumroad makes no payout
-    # for it, so such a sale after the last payout means the connected account was paid last.
+    # before it, then to what is on file now, then to their own connected Stripe account live in the
+    # period. A sale on a connected account pays the seller at once and Gumroad makes no payout for
+    # it, so such a sale after the last payout means the connected account was paid last.
     def financial_account(user)
       payment = user.payments.where(state: "completed").where("created_at <= ?", @period_end.end_of_day).order(:created_at).last
       direct_sale = last_direct_sale(user)
@@ -313,12 +313,12 @@ class Serr::SellerRecords
         bank_account(payment.bank_account)
       elsif payment&.stripe_connect_account_id.present?
         online_account(user, payment.stripe_connect_account_id)
-      elsif (connected_account_id = connected_stripe_account_id(user))
-        online_account(user, connected_account_id)
       elsif user.active_bank_account
         bank_account(user.active_bank_account)
       elsif user.payment_address.present?
         online_account(user, user.payment_address)
+      elsif (connected_account_id = connected_stripe_account_id(user))
+        online_account(user, connected_account_id)
       end
     end
 
