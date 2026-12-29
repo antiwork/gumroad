@@ -54,8 +54,16 @@ vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }
 // The storefront inside the preview needs app-wide providers; these tests read the theme variables
 // the real Preview wrapper carries, not the page rendered in it.
 vi.mock("$app/components/Profile/Layout", () => ({
-  Layout: ({ layout, children }: { layout: string; children: React.ReactNode }) => (
-    <div data-testid="preview-layout" data-layout={layout}>
+  Layout: ({
+    layout,
+    hideFollowForm,
+    children,
+  }: {
+    layout: string;
+    hideFollowForm: boolean;
+    children: React.ReactNode;
+  }) => (
+    <div data-testid="preview-layout" data-layout={layout} data-hide-follow-form={hideFollowForm}>
       {children}
     </div>
   ),
@@ -63,8 +71,18 @@ vi.mock("$app/components/Profile/Layout", () => ({
 // Its iframe would navigate for real in happy-dom.
 vi.mock("$app/components/Profile/LandingPagePreview", () => ({ ProfileLandingPagePreview: () => null }));
 vi.mock("$app/components/Profile/EditPage", () => ({
-  EditProfile: ({ banner_url }: { banner_url?: string | null }) =>
-    banner_url ? <img alt="Preview banner" src={banner_url} /> : null,
+  EditProfile: ({
+    banner_url,
+    defaultSection,
+  }: {
+    banner_url?: string | null;
+    defaultSection?: { id: string } | null;
+  }) => (
+    <>
+      {banner_url ? <img alt="Preview banner" src={banner_url} /> : null}
+      {defaultSection ? <div data-testid="preview-default-section">{defaultSection.id}</div> : null}
+    </>
+  ),
 }));
 // The real updateProfileSettings runs, so the save goes through its seller_profile/user split.
 const request = vi.hoisted(() => vi.fn<(options: { data: Record<string, unknown> }) => Promise<Response>>());
@@ -450,5 +468,96 @@ describe("Profile settings pages tab", () => {
     expect(request.mock.calls[0]?.[0].data.sections).toEqual([
       expect.objectContaining({ shown_products: ["prod-a"], shown_products_version: "loaded-list-version" }),
     ]);
+  });
+});
+
+describe("Profile settings preview without saved sections", () => {
+  const defaultSection = {
+    id: "default-products",
+    type: "SellerProfileProductsSection",
+    header: null,
+    show_filters: false,
+    default_product_sort: "page_layout",
+    pagination: "button",
+    search_results: { products: [], total: 1, filetypes_data: [], tags_data: [], taxonomy_attributes_data: [] },
+  };
+  const savedSection = {
+    id: "section-1",
+    type: "SellerProfileSubscribeSection",
+    header: "Newsletter",
+    hide_header: false,
+    button_label: "Subscribe",
+  };
+  const renderPage = (props: Record<string, unknown>) => {
+    page.set(props);
+    render(
+      <UserAgentProvider value={{ isMobile: false, locale: "en" }}>
+        <SettingsPage />
+      </UserAgentProvider>,
+    );
+  };
+  const hidesFollowForm = () => screen.getByTestId("preview-layout").dataset.hideFollowForm;
+
+  it("shows the products and the subscribe form in the header, as the public page does", () => {
+    renderPage({ ...pageProps(settings()), default_products_section: defaultSection });
+
+    expect(screen.getByTestId("preview-default-section").textContent).toBe("default-products");
+    expect(hidesFollowForm()).toBe("false");
+  });
+
+  it("keeps the header form hidden when the seller turned it off", () => {
+    renderPage({ ...pageProps(settings({ hide_follow_form: true })), default_products_section: defaultSection });
+
+    expect(screen.getByTestId("preview-default-section")).toBeTruthy();
+    expect(hidesFollowForm()).toBe("true");
+  });
+
+  it("shows no products section when there are no products", () => {
+    renderPage({ ...pageProps(settings()), default_products_section: null });
+
+    expect(screen.queryByTestId("preview-default-section")).toBeNull();
+    expect(hidesFollowForm()).toBe("true");
+  });
+
+  it("leaves an empty tab alone when another section is saved", () => {
+    const props = pageProps(settings());
+    renderPage({
+      ...props,
+      default_products_section: defaultSection,
+      editable_profile: {
+        ...props.editable_profile,
+        tabs: [
+          { name: "Empty", sections: [] },
+          { name: "Home", sections: ["section-1"] },
+        ],
+        sections: [savedSection],
+      },
+    });
+
+    expect(screen.queryByTestId("preview-default-section")).toBeNull();
+    expect(hidesFollowForm()).toBe("true");
+  });
+
+  it("shows the products once the last section is removed, and saves only the removal", async () => {
+    const props = pageProps(settings());
+    renderPage({
+      ...props,
+      default_products_section: defaultSection,
+      editable_profile: {
+        ...props.editable_profile,
+        tabs: [{ name: "Home", sections: ["section-1"] }],
+        sections: [savedSection],
+      },
+    });
+    expect(screen.queryByTestId("preview-default-section")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Pages" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove section" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove" }));
+
+    await waitFor(() => expect(screen.getByTestId("preview-default-section")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(request.mock.calls[0]?.[0].data).toMatchObject({ sections: [], tabs: [{ name: "Home", sections: [] }] });
   });
 });

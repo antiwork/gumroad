@@ -25,6 +25,7 @@ import { Props as ProfileProps } from "$app/components/Profile";
 import { EditProfile, ProfileEditorProps, ProfileEditorState } from "$app/components/Profile/EditPage";
 import { ProfileLandingPagePreview } from "$app/components/Profile/LandingPagePreview";
 import { Layout as ProfileLayout } from "$app/components/Profile/Layout";
+import { Section as PublicSection } from "$app/components/Profile/Sections";
 import { ProfileSectionsForm } from "$app/components/Profile/SectionsForm";
 import { BannerInput } from "$app/components/Profile/Settings/BannerInput";
 import { LayoutInput } from "$app/components/Profile/Settings/LayoutInput";
@@ -79,6 +80,7 @@ const BORDER_RADIUS_LABELS: Record<string, string> = { none: "Square" };
 type ProfilePageProps = {
   profile_settings: ProfileSettingsForm;
   editable_profile: ProfileEditorProps;
+  default_products_section: PublicSection | null;
   profile_version: string;
   known_product_id_limit: number;
   custom_html_pages_enabled: boolean;
@@ -96,6 +98,7 @@ export default function SettingsPage() {
     creator_profile,
     profile_settings,
     editable_profile,
+    default_products_section,
     profile_version,
     known_product_id_limit,
     custom_html_pages_enabled,
@@ -146,6 +149,7 @@ export default function SettingsPage() {
   const previewSectionCount = editableProfile.sections.filter((section) =>
     selectedPreviewSectionIds.has(section.id),
   ).length;
+  const previewDefaultSection = editableProfile.sections.length === 0 ? default_products_section : null;
 
   const [profileSettings, setProfileSettings] = React.useState(profile_settings);
   const lastSavedSettings = React.useRef(profile_settings);
@@ -398,7 +402,7 @@ export default function SettingsPage() {
             <div inert>
               <ProfileLayout
                 creatorProfile={previewCreatorProfile}
-                hideFollowForm={!previewSectionCount || profileSettings.hide_follow_form}
+                hideFollowForm={(!previewSectionCount && !previewDefaultSection) || profileSettings.hide_follow_form}
                 layout={profileSettings.profile_layout}
                 bio={profileSettings.bio}
                 bannerUrl={bannerUrl}
@@ -410,6 +414,7 @@ export default function SettingsPage() {
                   banner_url={bannerUrl}
                   controls={false}
                   selectedTabIndex={previewTabIndex}
+                  defaultSection={previewDefaultSection}
                 />
               </ProfileLayout>
             </div>
