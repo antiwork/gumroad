@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AssetPreview } from "$app/parsers/product";
 
 import { Covers } from "$app/components/Product/Covers";
+import { Image as ImageCover } from "$app/components/Product/Covers/Image";
 
 // The video cover sets up a player on mount. Stub it so the component renders without
 // loading one, and so the setup options can be asserted.
@@ -480,6 +482,27 @@ describe("Covers", () => {
 
       expect(decode).toHaveBeenCalledTimes(1);
       expect(getBars(container)).toHaveLength(0);
+    });
+
+    // Chrome softens a picture that is alone in its layer, and a picture on top of a canvas gets a layer of its own.
+    it("gives a cover with bars a background, so that it is not alone in its layer", () => {
+      // Read from the markup, because happy-dom drops a color it does not know.
+      const getMarkup = (bars: React.ComponentProps<typeof ImageCover>["bars"]) =>
+        renderToStaticMarkup(
+          <ImageCover
+            cover={image(1000, 2000)}
+            dimensions={{ width: 670, height: 376 }}
+            frameIsShaped
+            loading="eager"
+            bars={bars}
+          />,
+        );
+
+      // Not `rgb()`: Chrome rounds one this faint to fully transparent.
+      expect(getMarkup({ sides: ["left", "right"], size: 241, length: 376 })).toContain(
+        "background-color:color(srgb 0 0 0 / 0.001)",
+      );
+      expect(getMarkup(null)).not.toContain("background-color");
     });
 
     it("adds nothing around a cover that fills the frame, and does no work for it", async () => {

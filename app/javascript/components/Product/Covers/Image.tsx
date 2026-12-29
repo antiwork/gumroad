@@ -31,6 +31,11 @@ const Image = ({ cover, dimensions, frameIsShaped, productName, loading, bars }:
         // fit the frame in whichever axis runs out first while keeping its proportions.
         // Landscape covers are unaffected: their height was already the shorter side.
         className={frameIsShaped ? "max-h-full w-full object-contain" : "w-full"}
+        // On top of a canvas the picture gets a layer of its own in Chrome, and a layer that holds nothing but one picture
+        // is scaled as a whole: the cover gets softer and its first or last row takes some of the color behind it. This
+        // background is too faint to change a pixel, but with it Chrome draws the cover the same as without the bars.
+        // It has to be `color()`: Chrome rounds an `rgb()` this faint to fully transparent, and then draws no background.
+        style={bars ? { backgroundColor: "color(srgb 0 0 0 / 0.001)" } : undefined}
         src={dimensions == null || dimensions.width > DEFAULT_IMAGE_WIDTH ? cover.original_url : cover.url}
         // Unlike a thumbnail, a product-page cover is the primary content rather than decoration
         // beside a heading, so it carries the name. Falls back to empty where there is no product
