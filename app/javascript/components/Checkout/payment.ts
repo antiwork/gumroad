@@ -1496,6 +1496,9 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
           quantity: item.quantity,
           price: item.hasFreeTrial && !isGift ? 0 : Math.round(item.price + tipCents),
           tip_cents: tipCents,
+          ...(item.listedChargePriceCents && !(item.hasFreeTrial && !isGift)
+            ? { listed_line_price_cents: Math.round(item.listedChargePriceCents) }
+            : {}),
           ...(paymentElementDirectListedCurrency && listedPriceCents != null
             ? { listed_price_cents: listedPriceCents }
             : {}),

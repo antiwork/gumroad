@@ -122,8 +122,8 @@ describe("getCheckoutPresentmentAmounts", () => {
 
   it("renders the server's allocated line amounts so the visible lines sum exactly to the locked total", () => {
     const amounts = getCheckoutPresentmentAmounts(oddCentDisplay(), [
-      { permalink: "first", discountCents: 0 },
-      { permalink: "second", discountCents: 0 },
+      { permalink: "first", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
+      { permalink: "second", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
     ]);
 
     if (!amounts) throw new Error("Expected presentment amounts");
@@ -171,8 +171,8 @@ describe("getCheckoutPresentmentAmounts", () => {
     // The first line is displayed pre-discount (the discount has its own row), so its
     // visible price is the allocated charged amount plus the converted 100-cent discount.
     const amounts = getCheckoutPresentmentAmounts(display, [
-      { permalink: "first", discountCents: 100 },
-      { permalink: "second", discountCents: 0 },
+      { permalink: "first", discountCents: 100, unitPriceCents: 1_000, quantity: 1 },
+      { permalink: "second", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
     ]);
 
     if (!amounts) throw new Error("Expected presentment amounts");
@@ -187,13 +187,64 @@ describe("getCheckoutPresentmentAmounts", () => {
     );
   });
 
+  it("shows a line the server priced like the product page at the page's own price before the discount", () => {
+    const pricing = {
+      exchange_rate: 1,
+      rate: 0.9,
+      subunit_to_unit: 100,
+      whole_units: false,
+      ending: {
+        min_cents: 100,
+        step: 100,
+        percent_caps: [{ below_minor: null, max_percent: 10 }],
+        max_down_per_thousand: 100,
+      },
+    };
+    const display = getCheckoutBuyerCurrencyDisplay(
+      surcharges({
+        buyer_currency_quote: {
+          token: "quote-token",
+          currency: "eur",
+          canonical_total_cents: 3_198,
+          presentment_total_cents: 2_798,
+          rate: 0.9,
+          subunit_to_unit: 100,
+          expires_at: "2026-07-01T00:00:00Z",
+          line_allocations: [
+            {
+              permalink: "first",
+              price_cents: 2_798,
+              tip_cents: 0,
+              tax_cents: 0,
+              shipping_cents: 0,
+              total_cents: 2_798,
+              pricing,
+            },
+          ],
+        },
+      }),
+      { cartPermalinks: ["first"] },
+    );
+    // $19.99 is €17.99 on the page and $15.99 is €13.99, twice each.
+    const amounts = getCheckoutPresentmentAmounts(display, [
+      { permalink: "first", discountCents: 800, unitPriceCents: 1_999, quantity: 2 },
+    ]);
+    expect(amounts?.linePriceCents).toEqual([3_598]);
+    expect(amounts?.discountCents).toBe(800);
+    expect(amounts?.totalCents).toBe(2_798);
+  });
+
   it("returns null while the allocation does not line up with the cart lines", () => {
     // Defense in depth for a caller holding a display derived from an earlier cart.
-    expect(getCheckoutPresentmentAmounts(oddCentDisplay(), [{ permalink: "first", discountCents: 0 }])).toBeNull();
     expect(
       getCheckoutPresentmentAmounts(oddCentDisplay(), [
-        { permalink: "first", discountCents: 0 },
-        { permalink: "other", discountCents: 0 },
+        { permalink: "first", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
+      ]),
+    ).toBeNull();
+    expect(
+      getCheckoutPresentmentAmounts(oddCentDisplay(), [
+        { permalink: "first", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
+        { permalink: "other", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
       ]),
     ).toBeNull();
     expect(getCheckoutPresentmentAmounts(null, [])).toBeNull();

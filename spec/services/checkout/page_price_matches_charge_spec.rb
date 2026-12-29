@@ -1,0 +1,285 @@
+# frozen_string_literal: true
+
+require "spec_helper"
+
+# What the product page shows, what the checkout quotes and what the card is charged are one
+# price. Every example goes through the real display helper, the signed quote and
+# Charge::PresentmentOrchestrator. Only Stripe's rate is made up.
+describe "the product page price and the charged amount" do
+  include CurrencyHelper
+
+  # US dollars for one unit at the last hourly refresh, and the hourly market rate of the same
+  # currency (units for one US dollar).
+  let(:stripe_rates) { { "eur" => "1.1874", "gbp" => "1.3721", "aud" => "0.6612", "jpy" => "0.006571", "twd" => "0.031173", "krw" => "0.0006891" } }
+  let(:market_rates) { { "eur" => "0.8327", "gbp" => "0.7209", "aud" => "1.4955", "jpy" => "150.47", "twd" => "31.73", "krw" => "1435.2" } }
+  # Stripe's live rate when the buyer checks out, against the hourly one.
+  let(:live_rate_move) { BigDecimal("0.996") }
+
+  let(:seller) { create(:user, disable_buyer_local_currency: false) }
+  let(:order) { create(:order) }
+  let(:flags) do
+    [
+      Checkout::PagePrice::FEATURE_NAME,
+      :buyer_local_currency,
+      Checkout::BuyerCurrencyEligibility::FEATURE_NAME,
+      Checkout::BuyerCurrencyEligibility::SUBSCRIPTION_FEATURE_NAME,
+    ]
+  end
+  let!(:platform_account) do
+    MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)&.tap do |account|
+      account.update!(charge_processor_merchant_id: "acct_gumroad", currency: Currency::USD)
+    end || create(:merchant_account, user: nil, charge_processor_merchant_id: "acct_gumroad", currency: Currency::USD)
+  end
+
+  before do
+    @saved_rates = market_rates.keys.index_with { currency_namespace.get(_1.upcase) }
+    market_rates.each { |currency, rate| currency_namespace.set(currency.upcase, rate) }
+    stripe_rates.each { |currency, rate| Checkout::PagePrice.store_rate(currency, BigDecimal(rate)) }
+    allow(Feature).to receive(:active?).and_call_original
+    enable_for(seller)
+    allow(Stripe).to receive(:api_key).and_return("sk_test_page_price")
+    allow(StripeFxQuote).to receive(:create) do |from_currency:, **|
+      StripeFxQuote::Quote.new(id: "fxq_#{from_currency}", expires_at: 30.minutes.from_now, fx_rate: BigDecimal(stripe_rates.fetch(from_currency)) * live_rate_move)
+    end
+  end
+
+  after do
+    @saved_rates.each { |currency, rate| rate ? currency_namespace.set(currency.upcase, rate) : currency_namespace.del(currency.upcase) }
+    stripe_rates.each_key { currency_namespace.del("CHECKOUT_PAGE_#{_1.upcase}") }
+  end
+
+  def enable_for(user)
+    flags.each { |flag| allow(Feature).to receive(:active?).with(flag, user).and_return(true) }
+  end
+
+  def product_at(price_cents, currency: Currency::USD, user: seller)
+    create(:product, user:, price_cents:, price_currency_type: currency)
+  end
+
+  def page_props(product, currency, price_cents: product.price_cents)
+    buyer_currency_display_props(product:, price_cents:, ip: "203.0.113.1", preferred_currency: currency)
+  end
+
+  # In the units the page formats.
+  def page_price_cents(...)
+    props = page_props(...)
+    expect(props[:display_mode]).to eq("buyer_local")
+    props[:buyer_local_price_cents]
+  end
+
+  def usd_cents_for(product, listed_cents)
+    get_usd_cents(product.price_currency_type, listed_cents)
+  end
+
+  # One cart line, as CustomerSurchargeController builds it from what the browser sends.
+  def cart_line(product, unit_price_cents: product.price_cents, quantity: 1, send_listed_price: true, **attributes)
+    listed_line_price_cents = unit_price_cents * quantity
+    Checkout::BuyerCurrencyQuote::LineItem.new(
+      permalink: product.unique_permalink, product:, quantity:,
+      price_cents: usd_cents_for(product, listed_line_price_cents),
+      listed_line_price_cents: send_listed_price ? listed_line_price_cents : nil,
+      tip_cents: 0, seller_tax_cents: 0, gumroad_tax_cents: 0, shipping_cents: 0,
+      **attributes
+    )
+  end
+
+  def quote_for(lines, currency)
+    Checkout::BuyerCurrencyQuote.create(line_items: lines, canonical_total_cents: lines.sum(&:canonical_total_cents), ip: "203.0.113.1", currency:)
+  end
+
+  def purchase_for(line, merchant_account)
+    create(:purchase, link: line.product, seller: line.product.user, merchant_account:, quantity: line.quantity).tap do |purchase|
+      purchase.update_columns(
+        price_cents: line.price_cents + line.tip_cents,
+        total_transaction_cents: line.canonical_total_cents,
+        fee_cents: (line.price_cents + line.tip_cents) / 5,
+        gumroad_tax_cents: line.gumroad_tax_cents,
+        tax_cents: line.seller_tax_cents,
+        shipping_cents: line.shipping_cents
+      )
+      create(:tip, purchase:, value_cents: line.tip_cents, value_usd_cents: line.tip_cents) if line.tip_cents.positive?
+      purchase.reload
+    end
+  end
+
+  # Charges every seller of the quoted cart and returns the total and one presentment per line.
+  def charge(quote, lines, currency)
+    lines.group_by { _1.product.user }.map do |user, seller_lines|
+      merchant_account = buyer_currency_merchant_account(user)
+      total_cents = seller_lines.sum(&:canonical_total_cents)
+      purchases = seller_lines.map { purchase_for(_1, merchant_account) }
+      locked_quote = Checkout::BuyerCurrencyQuote.verify!(
+        token: quote.token, seller: user, merchant_account:, currency:, canonical_total_cents: total_cents,
+        canonical_line_items: seller_lines.map { { permalink: _1.permalink, total_cents: _1.canonical_total_cents } }
+      )
+      result = Charge::PresentmentOrchestrator.new(
+        charge: create(:charge, order:, seller: user, merchant_account:, amount_cents: total_cents, gumroad_amount_cents: total_cents / 5),
+        merchant_account:, purchases:, amount_cents: total_cents, gumroad_amount_cents: total_cents / 5,
+        eligibility_decision: Checkout::BuyerCurrencyEligibility::Decision.new(eligible: true, currency:, fallback_reason: nil),
+        locked_quote:
+      ).perform
+      { total_cents: result.processor_amount_cents, lines: purchases.map { _1.reload.purchase_presentment } }
+    end
+  end
+
+  # The charge amount, checked against the quote and in the units the page formats.
+  def charged_cents(lines, currency)
+    quote = quote_for(lines, currency)
+    charges = charge(quote, lines, currency)
+    total_cents = charges.sum { _1[:total_cents] }
+    expect(total_cents).to eq(quote.presentment_total_cents)
+    expect(quote.line_allocations.sum(&:presentment_total_cents)).to eq(total_cents)
+    StripeChargeProcessor.money_subunits_from_charge_amount(total_cents, currency)
+  end
+
+  %w[eur gbp aud jpy twd krw].each do |currency|
+    it "is the same amount in #{currency.upcase} for prices with different endings" do
+      [1_00, 3_33, 4_99, 9_99, 10_00, 12_50, 27_00, 49_95, 199_00].each do |price_cents|
+        product = product_at(price_cents)
+
+        expect(charged_cents([cart_line(product)], currency)).to eq(page_price_cents(product, currency)), "USD #{price_cents}"
+      end
+    end
+
+    it "is the same amount in #{currency.upcase} after an offer code" do
+      product = product_at(27_00)
+      # 15% off.
+      expect(charged_cents([cart_line(product, unit_price_cents: 22_95)], currency)).to eq(page_price_cents(product, currency, price_cents: 22_95))
+    end
+
+    it "is the page price times the quantity in #{currency.upcase}" do
+      product = product_at(9_99)
+
+      expect(charged_cents([cart_line(product, quantity: 3)], currency)).to eq(3 * page_price_cents(product, currency))
+    end
+
+    it "is the sum of the page prices of two sellers in #{currency.upcase}" do
+      other_seller = create(:user, disable_buyer_local_currency: false)
+      enable_for(other_seller)
+      products = [product_at(9_99), product_at(27_00, user: other_seller), product_at(4_50)]
+
+      expect(charged_cents(products.map { cart_line(_1) }, currency)).to eq(products.sum { page_price_cents(_1, currency) })
+    end
+  end
+
+  it "adds a tip to the page price and leaves the price alone" do
+    product = product_at(9_99)
+    lines = [cart_line(product, tip_cents: 2_00)]
+    charged = charge(quote_for(lines, "eur"), lines, "eur").sole
+
+    expect(charged[:lines].sole).to have_attributes(
+      presentment_price_cents: page_price_cents(product, "eur"),
+      presentment_tip_cents: StripeChargeProcessor.presentment_cents_for(2_00, BigDecimal(stripe_rates["eur"]), "eur")
+    )
+    expect(charged[:lines].sole.presentment_total_cents).to eq(charged[:total_cents])
+  end
+
+  it "charges the exact tip the buyer typed" do
+    product = product_at(9_99)
+    typed_cents = 3_00
+    tip_cents = (typed_cents * BigDecimal(stripe_rates["eur"])).round
+    lines = [cart_line(product, tip_cents:, presentment_tip_cents: typed_cents)]
+
+    expect(charged_cents(lines, "eur")).to eq(page_price_cents(product, "eur") + typed_cents)
+  end
+
+  it "adds tax to the page price and leaves the price alone" do
+    product = product_at(9_99)
+    lines = [cart_line(product, gumroad_tax_cents: 2_00)]
+    presentment = charge(quote_for(lines, "eur"), lines, "eur").sole[:lines].sole
+
+    expect(presentment.presentment_price_cents).to eq(page_price_cents(product, "eur"))
+    expect(presentment.presentment_gumroad_tax_cents).to eq(StripeChargeProcessor.presentment_cents_for(2_00, BigDecimal(stripe_rates["eur"]), "eur"))
+  end
+
+  it "keeps the page price when Australian GST is one-eleventh of the total" do
+    product = product_at(9_99)
+    allocation = quote_for([cart_line(product, gumroad_tax_cents: 1_00, australian_gst: true)], "aud").line_allocations.sole
+
+    expect(allocation.presentment_price_cents).to eq(page_price_cents(product, "aud"))
+    expect(allocation.presentment_gumroad_tax_cents).to eq((BigDecimal(allocation.presentment_total_cents) / 11).round)
+  end
+
+  it "is the same amount for a product listed in another currency" do
+    { "gbp" => 12_34, "jpy" => 1980 }.each do |listed_currency, price_cents|
+      product = product_at(price_cents, currency: listed_currency)
+
+      expect(charged_cents([cart_line(product)], "eur")).to eq(page_price_cents(product, "eur"))
+    end
+  end
+
+  it "is the same amount for a product and an offer code when the seller turned price endings off" do
+    seller.update!(disable_buyer_currency_rounding: true)
+    product = product_at(27_00)
+
+    [27_00, 22_95].each do |price_cents|
+      expect(charged_cents([cart_line(product, unit_price_cents: price_cents)], "eur")).to eq(page_price_cents(product, "eur", price_cents:))
+    end
+  end
+
+  it "is the same amount for a EUR sale that Stripe does not convert" do
+    flag = Checkout::BuyerCurrencyEligibility::EUR_NATIVE_CHARGING_FEATURE_NAME
+    allow(Feature).to receive(:active?).with(flag, seller).and_return(true)
+    expect(StripeFxQuote).not_to receive(:create)
+    product = product_at(12_50)
+
+    expect(charged_cents([cart_line(product)], "eur")).to eq(page_price_cents(product, "eur"))
+  end
+
+  it "is the same amount when the browser sent no listed price" do
+    product = product_at(9_99)
+
+    expect(charged_cents([cart_line(product, send_listed_price: false)], "eur")).to eq(page_price_cents(product, "eur"))
+  end
+
+  it "ignores a listed price that does not give the US dollar price" do
+    product = product_at(9_99)
+    line = cart_line(product)
+    line.listed_line_price_cents = 1_00
+
+    expect(charged_cents([line], "eur")).to eq(page_price_cents(product, "eur"))
+  end
+
+  it "pays the seller from the US dollar price, and Gumroad's share carries the difference" do
+    product = product_at(27_00)
+    lines = [cart_line(product)]
+    quote = quote_for(lines, "eur")
+    live_total_cents = StripeChargeProcessor.presentment_cents_for(27_00, BigDecimal(stripe_rates["eur"]) * live_rate_move, "eur")
+    expect(quote.presentment_total_cents - quote.charges.sole.rounding_delta_cents).to eq(live_total_cents)
+    expect(quote.charges.sole.fx_rate).to eq(BigDecimal(stripe_rates["eur"]) * live_rate_move)
+  end
+
+  context "when the charge cannot be built from the page price" do
+    # The older behaviour: the live rate, with the ending on the cart total.
+    def older_total_cents(lines, currency)
+      allow(Feature).to receive(:active?).with(Checkout::PagePrice::FEATURE_NAME, seller).and_return(false)
+      Current.reset
+      quote_for(lines, currency).presentment_total_cents
+    end
+
+    let(:product) { product_at(9_99) }
+
+    it "uses the live rate when it is far from the stored one" do
+      Checkout::PagePrice.store_rate("eur", BigDecimal(stripe_rates["eur"]) * BigDecimal("1.05"))
+      lines = [cart_line(product)]
+
+      expect(quote_for(lines, "eur").presentment_total_cents).to eq(older_total_cents(lines, "eur"))
+    end
+
+    it "uses the live rate when Gumroad's fee is waived and the rate moved the wrong way" do
+      allow(Feature).to receive(:active?).with(:waive_gumroad_fee_on_new_sales, seller).and_return(true)
+      lines = [cart_line(product)]
+      quote = quote_for(lines, "eur")
+
+      expect(quote.charges.sole.rounding_delta_cents).to eq(0)
+      expect(quote.presentment_total_cents).to eq(older_total_cents(lines, "eur"))
+    end
+
+    it "changes neither the page nor the charge while the feature is off" do
+      allow(Feature).to receive(:active?).with(Checkout::PagePrice::FEATURE_NAME, seller).and_return(false)
+
+      expect(page_price_cents(product, "eur")).to eq(8_32)
+      expect(quote_for([cart_line(product)], "eur").line_allocations.sole.page_price).to be_nil
+    end
+  end
+end

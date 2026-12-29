@@ -67,6 +67,7 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
+                        :quantity, :listed_line_price_cents,
                         keyword_init: true) do
     # Builds a line from one product's surcharge calculation. The submitted price includes
     # the buyer's tip share, so the tip is carved back out here; the tax lands in the same
@@ -93,7 +94,8 @@ class Checkout::BuyerCurrencyQuote
     def self.from_surcharge(permalink:, product:, tax_result:, tip_cents:, shipping_usd_cents:, presentment_tip_cents: nil,
                             charge_tax_result: nil, charge_tip_cents: nil, charge_shipping_usd_cents: nil,
                             later_charge_kind: nil, later_charge_price_cents: nil, charge_now: true,
-                            listed_currency_rate: nil, uid: nil, line_index: nil)
+                            listed_currency_rate: nil, uid: nil, line_index: nil,
+                            quantity: nil, listed_line_price_cents: nil)
       price_cents = tax_result.price_cents.to_i
       # The submitted price and tip are buyer-controlled request params. A crafted
       # negative price would make clamp's bounds invalid (min > max) and raise, and a
@@ -139,6 +141,8 @@ class Checkout::BuyerCurrencyQuote
         later_charge_kind:,
         later_charge_price_cents:,
         listed_currency_rate:,
+        quantity: quantity.is_a?(String) || quantity.is_a?(Numeric) ? quantity.to_i : nil,
+        listed_line_price_cents: listed_line_price_cents.is_a?(String) || listed_line_price_cents.is_a?(Numeric) ? listed_line_price_cents.to_i : nil,
         australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate)
       )
     end
@@ -186,6 +190,7 @@ class Checkout::BuyerCurrencyQuote
                               :presentment_gumroad_tax_cents,
                               :presentment_shipping_cents,
                               :presentment_total_cents,
+                              :page_price,
                               keyword_init: true)
 
   # One prospective charge's locked quote: everything the charge path needs to price the
@@ -212,7 +217,13 @@ class Checkout::BuyerCurrencyQuote
                            :later_charge_presentments,
                            :listed_currency_rates,
                            :listed_currency_codes,
-                           keyword_init: true)
+                           # The rate the page showed, when the charge is built from page prices.
+                           :page_fx_rate,
+                           keyword_init: true) do
+    def display_fx_rate
+      page_fx_rate || fx_rate
+    end
+  end
 
   TOKEN_PURPOSE = :buyer_currency_quote
   # Payload had signed per-line components but this request did not bind one
@@ -645,7 +656,7 @@ class Checkout::BuyerCurrencyQuote
     def display_rate_for(charge_quotes, buyer_currency)
       if charge_quotes.one?
         return BigDecimal(StripeChargeProcessor.charge_subunit_to_unit(buyer_currency)) /
-               (subunit_to_unit(Currency::USD) * charge_quotes.sole.fx_rate)
+               (subunit_to_unit(Currency::USD) * charge_quotes.sole.display_fx_rate)
       end
 
       canonical_price_basis_cents = charge_quotes.sum { tip_price_basis_cents(_1) }
@@ -658,7 +669,7 @@ class Checkout::BuyerCurrencyQuote
       end
 
       presentment_price_basis_cents = charge_quotes.sum do |charge_quote|
-        presentment_cents_for(tip_price_basis_cents(charge_quote), charge_quote.fx_rate, buyer_currency)
+        presentment_cents_for(tip_price_basis_cents(charge_quote), charge_quote.display_fx_rate, buyer_currency)
       end
       BigDecimal(presentment_price_basis_cents) / canonical_price_basis_cents
     end
@@ -771,7 +782,20 @@ class Checkout::BuyerCurrencyQuote
       # would charge an amount the buyer never saw. Applied per charge because the setting is
       # the seller's own, and because the rounding difference is booked against Gumroad's
       # share of THAT charge.
-      rounding = if Checkout::PresentmentRounding.enabled_for?(seller) && charge_line_items.none?(&:partial_or_setup_charge?)
+      page_allocation = Checkout::PagePriceAllocation.for(
+        seller:,
+        merchant_account:,
+        native_eur:,
+        line_items: charge_line_items,
+        buyer_currency:,
+        live_fx_rate: quote.fx_rate
+      )
+      rounding = if page_allocation
+        Checkout::PresentmentRounding::Result.new(
+          presentment_total_cents: page_allocation.presentment_total_cents,
+          delta_cents: page_allocation.delta_cents
+        )
+      elsif Checkout::PresentmentRounding.enabled_for?(seller) && charge_line_items.none?(&:partial_or_setup_charge?)
         Checkout::PresentmentRounding.round(
           presentment_total_cents: converted_total_cents,
           canonical_total_cents: charge_canonical_total_cents,
@@ -801,19 +825,28 @@ class Checkout::BuyerCurrencyQuote
       else
         presentment_cents_for(current_canonical_total_cents, quote.fx_rate, buyer_currency)
       end
-      presentment_component_overrides = presentment_component_overrides_for(charge_line_items, fx_rate: quote.fx_rate, buyer_currency:)
-      display_presentment_component_overrides = presentment_component_overrides_for(
-        charge_line_items,
-        fx_rate: quote.fx_rate,
-        buyer_currency:,
-        include_zero_charge_slots: true
-      )
+      if page_allocation
+        display_presentment_component_overrides = page_allocation.component_cents
+        # Free lines never reach the charge, so the signed copy leaves them out.
+        presentment_component_overrides = page_allocation.component_cents.reject.with_index do |_, index|
+          charge_line_items[index].charge_canonical_total_cents.zero?
+        end
+      else
+        presentment_component_overrides = presentment_component_overrides_for(charge_line_items, fx_rate: quote.fx_rate, buyer_currency:)
+        display_presentment_component_overrides = presentment_component_overrides_for(
+          charge_line_items,
+          fx_rate: quote.fx_rate,
+          buyer_currency:,
+          include_zero_charge_slots: true
+        )
+      end
       line_allocations = line_allocations_for(
         charge_line_items,
         converted_total_cents,
         rounding.delta_cents,
         presentment_component_overrides: display_presentment_component_overrides
       )
+      page_allocation&.page_prices&.each_with_index { |page_price, index| line_allocations[index].page_price = page_price }
       future_installments_presentment_total_cents = 0
       later_charge_presentments = charge_line_items.each_with_index.filter_map do |line_item, index|
         next if line_item.later_charge_kind.blank?
@@ -846,6 +879,7 @@ class Checkout::BuyerCurrencyQuote
         charge_presentment_total_cents: current_presentment_total_cents,
         rounding_delta_cents: rounding.delta_cents,
         fx_rate: quote.fx_rate,
+        page_fx_rate: page_allocation&.fx_rate,
         stripe_fx_quote_id: quote.id,
         stripe_fx_quote_expires_at: quote.expires_at,
         # The total alone cannot distinguish two paid carts whose lines changed but still

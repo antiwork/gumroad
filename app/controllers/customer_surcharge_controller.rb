@@ -85,7 +85,9 @@ class CustomerSurchargeController < ApplicationController
         # refresh and disagree with the first one even within a single request).
         listed_currency_rate: surcharges[:rate],
         uid: item[:uid],
-        line_index:
+        line_index:,
+        quantity: item[:quantity],
+        listed_line_price_cents: item[:listed_line_price_cents]
       )
     end
 
@@ -224,7 +226,9 @@ class CustomerSurchargeController < ApplicationController
             tax_cents: allocation.presentment_seller_tax_cents + allocation.presentment_gumroad_tax_cents,
             shipping_cents: allocation.presentment_shipping_cents,
             total_cents: allocation.presentment_total_cents,
-          }
+            # Lets the cart show the price before a discount the way the page did.
+            pricing: allocation.page_price&.as_json,
+          }.compact
         end,
       }
     end

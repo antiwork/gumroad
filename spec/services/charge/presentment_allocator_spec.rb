@@ -431,6 +431,34 @@ describe Charge::PresentmentAllocator do
     end
   end
 
+  describe ".allocate_lines with every component already priced" do
+    let(:lines) do
+      [
+        described_class::Line.new(canonical_total_cents: 10_00, canonical_component_cents: [9_00, 1_00, 0, 0, 0]),
+        described_class::Line.new(canonical_total_cents: 5_00, canonical_component_cents: [4_00, 0, 0, 1_00, 0]),
+      ]
+    end
+    let(:components) { [[8_99, 90, 0, 0, 0], [3_99, 0, 0, 90, 0]] }
+
+    it "keeps the given components, so no line moves to make the total fit" do
+      allocations = described_class.allocate_lines(
+        presentment_total_cents: 15_00,
+        rounding_delta_cents: -22,
+        lines:,
+        presentment_component_overrides: components
+      )
+
+      expect(allocations.map(&:presentment_component_cents)).to eq(components)
+      expect(allocations.sum(&:presentment_total_cents)).to eq(14_78)
+    end
+
+    it "raises when the components do not add up to the charged total" do
+      expect do
+        described_class.allocate_lines(presentment_total_cents: 15_00, rounding_delta_cents: 0, lines:, presentment_component_overrides: components)
+      end.to raise_error(ArgumentError, /do not add up/)
+    end
+  end
+
   describe "Australian GST display" do
     let(:au_gst_rate) { create(:zip_tax_rate, country: "AU", combined_rate: 0.10, state: nil, zip_code: nil, is_seller_responsible: false) }
 
