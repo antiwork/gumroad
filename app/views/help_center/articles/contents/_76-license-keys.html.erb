@@ -70,6 +70,8 @@
     "product_permalink": "https://sahil.gumroad.com/l/pencil",
     "email": "customer@example.com",
     "price": 0,
+    "price_including_listed_tax_cents": 0,
+    "tax_cents": 0,
     "gumroad_fee": 0,
     "currency": "usd",
     "quantity": 1,
@@ -105,6 +107,7 @@
     "subscription_failed_at": null # we were unable to charge the subscriber's card
   }
 }</pre>
+  <p>To check that a buyer paid the listed price, compare <code>price_including_listed_tax_cents</code>, not <code>price</code>. <code>price</code> does not include the tax Gumroad collects. Both are in USD cents.</p>
   <p>You will receive a 404 response code with an error message if verification fails.</p>
   <h3 id="Managing-licenses-and-subscriptions-iiiW4">Managing licenses and subscriptions</h3>
   <br>

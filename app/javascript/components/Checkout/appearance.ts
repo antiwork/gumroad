@@ -9,7 +9,12 @@ import { useGlobalEventListener } from "$app/components/useGlobalEventListener";
 type Declarations = Record<string, string>;
 type Rules = Record<string, Declarations>;
 
-export type StripeAppearance = { theme?: "night"; variables: Declarations; rules: Rules };
+export type StripeAppearance = {
+  theme?: "night";
+  labels?: "floating";
+  variables: Declarations;
+  rules: Rules;
+};
 export type CheckoutAppearance = { compact: boolean; css: string; stripe: StripeAppearance; theme: CheckoutTheme };
 
 // Colors, sizes and font names only: a value loads no file and ends no declaration.
@@ -40,6 +45,13 @@ const TOKENS: Declarations = {
 
 const BLOCK = ":is([data-slot=card],[data-slot=cart-item-list])";
 const INPUT = ":is([data-slot=input],[data-slot=input-group],[data-slot=select],[data-slot=textarea])";
+const TITLE = "[data-slot=fieldset-title]";
+// What can hold its title inside: one line to type in or to choose from.
+const FIELD = ":is([data-slot=input],[data-slot=input-group],[data-slot=select])";
+// Empty and not in use. React keeps the `value` attribute of an input in step.
+const RESTING = '[data-slot=input][value=""]:not(:focus,:autofill)';
+// A field next to its title, alone or in a box or two.
+const beside = (field: string, title = "") => ["", "*>", "*>*>"].map((box) => `${title}+${box}${field}`).join();
 const PARTS: Declarations = {
   ".AccordionItem": "[data-slot=payment-method]",
   ".Alert": "[data-slot=alert]",
@@ -49,7 +61,7 @@ const PARTS: Declarations = {
   ".CheckboxLabel": "[data-slot=label]:has([data-slot=checkbox])",
   ".Error": ".danger [data-slot=fieldset-description]",
   ".Input": INPUT,
-  ".Label": "[data-slot=fieldset-title]",
+  ".Label": TITLE,
   ".Page": "[data-slot=checkout-page]",
   ".SecondaryButton": "[data-slot=button]:not([data-color=primary])",
   ".TermsLink": "[data-slot=terms] a",
@@ -57,7 +69,9 @@ const PARTS: Declarations = {
 };
 const STATES: Declarations = {
   "--checked": ":checked",
+  "--floating": `:has(${beside(FIELD)}):not(:has(${beside(RESTING)}))`,
   "--invalid": ":is([aria-invalid=true],:has([aria-invalid=true]),.danger *)",
+  "--resting": `:has(${beside(RESTING)})`,
   "--selected": "[aria-checked=true]",
   ":active": ":active",
   ":autofill": ":autofill",
@@ -68,6 +82,8 @@ const STATES: Declarations = {
   "::placeholder": "::placeholder",
   "::selection": "::selection",
 };
+// Stripe's names for a label inside a field. A label above has neither state.
+const LABEL_STATE = /--(?:floating|resting)$/u;
 // Stripe has no such parts and warns about each one it does not know.
 const OUR_PARTS = /^\.(?:Alert|Page|SecondaryButton)\b/u;
 
@@ -82,11 +98,13 @@ const BASE_RULES: Rules = {
   "[data-slot=input-group]": { minHeight: "0", paddingBlock: "0.75rem" },
   "[data-slot=input-group-control]": { color: "inherit", font: "inherit", paddingBlock: "0" },
   // The currency before the amount: as high as a line of text, so that every field has one height.
-  "[data-slot=input-group]>:has(+[data-slot=input-group-control])": { marginBlock: "-0.5rem" },
+  "[data-slot=input-group]>:has(+[data-slot=input-group-control])": { marginBlock: "calc(-0.5rem - 1px)" },
   "select[data-slot=select]": { paddingRight: "2.75rem" },
   // What floats over the page: a soft shadow for our hard one.
   ".shadow,.shadow-lg": { boxShadow: "0 0.25rem 1.5rem rgb(0 0 0 / 0.16)" },
   "[data-slot=popover-arrow]": { fill: "var(--color-border)" },
+  // Our pink line for a page on its way: here it is only the cart being saved.
+  "#nprogress": { display: "none" },
   // No lift under the pointer. The ring of a chosen button is a shadow too and stays.
   "[data-slot=button]:hover": { "--tw-shadow": "0 0 transparent", translate: "none" },
 };
@@ -97,13 +115,63 @@ const COMPACT_RULES: Rules = {
   [`${BLOCK}>*`]: { border: "none", padding: "0" },
   "[data-slot=card]": { gap: "var(--gridRowSpacing,1rem)" },
   "[data-slot=cart-item-list]": { display: "grid", gap: "0.75rem" },
+  // The prices, when the only line has said them all.
+  "[data-slot=cart-item-list]:has(>:only-child:empty)": { display: "none" },
   "[data-slot=cart-item-list]>[role=listitem]>section": { padding: "0" },
   "[data-slot=cart-item-list]>[role=listitem]>section+section": { paddingTop: "0.5rem" },
   "[data-slot=cart-item-list] section": { border: "none" },
   // What a bundle contains: a list in the list, with small pictures.
   "[data-slot=cart-item-list] [data-slot=cart-item-list]": { gap: "0.5rem" },
   "[data-slot=cart-item-list] figure": { borderRadius: "calc(var(--radius) / 2)" },
+  // Room for the name of a country in half a phone.
+  "select[data-slot=select]": { paddingRight: "1.75rem" },
+  "[data-slot=select]+svg": { right: "0.5rem" },
 };
+
+// `labels: "floating"`: what the look does not say about a field with its label inside, for Stripe's fields and ours.
+const FLOATING_LABELS: Rules = {
+  ".Input": { padding: "0.5rem 1rem", lineHeight: "1.375" },
+  ".Label--floating": { fontSize: "0.75rem", lineHeight: "1.25", padding: "0", opacity: "0.8" },
+  ".Label--resting": { lineHeight: "1.25" },
+};
+// The title lies over its field and its label moves as Stripe's do: the full size in the middle of an empty field,
+// small at the top of one in use. The measures come from `measureLabels`.
+const FLOATS = `${TITLE}:has(${beside(FIELD)})`;
+const RESTS = `${TITLE}:has(${beside(RESTING)})`;
+const FLOATING_RULES: Rules = {
+  [`fieldset:has(${beside(FIELD, `>${TITLE}`)})`]: { position: "relative" },
+  [FLOATS]: {
+    position: "absolute",
+    inset: "0 0 auto",
+    height: "var(--field-height)",
+    margin: "0",
+    border: "var(--field-border) solid transparent",
+    padding: "0",
+    zIndex: "1",
+    pointerEvents: "none",
+  },
+  [`${FLOATS}>*`]: {
+    position: "absolute",
+    top: "var(--field-top)",
+    left: "var(--field-left)",
+    display: "block",
+    maxWidth: "calc(100% - var(--field-left) - var(--field-right))",
+    overflow: "clip visible",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: "var(--label-size)",
+    transform: "scale(var(--label-scale))",
+    transformOrigin: "0 0",
+  },
+  [`${RESTS}>*`]: { top: "50%", transform: "translateY(-50%)" },
+  [beside(`${RESTING}::placeholder`, TITLE)]: { opacity: "0" },
+  // Each field is as high as one with a label in it.
+  [INPUT]: {
+    paddingBlock: "calc(var(--field-top) + var(--label-line)/2) calc(var(--field-bottom) + var(--label-line)/2)",
+  },
+  [beside(FIELD, TITLE)]: { paddingBlock: "calc(var(--field-top) + var(--label-line)) var(--field-bottom)" },
+};
+const FLOATING_MOVE = `@media (prefers-reduced-motion:no-preference){${FLOATS}>*{transition:0.5s cubic-bezier(0.19,1,0.22,1);transition-property:top,transform}}`;
 
 const split = (selectors: string) => selectors.split(",").map((selector) => selector.trim());
 
@@ -122,8 +190,72 @@ const cssRule = (selector: string | null, declarations: Declarations) => {
   return selector === null || lines.length === 0 ? "" : `${selector}{${lines.join(";")}}`;
 };
 
+// The given rules on top of ours. A rule counts in the order of its keys, so the given ones come last: a `border` has to
+// stand after our `borderColor`.
+const mergeRules = (ours: Rules, given: Rules): Rules => ({
+  ...ours,
+  ...Object.fromEntries(
+    Object.entries(given).map(([selector, declarations]) => [
+      selector,
+      {
+        ...Object.fromEntries(Object.entries(ours[selector] ?? {}).filter(([name]) => !(name in declarations))),
+        ...declarations,
+      },
+    ]),
+  ),
+});
+
+// A `0` without a unit breaks a `calc()`.
+const length = (text: string) => (text === "0" ? "0px" : text);
+
+const sides = ({ padding = "0", paddingTop, paddingRight, paddingBottom, paddingLeft }: Declarations) => {
+  const [top = "0", right = top, bottom = top, left = right] = padding.split(" ");
+  return {
+    top: length(paddingTop ?? top),
+    right: length(paddingRight ?? right),
+    bottom: length(paddingBottom ?? bottom),
+    left: length(paddingLeft ?? left),
+  };
+};
+
+// Both kinds of fields get their size from the same rules: Stripe reads them, ours take these variables.
+const measureLabels = ({ fontSizeBase = "16px" }: Declarations, rules: Rules): [string, string][] => {
+  const rem = fontSizeBase.endsWith("px") ? parseFloat(fontSizeBase) : 16;
+  const find = (part: string) =>
+    Object.entries(rules).reduce<Declarations>(
+      (found, [selectors, declarations]) => (split(selectors).includes(part) ? { ...found, ...declarations } : found),
+      {},
+    );
+  // How high a line is, as a number of times a length: a plain number multiplies the font size.
+  const line = ({ fontSize = "1rem", lineHeight = "" }: Declarations): [number, string] =>
+    /\d(?:px|r?em)$/u.test(lineHeight) ? [1, lineHeight] : [parseFloat(lineHeight) || 1.25, fontSize];
+  const pixels = ([times, size]: [number, string]) => times * parseFloat(size) * (size.endsWith("em") ? rem : 1);
+
+  const input = find(".Input");
+  const field = sides(input);
+  const border = (input.borderWidth ?? input.border ?? "1px").split(" ").find((part) => /^[\d.]/u.test(part));
+  const floating = find(".Label--floating");
+  const resting = find(".Label--resting");
+  return [
+    ["--field-top", field.top],
+    ["--field-right", field.right],
+    ["--field-bottom", field.bottom],
+    ["--field-left", field.left],
+    ["--field-border", length(border ?? "0")],
+    [
+      "--field-height",
+      `calc(${[field.top, "var(--label-line)", line(input).join("*"), field.bottom, "2*var(--field-border)"].join(" + ")})`,
+    ],
+    ["--label-size", resting.fontSize ?? "1rem"],
+    ["--label-line", `calc(${line(floating).join("*")} + ${sides(floating).bottom})`],
+    ["--label-scale", String(pixels(line(floating)) / pixels(line(resting)) || 0.75)],
+  ];
+};
+
 const isSupported = (key: string, value: unknown) => {
   switch (key) {
+    case "labels":
+      return value === "above" || value === "floating";
     case "layout":
       return value === "compact";
     case "theme":
@@ -144,9 +276,9 @@ const warn = (problem: string) => {
 /**
  * The look that the page around a framed checkout asks for, or null for our own.
  *
- * The object has the shape of Stripe's `appearance`, so a site can hand the same one to both. Ours are `layout`,
- * the variable `colorBorder` and the parts `.Page`, `.SecondaryButton` and `.Alert`. It is never raw CSS: whatever
- * is not a known name with a plain value is left out and named in the console.
+ * The object has the shape of Stripe's `appearance` with its `theme`, `labels`, `variables` and `rules`, so a site can
+ * hand the same one to both. Ours are `layout`, the variable `colorBorder` and the parts `.Page`, `.SecondaryButton` and
+ * `.Alert`. It is never raw CSS: whatever is not a known name with a plain value is left out and named in the console.
  */
 export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
   if (!isRecord(value)) return null;
@@ -167,7 +299,7 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     "variables",
     (name, text) => VARIABLE.test(name) && (!HEX_ONLY.includes(name) || HEX_COLOR.test(text)),
   );
-  const rules: Rules = Object.fromEntries(
+  const givenRules: Rules = Object.fromEntries(
     Object.entries(isRecord(value.rules) ? value.rules : {}).map(([selectors, declarations]) => {
       const onOurPage = split(selectors).some((selector) => cssSelector(selector) !== null);
       return [selectors, parse(declarations, `rules["${selectors}"]`, (name) => !onOurPage || PROPERTY.test(name))];
@@ -176,6 +308,8 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
   if (leftOut.length > 0) warn(`these parts of \`appearance\` are not supported: ${leftOut.join(", ")}`);
 
   const compact = value.layout === "compact";
+  const floating = value.labels === "floating";
+  const rules = floating ? mergeRules(FLOATING_LABELS, givenRules) : givenRules;
   const dark = value.theme === "night";
   const borderAlpha = dark ? "0.35" : "1";
   const text = given.colorText ?? (dark ? "#dddddd" : "#000000");
@@ -218,6 +352,7 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
       const text = given[name];
       return text === undefined ? [] : [[token, text]];
     }),
+    ...(floating ? measureLabels(given, rules) : []),
   ];
   const baseRules: Rules = compact ? { ...BASE_RULES, ...COMPACT_RULES } : BASE_RULES;
   const { focusOutline, focusBoxShadow, colorTextPlaceholder = "rgb(var(--color) / var(--gray-3))" } = given;
@@ -233,8 +368,16 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
       ...(focusBoxShadow === undefined ? {} : { boxShadow: focusBoxShadow }),
     }),
     ...Object.entries(rules).flatMap(([selectors, declarations]) =>
-      split(selectors).map((selector) => cssRule(cssSelector(selector), declarations)),
+      split(selectors)
+        .filter((selector) => floating || !LABEL_STATE.test(selector))
+        .map((selector) => cssRule(cssSelector(selector), declarations)),
     ),
+    ...(floating
+      ? [
+          ...Object.entries(FLOATING_RULES).map(([selector, declarations]) => cssRule(selector, declarations)),
+          FLOATING_MOVE,
+        ]
+      : []),
     // The ground of the page is the ground of the whole frame, and one page stands on it.
     cssRule("[data-slot=checkout-page]", { backgroundColor: "transparent" }),
     cssRule("[data-slot=checkout-page]:not(:last-child)", { paddingBottom: "0" }),
@@ -246,13 +389,12 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     css: css.filter(Boolean).join("\n"),
     stripe: {
       ...(dark ? { theme: "night" as const } : {}),
+      ...(floating ? { labels: "floating" as const } : {}),
       variables: stripeVariables,
-      rules: Object.fromEntries(
-        Object.entries(rules).flatMap(([selectors, declarations]) => {
-          const theirs = split(selectors).filter((selector) => !OUR_PARTS.test(selector));
-          return theirs.length > 0 ? [[theirs.join(", "), declarations]] : [];
-        }),
-      ),
+      rules: Object.entries(rules).reduce<Rules>((theirs, [selectors, declarations]) => {
+        const parts = split(selectors).filter((selector) => !OUR_PARTS.test(selector));
+        return parts.length > 0 ? mergeRules(theirs, { [parts.join(", ")]: declarations }) : theirs;
+      }, {}),
     },
     theme: {
       accent_color: accent,
@@ -267,30 +409,14 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
   };
 };
 
-/**
- * Our styles for Stripe's fields with the given look on top. Stripe writes a rule in the order of its keys, so the
- * given ones come last: a `border` has to stand after our `borderColor`.
- */
+/** Our styles for Stripe's fields with the given look on top. */
 export const mergeStripeAppearance = (given: StripeAppearance | null, ours: StripeAppearance): StripeAppearance =>
   given === null
     ? ours
     : {
         ...given,
         variables: { ...ours.variables, ...given.variables },
-        rules: {
-          ...ours.rules,
-          ...Object.fromEntries(
-            Object.entries(given.rules).map(([selector, declarations]) => [
-              selector,
-              {
-                ...Object.fromEntries(
-                  Object.entries(ours.rules[selector] ?? {}).filter(([name]) => !(name in declarations)),
-                ),
-                ...declarations,
-              },
-            ]),
-          ),
-        },
+        rules: mergeRules(ours.rules, given.rules),
       };
 
 const appearanceInAddress = () => {

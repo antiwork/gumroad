@@ -323,6 +323,7 @@ describe Api::V2::SalesController do
           "shipping_cents" => 456,
           "tax_label" => "Sales tax",
           "tax_included_in_price" => true,
+          "price_including_listed_tax_cents" => @purchase.price_cents,
           "payment_processor" => "stripe_connect",
           "processor_transaction_id" => "ch_123",
           "processor_fee_cents" => 78,

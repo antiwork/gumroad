@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { SurchargesResponse } from "$app/data/customer_surcharge";
+import { getSurcharges, type SurchargesResponse } from "$app/data/customer_surcharge";
 import type { CurrencyCode } from "$app/utils/currency";
 
 import {
@@ -25,6 +25,7 @@ import {
   getStripePaymentElementPresentment,
   isCardReadyToPay,
   isSubmitDisabled,
+  loadSurcharges,
   paymentMethodTypesForMountCurrency,
   quoteWillBeFree,
   normalizePayPalCountryCode,
@@ -40,6 +41,8 @@ import {
   type Product,
   type State,
 } from "$app/components/Checkout/payment";
+
+vi.mock("$app/data/customer_surcharge", () => ({ getSurcharges: vi.fn() }));
 
 const stripePaymentElementMinimumCharge = 50;
 
@@ -4362,5 +4365,26 @@ describe("canUsePaypalOneTimeOrder", () => {
     expect(canUsePaypalOneTimeOrder(state({ products: [product({ supportsPaypal: "braintree" })] }))).toBe(false);
     expect(canUsePaypalOneTimeOrder(state({ products: [nativeProduct(), nativeProduct()] }))).toBe(false);
     expect(canUsePaypalOneTimeOrder(state({ products: [] }))).toBe(false);
+  });
+});
+
+describe("loadSurcharges", () => {
+  const sentProducts = (overrides: Partial<State>) => {
+    vi.mocked(getSurcharges).mockClear();
+    void loadSurcharges(state(overrides));
+    return vi.mocked(getSurcharges).mock.calls[0]?.[0].products;
+  };
+
+  it("sends the listed price after discounts, which the server prices the line from", () => {
+    expect(sentProducts({ products: [product({ price: 1_350, listedChargePriceCents: 1_200, quantity: 2 })] })).toEqual(
+      [expect.objectContaining({ price: 1_350, listed_line_price_cents: 1_200, quantity: 2 })],
+    );
+  });
+
+  it("sends no listed price for a free trial, which charges nothing now", () => {
+    const [line] = sentProducts({ products: [product({ hasFreeTrial: true, listedChargePriceCents: 1_200 })] }) ?? [];
+
+    expect(line).toMatchObject({ price: 0 });
+    expect(line).not.toHaveProperty("listed_line_price_cents");
   });
 });

@@ -9,6 +9,7 @@ import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
 import { parseAppearance } from "$app/components/Checkout/appearance";
 import { type CheckoutTheme, CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
+import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import {
   STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
   type PaymentElementClientConfirmConfig,
@@ -33,6 +34,7 @@ const elementsMounts = vi.hoisted<{
 
 const elementsRender = vi.hoisted<{
   options: {
+    loader?: string;
     fonts?: unknown;
     setupFutureUsage?: "off_session";
     paymentMethodTypes?: string[];
@@ -57,8 +59,23 @@ const paymentElementRender = vi.hoisted<{
   onChange: ((event: { value: { type: string }; complete: boolean; empty: boolean }) => void) | null;
   onFocus: (() => void) | null;
   onLoadError: (() => void) | null;
+  onReady: (() => void) | null;
   mounted: boolean;
-}>(() => ({ options: null, onChange: null, onFocus: null, onLoadError: null, mounted: false }));
+  slow: boolean;
+}>(() => ({
+  options: null,
+  onChange: null,
+  onFocus: null,
+  onLoadError: null,
+  onReady: null,
+  mounted: false,
+  slow: false,
+}));
+
+vi.mock("@inertiajs/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inertiajs/react")>()),
+  Head: () => null,
+}));
 
 vi.mock("@stripe/react-stripe-js", async () => {
   const React = await import("react");
@@ -115,7 +132,10 @@ vi.mock("@stripe/react-stripe-js", async () => {
       paymentElementRender.onChange = onChange ?? null;
       paymentElementRender.onFocus = onFocus ?? null;
       paymentElementRender.onLoadError = onLoadError ?? null;
-      React.useEffect(onReady, [onReady]);
+      paymentElementRender.onReady = onReady;
+      React.useEffect(() => {
+        if (!paymentElementRender.slow) onReady();
+      }, [onReady]);
       React.useEffect(() => {
         paymentElementRender.mounted = true;
         return () => {
@@ -634,6 +654,57 @@ describe("PaymentElementInput", () => {
 
     expect(paymentElementRender.mounted).toBe(true);
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
+  });
+
+  describe("in a frame on the seller's site", () => {
+    const framed = (
+      <EmbeddedCheckoutFrame>
+        <PaymentElementInput {...props} amount={1_625} mountCurrency="usd" />
+      </EmbeddedCheckoutFrame>
+    );
+    const messages = vi.fn();
+    const saysReady = () => {
+      act(() => vi.advanceTimersByTime(1_000));
+      return messages.mock.calls.some(([message]) => cast<{ type: string }>(message).type === "ready");
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      messages.mockReset();
+      vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
+      paymentElementRender.slow = true;
+    });
+
+    afterEach(() => {
+      paymentElementRender.slow = false;
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it("is ready when Stripe's fields are", () => {
+      render(framed);
+      expect(saysReady()).toBe(false);
+
+      act(() => paymentElementRender.onReady?.());
+      expect(saysReady()).toBe(true);
+    });
+
+    it("does not keep the page around waiting for fields that will not come", () => {
+      render(framed);
+      expect(saysReady()).toBe(false);
+
+      act(() => paymentElementRender.onLoadError?.());
+      expect(saysReady()).toBe(true);
+    });
+
+    it("leaves out Stripe's skeleton, which is taller than the fields, and only there", () => {
+      render(framed);
+      expect(elementsRender.options?.loader).toBe("never");
+      cleanup();
+
+      render(<PaymentElementInput {...props} amount={1_625} mountCurrency="usd" />);
+      expect(elementsRender.options).not.toHaveProperty("loader");
+    });
   });
 
   it("declares off-session future use for recurring UPI registration", () => {

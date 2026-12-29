@@ -44,7 +44,10 @@ import {
   CrossSell,
   findCartItem,
   getDiscountedPrice,
+  getShippableCountryCodes,
+  isPrintedEditionItem,
   itemRequiresShipping,
+  itemShipsNowhere,
   usesFreeTrial,
   type ProductToAdd,
   type Result,
@@ -63,6 +66,7 @@ import {
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
 import { EmbeddedCheckoutFrame, tellParentOfPurchase } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
+import { rememberNewSubscriptions, restoreNewSubscriptions } from "$app/components/Checkout/newSubscriptionStore";
 import {
   BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
   hasExpiredBuyerCurrencyQuote,
@@ -251,6 +255,11 @@ const CheckoutIndexPage = () => {
   // occurred"). See gumroad-private#658. We therefore compute the cart + the
   // one-time tracking intentions in a ref (runs once) and pass a plain value to
   // useForm; the side effects are flushed from a single `useRunOnce` below.
+  // Only a new choice on arrival starts another hour. A cart save also runs on every reload.
+  const [arrival] = React.useState(() => ({
+    at: Date.now(),
+    permalinks: add_products.map(({ product }) => product.permalink),
+  }));
   const initialCheckoutRef = React.useRef<InitialCheckout | null>(null);
   if (!initialCheckoutRef.current) {
     const url = new URL(window.location.href);
@@ -264,7 +273,9 @@ const CheckoutIndexPage = () => {
       url,
       documentReferrer: document.referrer,
     });
-    // A reload of this tab gets back the restart intent its arrival was given (a read, no side effect).
+    // A reload of this tab gets back the buyer's new membership choice and the restart intent its arrival
+    // was given (reads, no side effects). The choice goes first: a line that has it takes no restart intent.
+    restoreNewSubscriptions(computed.cart, arrival.permalinks, sessionStorageOrNull(), arrival.at);
     restoreRestartIntents(computed.cart, sessionStorageOrNull());
     initialCheckoutRef.current = computed;
   }
@@ -505,6 +516,7 @@ const CheckoutIndexPage = () => {
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
+        optionId: item.option_id,
         name: item.product.name,
         creator: item.product.creator,
         requireShipping: itemRequiresShipping(item),
@@ -539,10 +551,11 @@ const CheckoutIndexPage = () => {
         affiliateId: item.affiliate_id,
         listedCurrency: item.product.currency_code,
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
-        shippableCountryCodes: item.product.shippable_country_codes,
-        shipsNowhere: item.product.ships_nowhere ?? false,
+        shippableCountryCodes: getShippableCountryCodes(item),
+        shipsNowhere: itemShipsNowhere(item),
         nativeType: item.product.native_type,
-        withdrawalConsent: item.product.withdrawal_consent ?? null,
+        // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
+        withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),
         canGift: item.product.can_gift,
       };
     });
@@ -818,7 +831,6 @@ const CheckoutIndexPage = () => {
         // so "Buy again" only resubmits the lines awaiting confirmation.
         const remainingItems = cartItemsForRetry(
           cartForm.data.cart.items.map((item) => ({ item, result: result.lineItems[getCartItemUid(item)] })),
-          embedded,
         );
         debouncedSaveCartState.cancel();
         cartForm.setData((prev) => ({ cart: { ...prev.cart, items: remainingItems } }));
@@ -832,7 +844,6 @@ const CheckoutIndexPage = () => {
 
       const failedItems = cartItemsForRetry(
         cartForm.data.cart.items.map((item) => ({ item, result: result.lineItems[getCartItemUid(item)] })),
-        embedded,
       );
 
       let redirectTo: null | "content-page" | "library-page" = null;
@@ -958,7 +969,6 @@ const CheckoutIndexPage = () => {
             items: retryable
               ? cartItemsForRetry(
                   prev.cart.items.map((item) => ({ item, result: retryable.lineItems[getCartItemUid(item)] })),
-                  embedded,
                 )
               : [],
             ...(retryable
@@ -1134,6 +1144,7 @@ const CheckoutIndexPage = () => {
   });
   React.useEffect(() => {
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
+    rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull(), arrival.at, arrival.permalinks);
     debouncedSaveCartState();
   }, [cartForm.data.cart]);
   React.useEffect(() => {

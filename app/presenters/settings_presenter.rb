@@ -828,9 +828,22 @@ class SettingsPresenter
         stripe_connect_account_id: seller.stripe_connect_account&.charge_processor_merchant_id,
         stripe_connect_routing_active: seller.has_stripe_account_connected?,
         blocks_managed_account: seller.stripe_connect_blocks_managed_account?,
+        show_account_details: show_account_details_with_stripe_connect?,
         stripe_disconnect_allowed: seller.stripe_disconnect_allowed?,
         supported_countries_help_text: "This feature is available in <a href='https://stripe.com/en-in/global'>all countries where Stripe operates</a>, except India, Indonesia, Malaysia, Mexico, Philippines, and Thailand.",
       }
+    end
+
+    # Stripe holds the personal details of a connected seller, so we don't ask for them. Australian
+    # sellers are the exception: Gumroad reports them to the ATO itself and needs its own copy.
+    # The indicators match the resident rule in Serr::SellerRecords.
+    def show_account_details_with_stripe_connect?
+      merchant_account = seller.stripe_connect_account
+      return false if merchant_account.nil?
+
+      user_compliance_info = seller.fetch_or_build_user_compliance_info
+      [merchant_account.country, user_compliance_info.country_code, user_compliance_info.business_country_code]
+        .include?(Compliance::Countries::AUS.alpha2)
     end
 
     def states

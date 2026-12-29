@@ -157,7 +157,7 @@
   </table>
 <% end %>
 
-<% if @product.is_physical || @purchase.try(:was_purchase_taxable) || @purchase.try(:tax_in_listed_price_cents).to_i > 0 %>
+<% if @product.is_physical || @purchase&.printed_edition? || @purchase.try(:was_purchase_taxable) || @purchase.try(:tax_in_listed_price_cents).to_i > 0 %>
   <table class="details">
     <tr>
       <th>Product price</th>
@@ -169,7 +169,7 @@
         <td><%= @purchase.quantity %></td>
       </tr>
     <% end %>
-    <% if @product.is_physical %>
+    <% if @product.is_physical || @purchase.printed_edition? %>
       <tr>
         <th>Shipping rate</th>
         <td class="nowrap"><%= @purchase.formatted_shipping_amount %></td>

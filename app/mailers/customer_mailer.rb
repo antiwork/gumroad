@@ -106,8 +106,8 @@ class CustomerMailer < ApplicationMailer
       @product = @preorder.link
       email = authorization_purchase.email
 
-      if @product.is_physical
-        purchase = @preorder.authorization_purchase
+      if authorization_purchase.ships_physical_good?
+        purchase = authorization_purchase
         @shipping_info = {
           "full_name" => purchase.full_name,
           "street_address" => purchase.street_address,

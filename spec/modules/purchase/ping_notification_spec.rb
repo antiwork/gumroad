@@ -228,4 +228,54 @@ describe Purchase::PingNotification, :vcr do
       expect(params[:original_sku_id]).to be_nil
     end
   end
+
+  describe "tax and the listed price" do
+    let(:seller) { create(:user) }
+    let(:product) { create(:product, user: seller, price_cents: 10_00) }
+
+    before { create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false) }
+
+    def buy(country: "United Kingdom", **attributes)
+      purchase = build(:purchase_in_progress, link: product, seller:, country:, ip_country: country, **attributes)
+      purchase.skip_preparing_for_charge = true
+      purchase.prepare_for_charge!
+      purchase
+    end
+
+    def payload(purchase)
+      purchase.payload_for_ping_notification.slice(:price, :price_including_listed_tax_cents, :tax_cents, :tax_included_in_price)
+    end
+
+    it "reports tax that was added on top" do
+      expect(payload(buy)).to eq(price: 10_00, price_including_listed_tax_cents: 10_00, tax_cents: 2_00, tax_included_in_price: false)
+    end
+
+    it "reports tax that was inside the listed price" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+
+      expect(payload(buy)).to eq(price: 8_33, price_including_listed_tax_cents: 10_00, tax_cents: 1_67, tax_included_in_price: true)
+    end
+
+    it "reports the listed price for a business that did not pay the tax inside it" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+      allow_any_instance_of(RegionalVatIdValidationService).to receive(:process).and_return(true)
+
+      expect(payload(buy(business_vat_id: "GB123456789"))).to include(price: 8_33, price_including_listed_tax_cents: 10_00, tax_cents: 0)
+    end
+
+    it "leaves out tax_included_in_price on a sale without tax" do
+      expect(payload(buy(country: "Brazil"))).to eq(price: 10_00, price_including_listed_tax_cents: 10_00, tax_cents: 0)
+    end
+
+    it "reports the listed price of a gift" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+      gifter_purchase = buy
+      giftee_purchase = create(:purchase, link: product, price_cents: 0, is_gift_receiver_purchase: true, purchase_state: "gift_receiver_purchase_successful")
+      create(:gift, link: product, gifter_purchase:, giftee_purchase:)
+
+      expect(giftee_purchase.reload.payload_for_ping_notification).to include(
+        price: 0, price_including_listed_tax_cents: 0, gift_price: 8_33, gift_price_including_listed_tax_cents: 10_00
+      )
+    end
+  end
 end

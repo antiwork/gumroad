@@ -255,6 +255,40 @@ describe("the look that a page around the checkout gives", () => {
     expect(background({})).not.toBe("transparent");
   });
 
+  it("takes a list of prices away in the compact layout when none is left in it", () => {
+    const display = (given: object) => {
+      render(
+        <>
+          <style>{parsed(given).css}</style>
+          <CartItemList title="none left">
+            <div />
+          </CartItemList>
+          <CartItemList title="a tax">
+            <div>
+              <p>Sales tax</p>
+            </div>
+          </CartItemList>
+        </>,
+      );
+      const lists = ["none left", "a tax"].map((title) => getComputedStyle(screen.getByTitle(title)).display);
+      cleanup();
+      return lists;
+    };
+
+    expect(display({ layout: "compact" })).toEqual(["none", "grid"]);
+    expect(display({})).not.toContain("none");
+  });
+
+  it("does not show our own loading line over the site around", () => {
+    render(
+      <>
+        <style>{parsed({}).css}</style>
+        <div id="nprogress" title="loading line" />
+      </>,
+    );
+    expect(getComputedStyle(screen.getByTitle("loading line")).display).toBe("none");
+  });
+
   it("marks the field in use and fills an empty one as asked", () => {
     const lines = (variables: object) =>
       parsed({ variables })
@@ -301,7 +335,7 @@ describe("the look that a page around the checkout gives", () => {
     const { css, stripe, compact } = parsed({
       theme: "dark",
       layout: "tabs",
-      labels: "floating",
+      labels: "inside",
       variables: {
         colorPrimary: "rebeccapurple",
         colorText: "rgb(0, 0, 0)",
@@ -325,7 +359,7 @@ describe("the look that a page around the checkout gives", () => {
     });
     expect(compact).toBe(false);
     expect(css).toContain("color-scheme:light;");
-    expect(css).not.toMatch(/display:none|url\(|position|background-image|rebeccapurple/u);
+    expect(css).not.toMatch(/body\{|Tab|url\(|position|background-image|rebeccapurple/u);
     expect(warn.mock.calls).toEqual([
       [
         "Gumroad checkout: these parts of `appearance` are not supported: theme, layout, labels, " +
@@ -357,6 +391,97 @@ describe("the look that a page around the checkout gives", () => {
 
   it.each([null, undefined, "night", 1, [], [{ theme: "night" }]])("is ours for %j", (given) => {
     expect(parseAppearance(given)).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+// Where a label stands in its field is a question for a browser: spec/requests/embedded_checkout_labels_spec.rb.
+describe("labels inside the fields", () => {
+  it.each([
+    [
+      "as we make them",
+      {},
+      ["calc(0.5rem + calc(1.25*0.75rem + 0px) + 1.375*1rem + 0.5rem + 2*1px)", "1rem", "1rem", "1rem", "0.75"],
+    ],
+    [
+      "in pixels",
+      {
+        rules: {
+          ".Input": { border: "0", fontSize: "17px", lineHeight: "24px", padding: "6px 16px" },
+          ".Label--floating": { fontSize: "13px", lineHeight: "16px" },
+          ".Label--resting": { fontSize: "17px", lineHeight: "20px" },
+        },
+      },
+      ["calc(6px + calc(1*16px + 0px) + 1*24px + 6px + 2*0px)", "16px", "16px", "17px", "0.8"],
+    ],
+    [
+      "with a side of its own",
+      {
+        rules: {
+          ".Input": { border: "2px solid #111113", borderWidth: "3px", padding: "0 12px 4px", paddingLeft: "8px" },
+          ".Input, .Block": { paddingLeft: "20px" },
+          ".Label--floating": { padding: "0 0 2px" },
+        },
+      },
+      ["calc(0px + calc(1.25*0.75rem + 2px) + 1.375*1rem + 4px + 2*3px)", "20px", "12px", "1rem", "0.75"],
+    ],
+    [
+      "without a border",
+      { rules: { ".Input": { border: "none" } } },
+      ["calc(0.5rem + calc(1.25*0.75rem + 0px) + 1.375*1rem + 0.5rem + 2*0px)", "1rem", "1rem", "1rem", "0.75"],
+    ],
+    [
+      "in pixels next to a base size of 20",
+      { variables: { fontSizeBase: "20px" }, rules: { ".Label--floating": { lineHeight: "15px" } } },
+      ["calc(0.5rem + calc(1*15px + 0px) + 1.375*1rem + 0.5rem + 2*1px)", "1rem", "1rem", "1rem", "0.6"],
+    ],
+  ])("give a field room for its label and one line: %s", (_, given, measures) => {
+    render(<style>{parsed({ labels: "floating", ...given }).css}</style>);
+
+    const page = getComputedStyle(document.documentElement);
+    expect(
+      ["--field-height", "--field-left", "--field-right", "--label-size", "--label-scale"].map((name) =>
+        page.getPropertyValue(name),
+      ),
+    ).toEqual(measures);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("are the same in Stripe's fields and in ours, with what the look names over what we add", () => {
+    const { stripe } = parsed({
+      labels: "floating",
+      rules: { ".Input": { padding: "6px 16px" }, ".Label--floating, .Page": { opacity: "1" }, ".Label": {} },
+    });
+
+    expect(stripe).toEqual({
+      labels: "floating",
+      variables: {},
+      rules: {
+        ".Input": { lineHeight: "1.375", padding: "6px 16px" },
+        ".Label--floating": { fontSize: "0.75rem", lineHeight: "1.25", padding: "0", opacity: "1" },
+        ".Label--resting": { lineHeight: "1.25" },
+        ".Label": {},
+      },
+    });
+  });
+
+  it("take the color of a site at rest and in use", () => {
+    const { css } = parsed({
+      labels: "floating",
+      rules: { ".Label--floating": { color: "#62626A" }, ".Label--resting": { color: "#A6A6AF" } },
+    });
+
+    expect(css).toMatch(/^\[data-slot=fieldset-title\]:has\([^{]+\):not\(:has\([^{]+\)\)\{.*color:#62626A!important/mu);
+    expect(css).toMatch(/^\[data-slot=fieldset-title\]:has\([^{]+value=""[^{]+\)\{.*color:#A6A6AF!important/mu);
+  });
+
+  it.each([{}, { labels: "above" }])("are above for %j, whatever a rule says about a label inside", (given) => {
+    const rules = { ".Label--floating": { opacity: "0.5" }, ".Label--resting": { opacity: "0.6" } };
+    const { css, stripe } = parsed({ ...given, rules });
+
+    expect(css).toBe(parsed({}).css);
+    expect(css).not.toMatch(/--(?:field|label)-/u);
+    expect(stripe).toEqual({ variables: {}, rules });
     expect(warn).not.toHaveBeenCalled();
   });
 });

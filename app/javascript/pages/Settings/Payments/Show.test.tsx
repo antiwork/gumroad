@@ -2187,3 +2187,71 @@ describe("bank save without an account number", () => {
     );
   });
 });
+
+describe("account details on the Stripe tab", () => {
+  const incomplete = { first_name: "", street_address: "", phone: "", dob_day: 0, dob_month: 0, dob_year: 0 };
+  const renderConnected = (showAccountDetails: boolean, complianceOverrides: Partial<ComplianceInfo> = {}) => {
+    const props = pageProps(
+      { country_code: "AU", payout_currency: "aud" },
+      { country: "AU", state: "NSW", city: "Sydney", zip_code: "2000", phone: "+61412345678", ...complianceOverrides },
+    );
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...props,
+        countries: { AU: "Australia" },
+        states: { ...props.states, au: [{ code: "NSW", name: "New South Wales" }] },
+        stripe_connect: {
+          ...props.stripe_connect,
+          has_connected_stripe: true,
+          show_account_details: showAccountDetails,
+        },
+      },
+    });
+    render(<PaymentsPage />);
+  };
+  const pickMonthlySchedule = () =>
+    fireEvent.change(screen.getByLabelText("Schedule"), { target: { value: "monthly" } });
+
+  it("saves the details a connected seller is asked for, without a payout method", () => {
+    renderConnected(true, { first_name: "" });
+
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Example" } });
+    save();
+
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+    expect(mocks.put).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ user: expect.objectContaining({ first_name: "Example" }) }),
+    );
+    const payload: unknown = mocks.put.mock.calls[0]?.[1];
+    for (const key of ["bank_account", "card", "payment_address"]) expect(payload).not.toHaveProperty(key);
+  });
+
+  it("refuses edited details that are still incomplete", () => {
+    renderConnected(true, incomplete);
+
+    fireEvent.change(screen.getByLabelText("First name"), { target: { value: "Example" } });
+    save();
+
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Address").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("saves the payout schedule while the untouched details are incomplete", () => {
+    renderConnected(true, incomplete);
+
+    pickMonthlySchedule();
+    save();
+
+    expect(mocks.put).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payout_frequency: "monthly" }));
+  });
+
+  it("stays hidden for connected sellers Gumroad does not need the details from", () => {
+    renderConnected(false, incomplete);
+
+    expect(screen.queryByLabelText("First name")).toBeNull();
+    pickMonthlySchedule();
+    save();
+    expect(mocks.put).toHaveBeenCalledTimes(1);
+  });
+});

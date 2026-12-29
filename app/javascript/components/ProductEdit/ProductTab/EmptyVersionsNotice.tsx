@@ -54,8 +54,12 @@ export const EmptyVersionsNotice = () => {
   // version's own empty list is not a gap.
   if (product.has_same_rich_content_for_all_variants) return null;
 
+  // A printed copy is delivered by post, so it may have nothing to download.
   const emptyVersions = product.variants.filter(
-    (variant) => !variant.has_files && !variant.rich_content.some(pageHasContent),
+    (variant) =>
+      !("is_printed_edition" in variant && variant.is_printed_edition) &&
+      !variant.has_files &&
+      !variant.rich_content.some(pageHasContent),
   );
   if (emptyVersions.length === 0) return null;
 

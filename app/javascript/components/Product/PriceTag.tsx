@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { classNames } from "$app/utils/classNames";
 import {
   CurrencyCode,
@@ -27,6 +28,7 @@ type Props = {
   buyerLocalCurrencySubunitToUnit?: number | null | undefined;
   buyerLocalPriceCents?: number | null | undefined;
   buyerLocalOriginalPriceCents?: number | null | undefined;
+  buyerLocalPricing?: BuyerLocalPricing | null | undefined;
 };
 
 export const PriceTag = ({
@@ -43,8 +45,15 @@ export const PriceTag = ({
   buyerLocalCurrencySubunitToUnit,
   buyerLocalPriceCents,
   buyerLocalOriginalPriceCents,
+  buyerLocalPricing,
 }: Props) => {
-  const buyerLocalContext = { currencyCode, buyerCurrency, buyerLocalCurrencyRate, buyerLocalCurrencySubunitToUnit };
+  const buyerLocalContext = {
+    currencyCode,
+    buyerCurrency,
+    buyerLocalCurrencyRate,
+    buyerLocalCurrencySubunitToUnit,
+    buyerLocalPricing,
+  };
   const formatDisplayPrice = (amountCents: number, fallbackLocalCents?: number | null) =>
     formatBuyerLocalOrSetPrice(amountCents, buyerLocalContext, { fallbackLocalCents });
 

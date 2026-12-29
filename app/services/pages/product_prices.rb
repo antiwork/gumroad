@@ -149,12 +149,7 @@ class Pages::ProductPrices
       # drift — mirroring buyer_local_price_props, which is how the native card localizes its
       # strikethrough. Amount only: the native card never suffixes the struck-through number.
       if price_cents < base_price_cents
-        original_cents = buyer_local_price_cents(
-          price_cents: base_price_cents,
-          from_currency: product.price_currency_type,
-          to_currency: display[:buyer_currency_shown],
-          rate: BigDecimal(display[:rate].to_s)
-        )
+        original_cents = buyer_local_original_price_cents(product:, price_cents: base_price_cents, buyer_currency_display: display)
         if original_cents.present?
           entry[:original_price] = format_in_buyer_currency(original_cents, display[:buyer_currency_shown])
           entry[:original_price_cents] = original_cents

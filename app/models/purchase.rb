@@ -1464,7 +1464,7 @@ class Purchase < ApplicationRecord
   def self.purchase_response(url_redirect, link, purchase = nil)
     extra_purchase_notice = nil
     if link.is_in_preorder_state
-      extra_purchase_notice = if link.is_physical
+      extra_purchase_notice = if link.is_physical || purchase&.printed_edition?
         "You'll be charged on #{displayable_release_at_date_and_time(link.preorder_link.release_at, link.user.timezone)}, and shipment will occur soon after."
       else
         "You'll get it on #{displayable_release_at_date_and_time(link.preorder_link.release_at, link.user.timezone)}."
@@ -1928,6 +1928,11 @@ class Purchase < ApplicationRecord
     return 0 unless was_priced_tax_inclusive?
 
     gumroad_tax_cents.to_i + business_tax_removed_cents.to_i
+  end
+
+  # What `price_cents` would be without taking the listed tax out of it. Sellers compare this with the listed price.
+  def price_including_listed_tax_cents
+    price_cents + tax_in_listed_price_cents
   end
 
   # Nil when the tax is not in the price the buyer saw.
@@ -2581,6 +2586,12 @@ class Purchase < ApplicationRecord
   def require_shipping?
     # A bundle's checkout collects no address for its members' versions.
     link.require_shipping? || printed_edition?
+  end
+
+  # Whether this sale sends the buyer a parcel: a physical product, or the printed copy of a digital one.
+  # Not the same as `require_shipping?`, which a digital product can also have on only to ask for an address.
+  def ships_physical_good?
+    link.is_physical? || printed_edition?
   end
 
   def printed_edition?
@@ -4364,7 +4375,7 @@ class Purchase < ApplicationRecord
   end
 
   def is_direct_to_australian_customer?
-    link.is_physical? && country == Compliance::Countries::AUS.common_name
+    ships_physical_good? && country == Compliance::Countries::AUS.common_name
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)
@@ -4824,7 +4835,8 @@ class Purchase < ApplicationRecord
       },
       buyer_vat_id:,
       from_discover: was_discover_fee_charged?,
-      tax_inclusive: was_priced_tax_inclusive?
+      tax_inclusive: was_priced_tax_inclusive?,
+      printed_edition: printed_edition?
     ).calculate
     tax.price_cents + shipping_cents.to_i + tax.tax_cents.to_i
   end
@@ -5236,6 +5248,7 @@ class Purchase < ApplicationRecord
         utm_content: utm_link&.utm_content,
         tip_cents: tip&.value_usd_cents,
         tax_cents: web_csv_tax_cents,
+        price_including_listed_tax_cents:,
         shipping_cents:,
         tax_label: (tax_label(include_tax_rate: false) if has_tax_label?),
         tax_included_in_price:,
@@ -5591,7 +5604,7 @@ class Purchase < ApplicationRecord
     end
 
     def additional_fields_for_creator_app_api
-      alert_string = if self.price_cents == 0 && !link.is_physical
+      alert_string = if self.price_cents == 0 && !ships_physical_good?
         "New download of #{link.name}"
       else
         "New sale of #{link.name} for #{formatted_total_price}"
@@ -6309,7 +6322,7 @@ class Purchase < ApplicationRecord
       in_singapore = customer_country == Compliance::Countries::SGP.common_name
       in_norway = customer_country == Compliance::Countries::NOR.common_name
       in_other_taxable_country = (Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_ALL_PRODUCTS).include?(country_code)
-      in_other_taxable_country ||= (Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS).include?(country_code) && !link.is_physical?
+      in_other_taxable_country ||= (Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS).include?(country_code) && !ships_physical_good?
       # Will return zip from shipping information if available before guessing from IP.
       # Shipping info is saved in Purchase during its creation the in the Purchases controller
       # See best_guess_zip for more detail on parsing / guessing zip
@@ -6322,7 +6335,8 @@ class Purchase < ApplicationRecord
                                           buyer_location: { postal_code:, country: country_code, state:, ip_address:, **vat_exempt_territory_location },
                                           buyer_vat_id: business_vat_id,
                                           from_discover: was_product_recommended,
-                                          tax_inclusive: was_priced_tax_inclusive?)
+                                          tax_inclusive: was_priced_tax_inclusive?,
+                                          printed_edition: printed_edition?)
 
       return unless in_eu_country || in_australia || in_singapore || in_norway || (in_other_taxable_country && Feature.active?("collect_tax_#{country_code.downcase}")) || calculator.is_us_taxable_state || calculator.is_ca_taxable
 
@@ -6397,22 +6411,40 @@ class Purchase < ApplicationRecord
     end
 
     def calculate_shipping(locked_rate: nil)
-      return unless link.is_physical
+      return unless ships_physical_good?
       return if country.blank?
 
-      self.shipping_cents = if is_recurring_subscription_charge
+      self.shipping_cents = if later_installment_of_printed_edition?
+        0
+      elsif is_recurring_subscription_charge
         subscription.original_purchase.shipping_cents
       elsif is_preorder_charge?
         preorder.authorization_purchase.shipping_cents
       else
-        shipping_rate = ShippingDestination.for_product_and_country_code(product: link, country_code: Compliance::Countries.find_by_name(country)&.alpha2)
+        shipping_rate = shipping_destination_for_country
         shipping_rate.calculate_shipping_rate(quantity:, currency_type: link.price_currency_type, rate: locked_rate)
       end
     end
 
+    # Each renewal of a physical subscription ships again. An installment plan pays for one copy, so its
+    # shipping belongs to the first payment.
+    def later_installment_of_printed_edition?
+      printed_edition? && is_installment_payment? && is_recurring_subscription_charge
+    end
+
+    def shipping_destination_for_country
+      ShippingDestination.for_product_and_country_code(
+        product: link,
+        country_code: Compliance::Countries.find_by_name(country)&.alpha2,
+        printed_edition: printed_edition?
+      )
+    end
+
     def validate_shipping
-      return unless link.is_physical
+      return unless ships_physical_good?
       return if country.blank?
+      # The copy went out with the first payment, so where the seller ships today no longer matters.
+      return if later_installment_of_printed_edition?
 
       country_code = Compliance::Countries.find_by_name(country)&.alpha2
       if Compliance::Countries.blocked_location?(alpha2: country_code, subdivision_code: state)
@@ -6423,8 +6455,8 @@ class Purchase < ApplicationRecord
         # made (renewals, preorder charges, plan changes, later installments, commission
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
-        errors.add :base, "Physical products on Gumroad can only ship to the United States, Canada, and the United Kingdom."
-      elsif ShippingDestination.for_product_and_country_code(product: link, country_code: Compliance::Countries.find_by_name(country)&.alpha2).nil?
+        errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
+      elsif shipping_destination_for_country.nil?
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
       end
@@ -6789,7 +6821,7 @@ class Purchase < ApplicationRecord
       # checkout error means reading the banner first — minutes, not seconds.
       last_allowed_purchase_at = if is_upgrade_purchase?
         10.seconds.ago
-      elsif link.is_physical || link.quantity_enabled || link.is_licensed
+      elsif ships_physical_good? || link.quantity_enabled || link.is_licensed
         2.hours.ago
       else
         3.minutes.ago
@@ -7117,7 +7149,7 @@ class Purchase < ApplicationRecord
         taxable_countries << country_code if Feature.active?("collect_tax_#{country_code.downcase}")
       end
       Compliance::Countries::COUNTRIES_THAT_COLLECT_TAX_ON_DIGITAL_PRODUCTS.each do |country_code|
-        taxable_countries << country_code if Feature.active?("collect_tax_#{country_code.downcase}") && !link.is_physical?
+        taxable_countries << country_code if Feature.active?("collect_tax_#{country_code.downcase}") && !ships_physical_good?
       end
 
       # Perform location checks only when taxed in a taxable country

@@ -513,6 +513,8 @@ class Purchase::CreateService < Purchase::BaseService
     # Records nothing unless the consent applied to this sale, whatever the client sent.
     def record_withdrawal_consent
       return unless product.requires_withdrawal_consent?
+      # The consent is about giving up the 14 days for digital content. A printed copy keeps them.
+      return if purchase.printed_edition?
       return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
 
       # Only the final price reflects this product's share of a cart discount. A tip alone needs no consent.
