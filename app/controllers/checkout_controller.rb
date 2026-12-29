@@ -9,7 +9,15 @@ class CheckoutController < ApplicationController
   before_action :process_cart_id_param, only: [:show]
 
   def show
-    return render_checkout(empty_cart_presenter, embedded: true) if embedded_arrival?
+    if embedded_arrival?
+      # The browser refuses the frame on a site that the seller does not list.
+      # Without its scheme, `http://localhost` would only match https.
+      override_content_security_policy_directives(
+        preserve_schemes: true,
+        frame_ancestors: CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).frame_ancestors(params: checkout_params)
+      )
+      return render_checkout(empty_cart_presenter, embedded: true)
+    end
 
     render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cookies[:_gumroad_guid]))
   end

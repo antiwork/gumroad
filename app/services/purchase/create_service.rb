@@ -429,7 +429,7 @@ class Purchase::CreateService < Purchase::BaseService
           return nil, "You weren't charged for this membership. Check your email to review the price and restart."
         end
 
-        return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
+        return nil, "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership."
       end
 
       result = Subscription::RestartAtCheckoutService.new(

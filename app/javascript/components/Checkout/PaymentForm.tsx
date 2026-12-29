@@ -2268,7 +2268,7 @@ export const PaymentForm = ({
       if ((process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") && state.recaptchaKey === null) {
         dispatch({ type: "set-recaptcha-response" });
       } else {
-        (state.status.challengeFallback ? challengeRecaptcha : recaptcha)
+        (state.status.challengeOffer ? challengeRecaptcha : recaptcha)
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {

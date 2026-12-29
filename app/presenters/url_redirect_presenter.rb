@@ -220,7 +220,8 @@ class UrlRedirectPresenter
 
       purchase.product_purchases.filter_map do |member|
         next unless member.has_content?
-        if purchase.purchaser_id.present?
+        # The Library leaves out a seller's test purchase, so its products are listed here.
+        if purchase.purchaser_id.present? && !purchase.test_successful?
           next if member.purchaser_id.present?
           next unless purchase.email.present? && member.email.to_s.casecmp?(purchase.email)
         end

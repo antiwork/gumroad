@@ -11,7 +11,10 @@
 class Checkout::PagePriceAllocation
   include CurrencyHelper
 
-  Result = Struct.new(:presentment_total_cents, :delta_cents, :fx_rate, :component_cents, :page_prices, keyword_init: true)
+  # component_cents is what is charged. listed_component_cents is what the buyer saw, which differs
+  # only for a business with a valid tax ID. listed_tip_shares follows LineItem#listed_tip_share.
+  Result = Struct.new(:presentment_total_cents, :delta_cents, :fx_rate, :component_cents, :listed_component_cents,
+                      :listed_tip_shares, :page_prices, keyword_init: true)
 
   # The stored rate is at most a few hours old. A bigger gap than this means one of the two
   # rates is wrong, and the live one is what Stripe settles at.
@@ -40,14 +43,16 @@ class Checkout::PagePriceAllocation
     return if (fx_rate / live_fx_rate - 1).abs > MAX_RATE_DRIFT
     return if page_prices.any?(&:nil?)
 
-    component_cents = line_items.each_with_index.map { |line_item, index| components_for(line_item, page_prices[index], fx_rate) }
+    lines = line_items.each_with_index.map { |line_item, index| components_for(line_item, page_prices[index], fx_rate) }
+    component_cents = lines.map(&:charged)
     presentment_total_cents = component_cents.flatten.sum
     return unless presentment_total_cents.positive?
 
     delta_cents = presentment_total_cents - presentment_cents_at(live_fx_rate, line_items.sum(&:canonical_total_cents))
     return if delta_cents.negative? && delta_cents.abs > absorbable_cents
 
-    Result.new(presentment_total_cents:, delta_cents:, fx_rate:, component_cents:, page_prices:)
+    Result.new(presentment_total_cents:, delta_cents:, fx_rate:, component_cents:, page_prices:,
+               listed_component_cents: lines.map(&:listed), listed_tip_shares: lines.map(&:listed_tip_share))
   end
 
   private
@@ -59,10 +64,16 @@ class Checkout::PagePriceAllocation
       end
     end
 
+    Components = Struct.new(:charged, :listed, :listed_tip_share, keyword_init: true)
+
     # In the order Charge::PresentmentAllocator uses: price, tip, seller tax, Gumroad tax, shipping.
     def components_for(line_item, page_price, fx_rate)
       price_cents = line_price_cents(line_item, page_price)
       tip_cents = line_tip_cents(line_item, fx_rate)
+      shipping_cents = presentment_cents_at(fx_rate, line_item.shipping_cents)
+      tax_rate = line_item.included_tax_rate || line_item.removed_tax_rate
+      return components_with_tax_inside(line_item, price_cents, tip_cents, shipping_cents, tax_rate) if tax_rate
+
       gumroad_tax_cents = if line_item.australian_gst
         # Australian GST is shown as one-eleventh of the total. Taking 10% of the shown price
         # here means the later GST step has nothing to move off the price.
@@ -71,17 +82,32 @@ class Checkout::PagePriceAllocation
         presentment_cents_at(fx_rate, line_item.gumroad_tax_cents)
       end
 
-      [
+      components = [
         price_cents,
         tip_cents,
         presentment_cents_at(fx_rate, line_item.seller_tax_cents),
         StripeChargeProcessor.align_charge_amount_cents(gumroad_tax_cents, buyer_currency),
-        presentment_cents_at(fx_rate, line_item.shipping_cents),
+        shipping_cents,
       ]
+      Components.new(charged: components, listed: components)
+    end
+
+    # The page's price and the buyer's tip already hold the tax, so it is taken out of them and
+    # not added. A business with a valid tax ID does not pay it.
+    def components_with_tax_inside(line_item, price_cents, tip_cents, shipping_cents, tax_rate)
+      total_cents = price_cents + tip_cents
+      tax_cents = TaxInclusivePricing.tax_cents_in(total_cents, tax_rate)
+      tip_without_tax_cents = total_cents.zero? ? 0 : tip_cents - (tax_cents * tip_cents.to_r / total_cents).round
+      price_without_tax_cents = total_cents - tax_cents - tip_without_tax_cents
+      seller_tax = line_item.seller_tax_cents.to_i.positive?
+
+      listed = [price_without_tax_cents, tip_without_tax_cents, seller_tax ? tax_cents : 0, seller_tax ? 0 : tax_cents, shipping_cents]
+      charged = line_item.removed_tax_rate ? [price_without_tax_cents, tip_without_tax_cents, 0, 0, shipping_cents] : listed
+      Components.new(charged:, listed:, listed_tip_share: (tip_cents.to_r / total_cents if total_cents.positive?))
     end
 
     def line_price_cents(line_item, page_price)
-      usd_cents = line_item.price_cents.to_i
+      usd_cents = line_item.listed_price_usd_cents
       return 0 unless usd_cents.positive?
 
       quantity = [line_item.quantity.to_i, 1].max
@@ -107,7 +133,7 @@ class Checkout::PagePriceAllocation
       exchange_rate = listed_in_buyer_currency ? listed_exchange_rate : page_price.exchange_rate
       return if exchange_rate.nil?
 
-      listed_cents if ((listed_cents / exchange_rate).round - line_item.price_cents.to_i).abs <= 1
+      listed_cents if ((listed_cents / exchange_rate).round - line_item.listed_price_usd_cents).abs <= 1
     end
 
     def listed_exchange_rate
@@ -120,10 +146,10 @@ class Checkout::PagePriceAllocation
       typed_cents = line_item.presentment_tip_cents.to_i
       if typed_cents.positive?
         usd_cents = (typed_cents * fx_rate * subunit_to_unit(Currency::USD) / StripeChargeProcessor.charge_subunit_to_unit(buyer_currency)).round
-        return typed_cents if usd_cents == line_item.tip_cents.to_i && StripeChargeProcessor.align_charge_amount_cents(typed_cents, buyer_currency) == typed_cents
+        return typed_cents if usd_cents == line_item.listed_tip_usd_cents && StripeChargeProcessor.align_charge_amount_cents(typed_cents, buyer_currency) == typed_cents
       end
 
-      presentment_cents_at(fx_rate, line_item.tip_cents)
+      presentment_cents_at(fx_rate, line_item.listed_tip_usd_cents)
     end
 
     # What Gumroad's fee can carry. Nothing when the fee is waived, so those sellers never fund it.

@@ -578,7 +578,7 @@
 - id: 339
   slug: "339-product-bundles"
   title: "Product bundles"
-  description: "In this article: What are bundles? Create a bundle Adding products Variants Quantities Checkout Customer drawer What are bundles? Bundles allow creators to sell"
+  description: "In this article: What are bundles? Create a bundle Adding products Variants Quantities Checkout Receipt Customer drawer What are bundles? Bundles allow creators to sell"
   category_id: <%= HelpCenter::Category::ADD_A_PRODUCT.id %>
 - id: 341
   slug: "341-collaborations"

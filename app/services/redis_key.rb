@@ -37,7 +37,7 @@ class RedisKey
     def stripe_live_business_type_reconcile_throttle(user_id) = "stripe_live_business_type_reconcile_throttle:#{user_id}"
     def fraudulent_free_purchases_block_hours = "fraudulent_free_purchases_block_hours"
     def recaptcha_score_threshold(surface) = "recaptcha_score_threshold:#{surface}"
-    def recaptcha_challenge_offer(browser_guid) = "recaptcha_challenge_offer:#{browser_guid}"
+    def recaptcha_challenge_offer(offer) = "recaptcha_challenge_offer:#{offer}"
     def sales_related_products_internal_limit = "sales_related_products_internal_limit"
     def recommended_products_associated_product_ids_limit = "recommended_products_associated_product_ids_limit"
     def blast_recipients_slice_size = "blast:recipients_slice_size"

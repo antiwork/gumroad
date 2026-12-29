@@ -249,6 +249,45 @@ describe "the product page price and the charged amount" do
     expect(quote.charges.sole.fx_rate).to eq(BigDecimal(stripe_rates["eur"]) * live_rate_move)
   end
 
+  context "when the listed price includes the tax" do
+    let(:product) { product_at(27_00) }
+    let(:page_cents) { page_price_cents(product, "eur") }
+    let(:tax_cents) { TaxInclusivePricing.tax_cents_in(page_cents, BigDecimal("0.2")) }
+
+    def taxed_line(**attributes)
+      cart_line(product, price_cents: 22_50, gumroad_tax_cents: 4_50, included_tax_cents: 4_50, included_tax_rate: BigDecimal("0.2"), **attributes)
+    end
+
+    it "charges the page price and takes the tax out of it" do
+      lines = [taxed_line]
+      allocation = quote_for(lines, "eur").line_allocations.sole
+
+      expect(charged_cents(lines, "eur")).to eq(page_cents)
+      expect(allocation.presentment_listed_price_cents).to eq(page_cents)
+      expect(allocation.presentment_gumroad_tax_cents).to eq(tax_cents)
+      expect(allocation.presentment_added_tax_cents).to eq(0)
+    end
+
+    it "keeps the typed tip whole, with its tax inside" do
+      line = taxed_line(tip_cents: 4_50, listed_tip_cents: 5_40, gumroad_tax_cents: 5_40, included_tax_cents: 5_40)
+      allocation = quote_for([line], "eur").line_allocations.sole
+      tip_cents = StripeChargeProcessor.presentment_cents_for(5_40, BigDecimal(stripe_rates["eur"]), "eur")
+
+      expect(allocation.presentment_total_cents).to eq(page_cents + tip_cents)
+      expect(allocation.presentment_listed_tip_cents).to eq(tip_cents)
+      expect(allocation.presentment_listed_price_cents + allocation.presentment_tip_cents - tip_cents).to eq(page_cents)
+    end
+
+    it "charges a business with a tax ID the page price without the tax" do
+      lines = [cart_line(product, price_cents: 22_50, removed_tax_cents: 4_50, removed_tax_rate: BigDecimal("0.2"))]
+      allocation = quote_for(lines, "eur").line_allocations.sole
+
+      expect(charged_cents(lines, "eur")).to eq(page_cents - tax_cents)
+      expect(allocation.presentment_listed_price_cents).to eq(page_cents)
+      expect(allocation.presentment_removed_tax_cents).to eq(tax_cents)
+    end
+  end
+
   context "when the charge cannot be built from the page price" do
     # The older behaviour: the live rate, with the ending on the cart total.
     def older_total_cents(lines, currency)

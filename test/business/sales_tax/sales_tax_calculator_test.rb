@@ -2671,6 +2671,98 @@ class SalesTaxCalculatorTest < ActiveSupport::TestCase
           compare_calculations(expected: expected_sales_tax, actual: actual_sales_tax)
         end
       end
+
+      describe "when the listed price includes tax" do
+        test "takes the tax out of the listed price" do
+          tax_rate = create_zip_tax_rate(country: "DE", zip_code: nil, state: nil, combined_rate: 0.20, is_seller_responsible: false)
+
+          sales_tax = calculate_tax_inclusive(country: "DE")
+
+          compare_calculations(expected: SalesTaxCalculation.new(price_cents: 833, tax_cents: 167, zip_tax_rate: tax_rate), actual: sales_tax)
+          assert_equal 167, sales_tax.included_tax_cents
+          assert_equal 0, sales_tax.removed_tax_cents
+          assert_equal 1_000, sales_tax.listed_price_cents
+        end
+
+        test "never charges more or less than the listed price because of rounding" do
+          create_zip_tax_rate(country: "FI", zip_code: nil, state: nil, combined_rate: 0.255, is_seller_responsible: false)
+
+          (1..200).each do |price_cents|
+            sales_tax = calculate_tax_inclusive(country: "FI", price_cents:)
+
+            assert_equal price_cents, sales_tax.price_cents + sales_tax.tax_cents
+            assert_operator sales_tax.tax_cents, :>=, 0
+          end
+        end
+
+        test "leaves the price alone where no tax is collected" do
+          sales_tax = calculate_tax_inclusive(country: "BR")
+
+          compare_calculations(expected: SalesTaxCalculation.zero_tax(1_000), actual: sales_tax)
+          assert_equal 1_000, sales_tax.listed_price_cents
+        end
+
+        test "leaves the price alone for goods we collect no tax on" do
+          create_zip_tax_rate(country: "DE", zip_code: nil, state: nil, combined_rate: 0.20, is_seller_responsible: false)
+
+          sales_tax = calculate_tax_inclusive(country: "DE", product: create_physical_product(user: @seller))
+
+          compare_calculations(expected: SalesTaxCalculation.zero_tax(1_000), actual: sales_tax)
+        end
+
+        test "takes the tax off the price for a business with a valid tax ID" do
+          create_zip_tax_rate(country: "IE", zip_code: nil, state: nil, combined_rate: 0.23, is_seller_responsible: false)
+          VatValidationService.any_instance.stubs(:process).returns(true)
+
+          sales_tax = calculate_tax_inclusive(country: "IE", buyer_vat_id: "IE6388047V")
+
+          compare_calculations(expected: SalesTaxCalculation.zero_business_vat(813), actual: sales_tax)
+          assert_equal :valid, sales_tax.business_vat_status
+          assert_equal 187, sales_tax.removed_tax_cents
+          assert_equal BigDecimal("0.23"), sales_tax.removed_tax_rate
+          assert_equal 0, sales_tax.included_tax_cents
+          assert_equal 1_000, sales_tax.listed_price_cents
+        end
+
+        test "takes nothing off for a business with a valid tax ID where no tax is collected" do
+          VatValidationService.any_instance.stubs(:process).returns(true)
+
+          sales_tax = calculate_tax_inclusive(country: "IE", buyer_vat_id: "IE6388047V")
+
+          compare_calculations(expected: SalesTaxCalculation.zero_business_vat(1_000), actual: sales_tax)
+          assert_equal 0, sales_tax.removed_tax_cents
+          assert_nil sales_tax.removed_tax_rate
+        end
+
+        test "keeps the tax in the price when the tax ID is not valid" do
+          create_zip_tax_rate(country: "IE", zip_code: nil, state: nil, combined_rate: 0.23, is_seller_responsible: false)
+          VatValidationService.any_instance.stubs(:process).returns(false)
+
+          sales_tax = calculate_tax_inclusive(country: "IE", buyer_vat_id: "IE0000000X")
+
+          assert_equal 813, sales_tax.price_cents
+          assert_equal 187, sales_tax.included_tax_cents
+          assert_equal :invalid, sales_tax.business_vat_status
+        end
+
+        { "US" => { postal_code: "98121" }, "CA" => { state: "ON" } }.each do |country, region|
+          test "still adds tax on top for a buyer in #{country}" do
+            TaxjarApi.any_instance.stubs(:calculate_tax_for_order).returns(
+              { "rate" => 0.1, "amount_to_collect" => 1.0, "breakdown" => {}, "jurisdictions" => { "state" => region[:state] || "WA" } }
+            )
+
+            sales_tax = calculate_tax_inclusive(country:, **region)
+
+            assert_equal 1_000, sales_tax.price_cents
+            assert_equal 100, sales_tax.tax_cents
+            assert_equal 0, sales_tax.included_tax_cents
+          end
+        end
+
+        def calculate_tax_inclusive(product: create_product(user: @seller), price_cents: 1_000, buyer_vat_id: nil, **buyer_location)
+          SalesTaxCalculator.new(product:, price_cents:, buyer_location:, buyer_vat_id:, tax_inclusive: true).calculate
+        end
+      end
     end
 
     def compare_calculations(expected:, actual:)

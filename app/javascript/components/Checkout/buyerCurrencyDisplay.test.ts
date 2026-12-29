@@ -93,6 +93,38 @@ describe("getCheckoutBuyerCurrencyDisplay", () => {
     expect(getCheckoutBuyerCurrencyDisplay(responseWithoutAllocations, cartOptions)).toBeNull();
     expect(getCheckoutBuyerCurrencyDisplay(surcharges(), { cartPermalinks: ["other"] })).toBeNull();
   });
+
+  it("accepts a line whose total is lower than its price by the tax a business tax ID removed", () => {
+    const responseWithTotal = (totalCents: number) =>
+      surcharges({
+        vat_id_valid: true,
+        subtotal: 833,
+        tax_removed_cents: 167,
+        buyer_currency_quote: {
+          token: "quote-token",
+          currency: "cad",
+          canonical_total_cents: 833,
+          presentment_total_cents: totalCents,
+          rate: 1.25,
+          subunit_to_unit: 100,
+          expires_at: "2026-07-01T00:00:00Z",
+          line_allocations: [
+            {
+              permalink: "prod",
+              price_cents: 1_250,
+              tip_cents: 0,
+              tax_cents: 0,
+              tax_removed_cents: 209,
+              shipping_cents: 0,
+              total_cents: totalCents,
+            },
+          ],
+        },
+      });
+
+    expect(getCheckoutBuyerCurrencyDisplay(responseWithTotal(1_041), cartOptions)?.presentmentTotalCents).toBe(1_041);
+    expect(getCheckoutBuyerCurrencyDisplay(responseWithTotal(1_250), cartOptions)).toBeNull();
+  });
 });
 
 describe("getCheckoutPresentmentAmounts", () => {
@@ -232,6 +264,96 @@ describe("getCheckoutPresentmentAmounts", () => {
     expect(amounts?.linePriceCents).toEqual([3_598]);
     expect(amounts?.discountCents).toBe(800);
     expect(amounts?.totalCents).toBe(2_798);
+  });
+
+  it("sums the tax inside the line prices apart from the tax that is added to them", () => {
+    const display = getCheckoutBuyerCurrencyDisplay(
+      surcharges({
+        subtotal: 2_000,
+        tax_included_cents: 250,
+        buyer_currency_quote: {
+          token: "quote-token",
+          currency: "cad",
+          canonical_total_cents: 2_000,
+          presentment_total_cents: 2_500,
+          rate: 1.25,
+          subunit_to_unit: 100,
+          expires_at: "2026-07-01T00:00:00Z",
+          line_allocations: [
+            {
+              permalink: "first",
+              price_cents: 1_250,
+              tip_cents: 0,
+              tax_cents: 0,
+              tax_included_cents: 208,
+              shipping_cents: 0,
+              total_cents: 1_250,
+            },
+            {
+              permalink: "second",
+              price_cents: 1_250,
+              tip_cents: 0,
+              tax_cents: 0,
+              tax_included_cents: 105,
+              shipping_cents: 0,
+              total_cents: 1_250,
+            },
+          ],
+        },
+      }),
+      { cartPermalinks: ["first", "second"] },
+    );
+
+    const amounts = getCheckoutPresentmentAmounts(display, [
+      { permalink: "first", discountCents: 0 },
+      { permalink: "second", discountCents: 0 },
+    ]);
+
+    if (!amounts) throw new Error("Expected presentment amounts");
+    expect(amounts.taxIncludedCents).toBe(313);
+    expect(amounts.taxRemovedCents).toBe(0);
+    expect(amounts.taxCents).toBe(0);
+    expect(amounts.subtotalCents).toBe(2_500);
+    expect(amounts.totalCents).toBe(2_500);
+  });
+
+  it("reconciles the listed price and the removed tax to the locked total", () => {
+    const display = getCheckoutBuyerCurrencyDisplay(
+      surcharges({
+        vat_id_valid: true,
+        subtotal: 833,
+        tax_removed_cents: 167,
+        buyer_currency_quote: {
+          token: "quote-token",
+          currency: "cad",
+          canonical_total_cents: 833,
+          presentment_total_cents: 1_041,
+          rate: 1.25,
+          subunit_to_unit: 100,
+          expires_at: "2026-07-01T00:00:00Z",
+          line_allocations: [
+            {
+              permalink: "prod",
+              price_cents: 1_250,
+              tip_cents: 0,
+              tax_cents: 0,
+              tax_removed_cents: 209,
+              shipping_cents: 0,
+              total_cents: 1_041,
+            },
+          ],
+        },
+      }),
+      cartOptions,
+    );
+
+    const amounts = getCheckoutPresentmentAmounts(display, [{ permalink: "prod", discountCents: 0 }]);
+
+    if (!amounts) throw new Error("Expected presentment amounts");
+    expect(amounts.taxRemovedCents).toBe(209);
+    expect(amounts.taxIncludedCents).toBe(0);
+    expect(amounts.subtotalCents).toBe(1_250);
+    expect(amounts.subtotalCents - amounts.taxRemovedCents).toBe(amounts.totalCents);
   });
 
   it("returns null while the allocation does not line up with the cart lines", () => {
@@ -627,6 +749,43 @@ describe("getCheckoutListedCurrencyAmounts", () => {
     if (!amounts) throw new Error("Expected listed-currency amounts");
     expect(amounts.taxIncludedCents).toBe(545);
     expect(amounts.totalCents).toBe(4_990);
+  });
+
+  it("takes the tax that a business tax ID removes off the total", () => {
+    const amounts = getCheckoutListedCurrencyAmounts(brl, {
+      lines: [{ priceCents: 4_990, discountCents: 0 }],
+      tipCents: 0,
+      usdTaxCents: 0,
+      usdTaxIncludedCents: 0,
+      usdTaxRemovedCents: 100,
+      usdShippingCents: 0,
+    });
+
+    if (!amounts) throw new Error("Expected listed-currency amounts");
+    expect(amounts.taxRemovedCents).toBe(545);
+    expect(amounts.subtotalCents).toBe(4_990);
+    expect(amounts.totalCents).toBe(4_990 - 545);
+  });
+
+  it("prefers the server's per-line split for the included and the removed tax", () => {
+    const amounts = getCheckoutListedCurrencyAmounts(brl, {
+      lines: [
+        { priceCents: 4_990, discountCents: 0 },
+        { priceCents: 4_990, discountCents: 0 },
+      ],
+      tipCents: 0,
+      usdTaxCents: 0,
+      usdTaxIncludedCents: 100,
+      usdTaxRemovedCents: 100,
+      usdShippingCents: 0,
+      listedTaxIncludedCents: 544,
+      listedTaxRemovedCents: 546,
+    });
+
+    if (!amounts) throw new Error("Expected listed-currency amounts");
+    expect(amounts.taxIncludedCents).toBe(544);
+    expect(amounts.taxRemovedCents).toBe(546);
+    expect(amounts.totalCents).toBe(9_980 - 546);
   });
 
   it("sums the server's per-line tax instead of converting the USD aggregate", () => {

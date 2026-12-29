@@ -13,8 +13,9 @@ class Charge::PresentmentAllocator
 
   # One cart line's canonical (USD) money, with its components always in the order
   # price, tip, seller tax, Gumroad tax, shipping. australian_gst marks a line whose Gumroad
-  # tax is Australian GST (see .australian_gst_rate?).
-  Line = Struct.new(:canonical_total_cents, :canonical_component_cents, :australian_gst, keyword_init: true)
+  # tax is Australian GST (see .australian_gst_rate?). included_tax_rate is the rate of a Gumroad
+  # tax that is inside the listed price, nil when the tax is added to that price.
+  Line = Struct.new(:canonical_total_cents, :canonical_component_cents, :australian_gst, :included_tax_rate, keyword_init: true)
   LineAllocation = Struct.new(:presentment_total_cents, :presentment_component_cents, keyword_init: true)
 
   # Which components a price-ending rounding difference is allowed to land on: the price,
@@ -22,14 +23,12 @@ class Charge::PresentmentAllocator
   # difference is spread proportionally across all three at once, not preferentially.
   #
   # Tax is excluded because the remitted tax is computed on the canonical USD amounts, so a
-  # cosmetic price ending must not be labelled as tax collected. The one exception is
-  # Australian GST, whose displayed figure is re-derived afterwards as one-eleventh of the
-  # GST-inclusive amount (see .apply_australian_gst_display).
+  # cosmetic price ending must not be labelled as tax collected. The exceptions are Australian
+  # GST and a tax inside the listed price, whose displayed figures are re-derived afterwards
+  # from the amount that includes them (see .apply_inclusive_tax_display).
   ROUNDING_ABSORBING_COMPONENT_INDEXES = [0, 1, 4].freeze
 
   AUSTRALIAN_GST_RATE = BigDecimal("0.1")
-  # GST on a GST-inclusive amount is amount * rate / (1 + rate), i.e. one-eleventh at 10%.
-  AUSTRALIAN_GST_INCLUSIVE_DIVISOR = (1 + AUSTRALIAN_GST_RATE) / AUSTRALIAN_GST_RATE
 
   # Gumroad-collected 10% GST for an Australian buyer. Both the quote (from the tax
   # calculation) and the charge (from the purchase) ask this of the same ZipTaxRate row.
@@ -62,7 +61,7 @@ class Charge::PresentmentAllocator
         raise ArgumentError, "presentment components do not add up to the charged total"
       end
 
-      return build_line_allocations(apply_australian_gst_display(component_shares, lines))
+      return build_line_allocations(apply_inclusive_tax_display(component_shares, lines))
     end
 
     line_total_shares = Charge.allocate_by_largest_remainder(
@@ -80,7 +79,7 @@ class Charge::PresentmentAllocator
     end
     component_shares = apply_rounding_delta(component_shares, rounding_delta_cents.to_i) unless rounding_delta_cents.to_i.zero?
     component_shares = apply_presentment_component_overrides(component_shares, presentment_component_overrides) if presentment_component_overrides.present?
-    component_shares = apply_australian_gst_display(component_shares, lines)
+    component_shares = apply_inclusive_tax_display(component_shares, lines)
 
     build_line_allocations(component_shares)
   end
@@ -160,29 +159,29 @@ class Charge::PresentmentAllocator
   end
   private_class_method :apply_presentment_component_overrides
 
-  # The ATO computes GST on a taxable supply as one-eleventh of the GST-inclusive price, so a
-  # buyer checks the displayed GST against the displayed total. Per line, because every
-  # purchase gets its own receipt; line totals are untouched, so the cart still sums to the
-  # charged amount. Shipping is outside the GST base (tax is computed on the price only), and
-  # the difference moves to the price so the base itself does not change. Display only: the
-  # remitted GST is the canonical USD gumroad_tax_cents.
-  def self.apply_australian_gst_display(component_shares, lines)
+  # A buyer checks a tax that is inside the price against the displayed total. The same goes for
+  # Australian GST, which the ATO computes as one-eleventh of the GST-inclusive price. Per line,
+  # because every purchase gets its own receipt; line totals are untouched, so the cart still
+  # sums to the charged amount. Shipping is outside the tax base (tax is computed on the price
+  # only), and the difference moves to the price so the base itself does not change. Display
+  # only: the remitted tax is the canonical USD gumroad_tax_cents.
+  def self.apply_inclusive_tax_display(component_shares, lines)
     component_shares.each_with_index.map do |shares, index|
-      next shares unless lines[index].australian_gst
+      tax_rate = lines[index].included_tax_rate || (AUSTRALIAN_GST_RATE if lines[index].australian_gst)
+      next shares if tax_rate.nil?
       next shares unless shares[3].positive? && shares[2].zero?
 
-      gst_inclusive_cents = shares[0] + shares[1] + shares[3]
-      gst_cents = (BigDecimal(gst_inclusive_cents) / AUSTRALIAN_GST_INCLUSIVE_DIVISOR).round.to_i
-      difference = gst_cents - shares[3]
+      tax_cents = TaxInclusivePricing.tax_cents_in(shares[0] + shares[1] + shares[3], tax_rate)
+      difference = tax_cents - shares[3]
       next shares if difference.zero? || shares[0] < difference
 
       shares.dup.tap do |adjusted|
-        adjusted[3] = gst_cents
+        adjusted[3] = tax_cents
         adjusted[0] -= difference
       end
     end
   end
-  private_class_method :apply_australian_gst_display
+  private_class_method :apply_inclusive_tax_display
 
   attr_reader :purchases, :presentment_total_cents, :presentment_gumroad_amount_cents, :rounding_delta_cents, :presentment_component_overrides
 
@@ -204,10 +203,12 @@ class Charge::PresentmentAllocator
       rounding_delta_cents:,
       presentment_component_overrides:,
       lines: purchases.map do |purchase|
+        gumroad_tax = purchase.gumroad_tax_cents.to_i.positive?
         Line.new(
           canonical_total_cents: purchase.total_transaction_cents,
           canonical_component_cents: canonical_component_cents(purchase),
-          australian_gst: purchase.gumroad_tax_cents.to_i.positive? && self.class.australian_gst_rate?(purchase.zip_tax_rate)
+          australian_gst: gumroad_tax && self.class.australian_gst_rate?(purchase.zip_tax_rate),
+          included_tax_rate: (purchase.included_tax_rate if gumroad_tax)
         )
       end
     )

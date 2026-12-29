@@ -408,7 +408,10 @@ export default function SubscriptionsManage() {
   React.useEffect(() => dispatchAction({ type: "set-value", warning }), [warning]);
   React.useEffect(() => dispatchAction({ type: "set-value", payLabel }), [payLabel]);
   const totalPrice = getTotalPrice(state);
-  const vat = state.surcharges.type === "loaded" ? state.surcharges.result.tax_cents : 0;
+  const vat =
+    state.surcharges.type === "loaded"
+      ? state.surcharges.result.tax_cents + state.surcharges.result.tax_included_cents
+      : 0;
 
   // router.reload always preserves component state, so the reducer would keep the payment method
   // the page opened with after an update replaced it. A same-URL visit remounts with fresh props.

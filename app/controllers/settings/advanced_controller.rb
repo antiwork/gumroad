@@ -8,6 +8,14 @@ class Settings::AdvancedController < Settings::BaseController
   end
 
   def update
+    embedded_checkout_sites, unusable_sites = EmbeddedCheckoutSites.parse(params[:embedded_checkout_sites])
+    if unusable_sites.any?
+      return redirect_to settings_advanced_path, alert: "#{unusable_sites.first.truncate(100)} is not a website address we can use. Write it like https://example.com."
+    end
+    if embedded_checkout_sites.size > EmbeddedCheckoutSites::MAX_SITES
+      return redirect_to settings_advanced_path, alert: "You can list up to #{EmbeddedCheckoutSites::MAX_SITES} websites."
+    end
+
     begin
       BlockedCustomerObject.transaction do
         block_customer_emails
@@ -23,7 +31,10 @@ class Settings::AdvancedController < Settings::BaseController
     end
 
     begin
-      current_seller.with_lock { current_seller.update(advanced_params) }
+      current_seller.with_lock do
+        current_seller.embedded_checkout_sites = embedded_checkout_sites if saves_embedded_checkout_sites?
+        current_seller.update(advanced_params)
+      end
     rescue => e
       ErrorNotifier.notify(e)
       return redirect_to settings_advanced_path, alert: "Something broke. We're looking into what happened. Sorry about this!"
@@ -75,6 +86,11 @@ class Settings::AdvancedController < Settings::BaseController
   private
     def advanced_params
       params.require(:user).permit(:notification_endpoint)
+    end
+
+    # A page opened before the setting existed sends no list, and must not empty it.
+    def saves_embedded_checkout_sites?
+      params[:embedded_checkout_sites].is_a?(String) && Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, current_seller)
     end
 
     def block_customer_emails
