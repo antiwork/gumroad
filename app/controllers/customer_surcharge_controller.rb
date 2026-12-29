@@ -501,7 +501,6 @@ class CustomerSurchargeController < ApplicationController
         printed_edition_option?(product, option_id)
       end
 
-      shipping_destination = ShippingDestination.for_product_and_country_code(product:, country_code: params[:country], printed_edition:)
       # Pass the product's listed currency so each rate term is converted the same way the
       # charge path does in Purchase#calculate_shipping. Calling this with the USD default and
       # converting the summed listed cents afterward is not equivalent under rounding.
@@ -513,11 +512,7 @@ class CustomerSurchargeController < ApplicationController
       # refresh and disagree with an earlier one even within a single request.
       rate = get_rate(product.price_currency_type) if rate == :unset
       rate = nil if product.price_currency_type.to_s.downcase == Currency::USD
-      shipping_rate = shipping_destination&.calculate_shipping_rate(
-        quantity:,
-        currency_type: product.price_currency_type,
-        rate:
-      ) || 0
+      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:) || 0
 
       sales_tax_result = SalesTaxCalculator.new(product:,
                                                 price_cents: price,
@@ -533,6 +528,7 @@ class CustomerSurchargeController < ApplicationController
     end
 
     def printed_edition_option?(product, option_id)
+      return true if product.printed_bundle_products.any?
       return false unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
 
       !!product.current_base_variants.find_by_external_id(option_id)&.ships_as_printed_edition?

@@ -704,7 +704,7 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
           has_free_trial: product.free_trial_enabled && (cart.new_subscription?(cart_product) || !Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)),
-          is_physical: product.is_physical || product.require_shipping? || !!cart_product.option&.ships_as_printed_edition?,
+          is_physical: product.is_physical || product.require_shipping? || !!cart_product.option&.ships_as_printed_edition? || product.printed_bundle_products.any?,
           native_type: product.native_type,
           buyer_currency_display: buyer_currency_display_props(product:, price_cents: cart_product.price, ip:),
           product_currency: product.price_currency_type.to_s.downcase,

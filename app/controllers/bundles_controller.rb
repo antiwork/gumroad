@@ -24,7 +24,9 @@ class BundlesController < Sellers::BaseController
     )
     products = current_seller.products.by_external_ids(create_from_email_permitted_params[:products])
     products.each do |product|
-      bundle.bundle_products.build(bundle:, product:, variant: product.alive_variants.reject(&:ships_as_printed_edition?).first, quantity: 1)
+      # A printed copy makes every buyer enter an address, so pick one only when there is nothing else.
+      variant = product.alive_variants.min_by.with_index { |version, index| [version.ships_as_printed_edition? ? 1 : 0, index] }
+      bundle.bundle_products.build(bundle:, product:, variant:, quantity: 1)
     end
 
     # The link is the only input, so a validation failure means it is stale

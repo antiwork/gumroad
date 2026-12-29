@@ -124,7 +124,7 @@ class ReceiptPresenter::ItemInfo
     end
 
     def physical_product_note
-      return unless purchase.ships_physical_good?
+      return unless purchase.ships_physical_good? || printed_copy_in_bundle?
       return if purchase.is_gift_sender_purchase
 
       if purchase.is_preorder_authorization
@@ -135,6 +135,12 @@ class ReceiptPresenter::ItemInfo
       else
         "Your order will ship shortly. The creator will notify you when your package is on its way."
       end
+    end
+
+    # The bundle's own purchase is the one that ships, but the receipt lists its products instead.
+    def printed_copy_in_bundle?
+      purchase.is_bundle_product_purchase? && purchase.bundle_purchase&.printed_edition? &&
+        purchase.variant_attributes.any?(&:ships_as_printed_edition?)
     end
 
     def rental_product_note

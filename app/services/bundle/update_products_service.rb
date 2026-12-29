@@ -40,6 +40,7 @@ class Bundle::UpdateProductsService
 
     update_has_outdated_purchases if products_to_process.present?
     @bundle.save!
+    @bundle.enforce_shipping_destinations_presence! if @bundle.alive? && @bundle.printed_bundle_products.any?
     @bundle
   end
 

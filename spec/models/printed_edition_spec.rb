@@ -210,7 +210,7 @@ describe "Printed editions of a digital product" do
 
       expect(Audience::PurchasePolicy.new(seller_context, printed).mark_as_shipped?).to eq(true)
       expect(Audience::PurchasePolicy.new(seller_context, digital).mark_as_shipped?).to eq(false)
-      expect(shipping.(printed)[:tracking]).to eq(shipped: false)
+      expect(shipping.(printed)[:tracking]).to include(shipped: false)
       expect(shipping.(digital)).to eq(nil)
     end
 
@@ -271,20 +271,12 @@ describe "Printed editions of a digital product" do
       expect(paperback.reload).to have_attributes(name: "Softcover", is_printed_edition?: true)
     end
 
-    it "keeps a printed copy out of bundles from both sides" do
+    it "can switch on a version that a bundle already sells" do
       allow(product.user).to receive(:can_create_physical_products?).and_return(true)
-      bundle = create(:product, :bundle, user: product.user)
-      row = build(:bundle_product, bundle:, product:, variant: paperback)
-      expect(row).to_not be_valid
-      expect(row.errors.full_messages.first).to include("printed edition can't be added to a bundle yet")
+      create(:bundle_product, bundle: create(:product, :bundle, user: product.user), product:, variant: ebook)
 
-      row.variant = ebook
-      row.save!
-      expect { save!(options) }.to raise_error(Link::LinkInvalid)
-      expect(product.errors.full_messages.first).to include("Remove \"#{ebook.name}\" from the bundle \"#{bundle.name}\" first")
-      card = BundlePresenter.bundle_product(product:)
-      expect(card[:has_printed_edition]).to eq(true)
-      expect(card[:variants][:list].map { _1[:name] }).to eq(["Ebook"])
+      save!(options)
+      expect(ebook.reload.is_printed_edition?).to eq(true)
     end
 
     it "needs a country to ship to before the product goes live" do
@@ -293,6 +285,201 @@ describe "Printed editions of a digital product" do
 
       product.shipping_destinations.alive.each { _1.update!(deleted_at: Time.current) }
       expect { product.reload.enforce_shipping_destinations_presence! }.to raise_error(Link::LinkInvalid, "Your printed edition needs at least one country it can ship to.")
+    end
+  end
+
+  describe "in a bundle" do
+    let(:other_book) { create(:product, user: product.user, name: "Second book") }
+    let(:hardcover) { create(:variant, variant_category: create(:variant_category, link: other_book), name: "Hardcover", is_printed_edition: true) }
+    let(:download) { create(:product, user: product.user, name: "Workbook") }
+    let(:bundle) { create(:product, user: product.user, is_bundle: true, native_type: "bundle", price_cents: 40_00) }
+
+    def include_in_bundle(*versions)
+      versions.each { create(:bundle_product, bundle:, product: _1.try(:link) || _1, variant: (_1 if _1.is_a?(BaseVariant))) }
+      bundle.reload
+    end
+
+    def bundle_purchase(**attributes)
+      build(:purchase, link: bundle, seller: product.user, is_bundle_purchase: true, **address, **attributes)
+    end
+
+    def tax_on(link, country, printed: true)
+      SalesTaxCalculator.new(product: link, price_cents: 10_00, buyer_location: { country: }, printed_edition: printed).calculate.tax_cents.to_i
+    end
+
+    before do
+      other_book.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 7_00, multiple_items_rate_cents: 1_00)
+    end
+
+    it "needs an address only while a printed copy is inside" do
+      include_in_bundle(ebook, download)
+      expect(bundle_purchase(**address.transform_values { nil })).to be_valid
+
+      bundle.bundle_products.find_by(product:).update!(variant: paperback)
+      printed = bundle_purchase(**address.transform_values { nil })
+      expect(printed).to_not be_valid
+      expect(printed.errors.attribute_names).to include(:street_address, :city, :zip_code)
+
+      Feature.deactivate_user(:printed_editions, product.user)
+      expect(Purchase.new(link: bundle.reload).require_shipping?).to eq(false)
+    end
+
+    it "charges each printed product's own rate for every copy" do
+      include_in_bundle(paperback, hardcover, download)
+      bundle.bundle_products.find_by(product:).update!(quantity: 2)
+      purchase = bundle_purchase(quantity: 3)
+      purchase.send(:calculate_shipping)
+
+      # Paperback: 6 copies, 5 + 5 x 2. Hardcover: 3 copies, 7 + 2 x 1.
+      expect(purchase.shipping_cents).to eq(15_00 + 9_00)
+    end
+
+    it "converts a rate from the currency of the product it belongs to" do
+      include_in_bundle(paperback, hardcover)
+      [bundle, product].each { _1.update_columns(price_currency_type: "gbp") }
+      other_book.update_columns(price_currency_type: "eur")
+      allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with("eur").and_return("0.5")
+
+      # GBP 5 at the rate checkout locked for the bundle, and EUR 7 at the euro's own rate.
+      expect(bundle.reload.shipping_cents_to("US", quantity: 1, printed_edition: true, rate: "0.8")).to eq(6_25 + 14_00)
+    end
+
+    it "sells only to a country that every printed copy ships to" do
+      product.shipping_destinations << create(:shipping_destination, country_code: "DE")
+      include_in_bundle(paperback, hardcover)
+      purchase = bundle_purchase(country: "Germany")
+      purchase.send(:validate_shipping)
+
+      expect(purchase.errors.full_messages).to eq(["The creator cannot ship the product to the country you have selected."])
+      expect(product.shippable_country_codes).to match_array(%w[US DE])
+      expect(bundle.shippable_country_codes).to eq(["US"])
+      expect { bundle.enforce_shipping_destinations_presence! }.to_not raise_error
+    end
+
+    it "can't go live, or be saved live, when the printed copies share no country" do
+      other_book.shipping_destinations.alive.each { _1.update!(country_code: "CA") }
+      include_in_bundle(paperback)
+      message = "Your bundle needs a country that every printed edition in it can ship to. Add it in each product's shipping settings."
+      products = [paperback, hardcover].map.with_index { |version, position| { product_id: version.link.external_id, variant_id: version.external_id, quantity: 1, position: } }
+
+      expect { Bundle::UpdateProductsService.new(bundle:, products:).perform }.to raise_error(Link::LinkInvalid, message)
+      expect(bundle.reload.shippable_country_codes).to eq([])
+      expect { bundle.enforce_shipping_destinations_presence! }.to raise_error(Link::LinkInvalid, message)
+    end
+
+    it "names the supported countries when the printed copies share only another country" do
+      Feature.activate(Product::Shipping::SUPPORTED_COUNTRIES_FEATURE)
+      [product, other_book].each { |book| book.shipping_destinations.alive.each { _1.update!(country_code: "DE") } }
+      include_in_bundle(paperback, hardcover)
+
+      expect { bundle.enforce_shipping_destinations_presence! }
+        .to raise_error(Link::LinkInvalid, "Your bundle needs a country that every printed edition in it can ship to: the United States, Canada, or the United Kingdom. Add it in each product's shipping settings.")
+    end
+
+    it "tells checkout to ask for an address and where the bundle ships" do
+      include_in_bundle(paperback, download)
+      props = -> { CheckoutPresenter.new(logged_in_user: nil, ip: nil).checkout_product(bundle.reload, bundle.cart_item({}), {})[:product] }
+      expect(props.call).to include(require_shipping: true, shippable_country_codes: ["US"], ships_nowhere: false)
+
+      product.shipping_destinations.alive.each { _1.update!(deleted_at: Time.current) }
+      expect(props.call).to include(require_shipping: true, shippable_country_codes: [], ships_nowhere: true)
+
+      bundle.bundle_products.find_by(product:).update!(variant: ebook)
+      expect(props.call).to include(require_shipping: false, ships_nowhere: false)
+    end
+
+    it "does not ask the buyer to give up the 14 days they have for a printed copy" do
+      Feature.activate_user(:no_refund_withdrawal_consent, product.user)
+      allow(bundle).to receive(:no_refunds_allowed?).and_return(true)
+      include_in_bundle(ebook, download)
+      expect(bundle.requires_withdrawal_consent?).to eq(true)
+
+      bundle.bundle_products.find_by(product:).update!(variant: paperback)
+      expect(bundle.requires_withdrawal_consent?).to eq(false)
+    end
+
+    it "keeps the taxes on the digital part, and drops them when everything is printed" do
+      %w[DE GB KR].each { create(:zip_tax_rate, country: _1, state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false) }
+      Feature.activate(:collect_tax_kr)
+      include_in_bundle(paperback, download)
+      expect(%w[DE GB KR].map { tax_on(bundle, _1) }).to eq([2_00, 2_00, 2_00])
+
+      bundle.bundle_products.find_by(product: download).mark_deleted!
+      expect(%w[DE GB KR].map { tax_on(bundle, _1) }).to eq([0, 2_00, 0])
+    end
+
+    it "charges the digital-only tax of a mixed bundle on the sale itself" do
+      create(:zip_tax_rate, country: "KR", state: nil, zip_code: nil, combined_rate: 0.10, is_seller_responsible: false)
+      Feature.activate(:collect_tax_kr)
+      include_in_bundle(paperback, download)
+      purchase = bundle_purchase(country: "South Korea", price_cents: 40_00, shipping_cents: 0)
+      purchase.send(:calculate_taxes)
+      expect(purchase.gumroad_tax_cents).to eq(4_00)
+    end
+
+    context "when it is sold" do
+      let(:sale) do
+        [product, other_book].each { |book| book.shipping_destinations.alive.each { _1.update!(one_item_rate_cents: 0, multiple_items_rate_cents: 0) } }
+        include_in_bundle(paperback, download)
+        bundle.update!(price_cents: 0)
+        purchase, error = Purchase::CreateService.new(
+          product: bundle,
+          params: {
+            bundle_products: bundle.bundle_products.alive.map { { product_id: _1.product.external_id, variant_id: _1.variant&.external_id, quantity: 1, custom_fields: [] } },
+            purchase: {
+              email: "reader@example.com", quantity: 1, perceived_price_cents: 0,
+              ip_address: "0.0.0.0", session_id: "a1b2", browser_guid: SecureRandom.uuid, is_mobile: false,
+              **address.merge(country: "US")
+            },
+          },
+        ).perform
+        expect(error).to eq(nil)
+        purchase.reload
+      end
+
+      it "is one parcel, on the bundle's own purchase" do
+        expect(sale).to be_successful
+        expect(sale).to have_attributes(is_printed_edition_purchase?: true, street_address: "1 Main St", country: "United States")
+        expect(sale.shipment).to be_persisted
+        expect(sale.product_purchases.map { [_1.link, _1.printed_edition?, _1.shipment] }).to match_array([[product, false, nil], [download, false, nil]])
+
+        seller_context = SellerContext.new(user: product.user, seller: product.user)
+        expect(Audience::PurchasePolicy.new(seller_context, sale).mark_as_shipped?).to eq(true)
+        expect(CustomerPresenter.new(purchase: sale).customer(pundit_user: seller_context)[:shipping][:tracking]).to include(shipped: false)
+      end
+
+      it "tells the buyer about the parcel next to the printed copy only" do
+        notes = sale.product_purchases.to_h { [_1.link, ReceiptPresenter::ItemInfo.new(_1).props[:notes]] }
+
+        expect(notes[product]).to eq(["Your order will ship shortly. The creator will notify you when your package is on its way."])
+        expect(notes[download]).to eq([])
+      end
+
+      it "keeps what checkout decided when the seller changes the bundle later" do
+        sale
+        bundle.bundle_products.find_by(product:).update!(variant: ebook)
+
+        expect(Purchase.find(sale.id).require_shipping?).to eq(true)
+      end
+    end
+
+    it "gives a printed copy added later to new buyers only" do
+      include_in_bundle(download)
+      earlier = create(:purchase, link: bundle, seller: product.user, is_bundle_purchase: true)
+      earlier.create_artifacts_and_send_receipt!
+      include_in_bundle(paperback, create(:product, user: product.user, name: "Audio"))
+
+      Purchase::UpdateBundlePurchaseContentService.new(earlier).perform
+      expect(earlier.reload.product_purchases.map { _1.link.name }).to match_array(%w[Workbook Audio])
+    end
+
+    it "lets the seller choose the printed version but does not choose it for them" do
+      paperback
+      ebook
+      variants = BundlePresenter.bundle_product(product:)[:variants]
+
+      expect(variants[:selected_id]).to eq(ebook.external_id)
+      expect(variants[:list].map { [_1[:name], _1[:is_printed_edition]] }).to eq([["Paperback", true], ["Ebook", nil]])
     end
   end
 end
