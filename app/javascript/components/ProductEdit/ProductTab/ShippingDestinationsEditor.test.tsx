@@ -173,7 +173,7 @@ describe("ShippingDestinationsEditor for a printed edition", () => {
 
   it("says which version the rates are for", () => {
     renderEditor(true);
-    expect(screen.getByText(/These rates apply to your printed edition/u)).toBeTruthy();
+    expect(screen.getByText(/Only buyers of your printed edition pay shipping/u)).toBeTruthy();
     expect(screen.getByText(/ship your printed edition to/u)).toBeTruthy();
   });
 

@@ -50,9 +50,7 @@ export const ShippingDestinationsEditor = ({
     <section className="grid gap-8 border-t border-border p-4 md:p-8">
       <header>
         <h2>Shipping destinations</h2>
-        {printedEdition ? (
-          <p>These rates apply to your printed edition. Buyers of your digital versions don't pay shipping.</p>
-        ) : null}
+        {printedEdition ? <p>Only buyers of your printed edition pay shipping.</p> : null}
       </header>
       {shippingDestinations.length > 0 ? (
         <Card>

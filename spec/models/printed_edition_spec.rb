@@ -281,7 +281,7 @@ describe "Printed editions of a digital product" do
       row.variant = ebook
       row.save!
       expect { save!(options) }.to raise_error(Link::LinkInvalid)
-      expect(product.errors.full_messages.first).to include("part of a bundle")
+      expect(product.errors.full_messages.first).to include("Remove \"#{ebook.name}\" from the bundle \"#{bundle.name}\" first")
       card = BundlePresenter.bundle_product(product:)
       expect(card[:has_printed_edition]).to eq(true)
       expect(card[:variants][:list].map { _1[:name] }).to eq(["Ebook"])
