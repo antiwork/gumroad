@@ -33,8 +33,7 @@ const CheckoutWebsitesSection = ({ sites, setSites }: Props) => {
         />
         <FieldsetDescription id={descriptionUid}>
           Enter each website on a new line, up to 50. We include www for you. To cover all subdomains, like
-          shop.example.com, add https://*.example.com. While this list is empty, no other website can show your
-          checkout.
+          shop.example.com, add https://*.example.com. Until you add a website, your checkout only shows on Gumroad.
         </FieldsetDescription>
       </Fieldset>
     </FormSection>
