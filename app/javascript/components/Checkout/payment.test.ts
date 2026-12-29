@@ -3261,20 +3261,20 @@ describe("reduceCheckoutState", () => {
   describe("retrying a score-only CAPTCHA refusal against the challenge key", () => {
     const paymentMethod = { type: "not-applicable" } as const;
 
-    it("sends the buyer back through the CAPTCHA step marked as a challenge fallback", () => {
+    it("sends the buyer back through the CAPTCHA step with the offer", () => {
       const refused = state({ status: { type: "finished", recaptchaResponse: "score-token", paymentMethod } });
 
-      const next = reduceCheckoutState(refused, { type: "retry-recaptcha-challenge" });
+      const next = reduceCheckoutState(refused, { type: "retry-recaptcha-challenge", offer: "an-offer" });
 
       // Back to "captcha" so PaymentForm executes a key again — this time the challenge one. The
       // score token is dropped: the resubmission has to carry the challenge token instead.
-      expect(next.status).toEqual({ type: "captcha", paymentMethod, challengeFallback: true });
+      expect(next.status).toEqual({ type: "captcha", paymentMethod, challengeOffer: "an-offer" });
     });
 
-    it("carries the marker onto the resubmitted order alongside the challenge token", () => {
+    it("carries the offer onto the resubmitted order alongside the challenge token", () => {
       const retrying = reduceCheckoutState(
         state({ status: { type: "finished", recaptchaResponse: "score-token", paymentMethod } }),
-        { type: "retry-recaptcha-challenge" },
+        { type: "retry-recaptcha-challenge", offer: "an-offer" },
       );
 
       const next = reduceCheckoutState(retrying, {
@@ -3286,17 +3286,17 @@ describe("reduceCheckoutState", () => {
         type: "finished",
         recaptchaResponse: "challenge-token",
         paymentMethod,
-        challengeFallback: true,
+        challengeOffer: "an-offer",
       });
     });
 
     // Terminal after one retry, matching the server withholding the offer on a fallback attempt.
     it("refuses a second retry once the failed attempt was already a challenge fallback", () => {
       const refusedFallback = state({
-        status: { type: "finished", recaptchaResponse: "challenge-token", paymentMethod, challengeFallback: true },
+        status: { type: "finished", recaptchaResponse: "challenge-token", paymentMethod, challengeOffer: "an-offer" },
       });
 
-      const next = reduceCheckoutState(refusedFallback, { type: "retry-recaptcha-challenge" });
+      const next = reduceCheckoutState(refusedFallback, { type: "retry-recaptcha-challenge", offer: "an-offer" });
 
       expect(next.status).toEqual(refusedFallback.status);
     });
@@ -3304,17 +3304,17 @@ describe("reduceCheckoutState", () => {
     it("ignores the retry outside a finished payment attempt", () => {
       const idle = state({ status: { type: "input", errors: new Set() } });
 
-      const next = reduceCheckoutState(idle, { type: "retry-recaptcha-challenge" });
+      const next = reduceCheckoutState(idle, { type: "retry-recaptcha-challenge", offer: "an-offer" });
 
       expect(next.status).toEqual({ type: "input", errors: new Set() });
     });
 
     // A dismissed challenge is a plain cancel: the buyer lands back in the form and can press Pay
     // again, which starts a fresh attempt against the score key.
-    it("drops the fallback marker when the buyer cancels out of the challenge", () => {
+    it("drops the offer when the buyer cancels out of the challenge", () => {
       const retrying = reduceCheckoutState(
         state({ status: { type: "finished", recaptchaResponse: "score-token", paymentMethod } }),
-        { type: "retry-recaptcha-challenge" },
+        { type: "retry-recaptcha-challenge", offer: "an-offer" },
       );
 
       const next = reduceCheckoutState(retrying, { type: "cancel" });

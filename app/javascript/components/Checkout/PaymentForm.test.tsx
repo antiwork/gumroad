@@ -109,7 +109,10 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
 }));
 const executeRecaptcha = vi.hoisted(() => vi.fn());
 vi.mock("$app/components/useRecaptcha", () => ({
-  useRecaptcha: () => ({ execute: executeRecaptcha, container: null }),
+  useRecaptcha: ({ siteKey }: { siteKey: string | null }) => ({
+    execute: () => executeRecaptcha(siteKey),
+    container: null,
+  }),
   RecaptchaDisclosure: () => null,
   RECAPTCHA_UNAVAILABLE_MESSAGE: "unavailable",
   RECAPTCHA_CANCELLED_MESSAGE: "cancelled",
@@ -359,6 +362,32 @@ describe("PaymentForm validation-failure feedback", () => {
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "cancel" }));
     expect(showAlert).toHaveBeenCalledWith("cancelled", "warning");
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
+  });
+
+  it.each([
+    { offer: {}, siteKey: "score-key" },
+    { offer: { challengeOffer: "an-offer" }, siteKey: "challenge-key" },
+  ])("asks $siteKey when the server's offer is $offer", async ({ offer, siteKey }) => {
+    executeRecaptcha.mockResolvedValueOnce("a-token");
+    const dispatch = vi.fn();
+    const initial = state({
+      recaptchaKey: "score-key",
+      recaptchaScoreBased: true,
+      recaptchaChallengeKey: "challenge-key",
+      status: { type: "captcha", paymentMethod: { type: "saved" }, ...offer },
+    });
+    render(
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[initial, dispatch]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>,
+    );
+
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith({ type: "set-recaptcha-response", recaptchaResponse: "a-token" }),
+    );
+    expect(executeRecaptcha).toHaveBeenLastCalledWith(siteKey);
   });
 
   it("offers a working retry after price refresh fails without enabling payment", () => {

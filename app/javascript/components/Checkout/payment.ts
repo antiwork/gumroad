@@ -496,15 +496,15 @@ export type State = {
     | { type: "offering" }
     | { type: "validating" }
     | { type: "starting" }
-    // `challengeFallback` marks the second pass through the CAPTCHA step after the server refused
+    // `challengeOffer` marks the second pass through the CAPTCHA step after the server refused
     // the order on risk score alone: the token comes from the challenge key rather than the score
-    // key, and the order request says so (see "retry-recaptcha-challenge").
-    | { type: "captcha"; paymentMethod: PurchasePaymentMethod; challengeFallback?: boolean }
+    // key, and the order request sends the offer back (see "retry-recaptcha-challenge").
+    | { type: "captcha"; paymentMethod: PurchasePaymentMethod; challengeOffer?: string }
     | {
         type: "finished";
         recaptchaResponse?: string;
         paymentMethod: PurchasePaymentMethod;
-        challengeFallback?: boolean;
+        challengeOffer?: string;
       };
   payLabel?: string;
   recaptchaKey: string | null;
@@ -573,7 +573,7 @@ type PublicAction =
   // The order was refused because the score key scored the session as risky. Send the buyer back
   // through the CAPTCHA step against the challenge key, which can ask them to prove humanity
   // instead of only scoring them (gumroad-private#1590).
-  | { type: "retry-recaptcha-challenge" }
+  | { type: "retry-recaptcha-challenge"; offer: string }
   | { type: "set-payment-method"; paymentMethod: PurchasePaymentMethod }
   | { type: "acknowledge-email-typo"; email: string }
   | {
@@ -2020,15 +2020,15 @@ function applyCheckoutAction(state: State, action: Action) {
       // Only from "finished" — the refused pay attempt — and only once. A fallback attempt that is
       // refused again is terminal, so a buyer can't be bounced through challenges indefinitely;
       // the server withholds the offer there too.
-      if (state.status.type !== "finished" || state.status.challengeFallback) return;
-      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeFallback: true };
+      if (state.status.type !== "finished" || state.status.challengeOffer) return;
+      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeOffer: action.offer };
       break;
     case "remint-recaptcha-for-duplicate-retry":
       // Only from the refused duplicate's `finished` status — the one holding the token the
       // refused submit already spent. The retry goes through the CAPTCHA step exactly like a first
       // attempt, against the buyer's normal key: a challenge-fallback pass has spent its one offer
       // server-side, and the score refusal it answers cannot recur without the server issuing a new
-      // offer, so the fallback flag is deliberately not carried over.
+      // offer, so the spent offer is deliberately not carried over.
       if (state.status.type !== "finished") return;
       state.status = { type: "captcha", paymentMethod: state.status.paymentMethod };
       break;
