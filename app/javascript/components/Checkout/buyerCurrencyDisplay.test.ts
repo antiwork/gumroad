@@ -305,8 +305,8 @@ describe("getCheckoutPresentmentAmounts", () => {
     );
 
     const amounts = getCheckoutPresentmentAmounts(display, [
-      { permalink: "first", discountCents: 0 },
-      { permalink: "second", discountCents: 0 },
+      { permalink: "first", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
+      { permalink: "second", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
     ]);
 
     if (!amounts) throw new Error("Expected presentment amounts");
@@ -347,7 +347,9 @@ describe("getCheckoutPresentmentAmounts", () => {
       cartOptions,
     );
 
-    const amounts = getCheckoutPresentmentAmounts(display, [{ permalink: "prod", discountCents: 0 }]);
+    const amounts = getCheckoutPresentmentAmounts(display, [
+      { permalink: "prod", discountCents: 0, unitPriceCents: 1_000, quantity: 1 },
+    ]);
 
     if (!amounts) throw new Error("Expected presentment amounts");
     expect(amounts.taxRemovedCents).toBe(209);
