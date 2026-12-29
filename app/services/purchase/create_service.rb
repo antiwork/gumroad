@@ -620,17 +620,23 @@ class Purchase::CreateService < Purchase::BaseService
     # A restart keeps the length the membership started with, so a buyer who picked another length
     # is told before anything is charged. The seller can have changed the length since then.
     def restart_length_mismatch_message(subscription)
-      return if params[:renews_after_duration].to_s.empty? || !product.offers_membership_length_choice?
+      if params[:renews_after_duration].to_s.empty? || !product.offers_membership_length_choice?
+        # Checkout offered no choice, so it said the membership ends. A buyer who picked renewing
+        # earlier would be charged past that. A plan change does not copy the pick to its purchase.
+        return unless product.duration_in_months.present? && !subscription.has_fixed_length? && subscription.true_original_purchase.renews_after_duration?
+
+        return "You weren't charged for this membership. Your earlier membership renews until you cancel. To restart it, select Manage membership in your receipt."
+      end
 
       picked_months = product.duration_in_months unless product.renews_after_duration?(params[:renews_after_duration])
       earlier_months = subscription.fixed_length_in_months
       return if picked_months == earlier_months
-      return "You weren't charged. To restart your earlier membership, choose \"Renews automatically\"." if earlier_months.nil?
+      return "You weren't charged for this membership. To restart your earlier membership, change Length to \"Renews automatically\"." if earlier_months.nil?
 
       length = earlier_months == 1 ? "one month" : "#{earlier_months} months"
-      return "You weren't charged. To restart your earlier membership, choose \"Ends after #{length}\"." if earlier_months == product.duration_in_months
+      return "You weren't charged for this membership. To restart your earlier membership, change Length to \"Ends after #{length}\"." if earlier_months == product.duration_in_months
 
-      "You weren't charged. Your earlier membership was for #{length}. To restart it, select Manage membership in your receipt."
+      "You weren't charged for this membership. Your earlier membership was for #{length}. To restart it, select Manage membership in your receipt."
     end
 
     def build_purchase(params_for_purchase)

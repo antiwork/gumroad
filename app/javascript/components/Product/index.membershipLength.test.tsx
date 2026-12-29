@@ -124,7 +124,7 @@ describe("product page membership length choice", () => {
     show(membership());
 
     expect(picked()).toContain("Ends after 12 months");
-    expect(screen.queryByText(endsAlert)).not.toBeNull();
+    expect(screen.queryByText(endsAlert)).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();
     expect(checkoutChoice()).toBe("false");
 

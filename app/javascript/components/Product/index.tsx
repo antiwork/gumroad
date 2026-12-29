@@ -922,7 +922,7 @@ export const Product = ({
                   trial
                 </Alert>
               ) : null}
-              {durationInMonths ? (
+              {durationInMonths && !product.membership_length_choice ? (
                 <Alert role="status" variant="info">
                   This membership will automatically end after {formatDurationInMonths(durationInMonths)}
                 </Alert>

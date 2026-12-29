@@ -5580,8 +5580,8 @@ describe Purchase::CreateService, :vcr do
         end
 
         [
-          [6, true, 'You weren\'t charged. To restart your earlier membership, choose "Ends after 6 months".'],
-          [nil, false, 'You weren\'t charged. To restart your earlier membership, choose "Renews automatically".'],
+          [6, true, 'You weren\'t charged for this membership. To restart your earlier membership, change Length to "Ends after 6 months".'],
+          [nil, false, 'You weren\'t charged for this membership. To restart your earlier membership, change Length to "Renews automatically".'],
         ].each do |charge_occurrence_count, choice, message|
           it "refuses a restart when the buyer picked #{choice ? "renewing" : "ending"} and the earlier membership differs" do
             subscription.update!(charge_occurrence_count:)
@@ -5614,7 +5614,7 @@ describe Purchase::CreateService, :vcr do
               purchase, error = restart_with(choice)
 
               expect(purchase).to be_nil
-              expect(error).to eq("You weren't charged. Your earlier membership was for 12 months. To restart it, select Manage membership in your receipt.")
+              expect(error).to eq("You weren't charged for this membership. Your earlier membership was for 12 months. To restart it, select Manage membership in your receipt.")
             end.not_to change(Purchase, :count)
           end
         end
@@ -5629,6 +5629,83 @@ describe Purchase::CreateService, :vcr do
           _purchase, error = restart_with(false)
 
           expect(error).to be_nil
+        end
+
+        context "when checkout offers no choice" do
+          def restart_without_choice
+            described_class.new(product: membership_product, params: restart_params, buyer:).perform
+          end
+
+          def expect_restart_refused
+            expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+            expect do
+              purchase, error = restart_without_choice
+
+              expect(purchase).to be_nil
+              expect(error).to eq("You weren't charged for this membership. Your earlier membership renews until you cancel. To restart it, select Manage membership in your receipt.")
+            end.not_to change(Purchase, :count)
+          end
+
+          def expect_restarted
+            updater_service = instance_double(Subscription::UpdaterService, perform: { success: true, success_message: "Membership restarted" })
+            allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)
+
+            purchase, error = restart_without_choice
+
+            expect(error).to be_nil
+            expect(purchase).to eq(subscription.original_purchase)
+          end
+
+          context "and the buyer picked renewing earlier" do
+            before { subscription.original_purchase.update!(renews_after_duration: true) }
+
+            it "refuses the restart when the seller turned the option off", vcr: { cassette_name: setup_cassette } do
+              membership_product.update!(membership_length_choice_enabled: false)
+
+              expect_restart_refused
+            end
+
+            it "refuses the restart while the feature is off", vcr: { cassette_name: setup_cassette } do
+              Feature.deactivate_user(:membership_length_choice, user)
+
+              expect_restart_refused
+            end
+
+            it "refuses the restart from a checkout page opened before the seller offered the choice", vcr: { cassette_name: setup_cassette } do
+              expect_restart_refused
+            end
+
+            it "refuses the restart after a plan change", vcr: { cassette_name: setup_cassette } do
+              membership_product.update!(membership_length_choice_enabled: false)
+              first_purchase = subscription.original_purchase
+              create(:membership_purchase, link: membership_product, subscription:, purchaser: buyer, email:, purchase_state: "not_charged")
+              first_purchase.update!(is_archived_original_subscription_purchase: true)
+              subscription.reload
+              expect(subscription.original_purchase).not_to eq(first_purchase)
+
+              expect_restart_refused
+            end
+
+            it "restarts when the seller removed the length", vcr: { cassette_name: setup_cassette } do
+              membership_product.update!(duration_in_months: nil)
+
+              expect_restarted
+            end
+          end
+
+          it "restarts a membership from before the seller set a length", vcr: { cassette_name: setup_cassette } do
+            membership_product.update!(membership_length_choice_enabled: false)
+
+            expect_restarted
+          end
+
+          it "restarts a membership that ends", vcr: { cassette_name: setup_cassette } do
+            membership_product.update!(membership_length_choice_enabled: false)
+            subscription.update!(charge_occurrence_count: 6)
+
+            expect_restarted
+          end
         end
       end
 
