@@ -8,7 +8,6 @@ describe BundlePresenter do
 
     it "returns the correct props" do
       props = ProductPresenter.card_for_web(product:).merge({
-                                                              has_printed_edition: false,
                                                               is_quantity_enabled: true,
                                                               price_cents: 100,
                                                               quantity: 2,

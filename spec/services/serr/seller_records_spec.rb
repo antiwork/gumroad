@@ -29,6 +29,48 @@ describe Serr::SellerRecords do
     create(:user).tap { |user| create(:user_compliance_info, user:, country:, created_at: before_period, **attributes) }
   end
 
+  it "uses the personal details a connected seller supplies after the period without changing the historical record" do
+    user = create(:user, payment_address: nil)
+    original = create(:user_compliance_info_empty, user:, country: "Australia", created_at: before_period)
+    create(:merchant_account_stripe_connect, user:, country: "AU", created_at: before_period)
+    sale(created_at: Time.utc(2024, 10, 1), link: create(:product, user:))
+    before = records.sole
+    expect(before.first_name).to be_blank
+
+    params = {
+      first_name: "Example", last_name: "Seller", country: "AU", state: "NSW", city: "Sydney", zip_code: "2000",
+      street_address: "1 Example Street", phone: "+61412345678", dob_year: 1980, dob_month: 1, dob_day: 1
+    }
+    expect(UpdateUserComplianceInfo.new(user:, compliance_params: params.with_indifferent_access).process).to include(success: true)
+
+    record = records.sole
+    expect(record).to have_attributes(first_name: "Example", last_name: "Seller", birthday: Date.new(1980, 1, 1),
+                                      financial_account: before.financial_account, transactions: before.transactions)
+    expect(record.phone.mobile).to eq("0412345678")
+    expect(record.address).to have_attributes(line1: "1 Example Street", locality: "Sydney", postcode: "2000", country_code: "au")
+    expect(original.reload.first_name).to be_blank
+  end
+
+  it "keeps historical contact details and never combines conflicting addresses or identities" do
+    seller_ids = [{}, { first_name: "Other" }, { is_business: true }, { country: "United States" }].map do |changes|
+      user = create(:user)
+      create(:user_compliance_info_empty, user:, country: "Australia", first_name: "Ann", city: "Sydney", telephone_number: "0412345678",
+                                          created_at: before_period, deleted_at: Time.utc(2025, 3, 1))
+      create(:user_compliance_info, user:, country: "Australia", first_name: "Ann", last_name: "Lee", city: "Perth",
+                                    created_at: Time.utc(2025, 3, 1), **changes)
+      sale(created_at: Time.utc(2024, 8, 1), link: create(:product, user:))
+      user.external_id
+    end
+
+    reported = records.index_by(&:id)
+    matching = reported.fetch(seller_ids.first)
+    expect(matching.last_name).to eq("Lee")
+    expect(matching.phone.mobile).to eq("0412345678")
+    expect(matching.address.locality).to eq("Sydney")
+    expect(matching.address.line1).to be_blank
+    seller_ids.drop(1).each { |id| expect(reported.fetch(id).last_name).to be_blank }
+  end
+
   it "reports an Australian seller once per quarter with sales, net of refunds and converted to AUD" do
     first = sale(created_at: Time.utc(2024, 8, 1))
     refunded = sale(created_at: Time.utc(2024, 8, 2))

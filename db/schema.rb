@@ -1473,6 +1473,30 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000006) do
     t.index ["user_id"], name: "index_links_on_user_id"
   end
 
+  create_table "lulu_editions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "base_variant_id", null: false
+    t.string "pod_package_id", null: false
+    t.string "revision", null: false
+    t.datetime "check_started_at"
+    t.string "interior_url", limit: 1024
+    t.string "interior_md5"
+    t.string "interior_validation_id"
+    t.string "interior_status"
+    t.text "interior_error"
+    t.integer "page_count"
+    t.string "cover_url", limit: 1024
+    t.string "cover_md5"
+    t.string "cover_validation_id"
+    t.string "cover_status"
+    t.text "cover_error"
+    t.decimal "cover_width_points", precision: 8, scale: 3
+    t.decimal "cover_height_points", precision: 8, scale: 3
+    t.json "cost_cents_by_country"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["base_variant_id"], name: "index_lulu_editions_on_base_variant_id", unique: true
+  end
+
   create_table "marketing_actions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.bigint "link_id", null: false

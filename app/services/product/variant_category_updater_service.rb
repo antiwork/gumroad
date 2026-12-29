@@ -445,10 +445,6 @@ class Product::VariantCategoryUpdaterService
       unless product.user.can_create_physical_products?
         raise Link::LinkInvalid, "Your account can't sell printed editions or physical products yet. To save your changes, turn off \"Printed edition\"."
       end
-      bundle = BundleProduct.alive.where(variant: stored_variant, bundle: Link.visible).first&.bundle if stored_variant
-      if bundle
-        raise Link::LinkInvalid, "Bundles can't include printed editions yet. Remove \"#{stored_variant.name}\" from the bundle \"#{bundle.name}\" first."
-      end
     end
 
     def closing_tiers_enabled?

@@ -1,0 +1,233 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:36:12 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '14'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae8b189214339-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:36:12 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/validate-interior/
+    body:
+      encoding: UTF-8
+      string: '{"source_url":"https://files.example.com/missing.pdf","pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:36:12 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '29'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae8b23db741fb-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"id":1194942,"source_url":"https://files.example.com/missing.pdf","page_count":null,"errors":null,"status":null,"valid_pod_package_ids":null}'
+  recorded_at: Tue, 29 Dec 2026 18:36:12 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:36:16 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '17'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae8cced97a506-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:36:16 GMT
+- request:
+    method: get
+    uri: https://api.sandbox.lulu.com/validate-interior/1194942/
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:36:16 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - GET, HEAD, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '12'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae8cd8961e5d0-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"id":1194942,"source_url":"https://files.example.com/missing.pdf","page_count":null,"errors":["Failed
+        to fetch from the source URL ''https://files.example.com/missing.pdf'',
+        received a 404 status code."],"status":"ERROR","valid_pod_package_ids":null}'
+  recorded_at: Tue, 29 Dec 2026 18:36:16 GMT
+recorded_with: VCR 6.2.0

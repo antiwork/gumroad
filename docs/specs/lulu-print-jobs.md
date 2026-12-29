@@ -1,6 +1,6 @@
 # Lulu print jobs
 
-Status: design. The connection to Lulu and the cost quote are built, behind the `lulu_printing` flag, which is off. No code creates a print job yet.
+Status: design. The seller's setup is built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only. No code creates a print job yet.
 
 ## Problem
 
@@ -9,10 +9,12 @@ A seller can offer a printed edition of an ebook, and checkout then asks for the
 ## What is built
 
 - `Lulu.enabled_for?(product)` is true when the product can have printed editions and `lulu_printing` is on for the seller. It is its own flag, because a seller who mails copies on their own needs `printed_editions` only.
-- `Lulu::Api` gets a token and asks for a cost calculation. It has no method that creates a print job, and it talks only to `api.sandbox.lulu.com`, where nothing is printed or charged.
+- `Lulu::Api` gets a token, asks for a cost calculation, and has files checked. It has no method that creates a print job, and it talks only to `api.sandbox.lulu.com`, where nothing is printed or charged.
 - `Lulu::CostQuoteService` returns what Lulu would charge us for the print, the shipping, the fees and the tax, in cents. With the flag off it returns nil and sends nothing. It raises when the parts do not add up to Lulu's total, so a cost that we do not know can never make a quote too low.
 
-Nothing calls the quote yet.
+- A `LuluEdition` row belongs to one version and holds the format, the two files and what Lulu said about them. The seller sets it up in the product editor, under the printed edition switch. A duplicated product does not copy it.
+- `CheckLuluEditionJob` sends the interior to Lulu, saves the page count, the size of the cover and the cost, and then sends the cover. Each run does one step and starts the next. The row's `revision` changes with every change of the seller, so an old check saves nothing. A check that takes longer than 20 minutes counts as failed.
+- `Lulu::LowestPrice` works out the lowest price. The editor shows it and warns, but nothing refuses a lower price yet.
 
 ## What we know about Lulu
 
@@ -25,6 +27,13 @@ Tried on the sandbox on 2026-12-28:
 - A job without a phone number is refused when the Lulu account has none in its profile.
 - `street1` and `street2` hold 30 characters each, and the name holds 35. A state is needed in the US, Canada, Australia and at least ten more countries, and a tax ID of the buyer in Brazil and Argentina.
 - A quote takes under a second for most countries and over 4 seconds for some.
+
+Tried on the sandbox on 2026-12-29:
+
+- A check of a file starts with no status and ends as `NORMALIZED` or `ERROR`, for the interior after about 10 seconds and for the cover after about 4. Wait for `NORMALIZED`, not for `VALIDATED`.
+- Lulu counts the pages of the interior itself, so the seller does not type a page count.
+- The reasons of an `ERROR` are plain sentences that a seller can read. Only the one for a file that Lulu could not fetch is not: it shows our signed URL, so we write our own.
+- Lulu allows about 3 interior checks and 6 cover checks a minute and answers 429 with an empty body after that.
 
 From Lulu's docs, not tried:
 
@@ -78,6 +87,14 @@ A scheduled run also picks up old `pending` rows, so a lost background job does 
 
 Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So a printed edition needs a lowest price that covers the print and our fee, and checkout has to refuse a discount that goes below it.
 
+`Lulu::LowestPrice` is the highest price over the US and the UK of these, where the cost is Lulu's print, fees and tax without the shipping:
+
+- For a sale by the seller: (cost + 80 cents) / (1 - our fee - the card fee).
+- For a sale through Discover: cost / (1 - 30%).
+- For the UK, that price plus VAT, because VAT is part of the price that the buyer sees.
+
+A share for an affiliate or a collaborator is not in it. The PR that creates print jobs has to refuse a sale below the lowest price, with that share counted, before any job can be made.
+
 ## Address and phone number
 
 - `street_address` is one field at checkout and has no limit of 60 characters. Split it at a space into two lines of 30. Checkout has to refuse one that does not fit, because after the sale it is too late.
@@ -86,9 +103,9 @@ Lulu charges us the same for every copy, also for one that was sold with a disco
 
 ## Files
 
-- The seller uploads an interior and a cover. The cover must have the exact size that `/cover-dimensions/` gives for the format and the page count.
-- Check both when the seller sets up the edition, with `/validate-interior/` and `/validate-cover/`. A file that fails after the sale leaves a buyer who has paid and gets no book.
-- Print the file that passed. Keep its key and MD5, and send `source_md5_sum` with the job, so that a later upload is not printed unchecked.
+- The seller uploads an interior and a cover. The cover must have the exact size that `/cover-dimensions/` gives for the format and the page count, so it is checked after the interior.
+- Print the file that passed. The row keeps its URL and MD5: send `source_md5_sum` with the job, so that a file that changed is not printed unchecked.
+- A file that the seller replaced stays in S3.
 - Lulu fetches the files after the 201, so a signed URL must outlive that check.
 
 ## Status and tracking
@@ -100,9 +117,7 @@ A webhook tells us which job changed. We check its signature, then read that job
 
 ## Next pull requests, in this order
 
-1. The seller's setup: format, page count, files and their checks, and the lowest price.
-2. Shipping rates for buyers, from `/shipping-options/` by country. Checkout must not wait for a live quote.
-3. Tax on a printed edition as a physical good. Today it is taxed as a digital one.
-4. The table, the worker and the cancelling above, still on the sandbox.
-5. Webhooks and tracking.
-6. The production host and credentials, last.
+1. Shipping rates for buyers, from `/shipping-options/` by country. Checkout must not wait for a live quote.
+2. The table, the worker and the cancelling above, still on the sandbox. Publishing, checkout and discounts refuse a book whose files did not pass or whose price is below the lowest one.
+3. Webhooks and tracking.
+4. The production host and credentials, last.

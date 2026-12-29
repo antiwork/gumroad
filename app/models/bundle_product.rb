@@ -9,10 +9,11 @@ class BundleProduct < ApplicationRecord
   belongs_to :product, class_name: "Link"
   belongs_to :variant, class_name: "BaseVariant", optional: true
 
+  before_validation :select_only_printed_edition, if: -> { !deleted? && variant_id.nil? }
+
   validate :product_belongs_to_bundle_seller
   validate :versioned_product_has_variant
   validate :variant_belongs_to_product
-  validate :variant_is_not_printed_edition
   validate :product_is_not_bundle
   validate :product_is_not_subscription
   validate :product_is_not_call
@@ -24,8 +25,19 @@ class BundleProduct < ApplicationRecord
 
   scope :in_order, -> { order(position: :asc) }
 
+  scope :printed_editions, -> { joins(:variant).merge(BaseVariant.is_printed_edition) }
+
+  # New members default to digital when the buyer has a choice.
+  def self.default_variant(variants)
+    variants.find { !_1.ships_as_printed_edition? } || variants.first
+  end
+
   def standalone_price_cents
     (product.price_cents + (variant&.price_difference_cents || 0)) * quantity
+  end
+
+  def ships_as_printed_edition?
+    !!variant&.ships_as_printed_edition?
   end
 
   def eligible_for_installment_plans?
@@ -39,6 +51,12 @@ class BundleProduct < ApplicationRecord
   end
 
   private
+    # The API can omit the version for a product with one version. A missing printed version would skip shipping.
+    def select_only_printed_edition
+      variants = product.variants_or_skus.take(2)
+      self.variant = variants.first if variants.one? && variants.first.is_printed_edition?
+    end
+
     def product_belongs_to_bundle_seller
       if bundle.user != product.user
         errors.add(:base, "The product must belong to the bundle's seller")
@@ -55,14 +73,6 @@ class BundleProduct < ApplicationRecord
       if variant.present? && variant.link != product
         errors.add(:base, "The bundle product's variant must belong to its product")
       end
-    end
-
-    # A bundle's checkout asks for no address, so a printed copy inside it would never ship.
-    def variant_is_not_printed_edition
-      return if deleted?
-      return unless variant.present? ? variant.ships_as_printed_edition? : product.sells_printed_editions?
-
-      errors.add(:base, "A printed edition can't be added to a bundle yet. Choose another version of \"#{product.name}\".")
     end
 
     def product_is_not_bundle

@@ -134,13 +134,36 @@ class Serr::SellerRecords
         .where("#{table}.deleted_at IS NULL OR #{table}.deleted_at >= ?", @period_start.beginning_of_day)
     end
 
-    # A seller's details come from the latest compliance record live in the period, or, for a
-    # seller who had none then, the one live now.
+    # A reminder can lead to a new revision after the reporting period. Keep the period's
+    # record and use the current one to fill blanks only for the same Australian individual.
     def compliance_infos(user_ids)
       ids = live_in_period(UserComplianceInfo).where(user_id: user_ids).group(:user_id).maximum(:id)
-      missing = user_ids - ids.keys
-      ids.merge!(UserComplianceInfo.alive.where(user_id: missing).group(:user_id).maximum(:id)) if missing.any?
-      UserComplianceInfo.where(id: ids.values).index_by(&:user_id)
+      infos = UserComplianceInfo.where(id: ids.values).index_by(&:user_id)
+      missing = user_ids - infos.keys
+      revised = infos.values.select { |info| info.deleted_at && info.is_individual? && info.country == AUSTRALIA }
+      return infos if missing.empty? && revised.empty?
+
+      current_ids = UserComplianceInfo.alive.where(user_id: missing + revised.map(&:user_id)).group(:user_id).maximum(:id)
+      current = UserComplianceInfo.where(id: current_ids.values).index_by(&:user_id)
+      infos.merge(current) { |_, original, latest| complete_personal_details(original, latest) }
+    end
+
+    def complete_personal_details(original, latest)
+      return original unless latest.is_individual? && latest.country == AUSTRALIA && latest.created_at > @period_end.end_of_day
+      return original unless %i[first_name last_name birthday].all? { |field| original[field].blank? || original[field] == latest[field] }
+
+      info = original.dup
+      info.first_name = latest.first_name if info.first_name.blank?
+      info.last_name = latest.last_name if info.last_name.blank?
+      info.birthday ||= latest.birthday
+      info.phone = latest.phone.presence || latest.telephone_number if info.phone.blank? && info.telephone_number.blank?
+
+      # Never assemble an address from two different places.
+      address_fields = %i[street_address city state zip_code]
+      if (info.street_address.blank? || info.city.blank?) && address_fields.all? { |field| info[field].blank? || info[field] == latest[field] }
+        address_fields.each { |field| info[field] = latest[field] }
+      end
+      info
     end
 
     # A chargeback the seller won is reversed, so the sale stands and belongs in the quarter it was
