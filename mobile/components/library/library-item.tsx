@@ -11,7 +11,7 @@ export const CreatorByline = ({ purchase, className }: { purchase: Purchase; cla
   <View className={cn("flex-row items-center gap-1.5", className)}>
     <StyledImage
       source={{ uri: purchase.creator_profile_picture_url }}
-      className="size-4 rounded-full bg-body-bg"
+      className="size-4 rounded-full bg-secondary"
       autoplay={false}
     />
     <Text className="shrink text-sm text-muted" numberOfLines={1}>
@@ -30,7 +30,7 @@ export const LibraryItem = ({
     title={purchase.name}
     badge={
       purchase.is_archived ? (
-        <Badge variant="muted">
+        <Badge>
           <Text>Archived</Text>
         </Badge>
       ) : null

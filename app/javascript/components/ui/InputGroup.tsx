@@ -13,7 +13,7 @@ export const useInputGroup = () => React.useContext(InputGroupContext);
 
 const inputGroupVariants = cva(
   [
-    "inline-flex items-center w-full gap-2 relative py-0 px-4 min-h-12 border border-border rounded bg-background text-foreground focus-within:outline-2 focus-within:outline-indicator focus-within:outline-offset-0",
+    "inline-flex items-center w-full gap-2 relative py-0 px-4 min-h-12 border border-border rounded bg-background text-foreground mobile-app:bg-active-bg focus-within:outline-2 focus-within:outline-indicator focus-within:outline-offset-0",
     "[&>.icon]:text-muted",
   ],
   {
@@ -34,7 +34,7 @@ const inputGroupVariants = cva(
         false: "",
       },
       readOnly: {
-        true: "bg-inherit border-none px-0",
+        true: "bg-inherit border-none px-0 mobile-app:bg-transparent",
         false: "",
       },
     },
@@ -59,7 +59,12 @@ export const InputGroup = React.forwardRef<
     <InputGroupContext.Provider value={contextValue}>
       <div
         ref={ref}
-        className={classNames(inputGroupVariants({ disabled, readOnly }), stateBorderStyles[state], className)}
+        className={classNames(
+          inputGroupVariants({ disabled, readOnly }),
+          stateBorderStyles[state],
+          state === "default" && "mobile-app:border-transparent",
+          className,
+        )}
         {...props}
       >
         {children}

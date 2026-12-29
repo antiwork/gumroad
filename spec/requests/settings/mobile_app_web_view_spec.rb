@@ -28,6 +28,15 @@ describe "Settings mobile app WebView authentication", type: :request, inertia: 
       expect(inertia_props["is_mobile_app_web_view"]).to eq(true)
     end
 
+    it "marks the first HTML for the app's look, and leaves it unmarked in a browser" do
+      sign_in user
+      get settings_payments_path
+      expect(response.body).to include(%(<html lang="en">))
+
+      get settings_payments_path, params: { display: "mobile_app", access_token: access_token.token, mobile_token: }
+      expect(response.body).to include(%(<html lang="en" data-mobile-app>))
+    end
+
     it "establishes a web session so a follow-up request without the token stays authenticated" do
       get settings_payments_path, params: { display: "mobile_app", access_token: access_token.token, mobile_token: }, headers: { "X-Inertia" => "true" }
       expect(response).to be_successful

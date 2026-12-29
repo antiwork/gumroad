@@ -1,13 +1,12 @@
 import { ContentPageNav, TocPage } from "@/components/content-page-nav";
 import { PurchaseMenu } from "@/components/library/purchase-menu";
 import { fetchPurchaseDetail, usePurchase } from "@/components/library/use-purchases";
+import { ListMessage } from "@/components/list-message";
 import { MiniAudioPlayer } from "@/components/mini-audio-player";
 import { PurchaseAudioFiles } from "@/components/purchase-audio-files";
 import { StyledWebView } from "@/components/styled";
-import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Screen } from "@/components/ui/screen";
-import { Text } from "@/components/ui/text";
 import { ReadAloudControls } from "@/components/read-aloud-controls";
 import { useAddRecentPurchase } from "@/components/library/use-recent-products";
 import { useAudioPlayerSync } from "@/components/use-audio-player-sync";
@@ -370,20 +369,17 @@ export default function DownloadScreen() {
         onMessage={handleMessage}
       />
       {isDownloading && (
-        <View className="absolute inset-0 items-center justify-center bg-black/50">
+        <View className="absolute inset-0 items-center justify-center bg-scrim">
           <LoadingSpinner size="large" />
         </View>
       )}
       {loadFailed ? (
-        <View className="absolute inset-0 items-center justify-center gap-4 bg-body-bg p-6">
-          <Text className="text-center text-lg font-bold text-foreground">This product didn&apos;t load</Text>
-          <Text className="text-center font-sans text-muted">
-            Check your connection and try again. If it keeps happening, close and reopen the app.
-          </Text>
-          <Button onPress={handleWebViewRetry}>
-            <Text>Try again</Text>
-          </Button>
-        </View>
+        <ListMessage
+          className="absolute inset-0 justify-center bg-body-bg"
+          title="This product didn't load"
+          description="Check your connection and try again. If it keeps happening, close and reopen the app."
+          action={{ label: "Try again", onPress: handleWebViewRetry }}
+        />
       ) : null}
       {showAudioFiles && !epubReadAloud.isReaderOpen ? (
         <PurchaseAudioFiles

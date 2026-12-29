@@ -1,10 +1,11 @@
+import { HeaderButton } from "@/components/header-button";
 import { LineIcon } from "@/components/icon";
 import { type Purchase, useOwnedPurchase } from "@/components/library/use-purchases";
 import type { PurchasePageId } from "@/lib/web-pages";
 import { MenuView, type MenuComponentRef } from "@expo/ui/community/menu";
 import { Stack, useRouter } from "expo-router";
 import { useRef } from "react";
-import { Platform, TouchableOpacity } from "react-native";
+import { Platform } from "react-native";
 import { useUniwind } from "uniwind";
 
 const MENU_LABEL = "Purchase options";
@@ -52,14 +53,9 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
           actions={options.map(({ id, label }) => ({ id, title: label }))}
           onPressAction={({ nativeEvent }) => options.find(({ id }) => id === nativeEvent.event)?.onPress()}
         >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={MENU_LABEL}
-            hitSlop={8}
-            onPress={() => androidMenuRef.current?.show()}
-          >
+          <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => androidMenuRef.current?.show()}>
             <LineIcon name="dots-vertical-rounded" size={24} className="text-foreground" />
-          </TouchableOpacity>
+          </HeaderButton>
         </MenuView>
       </Stack.Toolbar>
     );

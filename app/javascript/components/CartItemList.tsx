@@ -13,7 +13,14 @@ type BaseProps = {
 } & React.HTMLAttributes<HTMLElement>;
 
 export const CartItemList = ({ children, className, ...props }: BaseProps) => (
-  <div role="list" className={classNames("rounded-sm border border-border bg-background", className)} {...props}>
+  <div
+    role="list"
+    className={classNames(
+      "rounded-sm border border-border bg-background mobile-app:rounded-3xl mobile-app:border-transparent",
+      className,
+    )}
+    {...props}
+  >
     {children}
   </div>
 );

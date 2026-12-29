@@ -20,6 +20,12 @@
  */
 @custom-variant hover (&:hover);
 
+/*
+ * Seller pages opened inside the mobile app follow the shapes of the app: pills, no outlines, soft
+ * shadows. A Preview shows what a buyer sees in a browser, so it keeps the web look.
+ */
+@custom-variant mobile-app (html[data-mobile-app] &:not([data-preview] *));
+
 @theme {
   --color-black: #000000;
   --color-white: #ffffff;
@@ -79,6 +85,38 @@
 }
 
 @layer base {
+  html[data-mobile-app] {
+    --radius: 0.75rem;
+    --button-hover-offset: 0rem;
+    --border-alpha: 0.15;
+    --gray-1: 0.07;
+  }
+
+  /* In dark mode the app has a black page with gray cards, and the site has them the other way round. */
+  @media (prefers-color-scheme: dark) {
+    html[data-mobile-app] {
+      --body-bg: #000000;
+      --filled: 36 36 35;
+      --gray-1: 0.14;
+    }
+
+    html[data-mobile-app] [data-preview] {
+      --body-bg: #242423;
+      --filled: 0 0 0;
+    }
+  }
+
+  html[data-mobile-app] [data-preview] {
+    --color-body: var(--body-bg);
+    --color-background: rgb(var(--filled));
+    --color-active-bg: rgb(var(--color) / var(--gray-1));
+    --radius: 0.25rem;
+    --radius-sm: 0.25rem;
+    --button-hover-offset: 0.25rem;
+    --border-alpha: var(--neutral-border-alpha);
+    --color-border: rgb(var(--color) / var(--border-alpha));
+  }
+
   .scoped-tailwind-preflight {
     @import "tailwindcss/preflight.css";
 

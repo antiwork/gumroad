@@ -16,15 +16,22 @@ const defaultSearchParams: MockSearchParams = {
 };
 let mockSearchParams: MockSearchParams = { ...defaultSearchParams };
 
-jest.mock("expo-router", () => ({
-  useLocalSearchParams: () => mockSearchParams,
-  Stack: {
-    Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) => {
-      const React = require("react");
-      return React.createElement(React.Fragment, null, options?.headerRight?.());
-    },
-  },
-}));
+jest.mock("expo-router", () => {
+  const { Pressable, Text } = jest.requireActual("react-native");
+  const Children = ({ children }: { children?: React.ReactNode }) => children;
+  const Button = (props: { accessibilityLabel: string; disabled?: boolean; onPress: () => void }) => (
+    <Pressable accessibilityRole="button" {...props} />
+  );
+  const MenuAction = ({ children, isOn, onPress }: { children: string; isOn?: boolean; onPress: () => void }) => (
+    <Pressable accessibilityRole="button" accessibilityState={{ selected: isOn }} onPress={onPress}>
+      <Text>{children}</Text>
+    </Pressable>
+  );
+  return {
+    useLocalSearchParams: () => mockSearchParams,
+    Stack: { Screen: () => null, Toolbar: Object.assign(Children, { Button, Menu: Children, MenuAction }) },
+  };
+});
 
 jest.mock("expo-sharing", () => ({
   isAvailableAsync: jest.fn(),
@@ -167,22 +174,23 @@ describe("PdfViewerScreen", () => {
     await act(async () => {});
     expect(mockPdfMount).toHaveBeenCalledTimes(1);
 
-    fireEvent.press(screen.getByLabelText("View mode"));
+    expect(screen.getByRole("button", { name: "Single page" })).toBeSelected();
+
     fireEvent.press(screen.getByText("Continuous"));
 
     expect(screen.getByTestId("pdf-component").props.accessibilityLabel).toBe("continuous");
+    expect(screen.getByRole("button", { name: "Continuous" })).toBeSelected();
+    expect(screen.getByRole("button", { name: "Single page" })).not.toBeSelected();
     expect(mockPdfMount).toHaveBeenCalledTimes(2);
     expect(mockPdfUnmount).toHaveBeenCalledTimes(1);
 
-    fireEvent.press(screen.getByLabelText("View mode"));
     fireEvent.press(screen.getByText("Continuous"));
 
     expect(screen.getByTestId("pdf-component")).toBeTruthy();
     expect(mockPdfMount).toHaveBeenCalledTimes(2);
     expect(mockPdfUnmount).toHaveBeenCalledTimes(1);
 
-    fireEvent.press(screen.getByLabelText("View mode"));
-    fireEvent.press(screen.getByText("Single Page"));
+    fireEvent.press(screen.getByText("Single page"));
 
     expect(screen.getByTestId("pdf-component").props.accessibilityLabel).toBe("single");
     expect(mockPdfMount).toHaveBeenCalledTimes(3);
@@ -219,29 +227,28 @@ describe("PdfViewerScreen", () => {
       mockPdfProps.onLoadComplete(5, "", {}, []);
       mockPdfProps.onPageChanged(4);
     });
-    fireEvent.press(screen.getByLabelText("View mode"));
     fireEvent.press(screen.getByText("Continuous"));
     expect(mockPdfProps.page).toBe(4);
   });
 
-  it("shows error view with Try Again button when PDF fails to load", async () => {
+  it("shows error view with Try again button when PDF fails to load", async () => {
     renderWithProviders();
 
     // Flushing microtasks is deterministic; polling with waitFor times out on slow CI runners.
     await act(async () => {});
     expect(screen.getByTestId("pdf-component")).toBeTruthy();
-    expect(screen.queryByText("Try Again")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
 
     act(() => {
       mockOnError!(new Error("open failed: ENOENT (No such file or directory)"));
     });
 
-    expect(screen.getByText("Try Again")).toBeTruthy();
+    expect(screen.getByText("Try again")).toBeTruthy();
     expect(screen.getByText(/Unable to load this PDF/)).toBeTruthy();
     expect(screen.queryByTestId("pdf-component")).toBeNull();
   });
 
-  it("re-mounts PDF component when Try Again is pressed", async () => {
+  it("re-mounts PDF component when Try again is pressed", async () => {
     renderWithProviders();
 
     await act(async () => {});
@@ -251,11 +258,11 @@ describe("PdfViewerScreen", () => {
       mockOnError!(new Error("ENOENT"));
     });
 
-    fireEvent.press(screen.getByText("Try Again"));
+    fireEvent.press(screen.getByText("Try again"));
 
     await act(async () => {});
     expect(screen.getByTestId("pdf-component")).toBeTruthy();
-    expect(screen.queryByText("Try Again")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
   });
 
   it("shows loading spinner while downloading PDF", () => {
@@ -276,7 +283,7 @@ describe("PdfViewerScreen", () => {
 
     renderWithProviders();
 
-    await waitFor(() => expect(screen.getByText("Try Again")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Try again")).toBeTruthy());
     expect(screen.getByText(/Unable to load this PDF/)).toBeTruthy();
     expect(screen.queryByTestId("pdf-component")).toBeNull();
   });
@@ -290,7 +297,7 @@ describe("PdfViewerScreen", () => {
     renderWithProviders();
 
     await waitFor(() => expect(screen.getByText(/isn't available in the app/)).toBeTruthy());
-    expect(screen.queryByText("Try Again")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
     expect(screen.queryByText(/temporarily unavailable/)).toBeNull();
   });
 
@@ -305,8 +312,8 @@ describe("PdfViewerScreen", () => {
 
     renderWithProviders();
 
-    await waitFor(() => expect(screen.getByText("Try Again")).toBeTruthy());
-    const retryButton = screen.getByText("Try Again");
+    await waitFor(() => expect(screen.getByText("Try again")).toBeTruthy());
+    const retryButton = screen.getByText("Try again");
 
     act(() => {
       fireEvent.press(retryButton);
@@ -367,7 +374,7 @@ describe("PdfViewerScreen", () => {
 
     await waitFor(() => expect(screen.getByTestId("pdf-component")).toBeTruthy());
 
-    fireEvent.press(screen.getByTestId("share-pdf-button"));
+    fireEvent.press(screen.getByLabelText("Share PDF"));
 
     await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledWith("file:///cache/test.pdf"));
     expect(File.downloadFileAsync).toHaveBeenCalledTimes(1);

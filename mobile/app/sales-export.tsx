@@ -158,7 +158,7 @@ export default function SalesExportScreen() {
       <Stack.Screen options={{ title: "Export all sales" }} />
       {!showsPage && (
         <View className="absolute inset-0 items-center justify-center gap-2 px-8">
-          <Text className="text-center text-lg text-foreground">All your sales in one file</Text>
+          <Text className="text-center text-lg font-bold">All your sales in one file</Text>
           <Text className="text-center text-muted">Download the CSV to save it or open it in another app.</Text>
         </View>
       )}
@@ -186,12 +186,12 @@ export default function SalesExportScreen() {
         }}
       />
       <View className="border-t border-separator bg-body-bg px-4 pt-4" style={{ paddingBottom: bottom + 16 }}>
-        <Button onPress={downloadSalesExport} disabled={isDownloading}>
+        <Button variant="primary" onPress={downloadSalesExport} disabled={isDownloading}>
           <Text>{isDownloading ? "Downloading..." : "Download CSV"}</Text>
         </Button>
       </View>
       {isDownloading && (
-        <View className="absolute inset-0 items-center justify-center bg-black/50">
+        <View className="absolute inset-0 items-center justify-center bg-scrim">
           <LoadingSpinner size="large" />
         </View>
       )}

@@ -3,13 +3,14 @@ import { SaleItem } from "@/components/dashboard/sale-item";
 import { SalePurchase, TimeRange, useSalesAnalytics } from "@/components/dashboard/use-sales-analytics";
 import { GettingStartedPlaceholder } from "@/components/getting-started-placeholder";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { ListSeparator } from "@/components/list-row";
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { useSales } from "@/components/sales/use-sales";
 import { TabScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Tabs } from "@/components/ui/tabs";
 import { Text } from "@/components/ui/text";
-import { UnderlineTabs } from "@/components/ui/underline-tabs";
 import { useHasBeenOpened } from "@/components/use-has-been-opened";
 import { usePullToRefresh } from "@/components/use-pull-to-refresh";
 import { useAuth } from "@/lib/auth-context";
@@ -27,7 +28,7 @@ const TIME_RANGES: { label: string; value: TimeRange }[] = [
 const HeaderRetry = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
   <View className="flex-row items-center gap-2">
     <Text className="text-muted">{message}</Text>
-    <Button variant="ghost" size="sm" onPress={onRetry}>
+    <Button size="sm" onPress={onRetry}>
       <Text>Retry</Text>
     </Button>
   </View>
@@ -61,6 +62,7 @@ export default function Dashboard() {
         data={isCreator === false ? [] : sales}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <SaleItem sale={item} onPress={() => setSelectedSaleId(item.id)} />}
+        ItemSeparatorComponent={ListSeparator}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
@@ -72,7 +74,7 @@ export default function Dashboard() {
         ListHeaderComponent={
           !hasBeenOpened || isAuthLoading || isCreator === false ? undefined : (
             <>
-              <UnderlineTabs options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
+              <Tabs options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
               <View className="min-h-28 justify-center px-4 pt-5 pb-3">
                 {totals.isLoading ? (
                   <LoadingSpinner size="small" />

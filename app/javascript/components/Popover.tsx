@@ -54,7 +54,7 @@ export const PopoverContent = React.forwardRef<
         align={align}
         collisionPadding={collisionPadding}
         className={classNames(
-          "z-30 w-max max-w-[calc(100vw-2rem)] rounded-sm border border-border bg-background p-4 text-foreground shadow outline-none focus-visible:outline-none",
+          "z-30 w-max max-w-[calc(100vw-2rem)] rounded-sm border border-border bg-background p-4 text-foreground shadow outline-none focus-visible:outline-none mobile-app:rounded-3xl mobile-app:border-transparent mobile-app:shadow-xl",
           { "w-[var(--radix-popover-trigger-width)] min-w-[var(--radix-popover-trigger-width)]": matchTriggerWidth },
           className,
         )}

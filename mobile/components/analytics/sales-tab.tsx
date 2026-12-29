@@ -99,7 +99,7 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
         <View className="mb-1 flex-row flex-wrap items-baseline justify-between gap-x-2">
           <Text className="text-2xl font-bold text-foreground">{formatCurrency(totalRevenue)}</Text>
           {activeIndex !== null ? (
-            <Text className="text-lg text-accent">{formatCurrency(selectedRevenue)}</Text>
+            <Text className="text-lg text-foreground">{formatCurrency(selectedRevenue)}</Text>
           ) : projection !== null ? (
             <Text className="text-sm text-muted">{formatCurrency(projection)} projected today</Text>
           ) : null}
@@ -155,7 +155,7 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
         <View className="mb-1 flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatNumber(totalSales)}</Text>
           {activeIndex !== null && (
-            <Text className="text-lg text-accent">
+            <Text className="text-lg text-foreground">
               {formatNumber(selectedSales)} sale{selectedSales !== 1 ? "s" : ""}
             </Text>
           )}
@@ -200,7 +200,7 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
         <View className="mb-1 flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatNumber(totalViews)}</Text>
           {activeIndex !== null && (
-            <Text className="text-lg text-accent">
+            <Text className="text-lg text-foreground">
               {formatNumber(selectedViews)} view{selectedViews !== 1 ? "s" : ""}
             </Text>
           )}

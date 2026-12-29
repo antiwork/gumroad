@@ -1,9 +1,8 @@
 import { HeaderSaveButton } from "@/components/header-save-button";
+import { ListMessage } from "@/components/list-message";
 import { StyledWebView } from "@/components/styled";
-import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Screen } from "@/components/ui/screen";
-import { Text } from "@/components/ui/text";
 import { cacheFileDestination } from "@/lib/file-utils";
 import { safeOpenURL } from "@/lib/open-url";
 import { shareFile } from "@/lib/share";
@@ -288,15 +287,12 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
         onHttpError={handleHttpError}
       />
       {hasError ? (
-        <View className="absolute inset-0 items-center justify-center gap-4 bg-body-bg p-6">
-          <Text className="text-center text-lg font-bold text-foreground">Something went wrong</Text>
-          <Text className="text-center font-sans text-muted">
-            We couldn&apos;t load this page. Please check your connection and try again.
-          </Text>
-          <Button onPress={handleRetry}>
-            <Text>Retry</Text>
-          </Button>
-        </View>
+        <ListMessage
+          className="absolute inset-0 justify-center bg-body-bg"
+          title="Something went wrong"
+          description="We couldn't load this page. Please check your connection and try again."
+          action={{ label: "Retry", onPress: handleRetry }}
+        />
       ) : null}
     </Screen>
   );

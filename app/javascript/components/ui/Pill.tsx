@@ -16,12 +16,12 @@ type PillProps = React.PropsWithChildren<{
   React.HTMLAttributes<HTMLElement>;
 
 const pillVariants = cva(
-  "inline-flex align-middle px-3 py-2 bg-background text-foreground border border-border truncate",
+  "inline-flex align-middle px-3 py-2 bg-background text-foreground border border-border truncate mobile-app:border-transparent",
   {
     variants: {
       size: {
         default: "rounded-full",
-        small: "rounded p-1 text-sm/4",
+        small: "rounded p-1 text-sm/4 mobile-app:rounded-full mobile-app:px-2",
       },
       color: {
         primary: "bg-primary text-primary-foreground border-primary",
@@ -37,7 +37,11 @@ export const Pill = React.forwardRef<HTMLDivElement, PillProps>(
   ({ className, asChild, color, size = "default", children, ...props }, ref) => {
     const Component = asChild ? Slot : "div";
     return (
-      <Component ref={ref} className={classNames(pillVariants({ size, color }), className)} {...props}>
+      <Component
+        ref={ref}
+        className={classNames(pillVariants({ size, color }), !color && "mobile-app:bg-active-bg", className)}
+        {...props}
+      >
         {children}
       </Component>
     );

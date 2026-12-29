@@ -10,7 +10,7 @@ type BaseProps = {
 export const ProductCard = ({ children, className, ...props }: BaseProps) => (
   <article
     className={classNames(
-      "relative flex flex-col rounded border border-border bg-background transition-all duration-150 hover:shadow",
+      "relative flex flex-col rounded border border-border bg-background transition-all duration-150 hover:shadow mobile-app:rounded-3xl mobile-app:border-transparent mobile-app:shadow-none",
       className,
     )}
     {...props}
@@ -22,7 +22,7 @@ export const ProductCard = ({ children, className, ...props }: BaseProps) => (
 export const ProductCardFigure = ({ children, className, ...props }: BaseProps) => (
   <figure
     className={classNames(
-      "aspect-square overflow-hidden rounded-t border-b border-border bg-(image:--product-cover-placeholder) bg-cover",
+      "aspect-square overflow-hidden rounded-t border-b border-border bg-(image:--product-cover-placeholder) bg-cover mobile-app:rounded-t-3xl",
       "[&_img]:size-full [&_img]:object-cover",
       className,
     )}

@@ -101,8 +101,8 @@ export const TableRow = ({
     <tr
       aria-selected={selected}
       className={classNames(
-        "flex flex-wrap items-start gap-x-4 gap-y-3 rounded-sm border border-border p-4 lg:table-row",
-        rowGroup === "body" && "bg-background",
+        "flex flex-wrap items-start gap-x-4 gap-y-3 rounded-sm border border-border p-4 lg:table-row mobile-app:rounded-3xl mobile-app:border-transparent",
+        rowGroup === "body" ? "bg-background" : "mobile-app:max-lg:bg-background",
         selected != null && "cursor-pointer hover:bg-active-bg",
         selected && "bg-active-bg",
         className,

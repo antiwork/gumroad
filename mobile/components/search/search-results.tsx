@@ -1,9 +1,9 @@
 import { SaleDetailModal } from "@/components/dashboard/sale-detail-modal";
 import { SaleItem } from "@/components/dashboard/sale-item";
-import { LineIcon } from "@/components/icon";
 import { LibraryItem } from "@/components/library/library-item";
 import { useOpenPurchase } from "@/components/library/use-open-purchase";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { ListRow, ListSeparator } from "@/components/list-row";
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { ProductItem } from "@/components/products/product-item";
 import { useEditProduct } from "@/components/products/use-edit-product";
@@ -11,12 +11,11 @@ import { type AppPage, findPages } from "@/components/search/find-pages";
 import { type SearchScope, type SearchSectionId, searchSectionsFor } from "@/components/search/search-sections";
 import { type SearchResult, useSearchResults } from "@/components/search/use-search-results";
 import { SectionHeader } from "@/components/section-header";
-import { Text } from "@/components/ui/text";
-import { UnderlineTabs } from "@/components/ui/underline-tabs";
+import { Tabs } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth-context";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, SectionList, View } from "react-native";
+import { SectionList } from "react-native";
 
 type ListedResult = SearchResult | { kind: "page"; page: AppPage };
 
@@ -26,21 +25,6 @@ const resultKey = (result: ListedResult, index: number) => {
   if (result.kind === "sale") return `sale-${result.sale.id}`;
   return `purchase-${result.purchase.purchase_id ?? index}`;
 };
-
-const PageItem = ({ page, onPress }: { page: AppPage; onPress: () => void }) => (
-  <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={page.title}
-    className="flex-row items-center gap-3 px-4 py-3 active:bg-body-bg"
-    onPress={onPress}
-  >
-    <View className="size-14 items-center justify-center rounded-xl bg-body-bg">
-      <LineIcon name={page.icon} size={24} className="text-foreground" />
-    </View>
-    <Text className="flex-1 font-bold">{page.title}</Text>
-    <LineIcon name="chevron-right" size={20} className="text-muted" />
-  </Pressable>
-);
 
 export const SearchResults = ({
   query,
@@ -77,7 +61,15 @@ export const SearchResults = ({
   ];
 
   const renderResult = (result: ListedResult) => {
-    if (result.kind === "page") return <PageItem page={result.page} onPress={() => router.push(result.page.href)} />;
+    if (result.kind === "page")
+      return (
+        <ListRow
+          icon={result.page.icon}
+          title={result.page.title}
+          accessibilityLabel={result.page.title}
+          onPress={() => router.push(result.page.href)}
+        />
+      );
     if (result.kind === "product")
       return <ProductItem product={result.product} onPress={() => editProduct(result.product)} />;
     if (result.kind === "sale")
@@ -91,6 +83,7 @@ export const SearchResults = ({
         sections={listedSections}
         keyExtractor={resultKey}
         renderItem={({ item }) => renderResult(item)}
+        ItemSeparatorComponent={ListSeparator}
         renderSectionHeader={({ section }) =>
           isPreview || pages.length > 0 ? (
             <SectionHeader
@@ -115,7 +108,7 @@ export const SearchResults = ({
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
           searchableSections.length > 1 ? (
-            <UnderlineTabs<SearchScope>
+            <Tabs<SearchScope>
               options={[
                 { label: "All", value: "all" },
                 ...searchableSections.map(({ id, title }) => ({ label: title, value: id })),

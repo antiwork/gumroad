@@ -8,7 +8,7 @@ import { classNames } from "$app/utils/classNames";
 import { WithTooltip } from "$app/components/WithTooltip";
 
 const statsVariants = cva(
-  "text-4xl leading-tight p-8 border border-border rounded grid content-between gap-2 bg-background",
+  "text-4xl leading-tight p-8 border border-border rounded grid content-between gap-2 bg-background mobile-app:rounded-3xl mobile-app:border-transparent",
   {
     variants: {
       variant: {

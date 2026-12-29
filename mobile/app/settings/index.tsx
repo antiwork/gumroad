@@ -1,9 +1,9 @@
 import { Avatar } from "@/components/avatar";
-import { SettingsGroup } from "@/components/settings/settings-group";
 import { SettingsRow } from "@/components/settings/settings-row";
 import { SettingsScrollView } from "@/components/settings/settings-scroll-view";
 import { WebPageRow } from "@/components/settings/web-page-row";
 import { SwitchAccountSection } from "@/components/switch-account-section";
+import { Group } from "@/components/ui/group";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Text } from "@/components/ui/text";
 import { useUser } from "@/components/use-user";
@@ -31,7 +31,7 @@ export default function Settings() {
   return (
     <SettingsScrollView testID="settings-scroll-view">
       {user || isUserLoading ? (
-        <SettingsGroup>
+        <Group>
           <View className="min-h-22 flex-row items-center gap-4 p-4">
             {user ? (
               <>
@@ -49,16 +49,16 @@ export default function Settings() {
               <LoadingSpinner size="small" />
             )}
           </View>
-        </SettingsGroup>
+        </Group>
       ) : null}
 
-      <SettingsGroup>
+      <Group leading="icon">
         <WebPageRow id="payouts" />
         <SettingsRow icon="cog" label="Settings" opens="screen" onPress={() => router.push("/settings/preferences")} />
-      </SettingsGroup>
+      </Group>
 
       {groups.map(({ title, pages }) => (
-        <SettingsGroup key={title} title={title}>
+        <Group key={title} title={title} leading="icon">
           {title === "Products" ? (
             <SettingsRow
               icon="plus"
@@ -70,12 +70,12 @@ export default function Settings() {
           {pages.map((id) => (
             <WebPageRow key={id} id={id} />
           ))}
-        </SettingsGroup>
+        </Group>
       ))}
 
       <SwitchAccountSection />
 
-      <SettingsGroup>
+      <Group leading="icon">
         <SettingsRow
           icon="plug-connect"
           label="Connect Claude or ChatGPT"
@@ -89,7 +89,7 @@ export default function Settings() {
           onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/help?new_ticket=1`)}
         />
         <SettingsRow icon="arrow-out-right-square-half" label="Log out" onPress={() => void logout()} />
-      </SettingsGroup>
+      </Group>
 
       <Text className="text-center text-sm text-muted">{version}</Text>
     </SettingsScrollView>

@@ -75,7 +75,10 @@ jest.mock("@/components/use-audio-player-sync", () => ({
 }));
 jest.mock("@/components/icon", () => ({ LineIcon: () => null, SolidIcon: () => null }));
 jest.mock("@/components/styled", () => ({ StyledImage: () => null }));
-jest.mock("@/components/ui/text", () => ({ Text: jest.requireActual("react-native").Text }));
+jest.mock("@/components/ui/text", () => ({
+  ...jest.requireActual("@/components/ui/text"),
+  Text: jest.requireActual("react-native").Text,
+}));
 jest.mock("@/lib/open-url", () => ({ safeOpenURL: jest.fn() }));
 jest.mock("@/lib/audio-player-store", () => ({ getAudioAccessToken: () => null, getAudioContext: () => null }));
 jest.mock("react-native-gesture-handler", () => {

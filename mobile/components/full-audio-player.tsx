@@ -1,6 +1,8 @@
 import { resumeAudioPlayback, setAudioPlaybackIntent, seekAudioBy, seekAudioTo } from "@/lib/audio-seek";
 import { LineIcon, SolidIcon } from "@/components/icon";
 import { StyledImage } from "@/components/styled";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Text } from "@/components/ui/text";
 import { safeOpenURL } from "@/lib/open-url";
 import { formatTime } from "@/lib/format-time";
@@ -21,6 +23,8 @@ import * as SecureStore from "expo-secure-store";
 const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2, 0.5];
 const PLAYBACK_SPEED_KEY = "audio_playback_speed";
 const LOOP_ENABLED_KEY = "audio_loop_enabled";
+const PLAY_BUTTON_SIZE = 64;
+const SKIP_BUTTON_SIZE = 56;
 
 export const getStoredPlaybackSpeed = async () => {
   const stored = await SecureStore.getItemAsync(PLAYBACK_SPEED_KEY);
@@ -206,38 +210,25 @@ export const FullAudioPlayer = ({ visible, onClose }: { visible: boolean; onClos
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View className="flex-1 bg-background" style={{ paddingTop: top, paddingBottom: bottom }}>
         <View className="flex-row items-center justify-between px-4 py-2">
-          <TouchableOpacity
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Minimize player"
-            className="size-10 items-center justify-center"
-          >
+          <IconButton onPress={onClose} accessibilityLabel="Minimize player">
             <LineIcon name="chevron-down" size={28} className="text-foreground" />
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={handleClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close player"
-            className="size-10 items-center justify-center"
-          >
+          </IconButton>
+          <IconButton onPress={handleClose} accessibilityLabel="Close player">
             <LineIcon name="x" size={28} className="text-foreground" />
-          </TouchableOpacity>
+          </IconButton>
         </View>
 
         <View className="flex-1 items-center justify-center px-8">
-          {activeTrack.artwork ? (
-            <StyledImage
-              source={{ uri: activeTrack.artwork }}
-              className="aspect-square size-72 rounded-lg bg-muted md:size-96"
-            />
-          ) : (
-            <View className="aspect-square size-72 items-center justify-center rounded-lg bg-muted md:size-96">
-              <LineIcon name="music" size={80} className="text-muted-foreground" />
-            </View>
-          )}
+          <View className="size-72 items-center justify-center overflow-hidden rounded-media bg-secondary md:size-96">
+            {activeTrack.artwork ? (
+              <StyledImage source={{ uri: activeTrack.artwork }} className="size-full" />
+            ) : (
+              <LineIcon name="music" size={80} className="text-muted" />
+            )}
+          </View>
 
           <View className="mt-8 w-72 md:w-96">
-            <Text className="text-center text-xl font-bold text-foreground" numberOfLines={2}>
+            <Text className="text-center text-xl font-bold" numberOfLines={2}>
               {activeTrack.title || "Unknown Track"}
             </Text>
             {activeTrack.artist && (
@@ -245,7 +236,7 @@ export const FullAudioPlayer = ({ visible, onClose }: { visible: boolean; onClos
                 disabled={!activeTrack.artistUrl}
                 onPress={() => activeTrack.artistUrl && safeOpenURL(activeTrack.artistUrl)}
               >
-                <Text className="mt-1 text-center text-base text-muted-foreground" numberOfLines={1}>
+                <Text className="mt-1 text-center text-muted" numberOfLines={1}>
                   {activeTrack.artist}
                 </Text>
               </TouchableOpacity>
@@ -270,95 +261,81 @@ export const FullAudioPlayer = ({ visible, onClose }: { visible: boolean; onClos
                 barWidthRef.current = e.nativeEvent.layout.width;
               }}
             >
-              <View className="h-1 w-full rounded-full bg-muted">
-                <View className="h-1 rounded-full bg-primary" style={{ width: `${displayProgress}%` }} />
+              <View className="h-1 w-full rounded-full bg-secondary">
+                <View className="h-1 rounded-full bg-foreground" style={{ width: `${displayProgress}%` }} />
               </View>
               <View
-                className="absolute size-4 rounded-full bg-primary"
+                className="absolute size-4 rounded-full bg-foreground"
                 style={{ left: `${displayProgress}%`, marginLeft: -8 }}
               />
             </View>
           </GestureDetector>
 
           <View className="mb-8 flex-row justify-between">
-            <Text className="text-xs text-muted-foreground">
+            <Text className="text-xs text-muted">
               {formatTime(seekProgress != null ? (seekProgress / 100) * duration : position)}
             </Text>
-            <Text className="text-xs text-muted-foreground">{formatTime(duration)}</Text>
+            <Text className="text-xs text-muted">{formatTime(duration)}</Text>
           </View>
 
           <View className="mb-8 flex-row items-center justify-center gap-4">
-            <TouchableOpacity
-              onPress={handlePreviousTrack}
-              disabled={!hasPrevious}
-              accessibilityRole="button"
-              accessibilityLabel="Previous track"
-              className="size-10 items-center justify-center"
-              style={{ opacity: hasPrevious ? 1 : 0.3 }}
-            >
+            <IconButton onPress={handlePreviousTrack} disabled={!hasPrevious} accessibilityLabel="Previous track">
               <SolidIcon name="skip-previous" size={24} className="text-foreground" />
-            </TouchableOpacity>
+            </IconButton>
 
-            <TouchableOpacity
+            <IconButton
+              filled
+              size={SKIP_BUTTON_SIZE}
               onPress={handleSkipBack}
-              accessibilityRole="button"
               accessibilityLabel="Skip back 15 seconds"
-              className="size-14 items-center justify-center rounded-full border-2 border-foreground"
             >
-              <Text className="text-sm font-bold text-foreground">-15</Text>
-            </TouchableOpacity>
+              <Text className="text-sm font-bold">-15</Text>
+            </IconButton>
 
-            <TouchableOpacity
+            <IconButton
               testID="full-audio-play-pause"
+              size={PLAY_BUTTON_SIZE}
+              className="bg-accent disabled:opacity-100"
               onPress={handlePlayPause}
               disabled={isBuffering}
-              accessibilityRole="button"
               accessibilityLabel={isPlaying ? "Pause" : "Play"}
-              className="size-16 items-center justify-center rounded-full bg-primary"
             >
-              <SolidIcon name={isPlaying ? "pause" : "play"} size={48} className="text-primary-foreground" />
-            </TouchableOpacity>
+              <SolidIcon name={isPlaying ? "pause" : "play"} size={40} className="text-accent-foreground" />
+            </IconButton>
 
-            <TouchableOpacity
+            <IconButton
+              filled
+              size={SKIP_BUTTON_SIZE}
               onPress={handleSkipForward}
-              accessibilityRole="button"
               accessibilityLabel="Skip forward 30 seconds"
-              className="size-14 items-center justify-center rounded-full border-2 border-foreground"
             >
-              <Text className="text-sm font-bold text-foreground">+30</Text>
-            </TouchableOpacity>
+              <Text className="text-sm font-bold">+30</Text>
+            </IconButton>
 
-            <TouchableOpacity
-              onPress={handleNextTrack}
-              disabled={!hasNext}
-              accessibilityRole="button"
-              accessibilityLabel="Next track"
-              className="size-10 items-center justify-center"
-              style={{ opacity: hasNext ? 1 : 0.3 }}
-            >
+            <IconButton onPress={handleNextTrack} disabled={!hasNext} accessibilityLabel="Next track">
               <SolidIcon name="skip-next" size={24} className="text-foreground" />
-            </TouchableOpacity>
+            </IconButton>
           </View>
 
-          <View className="flex-row items-center justify-center gap-6">
-            <TouchableOpacity
-              onPress={handleCycleSpeed}
-              accessibilityRole="button"
-              accessibilityLabel="Playback speed"
-              className="min-h-10 min-w-16 items-center justify-center px-3"
-            >
-              <Text className="font-bold text-foreground">{playbackSpeed}x</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+          <View className="flex-row items-center justify-center gap-4">
+            <Button size="sm" className="min-w-16" onPress={handleCycleSpeed} accessibilityLabel="Playback speed">
+              <Text>{playbackSpeed}x</Text>
+            </Button>
+            <Button
+              variant={loopEnabled ? "primary" : "secondary"}
+              size="sm"
+              className="min-w-16"
               onPress={handleToggleLoop}
-              accessibilityRole="button"
               accessibilityLabel="Toggle loop"
               accessibilityValue={{ text: loopEnabled ? "On" : "Off" }}
-              className="min-h-10 min-w-16 flex-row items-center justify-center gap-2 px-3"
             >
-              <LineIcon name="repeat-alt-2" size={22} className={loopEnabled ? "text-accent" : "text-foreground"} />
+              <LineIcon
+                name="repeat-alt-2"
+                size={20}
+                className={loopEnabled ? "text-accent-foreground" : "text-foreground"}
+              />
               {!loopEnabled && <Text>Off</Text>}
-            </TouchableOpacity>
+            </Button>
           </View>
         </View>
       </View>

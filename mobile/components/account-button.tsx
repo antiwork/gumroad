@@ -1,22 +1,22 @@
 import { Avatar } from "@/components/avatar";
+import { HeaderButton } from "@/components/header-button";
 import { useUser } from "@/components/use-user";
 import { useRouter } from "expo-router";
-import { Platform, TouchableOpacity } from "react-native";
+import { Platform } from "react-native";
 
 export const AccountButton = () => {
   const router = useRouter();
   const { data: user } = useUser();
 
   return (
-    <TouchableOpacity
+    <HeaderButton
+      edge="start"
       testID="settings-button"
-      accessibilityRole="button"
       accessibilityLabel="Account"
-      hitSlop={8}
-      className={Platform.OS === "android" ? "mr-4" : undefined}
+      className={Platform.OS === "android" ? "pr-4" : undefined}
       onPress={() => router.navigate("/settings")}
     >
       <Avatar name={user?.name} url={user?.profile_picture_url} />
-    </TouchableOpacity>
+    </HeaderButton>
   );
 };

@@ -262,14 +262,14 @@ export const PreviewSidebar = ({
               <div
                 role="tablist"
                 aria-label="Edit or preview"
-                className="flex gap-1 rounded-full border border-border bg-background p-1"
+                className="flex gap-1 rounded-full border border-border bg-background p-1 mobile-app:border-transparent mobile-app:shadow-xl"
               >
                 <Button
                   role="tab"
                   aria-selected={mode === "edit"}
                   color={mode === "edit" ? "primary" : undefined}
                   size="sm"
-                  className={cx("rounded-full", mode !== "edit" && "border-transparent")}
+                  className={cx("rounded-full", mode !== "edit" && "border-transparent mobile-app:bg-transparent")}
                   onClick={() => modeContext.setMode("edit")}
                 >
                   <Pencil className="size-4" />
@@ -280,7 +280,7 @@ export const PreviewSidebar = ({
                   aria-selected={mode === "preview"}
                   color={mode === "preview" ? "primary" : undefined}
                   size="sm"
-                  className={cx("rounded-full", mode !== "preview" && "border-transparent")}
+                  className={cx("rounded-full", mode !== "preview" && "border-transparent mobile-app:bg-transparent")}
                   onClick={() => modeContext.setMode("preview")}
                 >
                   <Eye className="size-4" />

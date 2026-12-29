@@ -1,6 +1,8 @@
 import { LineIcon } from "@/components/icon";
+import { ICON_BUTTON_SIZE, IconButton } from "@/components/ui/icon-button";
 import { Text } from "@/components/ui/text";
 import { hasLiquidGlass } from "@/lib/liquid-glass";
+import { BAR_MAX_FONT_SCALE } from "@/lib/text-size";
 import { cn } from "@/lib/utils";
 import { GlassView } from "expo-glass-effect";
 import * as React from "react";
@@ -12,7 +14,7 @@ type SheetProps = Omit<ModalProps, "animationType" | "presentationStyle"> & {
   onOpenChange: (open: boolean) => void;
 };
 
-const Sheet = ({ open, onOpenChange, onRequestClose, children, ...props }: SheetProps) => {
+const Sheet = ({ open, onOpenChange, onRequestClose, className, children, ...props }: SheetProps) => {
   const insets = useSafeAreaInsets();
 
   return (
@@ -26,7 +28,10 @@ const Sheet = ({ open, onOpenChange, onRequestClose, children, ...props }: Sheet
       }}
       {...props}
     >
-      <View className="flex-1 bg-background" style={Platform.OS === "android" ? { paddingTop: insets.top } : undefined}>
+      <View
+        className={cn("flex-1 bg-background", className)}
+        style={Platform.OS === "android" ? { paddingTop: insets.top } : undefined}
+      >
         {children}
       </View>
     </Modal>
@@ -39,30 +44,41 @@ type SheetHeaderProps = {
   onClose: () => void;
 };
 
+const closeIcon = <LineIcon name="x" size={24} className="text-foreground" />;
+
+// Android closes a full-screen page from the leading edge, iOS from the trailing one.
 const SheetHeader = ({ children, className, onClose }: SheetHeaderProps) => (
-  <View className={cn("flex-row items-center justify-between border-b border-border px-4 py-3", className)}>
+  <View
+    className={cn(
+      "items-center gap-2 px-4 py-3",
+      Platform.OS === "android" ? "flex-row-reverse pl-1" : "flex-row",
+      className,
+    )}
+  >
     <View className="flex-1">{children}</View>
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Close"
-      onPress={onClose}
-      className={hasLiquidGlass ? undefined : "p-2"}
-    >
-      {hasLiquidGlass ? (
+    {hasLiquidGlass ? (
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose}>
         <GlassView isInteractive style={styles.closeButton}>
-          <LineIcon name="x" size={24} className="text-foreground" />
+          {closeIcon}
         </GlassView>
-      ) : (
-        <LineIcon name="x" size={24} className="text-foreground" />
-      )}
-    </Pressable>
+      </Pressable>
+    ) : (
+      <IconButton accessibilityLabel="Close" onPress={onClose}>
+        {closeIcon}
+      </IconButton>
+    )}
   </View>
 );
 
 type SheetTitleProps = React.ComponentProps<typeof Text>;
 
 const SheetTitle = ({ className, ...props }: SheetTitleProps) => (
-  <Text className={cn("font-bold text-foreground", className)} {...props} />
+  <Text
+    accessibilityRole="header"
+    maxFontSizeMultiplier={BAR_MAX_FONT_SCALE}
+    className={cn("text-lg font-bold", className)}
+    {...props}
+  />
 );
 
 type SheetContentProps = {
@@ -74,13 +90,11 @@ const SheetContent = ({ children, className }: SheetContentProps) => (
   <View className={cn("flex-1", className)}>{children}</View>
 );
 
-const CLOSE_BUTTON_SIZE = 44;
-
 const styles = StyleSheet.create({
   closeButton: {
-    width: CLOSE_BUTTON_SIZE,
-    height: CLOSE_BUTTON_SIZE,
-    borderRadius: CLOSE_BUTTON_SIZE / 2,
+    width: ICON_BUTTON_SIZE,
+    height: ICON_BUTTON_SIZE,
+    borderRadius: ICON_BUTTON_SIZE / 2,
     alignItems: "center",
     justifyContent: "center",
   },

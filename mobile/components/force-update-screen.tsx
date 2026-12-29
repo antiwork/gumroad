@@ -21,12 +21,12 @@ export const ForceUpdateScreen = () => {
       <StyledImage source={theme === "dark" ? logoDark : logoLight} className="aspect-158/22 w-50" />
       <Text className="text-center">A new version is available. Please update to continue using the app.</Text>
       <Button
-        variant="accent"
+        variant="primary"
         onPress={() => {
           if (appStoreUrl) safeOpenURL(appStoreUrl);
         }}
       >
-        <Text>Update Now</Text>
+        <Text>Update now</Text>
       </Button>
     </View>
   );

@@ -1,5 +1,6 @@
 import { GettingStartedPlaceholder } from "@/components/getting-started-placeholder";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { ListSeparator } from "@/components/list-row";
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { ProductItem } from "@/components/products/product-item";
 import { useEditProduct } from "@/components/products/use-edit-product";
@@ -53,6 +54,7 @@ export default function Products() {
         renderItem={({ item }) => (
           <ProductItem product={item} onPress={() => editProduct(item)} onLongPress={() => confirmDelete(item)} />
         )}
+        ItemSeparatorComponent={ListSeparator}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}

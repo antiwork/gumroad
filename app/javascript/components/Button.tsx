@@ -32,12 +32,12 @@ export const buttonVariants = cva(
   // lift-halo has to grow by exactly the distance the lift moves, so it tracks the store's offset.
   // min-w-auto and wrap-break-word undo the global `min-width: 0` and `overflow-wrap: anywhere`: with
   // those a tight row squeezes a button below its longest word, and the label reads "Remo/ve".
-  "inline-flex min-w-auto items-center justify-center gap-2 wrap-break-word cursor-pointer border border-border rounded text-current font-[inherit] no-underline transition-transform hover:-translate-(--button-hover-offset) hover:shadow-[var(--button-hover-offset)_var(--button-hover-offset)_0_var(--color-black)] active:translate-0 active:shadow-none data-[state=open]:translate-0! data-[state=open]:shadow-none! lift-halo [--lift-halo-offset:var(--button-hover-offset)]",
+  "inline-flex min-w-auto items-center justify-center gap-2 wrap-break-word cursor-pointer border border-border rounded text-current font-[inherit] no-underline transition-transform hover:-translate-(--button-hover-offset) hover:shadow-[var(--button-hover-offset)_var(--button-hover-offset)_0_var(--color-black)] active:translate-0 active:shadow-none data-[state=open]:translate-0! data-[state=open]:shadow-none! lift-halo [--lift-halo-offset:var(--button-hover-offset)] mobile-app:rounded-full mobile-app:border-transparent",
   {
     variants: {
       variant: {
         default: "",
-        outline: "bg-transparent",
+        outline: "bg-transparent mobile-app:bg-active-bg",
         secondary: "",
         destructive: "",
       },
@@ -47,15 +47,17 @@ export const buttonVariants = cva(
         icon: "size-12 box-border",
       },
       color: {
-        default: "bg-transparent",
-        primary: "bg-primary text-primary-foreground hover:bg-accent-with-text hover:text-accent-foreground",
-        black: "bg-black text-white",
+        default: "bg-transparent mobile-app:bg-active-bg",
+        primary:
+          "bg-primary text-primary-foreground hover:bg-accent-with-text hover:text-accent-foreground mobile-app:bg-active-bg mobile-app:text-foreground mobile-app:in-[[role=dialog]]:bg-accent-with-text mobile-app:in-[[role=dialog]]:text-accent-foreground",
+        black: "bg-black text-white mobile-app:bg-active-bg mobile-app:text-foreground",
         accent: "bg-accent-with-text text-accent-foreground",
-        filled: "bg-background text-foreground",
+        filled: "bg-background text-foreground mobile-app:bg-active-bg",
         success: "bg-success text-white",
-        danger: "bg-danger text-danger-foreground",
+        danger:
+          "bg-danger text-danger-foreground mobile-app:bg-danger/15 mobile-app:text-[#c22a16] mobile-app:dark:text-[#ff6b57]",
         warning: "bg-warning text-black",
-        info: "bg-primary text-primary-foreground",
+        info: "bg-primary text-primary-foreground mobile-app:bg-active-bg mobile-app:text-foreground",
         paypal: "bg-[#00457c] text-white border-[#00457c]",
         discord: "bg-[#7289da] text-white border-[#7289da]",
         stripe: "bg-[#625bf6] text-white border-[#625bf6]",

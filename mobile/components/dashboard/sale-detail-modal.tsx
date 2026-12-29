@@ -14,18 +14,32 @@ import {
   SaleEmail,
   useSaleDetail,
 } from "@/components/dashboard/use-sales-analytics";
+import { LineIcon, type LineIconName } from "@/components/icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Group, GroupAction, groupedContentStyle, GroupRow } from "@/components/ui/group";
+import { Input } from "@/components/ui/input";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PressableRow } from "@/components/ui/pressable-row";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Text } from "@/components/ui/text";
 import { assertDefined } from "@/lib/assert";
 import { safeOpenURL } from "@/lib/open-url";
+import { useLargeText } from "@/lib/text-size";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
-import { Alert, KeyboardTypeOptions, Modal, Pressable, ScrollView, Switch, TextInput, View } from "react-native";
-import { useCSSVariable } from "uniwind";
-import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  KeyboardTypeOptions,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Switch,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const MEMBERSHIP_STATUS_LABELS: Record<string, string> = {
   alive: "Active",
@@ -72,7 +86,6 @@ const usePrompt = () => {
 
 const PromptModal = ({ config, onClose }: { config: PromptConfig | null; onClose: () => void }) => {
   const [value, setValue] = useState("");
-  const mutedColor = useCSSVariable("--color-muted") as string;
 
   useEffect(() => {
     if (config) setValue(config.defaultValue);
@@ -85,15 +98,26 @@ const PromptModal = ({ config, onClose }: { config: PromptConfig | null; onClose
 
   return (
     <Modal visible={!!config} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable className="flex-1 items-center justify-center bg-black/50 p-6" onPress={onClose}>
-        <Pressable className="w-full max-w-md gap-4 rounded-3xl bg-background p-5 dark:bg-body-bg" onPress={() => {}}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className="flex-1 items-center justify-center p-6"
+      >
+        {/* A sibling of the dialog, not its parent: as a parent it swallows the buttons for a screen reader. */}
+        <Pressable
+          accessible={false}
+          importantForAccessibility="no"
+          className="absolute inset-0 bg-scrim"
+          onPress={onClose}
+        />
+        <View accessibilityViewIsModal className="w-full max-w-md gap-4 rounded-surface bg-card p-5">
           <View className="gap-1">
-            <Text className="text-lg font-bold">{config?.title}</Text>
+            <Text accessibilityRole="header" className="text-lg font-bold">
+              {config?.title}
+            </Text>
             <Text className="text-sm text-muted">{config?.message}</Text>
           </View>
-          <TextInput
-            className="rounded border border-border px-3 py-2 font-sans text-base text-foreground"
-            placeholderTextColor={mutedColor}
+          <Input
+            accessibilityLabel={config?.message}
             keyboardType={config?.keyboardType ?? "default"}
             value={value}
             onChangeText={setValue}
@@ -101,37 +125,72 @@ const PromptModal = ({ config, onClose }: { config: PromptConfig | null; onClose
             onSubmitEditing={save}
             autoFocus
           />
-          <View className="flex-row justify-end gap-2">
-            <Button variant="outline" size="sm" onPress={onClose}>
+          <View className="flex-row gap-2">
+            <Button className="flex-1" onPress={onClose}>
               <Text>Cancel</Text>
             </Button>
-            <Button size="sm" onPress={save}>
+            <Button variant="primary" className="flex-1" onPress={save}>
               <Text>Save</Text>
             </Button>
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
 
+const ROW_ICON_SIZE = 20;
+
 const InfoRow = ({
   label,
   value,
-  last,
+  icon = "chevron-right",
+  isExpanded,
   onPress,
 }: {
   label: string;
   value: string;
-  last?: boolean;
+  icon?: LineIconName;
+  isExpanded?: boolean;
   onPress?: () => void;
-}) => (
-  <CardContent className={`flex-row justify-between gap-4 ${last ? "" : "border-b border-separator"}`}>
-    <Text className="text-muted">{label}</Text>
-    <Text className={`flex-1 text-right ${onPress ? "underline" : ""}`} numberOfLines={3} onPress={onPress}>
-      {value}
+}) => {
+  const isLargeText = useLargeText();
+  const content = isLargeText ? (
+    <View className="flex-1 gap-0.5">
+      <Text className="text-muted">{label}</Text>
+      <Text>{value}</Text>
+    </View>
+  ) : (
+    <>
+      <Text className="max-w-1/2 text-muted">{label}</Text>
+      <Text className="flex-1 text-right" numberOfLines={3}>
+        {value}
+      </Text>
+    </>
+  );
+
+  return onPress ? (
+    <PressableRow
+      accessibilityRole={icon === "arrow-up-right" ? "link" : "button"}
+      accessibilityState={isExpanded === undefined ? undefined : { expanded: isExpanded }}
+      className="gap-3 px-4 py-3"
+      onPress={onPress}
+    >
+      {content}
+      <LineIcon name={icon} size={ROW_ICON_SIZE} className="text-muted" />
+    </PressableRow>
+  ) : (
+    <GroupRow>{content}</GroupRow>
+  );
+};
+
+const LinkRow = ({ label, onPress }: { label: string; onPress: () => void }) => (
+  <PressableRow accessibilityRole="link" className="gap-3 px-4 py-3" onPress={onPress}>
+    <Text className="flex-1" numberOfLines={2}>
+      {label}
     </Text>
-  </CardContent>
+    <LineIcon name="arrow-up-right" size={ROW_ICON_SIZE} className="text-muted" />
+  </PressableRow>
 );
 
 const StatusBadges = ({ sale, customer }: { sale: SaleDetail; customer?: CustomerDetail }) => {
@@ -145,9 +204,9 @@ const StatusBadges = ({ sale, customer }: { sale: SaleDetail; customer?: Custome
   if (customer?.giftee_email) badges.push({ label: "Gift" });
   if (badges.length === 0) return null;
   return (
-    <View className="flex-row flex-wrap gap-2">
+    <View className="flex-row flex-wrap gap-2 px-4">
       {badges.map((badge) => (
-        <Badge key={badge.label} variant={badge.destructive ? "destructive" : "outline"}>
+        <Badge key={badge.label} destructive={badge.destructive}>
           <Text>{badge.label}</Text>
         </Badge>
       ))}
@@ -185,23 +244,23 @@ const EmailCard = ({
         }),
     });
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>Email</CardTitle>
+    <Group title="Email">
+      <GroupRow>
+        <Text selectable className="min-w-0 flex-1">
+          {customer?.email ?? sale.purchase_email}
+        </Text>
         {customer && !customer.is_existing_user && (
-          <Text className="text-sm underline" onPress={editEmail}>
-            Edit
-          </Text>
+          <Button size="sm" onPress={editEmail}>
+            <Text>Edit</Text>
+          </Button>
         )}
-      </CardHeader>
-      <CardContent className="border-b border-separator">
-        <Text selectable>{customer?.email ?? sale.purchase_email}</Text>
-      </CardContent>
+      </GroupRow>
       {customer?.is_existing_user && <InfoRow label="Gumroad account" value="Yes" />}
       {customer && (
-        <CardContent className="flex-row items-center justify-between">
-          <Text className="text-muted">Receives emails</Text>
+        <GroupRow>
+          <Text className="min-w-0 flex-1">Receives emails</Text>
           <Switch
+            accessibilityLabel="Receives emails"
             value={canContact}
             disabled={action.isBusy}
             onValueChange={(value) => {
@@ -213,9 +272,9 @@ const EmailCard = ({
                 });
             }}
           />
-        </CardContent>
+        </GroupRow>
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -243,17 +302,16 @@ const GifteeCard = ({
         }),
     });
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>Giftee email</CardTitle>
-        <Text className="text-sm underline" onPress={editGiftee}>
-          Edit
+    <Group title="Giftee email">
+      <GroupRow>
+        <Text selectable className="min-w-0 flex-1">
+          {customer.giftee_email}
         </Text>
-      </CardHeader>
-      <CardContent>
-        <Text selectable>{customer.giftee_email}</Text>
-      </CardContent>
-    </Card>
+        <Button size="sm" onPress={editGiftee}>
+          <Text>Edit</Text>
+        </Button>
+      </GroupRow>
+    </Group>
   );
 };
 
@@ -284,10 +342,7 @@ const OrderCard = ({
     });
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Order information</CardTitle>
-      </CardHeader>
+    <Group title="Order information">
       <InfoRow label="Order number" value={customer?.physical?.order_number ?? String(sale.order_id)} />
       {!!sale.formatted_total_price && <InfoRow label="Price" value={sale.formatted_total_price} />}
       {!!customer?.price.tip_cents && (
@@ -301,29 +356,39 @@ const OrderCard = ({
       {!!sale.purchase_daystamp && <InfoRow label="Date" value={sale.purchase_daystamp} />}
       {!!customer?.physical?.sku && <InfoRow label="SKU" value={customer.physical.sku} />}
       {!!customer?.has_options && (
-        <InfoRow label="Version" value={customer.option?.name ?? "None"} onPress={() => setShowOptions(!showOptions)} />
+        <InfoRow
+          label="Version"
+          value={customer.option?.name ?? "None"}
+          icon={showOptions ? "chevron-up" : "chevron-down"}
+          isExpanded={showOptions}
+          onPress={() => setShowOptions(!showOptions)}
+        />
       )}
       {showOptions &&
         (isLoadingOptions ? (
-          <CardContent>
+          <GroupRow className="justify-center">
             <LoadingSpinner size="small" />
-          </CardContent>
+          </GroupRow>
         ) : (
-          (options ?? []).map((option) => (
-            <CardContent key={option.id} className="border-b border-separator">
-              <Text
-                className={option.id === customer?.option?.id ? "font-bold" : "underline"}
+          (options ?? []).map((option) => {
+            const isCurrent = option.id === customer?.option?.id;
+            return (
+              <PressableRow
+                key={option.id}
+                accessibilityState={{ selected: isCurrent }}
+                className="gap-3 py-3 pr-4 pl-8"
                 onPress={() => {
                   setShowOptions(false);
-                  if (option.id !== customer?.option?.id) {
+                  if (!isCurrent) {
                     action.run((token) => saleActions.updateVariant(sale.purchase_id, option.id, sale.quantity, token));
                   }
                 }}
               >
-                {option.name}
-              </Text>
-            </CardContent>
-          ))
+                <Text className={isCurrent ? "flex-1 font-bold" : "flex-1"}>{option.name}</Text>
+                {isCurrent ? <LineIcon name="check" size={ROW_ICON_SIZE} className="text-foreground" /> : null}
+              </PressableRow>
+            );
+          })
         ))}
       {!!customer?.discount && (
         <InfoRow
@@ -346,13 +411,13 @@ const OrderCard = ({
         <InfoRow
           label="Transaction"
           value="View on processor"
+          icon="arrow-up-right"
           onPress={() => safeOpenURL(assertDefined(customer.transaction_url_for_seller))}
-          last
         />
       ) : (
-        <InfoRow label="Product" value={customer?.product.name ?? sale.name} last />
+        <InfoRow label="Product" value={customer?.product.name ?? sale.name} />
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -365,88 +430,68 @@ const ContentCard = ({
 }) => {
   if (productPurchases.length === 0) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Content</CardTitle>
-      </CardHeader>
-      {productPurchases.map((productPurchase, index) => (
-        <CardContent
+    <Group title="Content">
+      {productPurchases.map((productPurchase) => (
+        <PressableRow
           key={productPurchase.id}
-          className={`flex-row items-center justify-between gap-2 ${index === productPurchases.length - 1 ? "" : "border-b border-separator"}`}
+          className="gap-3 px-4 py-3"
+          onPress={() => onSelectSale(productPurchase.id)}
         >
           <Text className="flex-1 font-bold" numberOfLines={1}>
             {productPurchase.product.name}
           </Text>
-          <Text className="underline" onPress={() => onSelectSale(productPurchase.id)}>
-            Manage
-          </Text>
-        </CardContent>
+          <Text className="text-muted">Manage</Text>
+          <LineIcon name="chevron-right" size={ROW_ICON_SIZE} className="text-muted" />
+        </PressableRow>
       ))}
-    </Card>
+    </Group>
   );
 };
 
-const FileRows = ({
-  files,
-  action,
-}: {
-  files: { id: string; name: string; size: number; extension: string; key: string }[];
-  action: SaleAction;
-}) => (
-  <>
-    {files.map((file, index) => (
-      <CardContent
-        key={file.id}
-        className={`flex-row items-center justify-between gap-2 ${index === files.length - 1 ? "" : "border-b border-separator"}`}
+const fileRows = (
+  files: { id: string; name: string; size: number; extension: string; key: string }[],
+  action: SaleAction,
+) =>
+  files.map((file) => (
+    <GroupRow key={file.id}>
+      <Text className="min-w-0 flex-1" numberOfLines={2}>
+        {file.name}.{file.extension.toLowerCase()} ({(file.size / 1024).toFixed(0)} KB)
+      </Text>
+      <Button
+        size="sm"
+        onPress={() =>
+          action.run(
+            async (token) => {
+              const result = await saleActions.blobUrl(file.key, token);
+              if (result.url) safeOpenURL(result.url);
+              return result;
+            },
+            { skipRefetch: true },
+          )
+        }
       >
-        <Text className="flex-1" numberOfLines={1}>
-          {file.name}.{file.extension.toLowerCase()} ({(file.size / 1024).toFixed(0)} KB)
-        </Text>
-        <Text
-          className="underline"
-          onPress={() =>
-            action.run(
-              async (token) => {
-                const result = await saleActions.blobUrl(file.key, token);
-                if (result.url) safeOpenURL(result.url);
-                return result;
-              },
-              { skipRefetch: true },
-            )
-          }
-        >
-          Download
-        </Text>
-      </CardContent>
-    ))}
-  </>
-);
+        <Text>Download</Text>
+      </Button>
+    </GroupRow>
+  ));
 
 const CustomFieldsCard = ({ customer, action }: { customer: CustomerDetail; action: SaleAction }) => {
   if (customer.custom_fields.length === 0) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Information provided</CardTitle>
-      </CardHeader>
-      {customer.custom_fields.map((field, index) =>
+    <Group title="Information provided">
+      {customer.custom_fields.map((field) =>
         field.type === "text" ? (
-          <InfoRow
-            key={field.attribute}
-            label={field.attribute}
-            value={field.value}
-            last={index === customer.custom_fields.length - 1}
-          />
+          <InfoRow key={field.attribute} label={field.attribute} value={field.value} />
         ) : (
-          <View key={field.attribute}>
-            <CardContent className="border-b border-separator">
+          <Fragment key={field.attribute}>
+            <GroupRow>
               <Text className="font-bold">{field.attribute}</Text>
-            </CardContent>
-            <FileRows files={field.files} action={action} />
-          </View>
+            </GroupRow>
+            {fileRows(field.files, action)}
+          </Fragment>
         ),
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -462,14 +507,11 @@ const UtmLinkCard = ({ customer }: { customer: CustomerDetail }) => {
     { label: "Content", value: utmLink.content ?? "" },
   ].filter((row) => row.value);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>UTM link</CardTitle>
-      </CardHeader>
-      {rows.map((row, index) => (
-        <InfoRow key={row.label} label={row.label} value={row.value} last={index === rows.length - 1} />
+    <Group title="UTM link">
+      {rows.map((row) => (
+        <InfoRow key={row.label} label={row.label} value={row.value} />
       ))}
-    </Card>
+    </Group>
   );
 };
 
@@ -492,28 +534,15 @@ const MembershipCard = ({ customer, action }: { customer: CustomerDetail; action
     ]);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{isInstallmentPlan ? "Installment plan" : "Membership"}</CardTitle>
-      </CardHeader>
-      {!!subscription.status && (
-        <InfoRow
-          label="Status"
-          value={labels[subscription.status] ?? subscription.status}
-          last={subscription.remaining_charges === null && !cancellable}
-        />
-      )}
+    <Group title={isInstallmentPlan ? "Installment plan" : "Membership"}>
+      {!!subscription.status && <InfoRow label="Status" value={labels[subscription.status] ?? subscription.status} />}
       {subscription.remaining_charges !== null && (
-        <InfoRow label="Remaining charges" value={String(subscription.remaining_charges)} last={!cancellable} />
+        <InfoRow label="Remaining charges" value={String(subscription.remaining_charges)} />
       )}
       {cancellable && (
-        <CardContent>
-          <Button variant="destructive" size="sm" onPress={confirmCancel} disabled={action.isBusy}>
-            <Text>Cancel {entity}</Text>
-          </Button>
-        </CardContent>
+        <GroupAction label={`Cancel ${entity}`} destructive disabled={action.isBusy} onPress={confirmCancel} />
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -537,43 +566,37 @@ const ChargesCard = ({ charges, action }: { charges: SaleCharge[]; action: SaleA
     ]);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Charges</CardTitle>
-      </CardHeader>
-      {charges.map((charge, index) => (
-        <CardContent
-          key={charge.id}
-          className={`flex-row items-center justify-between gap-2 ${index === charges.length - 1 ? "" : "border-b border-separator"}`}
-        >
+    <Group title="Charges">
+      {charges.map((charge) => (
+        <GroupRow key={charge.id}>
           <Text>{formatDate(charge.created_at)}</Text>
           <View className="flex-row items-center gap-2">
             {charge.is_upgrade_purchase && (
-              <Badge variant="outline">
+              <Badge>
                 <Text>Upgrade</Text>
               </Badge>
             )}
             {charge.chargedback ? (
-              <Badge variant="destructive">
+              <Badge destructive>
                 <Text>Chargedback</Text>
               </Badge>
             ) : charge.refunded ? (
-              <Badge variant="outline">
+              <Badge>
                 <Text>Refunded</Text>
               </Badge>
             ) : charge.partially_refunded ? (
-              <Badge variant="outline">
+              <Badge>
                 <Text>Partially refunded</Text>
               </Badge>
             ) : parseFloat(charge.amount_refundable) > 0 ? (
-              <Text className="underline" onPress={() => refundCharge(charge)}>
-                Refund
-              </Text>
+              <Button size="sm" onPress={() => refundCharge(charge)}>
+                <Text>Refund</Text>
+              </Button>
             ) : null}
           </View>
-        </CardContent>
+        </GroupRow>
       ))}
-    </Card>
+    </Group>
   );
 };
 
@@ -588,34 +611,29 @@ const EmailsCard = ({ sale, emails, action }: { sale: SaleDetail; emails: SaleEm
       { successMessage: email.type === "receipt" ? "Receipt resent" : "Post resent", skipRefetch: true },
     );
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Emails received</CardTitle>
-      </CardHeader>
+    <Group title="Emails received">
       {emails.map((email, index) => (
-        <CardContent
-          key={`${email.type}-${email.id}-${index}`}
-          className={`flex-row items-center justify-between gap-2 ${index === emails.length - 1 ? "" : "border-b border-separator"}`}
-        >
-          <View className="flex-1 gap-1">
+        <GroupRow key={`${email.type}-${email.id}-${index}`}>
+          <View className="min-w-0 flex-1 gap-0.5">
             <Text
+              accessibilityRole={email.url ? "link" : undefined}
               className="font-bold"
-              numberOfLines={1}
+              numberOfLines={2}
               onPress={email.url ? () => safeOpenURL(assertDefined(email.url)) : undefined}
             >
               {email.name}
             </Text>
-            <Text className="text-sm">
+            <Text className="text-sm text-muted">
               {email.state}
               {email.state_at ? ` · ${formatDate(email.state_at)}` : ""}
             </Text>
           </View>
-          <Text className="underline" onPress={() => resend(email)}>
-            Resend
-          </Text>
-        </CardContent>
+          <Button size="sm" onPress={() => resend(email)}>
+            <Text>Resend</Text>
+          </Button>
+        </GroupRow>
       ))}
-    </Card>
+    </Group>
   );
 };
 
@@ -637,31 +655,25 @@ const MissedPostsCard = ({ sale, action }: { sale: SaleDetail; action: SaleActio
       });
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Send missed posts</CardTitle>
-      </CardHeader>
-      {missedPosts.map((post, index) => (
-        <CardContent
-          key={post.id}
-          className={`flex-row items-center justify-between gap-2 ${index === missedPosts.length - 1 ? "" : "border-b border-separator"}`}
-        >
-          <View className="flex-1 gap-1">
-            <Text className="font-bold" numberOfLines={1}>
+    <Group title="Send missed posts">
+      {missedPosts.map((post) => (
+        <GroupRow key={post.id}>
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text className="font-bold" numberOfLines={2}>
               {post.name}
             </Text>
-            {!!post.published_at && <Text className="text-sm">{formatDate(post.published_at)}</Text>}
+            {!!post.published_at && <Text className="text-sm text-muted">{formatDate(post.published_at)}</Text>}
           </View>
           {sentPostIds.includes(post.id) ? (
             <Text className="text-muted">Sent</Text>
           ) : (
-            <Text className="underline" onPress={() => send(post)}>
-              Send
-            </Text>
+            <Button size="sm" onPress={() => send(post)}>
+              <Text>Send</Text>
+            </Button>
           )}
-        </CardContent>
+        </GroupRow>
       ))}
-    </Card>
+    </Group>
   );
 };
 
@@ -680,7 +692,6 @@ const ShippingCard = ({
   const serverAddress = shipping?.address ?? null;
   const [isEditing, setEditing] = useState(false);
   const [address, setAddress] = useState(serverAddress);
-  const mutedColor = useCSSVariable("--color-muted") as string;
 
   useEffect(() => {
     if (!isEditing) setAddress(serverAddress);
@@ -726,67 +737,52 @@ const ShippingCard = ({
   ];
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>Shipping address</CardTitle>
-        <Badge variant="outline">
+    <Group
+      title="Shipping address"
+      accessory={
+        <Badge>
           <Text>{shipping.tracking.shipped ? "Shipped" : "Not shipped"}</Text>
         </Badge>
-      </CardHeader>
+      }
+    >
       {isEditing ? (
-        <CardContent className="gap-2 border-b border-separator">
+        <>
           {fields.map((field) => (
-            <TextInput
+            <Input
               key={field.key}
-              className="rounded border border-border px-3 py-2 font-sans text-base text-foreground"
+              row
+              accessibilityLabel={field.placeholder}
               placeholder={field.placeholder}
-              placeholderTextColor={mutedColor}
               value={address[field.key]}
               onChangeText={(value) => setAddress({ ...address, [field.key]: value })}
             />
           ))}
-          <Button size="sm" onPress={saveAddress} disabled={action.isBusy}>
-            <Text>Save address</Text>
-          </Button>
-        </CardContent>
+          <GroupAction label="Save address" disabled={action.isBusy} onPress={saveAddress} />
+        </>
       ) : (
-        <CardContent className="border-b border-separator">
-          <View className="flex-row items-start justify-between gap-2">
-            <View className="flex-1">
-              <Text className="font-bold">{address.full_name}</Text>
-              <Text>{address.street_address}</Text>
-              <Text>
-                {address.city}, {address.state} {address.zip_code}
-              </Text>
-              <Text>{address.country}</Text>
-            </View>
-            <Text className="underline" onPress={() => setEditing(true)}>
-              Edit
+        <GroupRow className="items-start">
+          <View className="min-w-0 flex-1">
+            <Text className="font-bold">{address.full_name}</Text>
+            <Text>{address.street_address}</Text>
+            <Text>
+              {address.city}, {address.state} {address.zip_code}
             </Text>
+            <Text>{address.country}</Text>
           </View>
-        </CardContent>
+          <Button size="sm" onPress={() => setEditing(true)}>
+            <Text>Edit</Text>
+          </Button>
+        </GroupRow>
       )}
-      <InfoRow
-        label="Shipping price"
-        value={shipping.price}
-        last={shipping.tracking.shipped && !shipping.tracking.url}
-      />
+      <InfoRow label="Shipping price" value={shipping.price} />
       {shipping.tracking.shipped ? (
         shipping.tracking.url ? (
-          <CardContent>
-            <Text className="underline" onPress={() => safeOpenURL(assertDefined(shipping.tracking.url))}>
-              Track shipment
-            </Text>
-          </CardContent>
+          <LinkRow label="Track shipment" onPress={() => safeOpenURL(assertDefined(shipping.tracking.url))} />
         ) : null
       ) : (
-        <CardContent>
-          <Button size="sm" onPress={markShipped} disabled={action.isBusy}>
-            <Text>Mark as shipped</Text>
-          </Button>
-        </CardContent>
+        <GroupAction label="Mark as shipped" disabled={action.isBusy} onPress={markShipped} />
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -807,30 +803,29 @@ const LicenseCard = ({ customer, action }: { customer: CustomerDetail; action: S
   };
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>License key</CardTitle>
-        {!license.enabled && (
-          <Badge variant="destructive">
+    <Group
+      title="License key"
+      accessory={
+        license.enabled ? undefined : (
+          <Badge destructive>
             <Text>Disabled</Text>
           </Badge>
-        )}
-      </CardHeader>
-      <CardContent className="border-b border-separator">
-        <Text selectable>{license.key}</Text>
-      </CardContent>
+        )
+      }
+    >
+      <GroupRow>
+        <Text selectable className="min-w-0 flex-1">
+          {license.key}
+        </Text>
+      </GroupRow>
       <InfoRow label="Uses" value={String(license.uses)} />
-      <CardContent>
-        <Button
-          variant={license.enabled ? "destructive" : "default"}
-          size="sm"
-          disabled={action.isBusy}
-          onPress={toggleLicense}
-        >
-          <Text>{license.enabled ? "Disable license" : "Enable license"}</Text>
-        </Button>
-      </CardContent>
-    </Card>
+      <GroupAction
+        label={license.enabled ? "Disable license" : "Enable license"}
+        destructive={license.enabled}
+        disabled={action.isBusy}
+        onPress={toggleLicense}
+      />
+    </Group>
   );
 };
 
@@ -848,26 +843,17 @@ const AccessCard = ({ sale, customer, action }: { sale: SaleDetail; customer: Cu
     ]);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Access</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {customer.is_access_revoked ? (
-          <Button
-            size="sm"
-            disabled={action.isBusy}
-            onPress={() => action.run((token) => saleActions.undoRevokeAccess(sale.purchase_id, token))}
-          >
-            <Text>Re-enable access</Text>
-          </Button>
-        ) : (
-          <Button variant="destructive" size="sm" disabled={action.isBusy} onPress={confirmRevoke}>
-            <Text>Revoke access</Text>
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+    <Group title="Access">
+      {customer.is_access_revoked ? (
+        <GroupAction
+          label="Re-enable access"
+          disabled={action.isBusy}
+          onPress={() => action.run((token) => saleActions.undoRevokeAccess(sale.purchase_id, token))}
+        />
+      ) : (
+        <GroupAction label="Revoke access" destructive disabled={action.isBusy} onPress={confirmRevoke} />
+      )}
+    </Group>
   );
 };
 
@@ -883,23 +869,12 @@ const CallCard = ({ customer, action, prompt }: { customer: CustomerDetail; acti
       onSubmit: (callUrl) => action.run((token) => saleActions.updateCallUrl(call.id, callUrl, token)),
     });
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>Call</CardTitle>
-        <Text className="text-sm underline" onPress={editUrl}>
-          Edit URL
-        </Text>
-      </CardHeader>
+    <Group title="Call">
       <InfoRow label="Starts" value={new Date(call.start_time).toLocaleString()} />
-      <InfoRow label="Ends" value={new Date(call.end_time).toLocaleString()} last={!call.call_url} />
-      {!!call.call_url && (
-        <CardContent>
-          <Text className="underline" onPress={() => safeOpenURL(assertDefined(call.call_url))}>
-            {call.call_url}
-          </Text>
-        </CardContent>
-      )}
-    </Card>
+      <InfoRow label="Ends" value={new Date(call.end_time).toLocaleString()} />
+      {!!call.call_url && <LinkRow label={call.call_url} onPress={() => safeOpenURL(assertDefined(call.call_url))} />}
+      <GroupAction label="Edit URL" onPress={editUrl} />
+    </Group>
   );
 };
 
@@ -907,32 +882,29 @@ const CommissionCard = ({ customer, action }: { customer: CustomerDetail; action
   const commission = customer.commission;
   if (!commission) return null;
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>Commission</CardTitle>
-        <Badge variant="outline">
+    <Group
+      title="Commission"
+      accessory={
+        <Badge>
           <Text>{commission.status.replace(/_/g, " ")}</Text>
         </Badge>
-      </CardHeader>
+      }
+    >
       {commission.files.length > 0 ? (
-        <FileRows files={commission.files} action={action} />
+        fileRows(commission.files, action)
       ) : (
-        <CardContent className={commission.status === "in_progress" ? "border-b border-separator" : ""}>
+        <GroupRow>
           <Text className="text-muted">No files</Text>
-        </CardContent>
+        </GroupRow>
       )}
       {commission.status === "in_progress" && (
-        <CardContent>
-          <Button
-            size="sm"
-            disabled={action.isBusy}
-            onPress={() => action.run((token) => saleActions.completeCommission(commission.id, token))}
-          >
-            <Text>Mark as complete</Text>
-          </Button>
-        </CardContent>
+        <GroupAction
+          label="Mark as complete"
+          disabled={action.isBusy}
+          onPress={() => action.run((token) => saleActions.completeCommission(commission.id, token))}
+        />
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -968,63 +940,54 @@ const ReviewCard = ({
     ]);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Review</CardTitle>
-      </CardHeader>
-      <CardContent className="gap-1 border-b border-separator">
+    <Group title="Review">
+      <GroupRow className="flex-col items-stretch justify-center gap-1">
         <Text className="font-bold">
           {"★".repeat(review.rating)}
           {"☆".repeat(Math.max(0, 5 - review.rating))}
         </Text>
         {!!review.message && <Text>{review.message}</Text>}
-      </CardContent>
+      </GroupRow>
       {review.videos.map((video) => (
-        <CardContent key={video.id} className="flex-row items-center justify-between gap-2 border-b border-separator">
-          <Text className="flex-1">Video review ({video.approval_status.replace(/_/g, " ")})</Text>
-          <View className="flex-row gap-3">
+        <GroupRow key={video.id}>
+          <Text className="min-w-0 flex-1">Video review ({video.approval_status.replace(/_/g, " ")})</Text>
+          <View className="flex-row gap-2">
             {video.can_approve && (
-              <Text
-                className="underline"
-                onPress={() => action.run((token) => saleActions.approveReviewVideo(video.id, token))}
-              >
-                Approve
-              </Text>
+              <Button size="sm" onPress={() => action.run((token) => saleActions.approveReviewVideo(video.id, token))}>
+                <Text>Approve</Text>
+              </Button>
             )}
             {video.can_reject && (
-              <Text
-                className="text-destructive underline"
+              <Button
+                variant="destructive"
+                size="sm"
                 onPress={() => action.run((token) => saleActions.rejectReviewVideo(video.id, token))}
               >
-                Reject
-              </Text>
+                <Text>Reject</Text>
+              </Button>
             )}
           </View>
-        </CardContent>
+        </GroupRow>
       ))}
       {review.response ? (
-        <CardContent className="gap-1">
-          <View className="flex-row items-center justify-between">
+        <GroupRow className="flex-col items-stretch justify-center gap-2">
+          <View className="flex-row items-center justify-between gap-3">
             <Text className="font-bold">Your response</Text>
-            <View className="flex-row gap-3">
-              <Text className="underline" onPress={editResponse}>
-                Edit
-              </Text>
-              <Text className="text-destructive underline" onPress={deleteResponse}>
-                Delete
-              </Text>
+            <View className="flex-row gap-2">
+              <Button size="sm" onPress={editResponse}>
+                <Text>Edit</Text>
+              </Button>
+              <Button variant="destructive" size="sm" onPress={deleteResponse}>
+                <Text>Delete</Text>
+              </Button>
             </View>
           </View>
           <Text>{review.response.message}</Text>
-        </CardContent>
+        </GroupRow>
       ) : (
-        <CardContent>
-          <Button variant="outline" size="sm" onPress={editResponse} disabled={action.isBusy}>
-            <Text>Respond to review</Text>
-          </Button>
-        </CardContent>
+        <GroupAction label="Respond to review" disabled={action.isBusy} onPress={editResponse} />
       )}
-    </Card>
+    </Group>
   );
 };
 
@@ -1034,6 +997,7 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
   const { data, isLoading } = useSaleDetail(currentSaleId);
   const action = useSaleAction(currentSaleId);
   const { prompt, config: promptConfig, close: closePrompt } = usePrompt();
+  const insets = useSafeAreaInsets();
   const sale = data?.purchase;
   const customer = data?.customer;
 
@@ -1043,30 +1007,27 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
   }, [saleId, closePrompt]);
 
   return (
-    <Sheet open={!!saleId} onOpenChange={(open) => !open && onClose()}>
-      <SheetHeader className="border-b-0 bg-body-bg dark:bg-background" onClose={onClose}>
+    <Sheet className="bg-grouped" open={!!saleId} onOpenChange={(open) => !open && onClose()}>
+      <SheetHeader onClose={onClose}>
         <SheetTitle numberOfLines={1}>{sale?.name}</SheetTitle>
       </SheetHeader>
-      <SheetContent className="bg-body-bg dark:bg-background">
+      <SheetContent>
         {isLoading ? (
           <View className="flex-1 items-center justify-center">
             <LoadingSpinner size="large" />
           </View>
         ) : sale ? (
-          <ScrollView key={currentSaleId} className="flex-1" contentContainerStyle={{ padding: 16, gap: 16 }}>
+          <ScrollView key={currentSaleId} className="flex-1" contentContainerStyle={groupedContentStyle(insets.bottom)}>
             <StatusBadges sale={sale} customer={customer} />
 
             <EmailCard sale={sale} customer={customer} action={action} prompt={prompt} />
 
             {!!(customer?.name || sale.full_name) && (
-              <Card>
-                <CardHeader>
-                  <CardTitle>Full name</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <Text>{customer?.name || sale.full_name}</Text>
-                </CardContent>
-              </Card>
+              <Group title="Full name">
+                <GroupRow>
+                  <Text className="min-w-0 flex-1">{customer?.name || sale.full_name}</Text>
+                </GroupRow>
+              </Group>
             )}
 
             {customer && <GifteeCard sale={sale} customer={customer} action={action} prompt={prompt} />}
@@ -1090,35 +1051,24 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
                 <CommissionCard customer={customer} action={action} />
                 <ReviewCard sale={sale} customer={customer} action={action} prompt={prompt} />
                 {!!customer.affiliate && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Affiliate</CardTitle>
-                    </CardHeader>
+                  <Group title="Affiliate">
                     <InfoRow label="Email" value={customer.affiliate.email} />
-                    <InfoRow label="Commission" value={customer.affiliate.amount} last />
-                  </Card>
+                    <InfoRow label="Commission" value={customer.affiliate.amount} />
+                  </Group>
                 )}
                 {data?.can_ping && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>Webhook</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={action.isBusy}
-                        onPress={() =>
-                          action.run((token) => saleActions.resendPing(sale.purchase_id, token), {
-                            successMessage: "Ping sent",
-                            skipRefetch: true,
-                          })
-                        }
-                      >
-                        <Text>Resend webhook ping</Text>
-                      </Button>
-                    </CardContent>
-                  </Card>
+                  <Group title="Webhook">
+                    <GroupAction
+                      label="Resend webhook ping"
+                      disabled={action.isBusy}
+                      onPress={() =>
+                        action.run((token) => saleActions.resendPing(sale.purchase_id, token), {
+                          successMessage: "Ping sent",
+                          skipRefetch: true,
+                        })
+                      }
+                    />
+                  </Group>
                 )}
               </>
             )}
@@ -1127,7 +1077,7 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
           </ScrollView>
         ) : (
           <View className="flex-1 items-center justify-center">
-            <Text className="font-sans text-lg text-muted">Sale not found</Text>
+            <Text className="text-lg text-muted">Sale not found</Text>
           </View>
         )}
       </SheetContent>

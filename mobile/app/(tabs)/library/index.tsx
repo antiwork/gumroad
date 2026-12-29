@@ -12,6 +12,7 @@ import {
 } from "@/components/library/use-purchases";
 import { MAX_RECENT, useRecentPurchases } from "@/components/library/use-recent-products";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { ListSeparator } from "@/components/list-row";
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { SectionHeader } from "@/components/section-header";
 import { TabScreen } from "@/components/tab-screen";
@@ -39,7 +40,7 @@ import { useCSSVariable } from "uniwind";
 
 const RecentPurchase = ({ purchase, onPress }: { purchase: Purchase; onPress: () => void }) => (
   <TouchableOpacity accessibilityRole="button" onPress={onPress} className="w-36 gap-2">
-    <Thumbnail url={purchase.thumbnail_url} className="size-36 rounded-2xl" />
+    <Thumbnail url={purchase.thumbnail_url} className="size-36" />
     <View>
       <Text className="text-sm font-bold" numberOfLines={1}>
         {purchase.name}
@@ -189,6 +190,7 @@ export default function Library() {
             />
           </ContextMenu>
         )}
+        ItemSeparatorComponent={ListSeparator}
         ListEmptyComponent={
           !hasBeenOpened ? undefined : isEmailUnconfirmed ? (
             <EmailUnconfirmedState isRefreshing={query.isFetching} onRefresh={() => void refetch()} />

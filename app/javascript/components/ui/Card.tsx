@@ -17,7 +17,7 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(
       <Component
         ref={ref}
         className={classNames(
-          "grid divide-y divide-solid divide-border rounded border border-border bg-background",
+          "grid divide-y divide-solid divide-border rounded border border-border bg-background mobile-app:rounded-3xl mobile-app:border-transparent",
           borderless && "gap-4 border-none [&>*]:border-none [&>*]:p-0",
           className,
         )}

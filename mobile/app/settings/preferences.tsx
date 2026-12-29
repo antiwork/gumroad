@@ -1,7 +1,7 @@
-import { SettingsGroup } from "@/components/settings/settings-group";
 import { SettingsRow } from "@/components/settings/settings-row";
 import { SettingsScrollView } from "@/components/settings/settings-scroll-view";
 import { WebPageRow } from "@/components/settings/web-page-row";
+import { Group } from "@/components/ui/group";
 import { useAuth } from "@/lib/auth-context";
 import { isWebPageShown } from "@/lib/web-pages";
 import { useRouter } from "expo-router";
@@ -12,7 +12,7 @@ export default function Preferences() {
 
   return (
     <SettingsScrollView>
-      <SettingsGroup>
+      <Group leading="icon">
         <WebPageRow id="account-settings" />
         <SettingsRow
           icon="user-circle"
@@ -21,15 +21,15 @@ export default function Preferences() {
           onPress={() => router.push("/settings/profile")}
         />
         <WebPageRow id="team" />
-      </SettingsGroup>
+      </Group>
 
-      <SettingsGroup>
+      <Group leading="icon">
         <WebPageRow id="password" />
         <WebPageRow id="social-accounts" />
         <WebPageRow id="applications" />
-      </SettingsGroup>
+      </Group>
 
-      <SettingsGroup>
+      <Group leading="icon">
         <SettingsRow
           icon="dollar-circle"
           label="Payout settings"
@@ -39,9 +39,9 @@ export default function Preferences() {
         <WebPageRow id="billing" />
         {isWebPageShown("third-party-analytics", isCreator) ? <WebPageRow id="third-party-analytics" /> : null}
         <WebPageRow id="advanced" />
-      </SettingsGroup>
+      </Group>
 
-      <SettingsGroup
+      <Group
         title="Danger zone"
         footnote="Deleting your account will delete all of your products and product files, as well as any credit card and payout information."
       >
@@ -52,7 +52,7 @@ export default function Preferences() {
           destructive
           onPress={() => router.push({ pathname: "/web/[page]", params: { page: "advanced" } })}
         />
-      </SettingsGroup>
+      </Group>
     </SettingsScrollView>
   );
 }

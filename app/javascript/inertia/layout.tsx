@@ -37,11 +37,17 @@ type PageProps = {
   is_mobile_app_web_view?: boolean;
 };
 
+const useMobileAppLook = (isMobileAppWebView = false) =>
+  React.useLayoutEffect(() => {
+    document.documentElement.toggleAttribute("data-mobile-app", isMobileAppWebView);
+  }, [isMobileAppWebView]);
+
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { component, props } = usePage<PageProps>();
   const { flash, logged_in_user, current_seller, is_mobile_app_web_view } = props;
   useFlashMessage(flash);
   const loggedInUser = parseLoggedInUser(logged_in_user);
+  useMobileAppLook(is_mobile_app_web_view);
   const isProductEditor = component === "Products/Edit";
 
   return (
@@ -121,9 +127,10 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
 }
 
 export function LoggedInUserLayout({ children }: { children: React.ReactNode }) {
-  const { flash, logged_in_user, current_seller } = usePage<PageProps>().props;
+  const { flash, logged_in_user, current_seller, is_mobile_app_web_view } = usePage<PageProps>().props;
 
   useFlashMessage(flash);
+  useMobileAppLook(is_mobile_app_web_view);
 
   return (
     <LoggedInUserProvider value={parseLoggedInUser(logged_in_user)}>

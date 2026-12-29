@@ -174,7 +174,7 @@ const ApplicationForm = ({ application }: { application?: Application }) => {
               <Button
                 color="primary"
                 size="icon"
-                className="absolute top-2 right-2"
+                className="absolute top-2 right-2 mobile-app:bg-background!"
                 aria-label="Remove icon"
                 onClick={() => setIcon(null)}
                 disabled={isUploadingIcon || isSubmitting}

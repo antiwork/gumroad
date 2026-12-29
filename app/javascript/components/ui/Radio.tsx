@@ -13,7 +13,7 @@ export const Radio = React.forwardRef<
       className={classNames(
         "appearance-none",
         "size-6",
-        "border border-border",
+        "border border-border mobile-app:border-foreground/40",
         "bg-background",
         "text-base leading-snug",
         "shrink-0 cursor-pointer",
