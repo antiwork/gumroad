@@ -1344,6 +1344,13 @@ export default function PaymentsPage() {
   // Sending the Connect email on an unrelated save would pin it as the payout address.
   const paypalEmailAddress = form.data.payment_address ?? props.paypal_connect_email;
 
+  const showAccountDetails = selectedPayoutMethod !== "stripe" || props.stripe_connect.show_account_details;
+  const savedAccountDetails = new Map<string, unknown>(Object.entries(props.compliance_info));
+  // Empty values count as equal: the form turns a missing value into "", 0 or false as it is used.
+  const accountDetailsEdited = Object.entries(form.data.user).some(
+    ([field, value]) => (value || null) !== (savedAccountDetails.get(field) || null),
+  );
+
   const validateForm = () => {
     setClientErrorMessage(null);
     // Start from a clean slate every attempt. Not every input clears the set as it changes (the
@@ -1371,7 +1378,9 @@ export default function PaymentsPage() {
       markFieldInvalid("paypal_email_address");
     }
 
-    if (selectedPayoutMethod !== "stripe") {
+    // A connected Stripe account is paid without these details, so leaving them incomplete must not
+    // block an unrelated save.
+    if (selectedPayoutMethod !== "stripe" || (showAccountDetails && accountDetailsEdited)) {
       validateComplianceInfoFields();
     }
 
@@ -1850,7 +1859,10 @@ export default function PaymentsPage() {
                 countryName={props.payout_country_name}
               />
             ) : null}
-            {selectedPayoutMethod !== "stripe" ? (
+            {selectedPayoutMethod === "stripe" ? (
+              <StripeConnectSection stripeConnect={props.stripe_connect} isFormDisabled={props.is_form_disabled} />
+            ) : null}
+            {showAccountDetails ? (
               <AccountDetailsSection
                 user={props.user}
                 complianceInfo={form.data.user}
@@ -1870,9 +1882,7 @@ export default function PaymentsPage() {
                 saveCounter={saveCounter}
                 hasIdDocumentAlternative={hasIdDocumentAlternative}
               />
-            ) : (
-              <StripeConnectSection stripeConnect={props.stripe_connect} isFormDisabled={props.is_form_disabled} />
-            )}
+            ) : null}
           </section>
           {/* Not tied to the selected payout tab: the guardian requirement is a property of the
               seller, not of the rail they picked, and the presenter already decides who is asked.

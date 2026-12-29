@@ -737,6 +737,7 @@ describe SettingsPresenter do
           stripe_connect_account_id: nil,
           stripe_connect_routing_active: false,
           blocks_managed_account: false,
+          show_account_details: false,
           stripe_disconnect_allowed: true,
           supported_countries_help_text: "This feature is available in <a href='https://stripe.com/en-in/global'>all countries where Stripe operates</a>, except India, Indonesia, Malaysia, Mexico, Philippines, and Thailand.",
         },
@@ -1079,6 +1080,7 @@ describe SettingsPresenter do
                                                                          stripe_connect_account_id: stripe_connect_account.charge_processor_merchant_id,
                                                                          stripe_connect_routing_active: false,
                                                                          blocks_managed_account: true,
+                                                                         show_account_details: false,
                                                                          stripe_disconnect_allowed: true,
                                                                          supported_countries_help_text: "This feature is available in <a href='https://stripe.com/en-in/global'>all countries where Stripe operates</a>, except India, Indonesia, Malaysia, Mexico, Philippines, and Thailand.",
                                                                        },
@@ -1094,6 +1096,45 @@ describe SettingsPresenter do
           stripe_connect_routing_active: false,
           blocks_managed_account: false,
         )
+      end
+
+      describe "showing the account details beside a Stripe Connect account" do
+        subject(:show_account_details) { presenter.payments_props[:stripe_connect][:show_account_details] }
+
+        it "is on when the connected account is in Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "AU")
+
+          expect(show_account_details).to be(true)
+        end
+
+        it "is on when the seller's personal country is Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "US")
+          seller.alive_user_compliance_info.mark_deleted!
+          create(:user_compliance_info, user: seller, country: "Australia")
+
+          expect(show_account_details).to be(true)
+        end
+
+        it "is on when the seller's business country is Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "US")
+          seller.alive_user_compliance_info.mark_deleted!
+          create(:user_compliance_info_business, user: seller, business_country: "Australia")
+
+          expect(show_account_details).to be(true)
+        end
+
+        it "is off when nothing points to Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "US")
+
+          expect(show_account_details).to be(false)
+        end
+
+        it "is off without a connected account" do
+          seller.alive_user_compliance_info.mark_deleted!
+          create(:user_compliance_info, user: seller, country: "Australia")
+
+          expect(show_account_details).to be(false)
+        end
       end
 
       it "includes Stripe verification requests if applicable" do
