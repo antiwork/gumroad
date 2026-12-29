@@ -851,7 +851,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       click_on "Duplicate"
       expect(page).to have_text("You're no longer an affiliate for this product. Choose another one.")
       click_on "Save"
-      expect(page).to have_alert(text: "Please choose another product to offer.")
+      expect(page).to have_alert(text: "Please choose another product.")
       expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)
     end
 
@@ -934,7 +934,7 @@ describe("Checkout upsells page", type: :system, js: true) do
       expect(page).to have_text("Sample Works declined your request for this product. Choose another one.")
       expect(page).not_to have_text("so this upsell won't appear at checkout")
       click_on "Save"
-      expect(page).to have_alert(text: "Please choose another product to offer.")
+      expect(page).to have_alert(text: "Please choose another product.")
       expect(page).to have_field("Product to offer", aria: { invalid: true }, focused: true)
     end
   end
