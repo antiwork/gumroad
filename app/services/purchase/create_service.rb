@@ -340,7 +340,13 @@ class Purchase::CreateService < Purchase::BaseService
     end
 
     def should_check_for_restartable_subscription?
-      product.is_recurring_billing && !is_gift? && !(buyer.present? && @force_new_subscription)
+      product.is_recurring_billing && !is_gift? && !(@force_new_subscription && new_subscription_allowed?)
+    end
+
+    # Nobody is signed in to a checkout in a frame. The site around it knows its customer, so there
+    # a guest may ask for a second membership too.
+    def new_subscription_allowed?
+      buyer.present? || (params[:embedded] && Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, product.user))
     end
 
     def handle_existing_subscription(inventory_locked: false)

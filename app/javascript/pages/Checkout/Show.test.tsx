@@ -1020,6 +1020,29 @@ describe("checkout in a frame on the seller's site", () => {
     expect(orderRequest(1).lineItems.map(({ permalink }) => permalink)).toEqual(["second-product"]);
   });
 
+  it.each([
+    ["a declined card", null, "Pay"],
+    ["a question about a second purchase", "duplicate_purchase_confirmation_required", "Buy again"],
+    ["a partly processed payment", "processing", "Pay"],
+  ])("asks for a new membership again after %s", async (_, errorCode, button) => {
+    // The server's refreshed line asks for nothing.
+    const lineItems = { "test-product ": { ...refusal(item(), errorCode), permalink: "test-product" } };
+    const asked = { ...item(), force_new_subscription: true };
+    mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [asked] };
+    if (errorCode === "processing")
+      mocks.order.mockRejectedValueOnce(
+        Object.assign(new PaymentConfirmedError(), { retryable: { lineItems, offerCodes: [] } }),
+      );
+    else mocks.order.mockResolvedValueOnce({ lineItems, canBuyerSignUp: false, offerCodes: [] });
+    await openAndPay();
+    if (button === "Pay") await answerCartSave();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(mocks.order).toHaveBeenCalledTimes(2);
+    expect([0, 1].map((index) => orderRequest(index).lineItems[0]?.forceNewSubscription)).toEqual([true, true]);
+  });
+
   it("wears the look of the page around it, up to the receipt, over the seller's own", async () => {
     mocks.props.checkout_style = {
       css: "",

@@ -818,6 +818,7 @@ const CheckoutIndexPage = () => {
         // so "Buy again" only resubmits the lines awaiting confirmation.
         const remainingItems = cartItemsForRetry(
           cartForm.data.cart.items.map((item) => ({ item, result: result.lineItems[getCartItemUid(item)] })),
+          embedded,
         );
         debouncedSaveCartState.cancel();
         cartForm.setData((prev) => ({ cart: { ...prev.cart, items: remainingItems } }));
@@ -831,6 +832,7 @@ const CheckoutIndexPage = () => {
 
       const failedItems = cartItemsForRetry(
         cartForm.data.cart.items.map((item) => ({ item, result: result.lineItems[getCartItemUid(item)] })),
+        embedded,
       );
 
       let redirectTo: null | "content-page" | "library-page" = null;
@@ -956,6 +958,7 @@ const CheckoutIndexPage = () => {
             items: retryable
               ? cartItemsForRetry(
                   prev.cart.items.map((item) => ({ item, result: retryable.lineItems[getCartItemUid(item)] })),
+                  embedded,
                 )
               : [],
             ...(retryable
