@@ -40,6 +40,25 @@ describe Bundles::ContentController, inertia: true do
 
     before { index_model_records(Purchase) }
 
+    it "uses the printed edition's shipping settings after converting a physical product" do
+      Feature.activate_user(:printed_editions, seller)
+      original = create(:physical_product, user: seller)
+      original.shipping_destinations << create(:shipping_destination, country_code: "CA", one_item_rate_cents: 9_00)
+      product.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 5_00)
+      paperback = create(:variant, variant_category: create(:variant_category, link: product), is_printed_edition: true)
+
+      put :update, params: {
+        bundle_id: original.external_id,
+        products: [{ product_id: product.external_id, variant_id: paperback.external_id, quantity: 1, position: 0 }],
+      }
+
+      expect(original.reload).to be_is_bundle
+      expect(original.printed_bundle_products.sole.variant).to eq(paperback)
+      expect(original.shippable_country_codes).to eq(["US"])
+      expect(original.shipping_cents_to("US", quantity: 1, printed_edition: true)).to eq(5_00)
+      expect(original.bundle_products_for_earlier_buyers).to be_empty
+    end
+
     it "updates bundle products and redirects" do
       expect do
         put :update, params: {

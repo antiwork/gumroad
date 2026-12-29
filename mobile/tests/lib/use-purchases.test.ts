@@ -96,6 +96,11 @@ describe("usePurchases", () => {
     expect(url).toContain("order=date-asc");
   });
 
+  it("does not fetch while disabled", () => {
+    renderHook(() => usePurchases({ q: "test" }, { enabled: false }), { wrapper: createWrapper() });
+    expect(mockRequestAPI).not.toHaveBeenCalled();
+  });
+
   it("uses meta.pagination.next for next page detection", async () => {
     mockRequestAPI.mockResolvedValue(
       makeSearchResponse([{ name: "P1", url_redirect_token: "t1" }], { next: 2, count: 48 }),

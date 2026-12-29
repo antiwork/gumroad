@@ -2034,6 +2034,7 @@ class LinksController < ApplicationController
         @product.save_shipping_exclusions!(product_permitted_params[:shipping_excluded_country_codes])
       end
       @product.enforce_shipping_destinations_presence! if @product.alive?
+      @product.enforce_bundle_shipping_destinations!
     end
 
     def update_variants

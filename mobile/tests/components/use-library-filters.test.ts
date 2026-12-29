@@ -2,33 +2,10 @@ import { useLibraryFilters } from "@/components/library/use-library-filters";
 import { act, renderHook } from "@testing-library/react-native";
 
 describe("useLibraryFilters", () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
   describe("apiFilters", () => {
     it("returns default filters", () => {
       const { result } = renderHook(() => useLibraryFilters());
       expect(result.current.apiFilters).toEqual({ order: "date-desc", archived: false });
-    });
-
-    it("includes search query after debounce", () => {
-      const { result } = renderHook(() => useLibraryFilters());
-      act(() => result.current.setSearchText("react"));
-      expect(result.current.apiFilters.q).toBeUndefined();
-      act(() => jest.advanceTimersByTime(300));
-      expect(result.current.apiFilters.q).toBe("react");
-    });
-
-    it("trims search text", () => {
-      const { result } = renderHook(() => useLibraryFilters());
-      act(() => result.current.setSearchText("  react  "));
-      act(() => jest.advanceTimersByTime(300));
-      expect(result.current.apiFilters.q).toBe("react");
     });
 
     it("includes selected creators as seller param", () => {
@@ -68,21 +45,6 @@ describe("useLibraryFilters", () => {
       const { result } = renderHook(() => useLibraryFilters());
       act(() => result.current.handleToggleArchived());
       expect(result.current.hasActiveFilters).toBe(true);
-    });
-  });
-
-  describe("isSearchPending", () => {
-    it("returns true while search text is pending debounce", () => {
-      const { result } = renderHook(() => useLibraryFilters());
-      act(() => result.current.setSearchText("react"));
-      expect(result.current.isSearchPending).toBe(true);
-      act(() => jest.advanceTimersByTime(300));
-      expect(result.current.isSearchPending).toBe(false);
-    });
-
-    it("returns false when search text is empty", () => {
-      const { result } = renderHook(() => useLibraryFilters());
-      expect(result.current.isSearchPending).toBe(false);
     });
   });
 

@@ -86,7 +86,7 @@ const PromptModal = ({ config, onClose }: { config: PromptConfig | null; onClose
   return (
     <Modal visible={!!config} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable className="flex-1 items-center justify-center bg-black/50 p-6" onPress={onClose}>
-        <Pressable className="w-full max-w-md gap-4 rounded-lg border border-border bg-card p-4" onPress={() => {}}>
+        <Pressable className="w-full max-w-md gap-4 rounded-3xl bg-background p-5 dark:bg-body-bg" onPress={() => {}}>
           <View className="gap-1">
             <Text className="text-lg font-bold">{config?.title}</Text>
             <Text className="text-sm text-muted">{config?.message}</Text>
@@ -126,9 +126,9 @@ const InfoRow = ({
   last?: boolean;
   onPress?: () => void;
 }) => (
-  <CardContent className={`flex-row justify-between gap-4 ${last ? "" : "border-b border-border"}`}>
-    <Text className="font-bold">{label}</Text>
-    <Text className={`flex-1 text-right ${onPress ? "text-accent underline" : ""}`} numberOfLines={3} onPress={onPress}>
+  <CardContent className={`flex-row justify-between gap-4 ${last ? "" : "border-b border-separator"}`}>
+    <Text className="text-muted">{label}</Text>
+    <Text className={`flex-1 text-right ${onPress ? "underline" : ""}`} numberOfLines={3} onPress={onPress}>
       {value}
     </Text>
   </CardContent>
@@ -189,28 +189,28 @@ const EmailCard = ({
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle>Email</CardTitle>
         {customer && !customer.is_existing_user && (
-          <Text className="text-sm text-accent underline" onPress={editEmail}>
+          <Text className="text-sm underline" onPress={editEmail}>
             Edit
           </Text>
         )}
       </CardHeader>
-      <CardContent className="border-b border-border">
-        <Text className="font-bold" selectable>
-          {customer?.email ?? sale.purchase_email}
-        </Text>
+      <CardContent className="border-b border-separator">
+        <Text selectable>{customer?.email ?? sale.purchase_email}</Text>
       </CardContent>
       {customer?.is_existing_user && <InfoRow label="Gumroad account" value="Yes" />}
       {customer && (
         <CardContent className="flex-row items-center justify-between">
-          <Text className="font-bold">Receives emails</Text>
+          <Text className="text-muted">Receives emails</Text>
           <Switch
             value={canContact}
             disabled={action.isBusy}
             onValueChange={(value) => {
               setCanContact(value);
-              action.run((token) => saleActions.changeCanContact(sale.purchase_id, value, token)).then((ok) => {
-                if (!ok) setCanContact(!value);
-              });
+              action
+                .run((token) => saleActions.changeCanContact(sale.purchase_id, value, token))
+                .then((ok) => {
+                  if (!ok) setCanContact(!value);
+                });
             }}
           />
         </CardContent>
@@ -246,14 +246,12 @@ const GifteeCard = ({
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle>Giftee email</CardTitle>
-        <Text className="text-sm text-accent underline" onPress={editGiftee}>
+        <Text className="text-sm underline" onPress={editGiftee}>
           Edit
         </Text>
       </CardHeader>
       <CardContent>
-        <Text className="font-bold" selectable>
-          {customer.giftee_email}
-        </Text>
+        <Text selectable>{customer.giftee_email}</Text>
       </CardContent>
     </Card>
   );
@@ -312,9 +310,9 @@ const OrderCard = ({
           </CardContent>
         ) : (
           (options ?? []).map((option) => (
-            <CardContent key={option.id} className="border-b border-border">
+            <CardContent key={option.id} className="border-b border-separator">
               <Text
-                className={option.id === customer?.option?.id ? "font-bold" : "text-accent underline"}
+                className={option.id === customer?.option?.id ? "font-bold" : "underline"}
                 onPress={() => {
                   setShowOptions(false);
                   if (option.id !== customer?.option?.id) {
@@ -374,12 +372,12 @@ const ContentCard = ({
       {productPurchases.map((productPurchase, index) => (
         <CardContent
           key={productPurchase.id}
-          className={`flex-row items-center justify-between gap-2 ${index === productPurchases.length - 1 ? "" : "border-b border-border"}`}
+          className={`flex-row items-center justify-between gap-2 ${index === productPurchases.length - 1 ? "" : "border-b border-separator"}`}
         >
           <Text className="flex-1 font-bold" numberOfLines={1}>
             {productPurchase.product.name}
           </Text>
-          <Text className="text-accent underline" onPress={() => onSelectSale(productPurchase.id)}>
+          <Text className="underline" onPress={() => onSelectSale(productPurchase.id)}>
             Manage
           </Text>
         </CardContent>
@@ -399,13 +397,13 @@ const FileRows = ({
     {files.map((file, index) => (
       <CardContent
         key={file.id}
-        className={`flex-row items-center justify-between gap-2 ${index === files.length - 1 ? "" : "border-b border-border"}`}
+        className={`flex-row items-center justify-between gap-2 ${index === files.length - 1 ? "" : "border-b border-separator"}`}
       >
         <Text className="flex-1" numberOfLines={1}>
           {file.name}.{file.extension.toLowerCase()} ({(file.size / 1024).toFixed(0)} KB)
         </Text>
         <Text
-          className="text-accent underline"
+          className="underline"
           onPress={() =>
             action.run(
               async (token) => {
@@ -441,7 +439,7 @@ const CustomFieldsCard = ({ customer, action }: { customer: CustomerDetail; acti
           />
         ) : (
           <View key={field.attribute}>
-            <CardContent className="border-b border-border">
+            <CardContent className="border-b border-separator">
               <Text className="font-bold">{field.attribute}</Text>
             </CardContent>
             <FileRows files={field.files} action={action} />
@@ -546,7 +544,7 @@ const ChargesCard = ({ charges, action }: { charges: SaleCharge[]; action: SaleA
       {charges.map((charge, index) => (
         <CardContent
           key={charge.id}
-          className={`flex-row items-center justify-between gap-2 ${index === charges.length - 1 ? "" : "border-b border-border"}`}
+          className={`flex-row items-center justify-between gap-2 ${index === charges.length - 1 ? "" : "border-b border-separator"}`}
         >
           <Text>{formatDate(charge.created_at)}</Text>
           <View className="flex-row items-center gap-2">
@@ -568,7 +566,7 @@ const ChargesCard = ({ charges, action }: { charges: SaleCharge[]; action: SaleA
                 <Text>Partially refunded</Text>
               </Badge>
             ) : parseFloat(charge.amount_refundable) > 0 ? (
-              <Text className="text-accent underline" onPress={() => refundCharge(charge)}>
+              <Text className="underline" onPress={() => refundCharge(charge)}>
                 Refund
               </Text>
             ) : null}
@@ -597,7 +595,7 @@ const EmailsCard = ({ sale, emails, action }: { sale: SaleDetail; emails: SaleEm
       {emails.map((email, index) => (
         <CardContent
           key={`${email.type}-${email.id}-${index}`}
-          className={`flex-row items-center justify-between gap-2 ${index === emails.length - 1 ? "" : "border-b border-border"}`}
+          className={`flex-row items-center justify-between gap-2 ${index === emails.length - 1 ? "" : "border-b border-separator"}`}
         >
           <View className="flex-1 gap-1">
             <Text
@@ -612,7 +610,7 @@ const EmailsCard = ({ sale, emails, action }: { sale: SaleDetail; emails: SaleEm
               {email.state_at ? ` · ${formatDate(email.state_at)}` : ""}
             </Text>
           </View>
-          <Text className="text-accent underline" onPress={() => resend(email)}>
+          <Text className="underline" onPress={() => resend(email)}>
             Resend
           </Text>
         </CardContent>
@@ -646,7 +644,7 @@ const MissedPostsCard = ({ sale, action }: { sale: SaleDetail; action: SaleActio
       {missedPosts.map((post, index) => (
         <CardContent
           key={post.id}
-          className={`flex-row items-center justify-between gap-2 ${index === missedPosts.length - 1 ? "" : "border-b border-border"}`}
+          className={`flex-row items-center justify-between gap-2 ${index === missedPosts.length - 1 ? "" : "border-b border-separator"}`}
         >
           <View className="flex-1 gap-1">
             <Text className="font-bold" numberOfLines={1}>
@@ -657,7 +655,7 @@ const MissedPostsCard = ({ sale, action }: { sale: SaleDetail; action: SaleActio
           {sentPostIds.includes(post.id) ? (
             <Text className="text-muted">Sent</Text>
           ) : (
-            <Text className="text-accent underline" onPress={() => send(post)}>
+            <Text className="underline" onPress={() => send(post)}>
               Send
             </Text>
           )}
@@ -736,7 +734,7 @@ const ShippingCard = ({
         </Badge>
       </CardHeader>
       {isEditing ? (
-        <CardContent className="gap-2 border-b border-border">
+        <CardContent className="gap-2 border-b border-separator">
           {fields.map((field) => (
             <TextInput
               key={field.key}
@@ -752,7 +750,7 @@ const ShippingCard = ({
           </Button>
         </CardContent>
       ) : (
-        <CardContent className="border-b border-border">
+        <CardContent className="border-b border-separator">
           <View className="flex-row items-start justify-between gap-2">
             <View className="flex-1">
               <Text className="font-bold">{address.full_name}</Text>
@@ -762,7 +760,7 @@ const ShippingCard = ({
               </Text>
               <Text>{address.country}</Text>
             </View>
-            <Text className="text-accent underline" onPress={() => setEditing(true)}>
+            <Text className="underline" onPress={() => setEditing(true)}>
               Edit
             </Text>
           </View>
@@ -776,7 +774,7 @@ const ShippingCard = ({
       {shipping.tracking.shipped ? (
         shipping.tracking.url ? (
           <CardContent>
-            <Text className="text-accent underline" onPress={() => safeOpenURL(assertDefined(shipping.tracking.url))}>
+            <Text className="underline" onPress={() => safeOpenURL(assertDefined(shipping.tracking.url))}>
               Track shipment
             </Text>
           </CardContent>
@@ -818,10 +816,8 @@ const LicenseCard = ({ customer, action }: { customer: CustomerDetail; action: S
           </Badge>
         )}
       </CardHeader>
-      <CardContent className="border-b border-border">
-        <Text className="font-bold" selectable>
-          {license.key}
-        </Text>
+      <CardContent className="border-b border-separator">
+        <Text selectable>{license.key}</Text>
       </CardContent>
       <InfoRow label="Uses" value={String(license.uses)} />
       <CardContent>
@@ -890,7 +886,7 @@ const CallCard = ({ customer, action, prompt }: { customer: CustomerDetail; acti
     <Card>
       <CardHeader className="flex-row items-center justify-between">
         <CardTitle>Call</CardTitle>
-        <Text className="text-sm text-accent underline" onPress={editUrl}>
+        <Text className="text-sm underline" onPress={editUrl}>
           Edit URL
         </Text>
       </CardHeader>
@@ -898,7 +894,7 @@ const CallCard = ({ customer, action, prompt }: { customer: CustomerDetail; acti
       <InfoRow label="Ends" value={new Date(call.end_time).toLocaleString()} last={!call.call_url} />
       {!!call.call_url && (
         <CardContent>
-          <Text className="text-accent underline" onPress={() => safeOpenURL(assertDefined(call.call_url))}>
+          <Text className="underline" onPress={() => safeOpenURL(assertDefined(call.call_url))}>
             {call.call_url}
           </Text>
         </CardContent>
@@ -921,7 +917,7 @@ const CommissionCard = ({ customer, action }: { customer: CustomerDetail; action
       {commission.files.length > 0 ? (
         <FileRows files={commission.files} action={action} />
       ) : (
-        <CardContent className={commission.status === "in_progress" ? "border-b border-border" : ""}>
+        <CardContent className={commission.status === "in_progress" ? "border-b border-separator" : ""}>
           <Text className="text-muted">No files</Text>
         </CardContent>
       )}
@@ -976,7 +972,7 @@ const ReviewCard = ({
       <CardHeader>
         <CardTitle>Review</CardTitle>
       </CardHeader>
-      <CardContent className="gap-1 border-b border-border">
+      <CardContent className="gap-1 border-b border-separator">
         <Text className="font-bold">
           {"★".repeat(review.rating)}
           {"☆".repeat(Math.max(0, 5 - review.rating))}
@@ -984,12 +980,12 @@ const ReviewCard = ({
         {!!review.message && <Text>{review.message}</Text>}
       </CardContent>
       {review.videos.map((video) => (
-        <CardContent key={video.id} className="flex-row items-center justify-between gap-2 border-b border-border">
+        <CardContent key={video.id} className="flex-row items-center justify-between gap-2 border-b border-separator">
           <Text className="flex-1">Video review ({video.approval_status.replace(/_/g, " ")})</Text>
           <View className="flex-row gap-3">
             {video.can_approve && (
               <Text
-                className="text-accent underline"
+                className="underline"
                 onPress={() => action.run((token) => saleActions.approveReviewVideo(video.id, token))}
               >
                 Approve
@@ -1011,7 +1007,7 @@ const ReviewCard = ({
           <View className="flex-row items-center justify-between">
             <Text className="font-bold">Your response</Text>
             <View className="flex-row gap-3">
-              <Text className="text-accent underline" onPress={editResponse}>
+              <Text className="underline" onPress={editResponse}>
                 Edit
               </Text>
               <Text className="text-destructive underline" onPress={deleteResponse}>
@@ -1048,10 +1044,10 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
 
   return (
     <Sheet open={!!saleId} onOpenChange={(open) => !open && onClose()}>
-      <SheetHeader onClose={onClose}>
+      <SheetHeader className="border-b-0 bg-body-bg dark:bg-background" onClose={onClose}>
         <SheetTitle numberOfLines={1}>{sale?.name}</SheetTitle>
       </SheetHeader>
-      <SheetContent>
+      <SheetContent className="bg-body-bg dark:bg-background">
         {isLoading ? (
           <View className="flex-1 items-center justify-center">
             <LoadingSpinner size="large" />
@@ -1068,7 +1064,7 @@ export const SaleDetailModal = ({ saleId, onClose }: { saleId: string | null; on
                   <CardTitle>Full name</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <Text className="font-bold">{customer?.name || sale.full_name}</Text>
+                  <Text>{customer?.name || sale.full_name}</Text>
                 </CardContent>
               </Card>
             )}

@@ -19,7 +19,7 @@ jest.mock("expo-web-browser", () => ({
   maybeCompleteAuthSession: jest.fn(),
 }));
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ replace: jest.fn() }),
+  useRouter: () => ({ replace: jest.fn(), canDismiss: () => false }),
 }));
 jest.mock("@/lib/request", () => {
   class RequestError extends Error {

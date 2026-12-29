@@ -157,6 +157,17 @@ describe("BuildPlayerScreen", () => {
     expect(screen.queryByTestId("build-player-webview")).toBeNull();
   });
 
+  it("keeps the status bar readable on the black page while loading and playing", () => {
+    mockUseAuth.mockReturnValue({ isLoading: true, accessToken: null });
+    render(<BuildPlayerScreen />);
+    expect(screen.UNSAFE_getByType(StatusBar).props.barStyle).toBe("light-content");
+
+    mockUseAuth.mockReturnValue({ isLoading: false, accessToken: "test-access-token" });
+    screen.rerender(<BuildPlayerScreen />);
+    expect(screen.getByTestId("build-player-webview")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(StatusBar).props.barStyle).toBe("light-content");
+  });
+
   it("gives fullscreen landscape and hides the system bars", async () => {
     render(<BuildPlayerScreen />);
 

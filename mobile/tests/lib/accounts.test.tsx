@@ -206,6 +206,24 @@ describe("multi-account store", () => {
     );
   });
 
+  it("closes the screens stacked over the tabs before opening the switched account's Dashboard", async () => {
+    seedStore();
+    mockRequestAPI.mockImplementation(async (_path: string, options: { method?: string; accessToken: string }) =>
+      options.method === "POST" ? switchResponse : accountsFor(options.accessToken),
+    );
+    const { result } = renderAuth();
+    await waitFor(() => expect(result.current.accounts).toHaveLength(2));
+    mockCanDismiss.mockReturnValueOnce(true);
+
+    await act(async () => {
+      await result.current.switchAccount("brand");
+    });
+
+    expect(mockDismissAll).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/dashboard");
+    expect(mockDismissAll.mock.invocationCallOrder[0]).toBeLessThan(mockReplace.mock.invocationCallOrder[0]);
+  });
+
   it("keeps the current account when the switch fails", async () => {
     seedStore();
     const forbidden = new Error("Request failed: 403");
@@ -231,6 +249,22 @@ describe("multi-account store", () => {
     expect(Alert.alert).toHaveBeenCalledWith("Something went wrong.");
     expect(Sentry.captureException).toHaveBeenCalledWith(forbidden);
     expect(result.current.isSwitchingAccount).toBe(false);
+  });
+
+  it("closes the screens stacked over the tabs on logout, so no signed-out tab stays mounted under the login", async () => {
+    seedStore();
+    mockRequestAPI.mockResolvedValue(accountsFor("member-access"));
+    const { result } = renderAuth();
+    await waitFor(() => expect(result.current.accounts).toHaveLength(2));
+    mockCanDismiss.mockReturnValueOnce(true);
+
+    await act(async () => {
+      await result.current.logout();
+    });
+
+    expect(mockDismissAll).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/login");
+    expect(mockDismissAll.mock.invocationCallOrder[0]).toBeLessThan(mockReplace.mock.invocationCallOrder[0]);
   });
 
   it("clears the account list on logout", async () => {

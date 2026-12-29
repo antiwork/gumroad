@@ -2,7 +2,7 @@
 // "TypeError: The stream is not in a state that permits close" raised from
 // expo/fetch's FetchResponse when native delivers `didComplete` (or
 // `didFailWithError`) after the JS consumer has already canceled the body
-// stream. Our agent streaming client (lib/agent.ts) always calls
+// stream. Our subtitle client (lib/subtitle-fetch.ts) always calls
 // `reader.cancel()` when it stops reading, so a late native completion event
 // used to call `controller.close()` on an already-closed stream controller.
 //

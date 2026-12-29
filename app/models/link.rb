@@ -803,7 +803,7 @@ class Link < ApplicationRecord
   # nothing about when the buyer bought. The date keeps out a new bundle sale that is not flagged yet.
   def pre_bundle_purchases
     first_product_added_at = bundle_products.minimum(:created_at)
-    return sales.none unless first_product_added_at && bundle_products.alive.exists?
+    return sales.none unless first_product_added_at && bundle_products_for_earlier_buyers.exists?
 
     with_bundle_content_access(sales.not_is_bundle_purchase.not_is_bundle_product_purchase.not_subscription_or_original_purchase)
       .where(created_at: ...first_product_added_at.change(usec: 0))
@@ -1327,6 +1327,9 @@ class Link < ApplicationRecord
   # its exclusions. Digital products have no shipping surface. `restrict_to_supported_countries:
   # false` keeps an existing subscriber's country on the manage page, where they update their card.
   def shippable_country_codes(restrict_to_supported_countries: true)
+    if (printed_copies = printed_bundle_products).any?
+      return printed_copies.map { _1.product.shippable_country_codes(restrict_to_supported_countries:) }.reduce(:&)
+    end
     return [] unless is_physical || sells_printed_editions?
 
     included = shipping_destinations.alive.flat_map { |shipping_destination| shipping_destination.country_or_countries.keys }
@@ -1342,13 +1345,70 @@ class Link < ApplicationRecord
     BaseVariant.printed_editions_allowed?(self) && alive_variants.is_printed_edition.exists?
   end
 
+  # The printed copies a bundle includes. A bundle has no shipping settings of its own, so each copy
+  # ships where its own product ships, at that product's rate.
+  def printed_bundle_products
+    return [] unless is_bundle?
+
+    bundle_products.alive.printed_editions.includes(:product, :variant).select(&:ships_as_printed_edition?)
+  end
+
+  # What earlier buyers of a bundle can be given for free. They gave no address and paid no shipping, so
+  # a printed copy added later is for new buyers only.
+  def bundle_products_for_earlier_buyers
+    # Disabling printed sales must not grant past buyers copies they never paid to ship.
+    bundle_products.alive.where.not(id: bundle_products.alive.printed_editions.select(:id))
+  end
+
+  # USD cents to ship one sale, or nil when a part of it can't ship to the country.
+  # rate - the exchange rate already read for this product's currency.
+  def shipping_cents_to(country_code, quantity:, printed_edition: false, rate: nil)
+    printed_copies = printed_edition ? printed_bundle_products : []
+    if printed_copies.any?
+      amounts = printed_copies.map do |printed_copy|
+        copy = printed_copy.product
+        copy.shipping_cents_to(
+          country_code,
+          quantity: quantity * printed_copy.quantity,
+          printed_edition: true,
+          rate: (rate if copy.price_currency_type == price_currency_type)
+        )
+      end
+      return amounts.include?(nil) ? nil : amounts.sum
+    end
+
+    ShippingDestination
+      .for_product_and_country_code(product: self, country_code:, printed_edition:)
+      &.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
+  end
+
+  def ships_to?(country_code, printed_edition: false)
+    printed_copies = printed_edition ? printed_bundle_products : []
+    return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true) } if printed_copies.any?
+
+    ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:).present?
+  end
+
+  # A book can still ship in a live bundle when the seller unpublishes the book itself.
+  def enforce_bundle_shipping_destinations!
+    BundleProduct.alive.printed_editions.where(product: self).includes(:bundle).each do |member|
+      member.bundle.enforce_shipping_destinations_presence! if member.bundle.published?
+    end
+  end
+
   def enforce_shipping_destinations_presence!
-    printed_edition = !is_physical && sells_printed_editions?
+    printed_edition = sells_printed_editions? || printed_bundle_products.any?
     return unless is_physical || printed_edition
     # Not just destinations: a destination the product excludes still leaves nothing to ship to.
     return if shippable_country_codes.present?
 
-    message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
+    message = if is_bundle? && printed_edition
+      if Product::Shipping.restricted_to_supported_countries?
+        "Your bundle needs a country that every printed edition in it can ship to: the United States, Canada, or the United Kingdom. Add it in each product's shipping settings."
+      else
+        "Your bundle needs a country that every printed edition in it can ship to. Add it in each product's shipping settings."
+      end
+    elsif Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
       "#{printed_edition ? "Printed editions" : "Physical products"} can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
     else
       no_shipping_destination_message

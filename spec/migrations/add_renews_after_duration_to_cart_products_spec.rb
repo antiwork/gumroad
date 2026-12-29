@@ -1,23 +1,18 @@
 # frozen_string_literal: true
 
 require "spec_helper"
-require Rails.root.join("db/migrate/20270105000005_add_renews_after_duration_to_cart_products").to_s
+require Rails.root.join("db/migrate/20270105000008_add_renews_after_duration_to_cart_products").to_s
 
 describe AddRenewsAfterDurationToCartProducts do
   subject(:migration) { described_class.new }
 
   let(:connection) { ActiveRecord::Base.connection }
-  # Spelled out rather than read from the migration, so the spec still checks the number the branch's
-  # preview database and main's AddProfileLayoutToSellerProfiles both record.
-  let(:superseded_version) { "20270105000003" }
-  let!(:superseded_version_was_recorded) { superseded_version_recorded? }
+  let(:superseded_versions) { %w[20270105000003 20270105000005] }
+  let!(:recorded_before) { connection.select_values("SELECT version FROM schema_migrations") & superseded_versions }
 
-  def superseded_version_recorded?
-    connection.select_value("SELECT 1 FROM schema_migrations WHERE version = #{connection.quote(superseded_version)}").present?
-  end
-
-  def record_superseded_version
-    connection.execute("INSERT INTO schema_migrations (version) VALUES (#{connection.quote(superseded_version)})") unless superseded_version_recorded?
+  def record_only(versions)
+    superseded_versions.each { connection.execute("DELETE FROM schema_migrations WHERE version = #{connection.quote(_1)}") }
+    versions.each { connection.execute("INSERT INTO schema_migrations (version) VALUES (#{connection.quote(_1)})") }
   end
 
   def column = connection.columns(:cart_products).find { _1.name == "renews_after_duration" }
@@ -25,7 +20,7 @@ describe AddRenewsAfterDurationToCartProducts do
   # DDL is not rolled back with the example, so put back anything the example dropped.
   after do
     connection.add_column(:cart_products, :renews_after_duration, :boolean, default: false, null: false, if_not_exists: true)
-    record_superseded_version if superseded_version_was_recorded
+    record_only(recorded_before)
   end
 
   it "adds the column to a database without it" do
@@ -42,16 +37,18 @@ describe AddRenewsAfterDurationToCartProducts do
     expect(column).to be_present
   end
 
-  it "keeps the column on rollback while the superseded version is recorded, whichever migration recorded it" do
-    record_superseded_version
+  it "keeps the column on rollback while either superseded version is recorded" do
+    superseded_versions.each do |version|
+      record_only([version])
 
-    migration.migrate(:down)
+      migration.migrate(:down)
 
-    expect(column).to be_present
+      expect(column).to be_present
+    end
   end
 
-  it "removes the column on rollback where the superseded version was never recorded" do
-    connection.execute("DELETE FROM schema_migrations WHERE version = #{connection.quote(superseded_version)}")
+  it "removes the column on rollback where neither superseded version was recorded" do
+    record_only([])
 
     migration.migrate(:down)
 

@@ -100,6 +100,7 @@ type Props = {
   is_tiered_membership: boolean;
   can_close_membership_tiers: boolean;
   can_set_printed_editions: boolean;
+  can_print_with_lulu: boolean;
   is_listed_on_discover: boolean;
   discover_reasons: Record<string, boolean>;
   // Whether a risk review is open on the seller's account, and its category if so. The Discover
@@ -159,6 +160,7 @@ const createContextValue = (props: Props) => ({
   isTieredMembership: props.is_tiered_membership,
   canCloseMembershipTiers: props.can_close_membership_tiers,
   canSetPrintedEditions: props.can_set_printed_editions,
+  canPrintWithLulu: props.can_print_with_lulu,
   isListedOnDiscover: props.is_listed_on_discover,
   discoverReasons: props.discover_reasons,
   accountUnderReview: props.user_under_review,

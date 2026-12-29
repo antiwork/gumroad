@@ -55,6 +55,10 @@ jest.mock("react-native-webview", () => {
   };
 });
 
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
+}));
+
 import SalesExportScreen from "@/app/sales-export";
 
 describe("SalesExportScreen", () => {
@@ -106,6 +110,15 @@ describe("SalesExportScreen", () => {
     mockSafeOpenURL.mockClear();
     expect(shouldStart({ url: "mailto:support@example.com" })).toBe(false);
     expect(mockSafeOpenURL).toHaveBeenCalledWith("mailto:support@example.com");
+  });
+
+  it("keeps the download button clear of the system gesture area", () => {
+    render(<SalesExportScreen />);
+
+    let container = screen.getByText("Download CSV").parent;
+    while (container && !container.props.style?.paddingBottom) container = container.parent;
+
+    expect(container?.props.style.paddingBottom).toBeGreaterThan(34);
   });
 
   it("downloads the sales export and opens the native share sheet", async () => {

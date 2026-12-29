@@ -29,8 +29,8 @@ const toIconSetGlyphMap = (glyphMap: RawGlyphMap) => {
   return normalizedGlyphMap;
 };
 
-const BaseLineIcon = createIconSet(toIconSetGlyphMap(basicGlyphMap), "boxicons", basicFont);
-const BaseSolidIcon = createIconSet(toIconSetGlyphMap(filledGlyphMap), "boxicons-filled", filledFont);
+export const BaseLineIcon = createIconSet(toIconSetGlyphMap(basicGlyphMap), "boxicons", basicFont);
+export const BaseSolidIcon = createIconSet(toIconSetGlyphMap(filledGlyphMap), "boxicons-filled", filledFont);
 const BaseLogoIcon = createIconSet(toIconSetGlyphMap(brandsGlyphMap), "boxicons-brands", brandsFont);
 
 const StyledLineIcon = withUniwind(BaseLineIcon);
@@ -41,8 +41,8 @@ type LineIconProps = Omit<ComponentProps<typeof StyledLineIcon>, "name"> & { nam
 type SolidIconProps = Omit<ComponentProps<typeof StyledSolidIcon>, "name"> & { name: SolidIconName };
 type LogoIconProps = Omit<ComponentProps<typeof StyledLogoIcon>, "name"> & { name: LogoIconName };
 
-export const LineIcon = ({ name, ...props }: LineIconProps) => <StyledLineIcon name={name} {...props} />;
+export const LineIcon = ({ name, ...props }: LineIconProps) => <StyledLineIcon aria-hidden name={name} {...props} />;
 
-export const SolidIcon = ({ name, ...props }: SolidIconProps) => <StyledSolidIcon name={name} {...props} />;
+export const SolidIcon = ({ name, ...props }: SolidIconProps) => <StyledSolidIcon aria-hidden name={name} {...props} />;
 
-export const LogoIcon = ({ name, ...props }: LogoIconProps) => <StyledLogoIcon name={name} {...props} />;
+export const LogoIcon = ({ name, ...props }: LogoIconProps) => <StyledLogoIcon aria-hidden name={name} {...props} />;

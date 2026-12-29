@@ -48,6 +48,12 @@ const isProductEditUrl = (url: string) => {
 const buildCreateProductUrl = (token: string) =>
   buildAuthenticatedWebViewUrl("/products/new", token, { display: "mobile_app" });
 
+const PageLoading = () => (
+  <View className="absolute inset-0 items-center justify-center bg-body-bg">
+    <LoadingSpinner size="large" />
+  </View>
+);
+
 const CreateProductScreen = () => {
   const router = useRouter();
   const webViewRef = useRef<BaseWebView>(null);
@@ -142,13 +148,7 @@ const CreateProductScreen = () => {
     [refreshCreatorStatus],
   );
 
-  if (isLoading || url === null) {
-    return (
-      <View className="flex-1 items-center justify-center bg-body-bg">
-        <LoadingSpinner size="large" />
-      </View>
-    );
-  }
+  if (isLoading || url === null) return <PageLoading />;
 
   return (
     <Screen>
@@ -164,6 +164,8 @@ const CreateProductScreen = () => {
         setSupportMultipleWindows
         javaScriptCanOpenWindowsAutomatically
         originWhitelist={["*"]}
+        startInLoadingState
+        renderLoading={() => <PageLoading />}
         onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
         onOpenWindow={handleOpenWindow}
         onNavigationStateChange={(navState) => {

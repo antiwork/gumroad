@@ -19,9 +19,25 @@ class Lulu::Api
 
   # What Lulu would charge us to print and mail `line_items`, each with a pod_package_id, a page_count and a quantity.
   def cost_calculation(line_items:, shipping_address:, shipping_option:)
-    post("/print-job-cost-calculations/",
-         headers: { "Authorization" => "Bearer #{access_token}", "Content-Type" => "application/json" },
-         body: { line_items:, shipping_address:, shipping_option: }.to_json)
+    post_json("/print-job-cost-calculations/", { line_items:, shipping_address:, shipping_option: })
+  end
+
+  # Lulu gets the file from `source_url` and checks it in the background. Ask for the result with the id in the answer.
+  def validate_interior(source_url:, pod_package_id:)
+    post_json("/validate-interior/", { source_url:, pod_package_id: })
+  end
+
+  def interior_validation(id) = get("/validate-interior/#{id}/")
+
+  def validate_cover(source_url:, pod_package_id:, interior_page_count:)
+    post_json("/validate-cover/", { source_url:, pod_package_id:, interior_page_count: })
+  end
+
+  def cover_validation(id) = get("/validate-cover/#{id}/")
+
+  # The width and height in points that Lulu wants for the PDF of the cover: back, spine and front, with bleed.
+  def cover_dimensions(pod_package_id:, interior_page_count:)
+    post_json("/cover-dimensions/", { pod_package_id:, interior_page_count: })
   end
 
   private
@@ -32,13 +48,21 @@ class Lulu::Api
         client_secret = GlobalConfig.get("LULU_CLIENT_SECRET")
         raise InvalidCredentials, "The Lulu credentials are not set." if client_key.blank? || client_secret.blank?
 
-        post(TOKEN_PATH, basic_auth: { username: client_key, password: client_secret }, body: { grant_type: "client_credentials" })["access_token"] ||
+        request(:post, TOKEN_PATH, basic_auth: { username: client_key, password: client_secret }, body: { grant_type: "client_credentials" })["access_token"] ||
           raise(Error, "Lulu sent no access token.")
       end
     end
 
-    def post(path, headers: {}, **options)
-      response = HTTParty.post("#{BASE_URL}#{path}", headers: HEADERS.merge(headers), timeout: REQUEST_TIMEOUT.to_i, follow_redirects: false, **options)
+    def get(path) = request(:get, path, headers: authorization)
+
+    def post_json(path, body)
+      request(:post, path, headers: { **authorization, "Content-Type" => "application/json" }, body: body.to_json)
+    end
+
+    def authorization = { "Authorization" => "Bearer #{access_token}" }
+
+    def request(method, path, headers: {}, **options)
+      response = HTTParty.public_send(method, "#{BASE_URL}#{path}", headers: HEADERS.merge(headers), timeout: REQUEST_TIMEOUT.to_i, follow_redirects: false, **options)
       case response.code
       when 200, 201 then response.parsed_response.is_a?(Hash) ? response.parsed_response : raise(Error, "Lulu sent a response that we could not read.")
       when 400 then raise InvalidRequest, "Lulu refused the request: #{response.body.to_s.truncate(MAX_REASON_LENGTH)}"

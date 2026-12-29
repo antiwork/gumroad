@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react-native";
 
 const mockUseInstallment = jest.fn();
 const mockUsePurchase = jest.fn();
+const mockMiniAudioPlayer = jest.fn();
 
 jest.mock("react-native-webview", () => {
   const React = require("react");
@@ -30,7 +31,16 @@ jest.mock("@/components/use-audio-player-sync", () => ({
   }),
 }));
 
-jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
+jest.mock("@/components/mini-audio-player", () => ({
+  MiniAudioPlayer: (props: { bottomInset?: number }) => {
+    mockMiniAudioPlayer(props);
+    return null;
+  },
+}));
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
+}));
 
 jest.mock("@/lib/auth-context", () => ({ useAuth: () => ({ accessToken: "test-token" }) }));
 
@@ -75,5 +85,11 @@ describe("PostScreen", () => {
     const webView = screen.getByTestId("post-webview");
     expect(webView.props.allowsInlineMediaPlayback).toBe(true);
     expect(webView.props.allowsFullscreenVideo).toBe(true);
+  });
+
+  it("keeps the audio player clear of the system gesture area", () => {
+    render(<PostScreen />);
+
+    expect(mockMiniAudioPlayer).toHaveBeenLastCalledWith({ bottomInset: 34 });
   });
 });

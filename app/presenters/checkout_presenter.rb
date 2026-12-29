@@ -189,7 +189,7 @@ class CheckoutPresenter
         cross_sells: [],
         has_offer_codes: product.has_offer_codes?,
         has_tipping_enabled: product.user.tipping_enabled && !product.is_tiered_membership && !product.is_recurring_billing?,
-        require_shipping: product.require_shipping? || bundle_products.any? { _1.product.require_shipping? },
+        require_shipping: product.require_shipping? || bundle_products.any? { _1.product.require_shipping? || _1.ships_as_printed_edition? },
         analytics: product.analytics_data,
         rental: product.rental,
         recurrences: product.recurrences,
@@ -649,7 +649,7 @@ class CheckoutPresenter
         shippable_country_codes:,
         # A digital product can require a shipping address and also sends an empty list, so the
         # client cannot tell "ships nowhere" from "no country restriction" without this.
-        ships_nowhere: product.is_physical && shippable_country_codes.empty?,
+        ships_nowhere: shippable_country_codes.empty? && (product.is_physical || product.printed_bundle_products.any?),
       }
     end
 
