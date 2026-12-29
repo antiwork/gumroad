@@ -125,6 +125,7 @@ export const Covers = ({
             cover={cover}
             index={index}
             frameIsShaped={frameIsShaped}
+            frameShape={frameStyle?.aspectRatio}
             productName={productName}
             key={cover.id}
           />
@@ -227,6 +228,7 @@ const CoverItem = ({
   cover,
   index,
   frameIsShaped,
+  frameShape,
   productName,
 }: {
   cover: AssetPreview;
@@ -234,10 +236,12 @@ const CoverItem = ({
   // up to 15 covers, and every one of them used to be downloaded on page load.
   index: number;
   frameIsShaped: boolean;
+  frameShape: string | undefined;
   productName?: string | undefined;
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const dimensions = useElementDimensions(containerRef);
+  // The frame takes a new shape in the middle of a swipe, with this cover in view.
+  const dimensions = useElementDimensions(containerRef, frameShape);
   const width = dimensions?.width;
   // Only a shaped frame gives the panel a height of its own to compare the cover with.
   const bars = frameIsShaped && dimensions ? getBars(cover, dimensions) : null;

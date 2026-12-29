@@ -38,7 +38,12 @@ const Image = ({ cover, dimensions, frameIsShaped, productName, loading, bars }:
         alt={productName ?? ""}
         itemProp="image"
         loading={loading}
-        onLoad={(event) => setLoadedCover({ image: event.currentTarget })}
+        onLoad={({ currentTarget: image }) => {
+          const addBars = () => setLoadedCover({ image });
+          // The browser can show the cover itself once it is decoded. Drawing the bars before that would hold it up.
+          if (bars) image.decode().then(addBars, () => {});
+          else addBars();
+        }}
       />
       {loadedCover && bars
         ? bars.sides.map((side) => (

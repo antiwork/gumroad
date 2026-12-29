@@ -1,10 +1,9 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AssetPreview } from "$app/parsers/product";
-import { assertDefined } from "$app/utils/assert";
 
 import { Covers } from "$app/components/Product/Covers";
 
@@ -351,10 +350,16 @@ describe("Covers", () => {
       drawImage.mockReset();
     });
 
-    const image = (native_width: number, native_height: number) =>
-      cover({ type: "image", filetype: "png", native_width, native_height });
+    const image = (native_width: number, native_height: number, id = "cover-1") =>
+      cover({ id, type: "image", filetype: "png", native_width, native_height });
     const getBars = (container: HTMLElement) => Array.from(container.querySelectorAll("canvas"));
-    const loadPicture = (container: HTMLElement) => fireEvent.load(assertDefined(container.querySelector("img")));
+    const getBarStyles = (container: HTMLElement) => getBars(container).map((bar) => bar.getAttribute("style"));
+    // The bars come after the picture is decoded, which happy-dom answers with a resolved promise.
+    const loadPictures = (container: HTMLElement) =>
+      act(async () => {
+        container.querySelectorAll("img").forEach((picture) => fireEvent.load(picture));
+        await Promise.resolve();
+      });
     // The parts of the cover that the bars take their colors from.
     const getPartsRead = () =>
       drawImage.mock.calls
@@ -365,26 +370,26 @@ describe("Covers", () => {
       const { container } = renderCovers([image(1000, 2000)]);
       expect(getBars(container)).toHaveLength(0);
 
-      loadPicture(container);
+      await loadPictures(container);
 
       // The panel is 670x376, so the cover is 188px wide in it. Each bar reaches 2px under the cover.
-      expect(getBars(container).map((bar) => bar.getAttribute("style"))).toEqual([
+      expect(getBarStyles(container)).toEqual([
         "left: 0px; top: 0px; width: 243px; height: 100%;",
         "right: 0px; top: 0px; width: 243px; height: 100%;",
       ]);
       expect(getBars(container).every((bar) => bar.getAttribute("aria-hidden") === "true")).toBe(true);
-      await waitFor(() => expect(getPartsRead()).toHaveLength(8));
+      expect(getPartsRead()).toHaveLength(8);
       const [leftBar, rightBar] = [getPartsRead().slice(0, 4), getPartsRead().slice(4)];
       expect(leftBar.every((part) => part.left === 0 && part.right <= 8)).toBe(true);
       expect(rightBar.every((part) => part.left >= 992 && part.right === 1000)).toBe(true);
     });
 
-    it("fills the space above and below a cover that is wider than the frame", () => {
+    it("fills the space above and below a cover that is wider than the frame", async () => {
       const { container } = renderCovers([image(3350, 1000)]);
 
-      loadPicture(container);
+      await loadPictures(container);
 
-      expect(getBars(container).map((bar) => bar.getAttribute("style"))).toEqual([
+      expect(getBarStyles(container)).toEqual([
         "top: 0px; left: 0px; width: 100%; height: 90px;",
         "bottom: 0px; left: 0px; width: 100%; height: 90px;",
       ]);
@@ -393,18 +398,17 @@ describe("Covers", () => {
     it("keeps text at the middle of an edge out of a wide bar", async () => {
       const { container } = renderCovers([image(1000, 2000)]);
 
-      loadPicture(container);
+      await loadPictures(container);
 
-      await waitFor(() => expect(getPartsRead()).toHaveLength(8));
+      expect(getPartsRead()).toHaveLength(8);
       expect(getPartsRead().every((part) => part.bottom <= 500 || part.top >= 1500)).toBe(true);
     });
 
     it("reads the whole edge for a narrow bar, which has to match the cover beside it", async () => {
       const { container } = renderCovers([image(640, 376)]);
 
-      loadPicture(container);
+      await loadPictures(container);
 
-      await waitFor(() => expect(getPartsRead()).toHaveLength(8));
       expect(getPartsRead().slice(0, 2)).toMatchObject([
         { top: 0, bottom: 1000 },
         { top: 1000, bottom: 2000 },
@@ -413,30 +417,75 @@ describe("Covers", () => {
 
     it("paints the bars again when a larger file of the cover loads", async () => {
       const { container } = renderCovers([image(1000, 2000)]);
-      loadPicture(container);
-      await waitFor(() => expect(getPartsRead()).toHaveLength(8));
+      await loadPictures(container);
+      expect(getPartsRead()).toHaveLength(8);
 
-      loadPicture(container);
+      await loadPictures(container);
 
-      await waitFor(() => expect(getPartsRead()).toHaveLength(16));
+      expect(getPartsRead()).toHaveLength(16);
     });
 
-    it("leaves the bars empty when the cover cannot be decoded", async () => {
+    describe("when a swipe reaches a cover of another shape", () => {
+      const covers = [image(1340, 752, "landscape"), image(1000, 2000, "portrait")];
+      // The frame takes the shape of the active cover. The test's ResizeObserver never reports it, and the
+      // browser's own reports it only after it has painted the frame once.
+      const swipeToPortrait = (rerender: (ui: React.ReactElement) => void) => {
+        vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700);
+        rerender(<Covers covers={covers} activeCoverId="portrait" setActiveCoverId={() => {}} />);
+      };
+
+      it("fits the bars of both covers to the new frame at once", async () => {
+        const { container, rerender } = renderCovers(covers);
+        await loadPictures(container);
+        expect(getBarStyles(container)).toEqual([
+          "left: 0px; top: 0px; width: 243px; height: 100%;",
+          "right: 0px; top: 0px; width: 243px; height: 100%;",
+        ]);
+        drawImage.mockClear();
+
+        swipeToPortrait(rerender);
+
+        expect(getBarStyles(container)).toEqual([
+          "top: 0px; left: 0px; width: 100%; height: 164px;",
+          "bottom: 0px; left: 0px; width: 100%; height: 164px;",
+          "left: 0px; top: 0px; width: 162px; height: 100%;",
+          "right: 0px; top: 0px; width: 162px; height: 100%;",
+        ]);
+        expect(getPartsRead().length).toBeGreaterThanOrEqual(8);
+      });
+
+      it("does not draw a cover whose larger file failed to load, which would throw", async () => {
+        const { container, rerender } = renderCovers(covers);
+        await loadPictures(container);
+        drawImage.mockClear();
+        vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(0);
+
+        swipeToPortrait(rerender);
+
+        expect(getBars(container)).toHaveLength(4);
+        expect(drawImage).not.toHaveBeenCalled();
+      });
+    });
+
+    it("adds no bars when the cover cannot be decoded", async () => {
       const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(new Error("Broken picture"));
       const { container } = renderCovers([image(1000, 2000)]);
 
-      loadPicture(container);
+      await loadPictures(container);
 
-      await waitFor(() => expect(decode).toHaveBeenCalledTimes(2));
-      expect(drawImage).not.toHaveBeenCalled();
+      expect(decode).toHaveBeenCalledTimes(1);
+      expect(getBars(container)).toHaveLength(0);
     });
 
-    it("adds nothing around a cover that fills the frame", () => {
+    it("adds nothing around a cover that fills the frame, and does no work for it", async () => {
+      const decode = vi.spyOn(HTMLImageElement.prototype, "decode");
       const { container } = renderCovers([image(1340, 752)]);
 
-      loadPicture(container);
+      await loadPictures(container);
 
       expect(getBars(container)).toHaveLength(0);
+      expect(decode).not.toHaveBeenCalled();
+      expect(drawImage).not.toHaveBeenCalled();
     });
   });
 });

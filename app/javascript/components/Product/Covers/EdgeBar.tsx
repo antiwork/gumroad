@@ -74,19 +74,10 @@ export const EdgeBar = ({
   // stand out from the cover beside it, and more of them pull shapes at the edge out into streaks.
   const parts = Math.max(2, 2 ** Math.floor(Math.log2(length / size)));
 
-  React.useEffect(() => {
-    let isCurrent = true;
-    // Safari can fire `load` before the picture is decoded, and drawing it then gives an empty bar.
-    cover.image.decode().then(
-      () => {
-        if (isCurrent && canvasRef.current) paintEdge(canvasRef.current, cover.image, side, parts);
-      },
-      // The bar stays empty, or a new `src` is on its way with a `load` of its own.
-      () => {},
-    );
-    return () => {
-      isCurrent = false;
-    };
+  // Before the browser paints, so that a bar that appears in the middle of a swipe has its color at once.
+  React.useLayoutEffect(() => {
+    // A larger file of the cover can fail to load after the first one did, and drawing a broken picture throws.
+    if (canvasRef.current && cover.image.naturalWidth > 0) paintEdge(canvasRef.current, cover.image, side, parts);
   }, [cover, side, parts]);
 
   // Reaches two pixels under the cover, so that rounding leaves no hairline between the two.
