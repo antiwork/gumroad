@@ -602,7 +602,7 @@ type OnInvalidField = (field: InvalidUpsellField, message: string) => void;
 
 const INVALID_FIELD_ALERTS: Record<InvalidUpsellField, string> = {
   offer_code: "Please check the discount code.",
-  product_id: "Please choose another product to offer.",
+  product_id: "Please choose another product.",
 };
 
 const Form = ({
