@@ -93,6 +93,22 @@ describe ProductPresenter do
     end
   end
 
+  describe "product layout" do
+    let(:seller) { create(:named_user) }
+    let(:product) { create(:product, user: seller, product_layout: "side") }
+    let(:request) { instance_double(ActionDispatch::Request, host: "test.gumroad.com", host_with_port: "test.gumroad.com:1234", protocol: "http", remote_ip: "0.0.0.0", params: {}, cookie_jar: {}) }
+    let(:presenter) { described_class.new(product:, request:, pundit_user: SellerContext.logged_out) }
+
+    it "reaches the editor and the product page only when the seller has product layouts" do
+      expect(presenter.edit_props[:product]).not_to have_key(:product_layout)
+      expect(presenter.product_props(seller_custom_domain_url: nil)[:product]).not_to have_key(:product_layout)
+
+      Feature.activate_user(:product_layouts, seller)
+      expect(presenter.edit_props[:product][:product_layout]).to eq("side")
+      expect(presenter.product_props(seller_custom_domain_url: nil)[:product][:product_layout]).to eq("side")
+    end
+  end
+
   describe "#edit_props receipt From preview" do
     it "quotes a seller name containing an RFC 5322 special" do
       seller = create(:named_user, name: "Smith, John")
