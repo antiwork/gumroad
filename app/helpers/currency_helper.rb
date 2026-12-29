@@ -75,13 +75,19 @@ module CurrencyHelper
   end
 
   def string_to_price_cents(currency_type, price_string)
-    sanitized = price_string.to_s.delete(",")
+    raw = price_string.to_s.delete(",")
+    # Only a leading minus is a sign. A minus anywhere else (a pasted or hand-built value
+    # such as "100-") is dropped, and nothing a price cannot hold reaches BigDecimal: it
+    # raises ArgumentError on such strings, which nothing rescues and 500s the save.
+    negative = raw.start_with?("-")
+    sanitized = raw.delete("-").gsub(/[^0-9.]/, "")
     if sanitized.count(".") > 1
       first_dot = sanitized.index(".")
       sanitized = sanitized[0..first_dot] + sanitized[(first_dot + 1)..].delete(".")
     end
     sanitized = "0" unless sanitized.match?(/\d/)
-    (BigDecimal(sanitized.presence || 0) * (is_currency_type_single_unit?(currency_type) ? 1 : 100)).round
+    cents = (BigDecimal(sanitized.presence || 0) * (is_currency_type_single_unit?(currency_type) ? 1 : 100)).round
+    negative ? -cents : cents
   end
 
   def query_rate(currency_type)
