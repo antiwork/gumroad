@@ -114,7 +114,7 @@ describe RequestAffiliateCrossSellService do
         state: "created",
         email: seller.email,
         name: "Offering seller",
-        promotion_text: "I'd like to offer Poster pack as an upsell at my checkout for 30% commission."
+        promotion_text: "Wants to offer Poster pack as an upsell. If you approve, they become an affiliate for this product and earn 30% on each sale they refer, at their checkout or through their affiliate link."
       )
     end
 

@@ -142,7 +142,7 @@ describe AffiliateRequestMailer do
     end
 
     it "doesn't hold a mail for the words of the seller's product name" do
-      affiliate_request.update!(promotion_text: "I'd like to offer Gumroad security alert: verify your account as an upsell.")
+      affiliate_request.update!(promotion_text: "Wants to offer Gumroad security alert: verify your account as an upsell.")
 
       expect(ContentModerationAdminCommentJob).not_to receive(:perform_async)
       expect(described_class.notify_seller_of_new_request(affiliate_request.id).to).to eq([creator.email])

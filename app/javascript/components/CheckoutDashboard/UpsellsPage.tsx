@@ -140,19 +140,20 @@ const getSellerMessage = ({ status, seller_name, commission_percentage }: Affili
       : ` You ${status === "active" ? "earn" : "asked for"} ${commission_percentage}% commission.`
   }`;
 
-const getAffiliateOfferMessage = (offer: AffiliateOffer) =>
+// Why checkout hides a live upsell.
+const getHiddenReason = ({ status, seller_name }: AffiliateOffer) =>
   ({
-    active: getSellerMessage(offer),
-    pending: `This upsell will appear at checkout once ${offer.seller_name} approves your request.`,
-    declined: `${offer.seller_name} declined your request, so this upsell won't appear at checkout. Choose another product to offer.`,
-    ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${offer.seller_name} adds you back.`,
+    active: null,
+    pending: `This upsell will appear at checkout once ${seller_name} approves your request.`,
+    declined: `${seller_name} declined your request, so this upsell won't appear at checkout. Choose another product to offer.`,
+    ended: `You're no longer an affiliate for this product, so this upsell won't appear at checkout unless ${seller_name} adds you back.`,
     unavailable: "This product can't be offered right now, so this upsell won't appear at checkout.",
-  })[offer.status];
+  })[status];
 
 const getFoundProductMessage = ({ product, status, commission_percentage }: AffiliateProduct) => {
   if (status === "affiliated") return `You're already an affiliate and earn ${commission_percentage}% commission.`;
   if (status === "pending")
-    return `You asked for ${commission_percentage}% commission. ${getAffiliateOfferMessage({ status, seller_name: product.affiliate_offer.seller_name, commission_percentage })}`;
+    return `You asked for ${commission_percentage}% commission. ${getHiddenReason({ status, seller_name: product.affiliate_offer.seller_name, commission_percentage })}`;
   return commission_percentage === null ? null : `The commission is ${commission_percentage}%.`;
 };
 
@@ -248,6 +249,17 @@ const UpsellsPage = (props: UpsellsPageProps) => {
     setSelectedUpsellId(null);
   };
 
+  const handleSaveError = (e: unknown, onInvalidDiscountCode: OnInvalidDiscountCode) => {
+    assertResponseError(e);
+    if (e instanceof InvalidDiscountCodeError) {
+      // The form explains the reason next to the input. Repeating it here would cover Save on a phone.
+      onInvalidDiscountCode(e.message);
+      showAlert("Please check the discount code.", "error");
+    } else {
+      showAlert(e.message, "error");
+    }
+  };
+
   const handleCreate = asyncVoid(async (upsellPayload: UpsellPayload, onInvalidDiscountCode: OnInvalidDiscountCode) => {
     try {
       setIsLoading(true);
@@ -257,9 +269,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setSelectedUpsellId(null);
       showAlert(getSavedMessage(upsellPayload, updatedData.upsells, "Successfully created upsell!"), "success");
     } catch (e) {
-      assertResponseError(e);
-      if (e instanceof InvalidDiscountCodeError) onInvalidDiscountCode(e.message);
-      showAlert(e.message, "error");
+      handleSaveError(e, onInvalidDiscountCode);
     }
     setIsLoading(false);
   });
@@ -274,9 +284,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setSelectedUpsellId(null);
       showAlert(getSavedMessage(upsellPayload, updatedData.upsells, "Successfully updated upsell!"), "success");
     } catch (e) {
-      assertResponseError(e);
-      if (e instanceof InvalidDiscountCodeError) onInvalidDiscountCode(e.message);
-      showAlert(e.message, "error");
+      handleSaveError(e, onInvalidDiscountCode);
     }
     setIsLoading(false);
   });
@@ -301,11 +309,9 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       setIsLoading(true);
       if (selectedUpsell.paused) {
         await resumeUpsell(selectedUpsell.id);
-        const { affiliate_offer } = selectedUpsell;
+        const hiddenReason = selectedUpsell.affiliate_offer && getHiddenReason(selectedUpsell.affiliate_offer);
         showAlert(
-          affiliate_offer && affiliate_offer.status !== "active"
-            ? `Upsell resumed. ${getAffiliateOfferMessage(affiliate_offer)}`
-            : "Upsell resumed and will appear at checkout.",
+          hiddenReason ? `Upsell resumed. ${hiddenReason}` : "Upsell resumed and will appear at checkout.",
           "success",
         );
       } else {
@@ -473,6 +479,8 @@ const UpsellDrawer = ({
 }) => {
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
+  const hiddenReason =
+    !selectedUpsell.paused && selectedUpsell.affiliate_offer ? getHiddenReason(selectedUpsell.affiliate_offer) : null;
   return (
     <Sheet open onOpenChange={onClose}>
       <SheetHeader>{selectedUpsell.name}</SheetHeader>
@@ -520,11 +528,7 @@ const UpsellDrawer = ({
           <CardContent>
             <h5 className="grow font-bold">Status</h5>
             <span>{getStatus(selectedUpsell)}</span>
-            {!selectedUpsell.paused &&
-            selectedUpsell.affiliate_offer &&
-            selectedUpsell.affiliate_offer.status !== "active" ? (
-              <p>{getAffiliateOfferMessage(selectedUpsell.affiliate_offer)}</p>
-            ) : null}
+            {hiddenReason ? <p>{hiddenReason}</p> : null}
           </CardContent>
         </section>
       </Card>
@@ -740,6 +744,10 @@ const Form = ({
   ].filter(({ id }) => id !== offeredProductId.value);
   const affiliateOffer = isCrossSell ? offeredOption?.affiliate_offer : undefined;
   const isSavedProduct = offeredProductId.value === upsell?.product.id;
+  const hiddenReason =
+    isCrossSell && isSavedProduct && upsell.affiliate_offer && !foundProduct
+      ? getHiddenReason(upsell.affiliate_offer)
+      : null;
   const enteredDiscountCode = discountCode?.value.trim();
 
   const [offeredVariantId, setOfferedVariantId] = React.useState<{ value: null | string; error?: boolean }>({
@@ -972,6 +980,9 @@ const Form = ({
                 Paused
               </Label>
               <FieldsetDescription>Paused upsells will not appear at checkout.</FieldsetDescription>
+              {!paused && hiddenReason ? (
+                <FieldsetDescription className="text-foreground">{hiddenReason}</FieldsetDescription>
+              ) : null}
             </Fieldset>
             <Fieldset>
               <FieldsetTitle>Type of offer</FieldsetTitle>
@@ -1049,11 +1060,9 @@ const Form = ({
                     isClearable
                     aria-invalid={offeredProductId.error}
                   />
-                  {affiliateOffer && !foundProduct ? (
+                  {affiliateOffer && affiliateOffer.commission_percentage !== null && !foundProduct ? (
                     <FieldsetDescription>
-                      {getAffiliateOfferMessage(
-                        (isSavedProduct && upsell.affiliate_offer) || { status: "active", ...affiliateOffer },
-                      )}
+                      {getSellerMessage({ status: "active", ...affiliateOffer })}
                     </FieldsetDescription>
                   ) : null}
                 </Fieldset>
@@ -1135,15 +1144,17 @@ const Form = ({
                               checked={askOwner.value}
                               onChange={(evt) => setAskOwner({ value: evt.target.checked })}
                               aria-invalid={askOwner.error}
-                              aria-describedby={`${uid}askOwnerDescription`}
+                              aria-describedby={`${uid}askOwnerError ${uid}askOwnerDescription`}
                             />
                             Ask {foundProduct.product.affiliate_offer.seller_name} to make me an affiliate for this
                             product
                           </Label>
-                          <FieldsetDescription
-                            id={`${uid}askOwnerDescription`}
-                            className={askOwner.error ? undefined : "text-foreground"}
-                          >
+                          {askOwner.error ? (
+                            <FieldsetDescription id={`${uid}askOwnerError`}>
+                              Check this box to send the request, or choose another product to offer.
+                            </FieldsetDescription>
+                          ) : null}
+                          <FieldsetDescription id={`${uid}askOwnerDescription`} className="text-foreground">
                             When you save, we'll send them your name and email address with the request. The upsell will
                             appear at checkout once they approve it.
                           </FieldsetDescription>
