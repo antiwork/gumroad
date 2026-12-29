@@ -79,6 +79,9 @@ class ProfilePresenter
           hide_follow_form: seller.hide_follow_form?,
         },
         editable_profile: shared_profile_props(seller_custom_domain_url: nil, request:, known_product_id_limit:),
+        # What visitors see while the profile has no sections, for the preview only. Sent to sellers
+        # with saved sections too, because they can remove the last one and look before saving.
+        default_products_section: profile_sections_presenter.default_products_section(request:, pundit_user: SellerContext.logged_out, seller_custom_domain_url: nil),
         # Version stamp for optimistic concurrency: the editor sends it back on save so the server
         # can reject a stale pages/sections write. Unsaved empty profiles use the same fingerprint
         # as a newly persisted profile whose layout is still empty.
