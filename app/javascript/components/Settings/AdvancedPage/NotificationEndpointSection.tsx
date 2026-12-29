@@ -72,7 +72,9 @@ const RecentDeliveries = ({ deliveries }: { deliveries: PingDelivery[] }) => {
             <div className="flex flex-col">
               <h4>{describeEvent(delivery)}</h4>
               <span className="break-all text-muted">{delivery.post_url}</span>
-              <span className={delivery.succeeded ? "text-muted" : "text-red"}>{describeDelivery(delivery)}</span>
+              <span className={delivery.succeeded ? "text-muted" : "text-danger-text"}>
+                {describeDelivery(delivery)}
+              </span>
             </div>
           </RowContent>
           <RowActions>{formatDate(new Date(delivery.created_at))}</RowActions>
