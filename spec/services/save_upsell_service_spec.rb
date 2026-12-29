@@ -343,7 +343,7 @@ describe SaveUpsellService do
     it "sends no request when the upsell can't be saved" do
       expect do
         upsell = save(offer_code: { code: "nope" })
-        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one from Owner for this product, with no minimum purchase and no limits on customers, versions or membership payments."])
+        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one from Owner for this product."])
       end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
     end
 
