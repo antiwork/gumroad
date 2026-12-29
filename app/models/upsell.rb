@@ -122,7 +122,13 @@ class Upsell < ApplicationRecord
       end,
     }
     if offers_affiliated_product?
-      json[:affiliate_offer] = { active: offerable?, seller_name: product.user.display_name, discount_code: offer_code&.code }
+      affiliate = affiliation
+      json[:affiliate_offer] = {
+        active: affiliate.present?,
+        seller_name: product.user.display_name,
+        commission_percentage: affiliate && affiliate.basis_points(product_id:) / 100,
+        discount_code: offer_code&.code,
+      }
     end
     json
   end

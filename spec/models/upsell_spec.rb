@@ -351,7 +351,15 @@ describe Upsell do
     it "is offerable while the owner keeps the seller as an affiliate for the product" do
       expect(upsell).to be_offerable
       expect(upsell.affiliation).to eq(affiliate)
-      expect(upsell.as_json[:affiliate_offer]).to eq(active: true, seller_name: "Owner", discount_code: "half")
+      expect(upsell.as_json[:affiliate_offer]).to eq(active: true, seller_name: "Owner", commission_percentage: 30, discount_code: "half")
+    end
+
+    it "tells the seller the commission for this product while the offer is live" do
+      affiliate.product_affiliates.find_by!(link_id: affiliated_product.id).update!(affiliate_basis_points: 1500)
+      expect(upsell.as_json[:affiliate_offer]).to include(active: true, commission_percentage: 15)
+
+      affiliate.mark_deleted!
+      expect(Upsell.find(upsell.id).as_json[:affiliate_offer]).to include(active: false, commission_percentage: nil)
     end
 
     it "is invalid when the feature is off" do

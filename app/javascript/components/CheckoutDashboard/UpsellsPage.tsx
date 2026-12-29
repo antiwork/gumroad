@@ -85,7 +85,12 @@ export type Upsell = {
     selected_variant: Variant;
     offered_variant: Variant;
   }[];
-  affiliate_offer?: { active: boolean; seller_name: string; discount_code: string | null };
+  affiliate_offer?: {
+    active: boolean;
+    seller_name: string;
+    commission_percentage: number | null;
+    discount_code: string | null;
+  };
 };
 
 type Product = {
@@ -315,6 +320,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
                           </div>
                           <FieldsetDescription>
                             {formatOfferedProductName(upsell.product.name, upsell.product.variant?.name)}
+                            {upsell.affiliate_offer ? ` (by ${upsell.affiliate_offer.seller_name})` : null}
                           </FieldsetDescription>
                         </div>
                       </TableCell>
@@ -361,9 +367,6 @@ const UpsellsPage = (props: UpsellsPageProps) => {
             onTogglePause={handleTogglePause}
             onClose={handleCancel}
             isLoading={isLoading}
-            canDuplicate={
-              !selectedUpsell.affiliate_offer || props.products.some(({ id }) => id === selectedUpsell.product.id)
-            }
           />
         ) : null}
       </section>
@@ -398,7 +401,6 @@ const UpsellDrawer = ({
   onTogglePause,
   onClose,
   isLoading,
-  canDuplicate,
 }: {
   selectedUpsell: Upsell;
   statistics: UpsellStatistics | null;
@@ -408,7 +410,6 @@ const UpsellDrawer = ({
   onTogglePause: () => void;
   onClose: () => void;
   isLoading: boolean;
-  canDuplicate: boolean;
 }) => {
   const loggedInUser = useLoggedInUser();
   const isReadOnly = !loggedInUser?.policies.upsell.create;
@@ -452,7 +453,7 @@ const UpsellDrawer = ({
                 {statistics.uses.total}
               </CardContent>
               <CardContent>
-                <h5 className="grow font-bold">Revenue</h5>
+                <h5 className="grow font-bold">{selectedUpsell.affiliate_offer ? "Commission earned" : "Revenue"}</h5>
                 {formatRevenue(statistics.revenue_cents)}
               </CardContent>
             </>
@@ -523,7 +524,9 @@ const UpsellDrawer = ({
               {selectedUpsell.affiliate_offer ? (
                 <p>
                   Sold by {selectedUpsell.affiliate_offer.seller_name}.
-                  {selectedUpsell.affiliate_offer.active ? " You earn your affiliate commission." : null}
+                  {selectedUpsell.affiliate_offer.commission_percentage === null
+                    ? null
+                    : ` You earn ${selectedUpsell.affiliate_offer.commission_percentage}% commission.`}
                 </p>
               ) : null}
             </CardContent>
@@ -549,9 +552,11 @@ const UpsellDrawer = ({
         </Card>
       )}
       <section className="grid auto-cols-fr grid-flow-row gap-4 sm:grid-flow-col">
-        <Button onClick={onCreate} disabled={isLoading || isReadOnly || !canDuplicate}>
-          Duplicate
-        </Button>
+        {selectedUpsell.affiliate_offer?.active === false ? null : (
+          <Button onClick={onCreate} disabled={isLoading || isReadOnly}>
+            Duplicate
+          </Button>
+        )}
         <Button onClick={onEdit} disabled={isLoading || isReadOnly}>
           Edit
         </Button>
@@ -961,7 +966,11 @@ const Form = ({
                           if (affiliateOffer) setDiscountCode(evt.target.checked ? { value: "" } : null);
                           else setDiscount(evt.target.checked ? { type: "percent", value: 0 } : null);
                         }}
-                        label="Add discount to the offered product"
+                        label={
+                          affiliateOffer
+                            ? `Add a discount code from ${affiliateOffer.seller_name}`
+                            : "Add discount to the offered product"
+                        }
                       />
                     </DetailsToggle>
                     {affiliateOffer ? (
