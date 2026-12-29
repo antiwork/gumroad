@@ -63,13 +63,19 @@ class Upsell < ApplicationRecord
     affiliate if affiliate&.eligible_for_purchase_credit?(product:)
   end
 
+  def self.commission_percentage(basis_points)
+    return if basis_points.nil?
+
+    basis_points.multiple_of?(100) ? basis_points / 100 : basis_points / 100.0
+  end
+
   # What this seller earns on the offered product. "pending" and "declined" are the owner's answer
   # to this seller's request to become an affiliate, with the commission the request asks for.
   # "ended" means the owner no longer has this seller as an affiliate for the product, "unavailable"
   # that the owner does but it can't sell right now.
   def affiliate_offer_terms
     affiliate = affiliation if product.alive?
-    return { status: "active", commission_percentage: affiliate.basis_points(product_id:) / 100 } if affiliate
+    return { status: "active", commission_percentage: Upsell.commission_percentage(affiliate.basis_points(product_id:)) } if affiliate
     return { status: "unavailable", commission_percentage: nil } if direct_affiliate
 
     request = affiliate_request

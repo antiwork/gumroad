@@ -156,12 +156,13 @@ describe AffiliateRequestMailer do
     end
 
     it "sends the requester the commission and link of that product once approved" do
+      affiliate_request.update!(affiliate_basis_points: 1250)
       affiliate_request.approve!
       mail = described_class.notify_requester_of_upsell_approval(affiliate_request.id)
 
       expect(mail.to).to eq([requester_email])
       expect(mail.subject).to eq("You can now offer Poster pack as an upsell")
-      expect(mail.body.encoded).to include("30% commission", creator.direct_affiliates.last.referral_url_for_product(product))
+      expect(mail.body.encoded).to include("12.5% commission", creator.direct_affiliates.last.referral_url_for_product(product))
     end
 
     it "sends no approval when the affiliation has already ended" do

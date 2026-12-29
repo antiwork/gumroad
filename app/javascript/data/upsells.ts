@@ -23,7 +23,7 @@ export type UpsellPayload = {
   affiliateRequest: { productUrl: string; commissionPercentage: number | null } | null;
 };
 
-export type InvalidUpsellField = "offer_code" | "product_id";
+export type InvalidUpsellField = "offer_code" | "product_id" | "commission_percentage";
 
 // One input made the server refuse the upsell, so the form can mark it.
 export class InvalidUpsellFieldError extends ResponseError {

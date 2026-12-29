@@ -132,10 +132,15 @@ describe RequestAffiliateCrossSellService do
       )
     end
 
-    it "uses the owner's published rate over a proposed one" do
+    it "requires confirmation when the owner publishes a different rate after the seller proposes one" do
+      expect(service.terms[:commission_percentage]).to be_nil
       create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
 
-      service(commission_percentage: 75).request!
+      request = service(commission_percentage: 75)
+      expect { request.request! }.not_to change(AffiliateRequest, :count)
+      expect(request.error).to eq("The commission changed. Review it before saving.")
+
+      service(commission_percentage: 15).request!
       expect(AffiliateRequest.last.affiliate_basis_points).to eq(1500)
     end
 
@@ -149,7 +154,10 @@ describe RequestAffiliateCrossSellService do
 
     it "reuses an open request and needs none from an affiliate" do
       service.request!
-      expect { service(commission_percentage: 50).request! }.not_to change(AffiliateRequest, :count)
+      request = service(commission_percentage: 50)
+      expect { request.request! }.not_to change(AffiliateRequest, :count)
+      expect(request.error).to eq("The commission changed. Review it before saving.")
+      expect(service.tap(&:request!).error).to be_nil
 
       AffiliateRequest.last.approve!
       expect { service.request! }.not_to change(AffiliateRequest, :count)
@@ -191,26 +199,66 @@ describe RequestAffiliateCrossSellService do
   describe "#approve_automatically" do
     before { Feature.activate_user(:auto_approve_affiliates, owner) }
 
+    it "requires confirmation when the owner changes the rate between lookup and save" do
+      offer = create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 3000)
+      shown = service.terms[:commission_percentage]
+      expect(shown).to eq(30)
+      offer.update!(affiliate_basis_points: 100)
+
+      request = service(commission_percentage: shown)
+      expect do
+        request.request!
+        request.approve_automatically
+      end.to not_change(AffiliateRequest, :count).and not_change(DirectAffiliate, :count)
+      expect(request.error).to eq("The commission changed. Review it before saving.")
+
+      service(commission_percentage: 1).tap(&:request!).approve_automatically
+      expect(service.terms).to eq(status: "affiliated", commission_percentage: 1)
+    end
+
+    it "keeps the full published commission when the seller confirms a fractional rate" do
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1250)
+      shown = service.terms[:commission_percentage]
+      expect(shown).to eq(12.5)
+      request = service(commission_percentage: shown)
+      request.request!
+      expect(owner.affiliate_requests.sole).to have_attributes(affiliate_basis_points: 1250, affiliate_percentage: 12.5, promotion_text: a_string_including("12.5%"))
+
+      request.approve_automatically
+      expect(service.terms).to eq(status: "affiliated", commission_percentage: 12.5)
+    end
+
     it "approves at the owner's published rate" do
       create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
 
-      service.tap(&:request!).approve_automatically
+      service(commission_percentage: 15).tap(&:request!).approve_automatically
       expect(AffiliateRequest.last).to be_approved
       expect(seller.products_to_cross_sell_as_affiliate).to eq([product])
     end
 
+    it "waits for the owner if they change the rate after the request but before automatic approval" do
+      offer = create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 3000)
+      request = service.tap(&:request!)
+      offer.update!(affiliate_basis_points: 100)
+
+      request.approve_automatically
+
+      expect(owner.affiliate_requests.sole).to be_created
+      expect(owner.direct_affiliates).to be_empty
+    end
+
     it "leaves the owner to answer a seller whose affiliation they ended or narrowed" do
       create(:self_service_affiliate_product, enabled: true, seller: owner, product:, affiliate_basis_points: 1500)
-      service.tap(&:request!).approve_automatically
+      service(commission_percentage: 15).tap(&:request!).approve_automatically
       affiliate = owner.direct_affiliates.sole
 
       affiliate.product_affiliates.destroy_all
-      service.tap(&:request!).approve_automatically
+      service(commission_percentage: 15).tap(&:request!).approve_automatically
       expect(AffiliateRequest.last).to be_created
 
       AffiliateRequest.last.destroy!
       affiliate.mark_deleted!
-      service.tap(&:request!).approve_automatically
+      service(commission_percentage: 15).tap(&:request!).approve_automatically
       expect(AffiliateRequest.last).to be_created
       expect(seller.products_to_cross_sell_as_affiliate).to be_empty
     end

@@ -374,9 +374,15 @@ describe SaveUpsellService do
 
     it "is live at once when the owner approves affiliates automatically at a published rate" do
       Feature.activate_user(:auto_approve_affiliates, owner)
-      create(:self_service_affiliate_product, enabled: true, seller: owner, product: requested_product, affiliate_basis_points: 1500)
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product: requested_product, affiliate_basis_points: 1250)
 
-      expect(Upsell.find(save.id)).to be_offerable
+      expect do
+        refused = save
+        expect(refused.errors.first.options[:field]).to eq(:commission_percentage)
+      end.to not_change(AffiliateRequest, :count).and not_change(Upsell, :count)
+
+      upsell = save(affiliate_request: { product_url: requested_product.long_url, commission_percentage: 12.5 })
+      expect(Upsell.find(upsell.id)).to have_attributes(offerable?: true, affiliate_offer_terms: { status: "active", commission_percentage: 12.5 })
     end
   end
 end

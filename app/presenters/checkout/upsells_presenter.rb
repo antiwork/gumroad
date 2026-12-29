@@ -50,8 +50,8 @@ class Checkout::UpsellsPresenter
     return {} if affiliated_products.empty?
 
     ProductAffiliate.eager_load(:affiliate).merge(seller.direct_affiliate_accounts.alive).where(product: affiliated_products).to_h do |assignment|
-      product_rate = assignment.affiliate_percentage unless assignment.affiliate.apply_to_all_products?
-      [assignment.link_id, product_rate || assignment.affiliate.affiliate_percentage]
+      product_rate = assignment.affiliate_basis_points unless assignment.affiliate.apply_to_all_products?
+      [assignment.link_id, Upsell.commission_percentage(product_rate || assignment.affiliate.affiliate_basis_points)]
     end
   end
   private_class_method :commission_percentages_for

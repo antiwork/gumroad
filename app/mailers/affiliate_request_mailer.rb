@@ -53,7 +53,7 @@ class AffiliateRequestMailer < ApplicationMailer
     affiliate = product.direct_affiliates.alive.find_by(affiliate_user: requester)
     return if affiliate.nil?
 
-    @commission_percentage = affiliate.basis_points(product_id: product.id) / 100
+    @commission_percentage = Upsell.commission_percentage(affiliate.basis_points(product_id: product.id))
     @referral_url = affiliate.referral_url_for_product(product)
     @subject = "You can now offer #{product.name} as an upsell"
 

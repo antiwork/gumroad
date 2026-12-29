@@ -111,7 +111,7 @@ class AffiliateRequest < ApplicationRecord
   end
 
   def affiliate_percentage
-    affiliate_basis_points && affiliate_basis_points / 100
+    Upsell.commission_percentage(affiliate_basis_points)
   end
 
   private

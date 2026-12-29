@@ -649,6 +649,7 @@ type OnInvalidField = (field: InvalidUpsellField, message: string) => void;
 const INVALID_FIELD_ALERTS: Record<InvalidUpsellField, string> = {
   offer_code: "Please check the discount code.",
   product_id: "Please choose another product.",
+  commission_percentage: "Review the new commission.",
 };
 
 const Form = ({
@@ -750,7 +751,6 @@ const Form = ({
   });
   const [askOwner, setAskOwner] = React.useState<{ value: boolean; error?: boolean }>({ value: false });
   const foundProduct = productLookup.result;
-  const isFindingProduct = isCrossSell && !!productLookup.isLoading;
 
   // Once an affiliation ends, its product is missing from `products` but its upsell can still be edited.
   const unlistedAffiliatedProduct =
@@ -759,6 +759,7 @@ const Form = ({
       : null;
   const offeredCartItem = offeredProductId.value ? cartItems[offeredProductId.value] : null;
   const offeredProduct = offeredCartItem?.product;
+  const isFindingProduct = isCrossSell && (!!productLookup.isLoading || (!!offeredProductId.value && !offeredProduct));
   const offeredOption =
     products.find(({ id }) => id === offeredProductId.value) ??
     foundProduct?.product ??
@@ -799,7 +800,7 @@ const Form = ({
     setAskOwner({ value: false });
   };
 
-  const findProduct = asyncVoid(async (url: string) => {
+  const findProduct = asyncVoid(async (url: string, reconfirm = false) => {
     if (!url.trim()) return;
     const lookup = ++latestProductLookup.current;
     setProductLookup({ url, isLoading: true });
@@ -809,6 +810,10 @@ const Form = ({
       setProductLookup({ url, result });
       setCartItems((prev) => ({ ...prev, [result.product.id]: result.cart_item }));
       offerProduct(result.product.id);
+      if (reconfirm && result.status === "available") {
+        setAskOwner({ value: false, error: true });
+        setRefusedSaves((count) => count + 1);
+      }
     } catch (e) {
       assertResponseError(e);
       if (lookup === latestProductLookup.current) setProductLookup({ url, error: e.message });
@@ -921,7 +926,15 @@ const Form = ({
             }
           : null,
     };
+    const submittedLookup = latestProductLookup.current;
     onSave(payload, (field, error) => {
+      if (field === "commission_percentage") {
+        if (submittedLookup !== latestProductLookup.current) return;
+        resetProductLookup(productLookup.url);
+        setOfferedProductId({ value: null });
+        findProduct(productLookup.url, true);
+        return;
+      }
       if (field === "offer_code") setDiscountCode((discountCode) => discountCode && { ...discountCode, error });
       else setOfferedProductId((offeredProductId) => ({ ...offeredProductId, error }));
       setRefusedSaves((count) => count + 1);

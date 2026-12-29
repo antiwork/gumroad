@@ -37,7 +37,7 @@ class SaveUpsellService
       if cross_sell_request
         cross_sell_request.request!
         if cross_sell_request.error
-          upsell.errors.add(:base, cross_sell_request.error)
+          upsell.errors.add(:base, cross_sell_request.error, field: cross_sell_request.error_field)
           raise ActiveRecord::Rollback
         end
       end

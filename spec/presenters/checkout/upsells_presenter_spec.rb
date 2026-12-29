@@ -156,7 +156,7 @@ describe Checkout::UpsellsPresenter do
       owner = create(:user)
       default_rate, product_rate = create_list(:product, 2, user: owner)
       affiliate = create(:direct_affiliate, seller: owner, affiliate_user: seller, affiliate_basis_points: 1000, products: [default_rate, product_rate])
-      affiliate.product_affiliates.find_by!(product: product_rate).update!(affiliate_basis_points: 2500)
+      affiliate.product_affiliates.find_by!(product: product_rate).update!(affiliate_basis_points: 1250)
       same_rate = create(:product)
       all_products_affiliate = create(:direct_affiliate, seller: same_rate.user, affiliate_user: seller, affiliate_basis_points: 4000, apply_to_all_products: true, products: [same_rate])
       all_products_affiliate.product_affiliates.first.update!(affiliate_basis_points: 500)
@@ -170,10 +170,10 @@ describe Checkout::UpsellsPresenter do
       commissions = props[:products].select { _1[:affiliate_offer] }.to_h { [_1[:id], _1[:affiliate_offer][:commission_percentage]] }
       expect(commissions).to eq(
         default_rate.external_id => affiliate.basis_points(product_id: default_rate.id) / 100,
-        product_rate.external_id => affiliate.basis_points(product_id: product_rate.id) / 100,
+        product_rate.external_id => affiliate.basis_points(product_id: product_rate.id) / 100.0,
         same_rate.external_id => all_products_affiliate.basis_points(product_id: same_rate.id) / 100,
       )
-      expect(commissions.values).to eq([10, 25, 40])
+      expect(commissions.values).to eq([10, 12.5, 40])
       expect(queries.size).to eq(1), queries.join("\n")
     end
   end

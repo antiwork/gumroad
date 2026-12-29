@@ -6,7 +6,7 @@
 class RequestAffiliateCrossSellService
   DAILY_REQUEST_LIMIT = 10
 
-  attr_reader :error
+  attr_reader :error, :error_field
 
   def initialize(seller:, url:, commission_percentage: nil)
     @seller = seller
@@ -32,23 +32,10 @@ class RequestAffiliateCrossSellService
     product && requests_for(product).unattended.last
   end
 
-  # The rate the owner already offers every affiliate for this product, which a request can't change.
-  # Read once: a rate published after the request was sent isn't the one it asks for.
-  def owner_basis_points
-    return @owner_basis_points if defined?(@owner_basis_points)
-
-    @owner_basis_points = product && SelfServiceAffiliateProduct.enabled.find_by(product:)&.affiliate_basis_points
-  end
-
-  # What the seller sees before asking. The rate is nil when it is theirs to propose.
+  # The rate is nil when it is the seller's to propose.
   def terms
-    if affiliated?
-      { status: "affiliated", commission_percentage: product.direct_affiliates.alive.find_by(affiliate_user: seller).basis_points(product_id: product.id) / 100 }
-    elsif (pending = open_request)
-      { status: "pending", commission_percentage: pending.affiliate_percentage }
-    else
-      { status: "available", commission_percentage: owner_basis_points && owner_basis_points / 100 }
-    end
+    status, basis_points = current_terms
+    { status:, commission_percentage: Upsell.commission_percentage(basis_points) }
   end
 
   # Call inside the transaction that saves the upsell, so neither exists without the other and the
@@ -57,12 +44,18 @@ class RequestAffiliateCrossSellService
     # Two saves at once must not send the owner two requests or pass the daily limit. The lock has to
     # be the transaction's first read: an earlier one would hide what the other save committed.
     User.lock.find(seller.id)
-    return if affiliated? || open_request
+    status, current_rate = current_terms
+    if current_rate && !confirmed_rate?(current_rate)
+      @error_field = :commission_percentage
+      return @error = "The commission changed. Review it before saving."
+    end
+    return unless status == "available"
     return @error = "You can send up to #{DAILY_REQUEST_LIMIT} affiliate requests a day. Please try again tomorrow." if daily_limit_reached?
 
-    basis_points = owner_basis_points || requested_basis_points
+    basis_points = current_rate || requested_basis_points
     return @error = commission_error if basis_points.nil?
 
+    @requested_published_rate = current_rate.present?
     @request = AffiliateRequest.create(
       seller: product.user,
       requester: seller,
@@ -70,7 +63,7 @@ class RequestAffiliateCrossSellService
       affiliate_basis_points: basis_points,
       name: seller.display_name.truncate(User::MAX_LENGTH_NAME),
       email: seller.email,
-      promotion_text: "Wants to offer #{product.name} as an upsell. If you approve, they become an affiliate for this product. They earn #{basis_points / 100}% on each sale from their checkout or affiliate link.",
+      promotion_text: "Wants to offer #{product.name} as an upsell. If you approve, they become an affiliate for this product. They earn #{Upsell.commission_percentage(basis_points)}% on each sale from their checkout or affiliate link.",
     )
     @error = @request.errors.full_messages.to_sentence if @request.errors.any?
   end
@@ -80,7 +73,8 @@ class RequestAffiliateCrossSellService
   # taken off a live affiliate leaves no trace, so any past affiliation waits for the owner.
   def approve_automatically
     return if product.nil? || product.user.direct_affiliates.exists?(affiliate_user: seller)
-    return unless request&.persisted? && owner_basis_points && Feature.active?(:auto_approve_affiliates, product.user)
+    return unless request&.persisted? && @requested_published_rate && Feature.active?(:auto_approve_affiliates, product.user)
+    return unless owner_basis_points == request.affiliate_basis_points
 
     request.approve!
   rescue ActiveRecord::RecordInvalid => e
@@ -90,6 +84,21 @@ class RequestAffiliateCrossSellService
 
   private
     attr_reader :seller, :url, :commission_percentage, :request
+
+    def current_terms
+      if affiliated?
+        affiliate = product.direct_affiliates.alive.find_by(affiliate_user: seller)
+        ["affiliated", affiliate.basis_points(product_id: product.id)]
+      elsif (pending = open_request)
+        ["pending", pending.affiliate_basis_points]
+      else
+        ["available", owner_basis_points]
+      end
+    end
+
+    def owner_basis_points
+      product && SelfServiceAffiliateProduct.enabled.find_by(product:)&.affiliate_basis_points
+    end
 
     # A product can move to another owner, who hasn't answered anything yet.
     def requests_for(product)
@@ -115,6 +124,11 @@ class RequestAffiliateCrossSellService
 
     def daily_limit_reached?
       AffiliateRequest.where(requester: seller, created_at: 1.day.ago..).count >= DAILY_REQUEST_LIMIT
+    end
+
+    def confirmed_rate?(basis_points)
+      percentage = BigDecimal(commission_percentage.to_s, exception: false)
+      percentage && percentage * 100 == basis_points
     end
 
     def requested_basis_points
