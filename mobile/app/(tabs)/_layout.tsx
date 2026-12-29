@@ -1,4 +1,4 @@
-import { BaseLineIcon, BaseSolidIcon, type LineIconName, type SolidIconName } from "@/components/icon";
+import { BaseSolidIcon, type SolidIconName } from "@/components/icon";
 import { MiniAudioPlayer } from "@/components/mini-audio-player";
 import { hasLiquidGlass, hasTabBarAccessory } from "@/lib/liquid-glass";
 import { saveLastTab } from "@/lib/tab-preference";
@@ -10,34 +10,31 @@ import { useActiveTrack } from "react-native-track-player";
 import { useCSSVariable } from "uniwind";
 
 // Used where there is no Liquid Glass.
-const fontIcon = (name: LineIconName & SolidIconName) => ({
-  default: <NativeTabs.Trigger.VectorIcon family={BaseLineIcon} name={name} />,
-  selected: <NativeTabs.Trigger.VectorIcon family={BaseSolidIcon} name={name} />,
-});
+const fontIcon = (name: SolidIconName) => <NativeTabs.Trigger.VectorIcon family={BaseSolidIcon} name={name} />;
 
 const TABS = [
   {
     name: "dashboard",
     label: "Dashboard",
-    systemIcon: { default: "house", selected: "house.fill" },
+    systemIcon: "house.fill",
     icon: "home-alt-2",
   },
   {
     name: "products",
     label: "Products",
-    systemIcon: { default: "shippingbox", selected: "shippingbox.fill" },
+    systemIcon: "shippingbox.fill",
     icon: "package",
   },
   {
     name: "analytics",
     label: "Analytics",
-    systemIcon: { default: "chart.bar", selected: "chart.bar.fill" },
+    systemIcon: "chart.bar.fill",
     icon: "bar-chart-big",
   },
   {
     name: "library",
     label: "Library",
-    systemIcon: { default: "books.vertical", selected: "books.vertical.fill" },
+    systemIcon: "books.vertical.fill",
     icon: "book",
   },
   { name: "search", label: "Search", systemIcon: "magnifyingglass", icon: "search" },
