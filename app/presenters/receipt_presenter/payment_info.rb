@@ -201,7 +201,7 @@ class ReceiptPresenter::PaymentInfo
       return if purchase.nil?
 
       country_code = Compliance::Countries.find_by_name(purchase.country_or_ip_country)&.alpha2
-      "#{Compliance::Countries.tax_name_for(country_code)} was removed from the listed price because a business tax ID was given."
+      "#{Compliance::Countries.tax_name_for(country_code)} was removed from the listed price because you entered a business tax ID."
     end
 
     def today_payment_heading_attribute

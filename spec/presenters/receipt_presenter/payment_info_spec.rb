@@ -1198,10 +1198,10 @@ describe ReceiptPresenter::PaymentInfo do
       it "says why the price is lower than the listed one, and names the tax as checkout does" do
         purchase.update!(country: "United Kingdom")
         expect(payment_info.notes.size).to eq(4)
-        expect(payment_info.notes.last).to eq("VAT was removed from the listed price because a business tax ID was given.")
+        expect(payment_info.notes.last).to eq("VAT was removed from the listed price because you entered a business tax ID.")
 
         purchase.update!(country: "Australia")
-        expect(payment_info.notes.last).to eq("GST was removed from the listed price because a business tax ID was given.")
+        expect(payment_info.notes.last).to eq("GST was removed from the listed price because you entered a business tax ID.")
       end
     end
   end

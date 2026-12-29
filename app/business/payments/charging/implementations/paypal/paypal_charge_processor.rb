@@ -471,11 +471,9 @@ class PaypalChargeProcessor
   def self.paypal_order_info(purchase)
     merchant_account = purchase.merchant_account || purchase.seller.merchant_account(charge_processor_id)
     currency = merchant_account.currency
-    item_name = sanitize_for_paypal(purchase.link.name, MAXIMUM_ITEM_NAME_LENGTH).presence ||
-        sanitize_for_paypal(purchase.link.general_permalink, MAXIMUM_ITEM_NAME_LENGTH)
 
     create_purchase_unit_info(permalink: purchase.link.unique_permalink,
-                              item_name:,
+                              item_name: order_item_name(purchase),
                               currency:,
                               merchant_id: merchant_account.charge_processor_merchant_id,
                               descriptor: sanitize_for_paypal(purchase.statement_description, MAXIMUM_DESCRIPTOR_LENGTH),
@@ -485,8 +483,23 @@ class PaypalChargeProcessor
                               tax_cents_usd: tax_cents(purchase),
                               fee_cents_usd: purchase.total_transaction_amount_for_gumroad_cents,
                               total_cents_usd: purchase.total_transaction_cents,
-                              quantity: purchase.quantity,
+                              quantity: order_item_quantity(purchase),
                               tax_inclusive: purchase.was_priced_tax_inclusive?)
+  end
+
+  # PayPal charges whole cents for each copy, and a price without its tax rarely divides evenly by the
+  # quantity. So when the listed price includes tax, all copies go on the order as one item at the
+  # full price, and the buyer pays the price they saw.
+  def self.order_item_quantity(purchase)
+    purchase.was_priced_tax_inclusive? ? 1 : purchase.quantity
+  end
+
+  def self.order_item_name(purchase)
+    name = sanitize_for_paypal(purchase.link.name, MAXIMUM_ITEM_NAME_LENGTH).presence ||
+      sanitize_for_paypal(purchase.link.general_permalink, MAXIMUM_ITEM_NAME_LENGTH)
+    return name if order_item_quantity(purchase) == purchase.quantity
+
+    "#{purchase.quantity} x #{name}"[0...MAXIMUM_ITEM_NAME_LENGTH]
   end
 
   def self.create_order_from_purchase(purchase)
@@ -528,13 +541,12 @@ class PaypalChargeProcessor
     price_cents_usd = shipping_cents_usd = tax_cents_usd = fee_cents_usd = 0
 
     charge.purchases.each do |purchase|
-      item_name = sanitize_for_paypal(purchase.link.name, MAXIMUM_ITEM_NAME_LENGTH).presence ||
-        sanitize_for_paypal(purchase.link.general_permalink, MAXIMUM_ITEM_NAME_LENGTH)
+      quantity = order_item_quantity(purchase)
 
-      items << { name: item_name,
-                 quantity: purchase.quantity,
+      items << { name: order_item_name(purchase),
+                 quantity:,
                  sku: purchase.link.unique_permalink,
-                 unit_amount: { currency_code: currency.upcase, value: format_money(price_cents(purchase) / purchase.quantity, currency) },
+                 unit_amount: { currency_code: currency.upcase, value: format_money(price_cents(purchase) / quantity, currency) },
                  currency:
       }
 
@@ -564,8 +576,8 @@ class PaypalChargeProcessor
     purchase_unit_info
   end
 
-  # PayPal multiplies a rounded unit price by the quantity. The tax line takes up what that rounding
-  # moved, so the buyer still pays the price they saw.
+  # Each item and the tax are rounded on their own in the currency of the PayPal account. The tax line
+  # takes up what that rounding moved, so the buyer still pays the price they saw.
   def self.included_tax_line(price_cents_usd:, tax_cents_usd:, items_total:, currency:)
     return format_money(0, currency) if tax_cents_usd.zero?
 
@@ -1132,7 +1144,7 @@ class PaypalChargeProcessor
 
       # The order builder divides integer cents by quantity. If it dropped a
       # remainder, refunding the stored price could take money from another item.
-      quantity = purchase.quantity
+      quantity = self.class.order_item_quantity(purchase)
       price = self.class.price_cents(purchase)
       raise unless quantity.to_i.positive? && (price % quantity).zero?
 

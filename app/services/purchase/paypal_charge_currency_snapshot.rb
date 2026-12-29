@@ -72,20 +72,21 @@ class Purchase::PaypalChargeCurrencySnapshot
       @_purchases ||= purchase.charge.present? ? purchase.charge.purchases.order(:id).to_a : [purchase]
     end
 
-    # One item per purchase, each matching its purchase's product and quantity; anything else
-    # means the order was not minted from these purchases as expected.
+    # One item per purchase, each matching its purchase's product and the quantity we put on the
+    # order; anything else means the order was not minted from these purchases as expected.
     def item_line_cents
       items = Array(purchase_unit["items"])
       return unless items.size == purchases.size
 
       items.zip(purchases).map do |item, line_purchase|
+        quantity = PaypalChargeProcessor.order_item_quantity(line_purchase)
         return nil unless item["sku"].to_s == line_purchase.link.unique_permalink.to_s
-        return nil unless item["quantity"].to_i == line_purchase.quantity.to_i
+        return nil unless item["quantity"].to_i == quantity
 
         unit = to_units(item.dig("unit_amount", "value"))
         return nil if unit.nil?
 
-        unit * line_purchase.quantity.to_i
+        unit * quantity
       end
     end
 
