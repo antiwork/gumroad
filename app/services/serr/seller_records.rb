@@ -299,11 +299,15 @@ class Serr::SellerRecords
     end
 
     # The account the seller was last paid to in the period, falling back to the most recent one
-    # before it, then to their own connected Stripe account live in the period (its sales are paid
-    # straight to the seller, so Gumroad makes no payout), then to what is on file now.
+    # before it, then to their own connected Stripe account live in the period, then to what is on
+    # file now. A sale on a connected account pays the seller at once and Gumroad makes no payout
+    # for it, so such a sale after the last payout means the connected account was paid last.
     def financial_account(user)
       payment = user.payments.where(state: "completed").where("created_at <= ?", @period_end.end_of_day).order(:created_at).last
-      if payment&.processor == PayoutProcessorType::PAYPAL && payment.payment_address.present?
+      direct_sale = last_direct_sale(user)
+      if direct_sale && (payment.nil? || direct_sale.created_at > payment.created_at)
+        online_account(user, direct_sale.merchant_account.charge_processor_merchant_id)
+      elsif payment&.processor == PayoutProcessorType::PAYPAL && payment.payment_address.present?
         online_account(user, payment.payment_address)
       elsif payment && paid_to_bank?(user, payment)
         bank_account(payment.bank_account)
@@ -325,6 +329,14 @@ class Serr::SellerRecords
       return false if payment.bank_account.nil? || payment.bank_account.is_a?(CardBankAccount)
 
       !user.merchant_accounts.stripe_connect.exists?(charge_processor_merchant_id: payment.stripe_connect_account_id)
+    end
+
+    def last_direct_sale(user)
+      connected_account_ids = user.merchant_accounts.stripe_connect.ids
+      return if connected_account_ids.empty?
+
+      Purchase.successful.where(seller_id: user.id, merchant_account_id: connected_account_ids).where("purchases.price_cents > 0")
+              .where("purchases.created_at <= ?", @period_end.end_of_day).order(:created_at).last
     end
 
     def connected_stripe_account_id(user)

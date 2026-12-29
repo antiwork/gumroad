@@ -208,6 +208,31 @@ describe Serr::SellerRecords do
 
       expect(account_of(seller)).to have_attributes(kind: :online, account_identifier: "acct_connected")
     end
+
+    it "is the connected account when its sales came after the last bank payout" do
+      connected = connect_stripe(seller, "acct_connected")
+      stripe_payout(seller, "acct_managed", bank_account: seller.active_bank_account, created_at: Time.utc(2024, 3, 1))
+      sale(created_at: Time.utc(2024, 10, 1), merchant_account: connected)
+
+      expect(account_of(seller)).to have_attributes(kind: :online, account_identifier: "acct_connected")
+    end
+
+    it "is the connected account when its sales came after the last PayPal payout" do
+      connected = connect_stripe(connected_seller, "acct_connected")
+      create(:payment_completed, user: connected_seller, payment_address: "old@example.com", created_at: Time.utc(2024, 3, 1))
+      sale(created_at: Time.utc(2024, 10, 1), link: create(:product, user: connected_seller), merchant_account: connected)
+
+      expect(account_of(connected_seller).account_identifier).to eq("acct_connected")
+    end
+
+    it "is the bank account when a payout to it came after the last sale on the connected account" do
+      connected = connect_stripe(seller, "acct_connected", deleted_at: Time.utc(2024, 8, 15))
+      sale(created_at: Time.utc(2024, 8, 1), merchant_account: connected)
+      stripe_payout(seller, "acct_managed", bank_account: seller.active_bank_account, created_at: Time.utc(2024, 11, 1))
+      sale(created_at: Time.utc(2025, 1, 5), merchant_account: connected)
+
+      expect(account_of(seller).kind).to eq(:domestic)
+    end
   end
 
   it "refuses to run without a rate for every quarter" do
