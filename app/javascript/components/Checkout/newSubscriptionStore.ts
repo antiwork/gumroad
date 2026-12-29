@@ -38,9 +38,20 @@ export const restoreNewSubscriptions = (
 };
 
 /** Keeps exactly the choices of the lines now in the cart; a removed or bought line loses its choice. */
-export const rememberNewSubscriptions = (cart: CartState, storage: Storage | null, now = Date.now()) => {
+export const rememberNewSubscriptions = (
+  cart: CartState,
+  storage: Storage | null,
+  arrivedAt = Date.now(),
+  arrivedPermalinks: string[] = [],
+) => {
   if (!storage) return;
-  const chosen = cart.items.filter((item) => item.force_new_subscription).map((item) => [item.product.permalink, now]);
+  const stored = read(storage);
+  const chosen = cart.items
+    .filter((item) => item.force_new_subscription)
+    .map(({ product: { permalink } }) => {
+      const storedAt = stored[permalink];
+      return [permalink, isNumber(storedAt) && !arrivedPermalinks.includes(permalink) ? storedAt : arrivedAt];
+    });
   try {
     if (chosen.length) storage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(chosen)));
     else storage.removeItem(STORAGE_KEY);

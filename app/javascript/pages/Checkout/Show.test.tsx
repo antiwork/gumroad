@@ -323,6 +323,39 @@ afterEach(() => {
   document.cookie = "gumroad_buyer_currency=; path=/; max-age=0";
 });
 
+it("starts a new hour only when the buyer chooses a new membership again", async () => {
+  mocks.props.checkout_payment = config(false);
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  const cart = cast<CartState>(mocks.props.cart);
+  const item = cast<CartItem>(cart.items[0]);
+  const membership = {
+    ...item,
+    product: {
+      ...item.product,
+      recurrences: { default: "monthly", enabled: [{ recurrence: "monthly", price_cents: 1000, id: "m" }] },
+    },
+    recurrence: "monthly",
+  };
+  const checkout = mocks.props.checkout;
+  const open = async (time: string, newChoice: boolean) => {
+    vi.setSystemTime(new Date(`2026-09-08T${time}:00Z`));
+    mocks.props.cart = { ...cart, items: [{ ...membership }] };
+    mocks.props.checkout = {
+      ...cast<object>(checkout),
+      add_products: newChoice ? [{ ...membership, force_new_subscription: true }] : [],
+    };
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    cleanup();
+    return mocks.savedCarts.at(-1)?.items[0]?.force_new_subscription;
+  };
+
+  expect(await open("12:00", true)).toBe(true);
+  expect(await open("12:55", true)).toBe(true);
+  expect(await open("13:05", false)).toBe(true);
+  expect(await open("13:55", false)).toBe(false);
+});
+
 it.each([false, true])("keeps the trial choice on the same product (same product: %s)", async (sameProduct) => {
   mocks.props.checkout_payment = config(false);
   const cart = cast<CartState>(mocks.props.cart);

@@ -252,6 +252,11 @@ const CheckoutIndexPage = () => {
   // occurred"). See gumroad-private#658. We therefore compute the cart + the
   // one-time tracking intentions in a ref (runs once) and pass a plain value to
   // useForm; the side effects are flushed from a single `useRunOnce` below.
+  // Only a new choice on arrival starts another hour. A cart save also runs on every reload.
+  const [arrival] = React.useState(() => ({
+    at: Date.now(),
+    permalinks: add_products.map(({ product }) => product.permalink),
+  }));
   const initialCheckoutRef = React.useRef<InitialCheckout | null>(null);
   if (!initialCheckoutRef.current) {
     const url = new URL(window.location.href);
@@ -267,11 +272,7 @@ const CheckoutIndexPage = () => {
     });
     // A reload of this tab gets back the buyer's new membership choice and the restart intent its arrival
     // was given (reads, no side effects). The choice goes first: a line that has it takes no restart intent.
-    restoreNewSubscriptions(
-      computed.cart,
-      add_products.map(({ product }) => product.permalink),
-      sessionStorageOrNull(),
-    );
+    restoreNewSubscriptions(computed.cart, arrival.permalinks, sessionStorageOrNull(), arrival.at);
     restoreRestartIntents(computed.cart, sessionStorageOrNull());
     initialCheckoutRef.current = computed;
   }
@@ -1138,7 +1139,7 @@ const CheckoutIndexPage = () => {
   });
   React.useEffect(() => {
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
-    rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull());
+    rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull(), arrival.at, arrival.permalinks);
     debouncedSaveCartState();
   }, [cartForm.data.cart]);
   React.useEffect(() => {

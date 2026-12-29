@@ -62,4 +62,14 @@ describe("new subscription store", () => {
     expect(restored(cartOf(line("club")))).toEqual([false]);
     expect(restoreNewSubscriptions(cartOf(line("club")), [], null).items[0]?.force_new_subscription).toBe(false);
   });
+
+  it("keeps the original expiry when checkout saves a restored choice", () => {
+    const minute = 60 * 1000;
+    rememberNewSubscriptions(cartOf(line("club", { force_new_subscription: true })), storage, 0);
+    const reload = restoreNewSubscriptions(cartOf(line("club")), [], storage, 55 * minute);
+    expect(reload.items[0]?.force_new_subscription).toBe(true);
+    rememberNewSubscriptions(reload, storage, 55 * minute);
+    expect(restored(cartOf(line("club")), [], 59 * minute)).toEqual([true]);
+    expect(restored(cartOf(line("club")), [], 65 * minute)).toEqual([false]);
+  });
 });
