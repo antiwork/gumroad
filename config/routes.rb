@@ -1028,7 +1028,9 @@ Rails.application.routes.draw do
       resource :publish_schedule, only: [:create, :destroy], controller: "products/publish_schedules"
 
       resources :thumbnails, only: [:create, :destroy]
-      resources :variants, only: [:index], controller: "products/variants"
+      resources :variants, only: [:index], controller: "products/variants" do
+        resource :lulu_edition, only: [:show, :update, :destroy], controller: "products/lulu_editions"
+      end
       resource :mobile_tracking, only: [:show], path: "in_app", controller: "products/mobile_tracking"
       member do
         post :update

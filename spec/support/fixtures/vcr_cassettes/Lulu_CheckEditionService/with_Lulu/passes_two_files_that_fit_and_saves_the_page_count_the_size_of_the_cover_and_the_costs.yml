@@ -1,0 +1,753 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:39 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '20'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7e1790d4d51-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:39 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/validate-interior/
+    body:
+      encoding: UTF-8
+      string: '{"source_url":"https://files.example.com/int200.pdf","pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:39 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '33'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7e22d1d8153-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"id":1194935,"source_url":"https://files.example.com/int200.pdf","page_count":null,"errors":null,"status":null,"valid_pod_package_ids":null}'
+  recorded_at: Tue, 29 Dec 2026 18:35:39 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:43 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '40'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7fce81c2990-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:43 GMT
+- request:
+    method: get
+    uri: https://api.sandbox.lulu.com/validate-interior/1194935/
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:43 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - GET, HEAD, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '25'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7fdaea6ed30-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"id":1194935,"source_url":"https://files.example.com/int200.pdf","page_count":200,"errors":null,"status":"NORMALIZED","valid_pod_package_ids":["0600X0900.BW.PRE.CO.060UC444.GXX","0600X0900.BW.PRE.CO.060UC444.MXX","0600X0900.BW.PRE.CO.060UW444.GXX","0600X0900.BW.PRE.CO.060UW444.MXX","0600X0900.BW.PRE.CO.080CW444.GXX","0600X0900.BW.PRE.CO.080CW444.MXX","0600X0900.BW.PRE.CW.060UC444.GXX","0600X0900.BW.PRE.CW.060UC444.MXX","0600X0900.BW.PRE.CW.060UW444.GXX","0600X0900.BW.PRE.CW.060UW444.MXX","0600X0900.BW.PRE.CW.080CW444.GXX","0600X0900.BW.PRE.CW.080CW444.MXX","0600X0900.BW.PRE.LW.060UC444.GBB","0600X0900.BW.PRE.LW.060UC444.GBG","0600X0900.BW.PRE.LW.060UC444.GBW","0600X0900.BW.PRE.LW.060UC444.GFB","0600X0900.BW.PRE.LW.060UC444.GFG","0600X0900.BW.PRE.LW.060UC444.GFW","0600X0900.BW.PRE.LW.060UC444.GGB","0600X0900.BW.PRE.LW.060UC444.GGG","0600X0900.BW.PRE.LW.060UC444.GGW","0600X0900.BW.PRE.LW.060UC444.GNB","0600X0900.BW.PRE.LW.060UC444.GNG","0600X0900.BW.PRE.LW.060UC444.GNW","0600X0900.BW.PRE.LW.060UC444.GRB","0600X0900.BW.PRE.LW.060UC444.GRG","0600X0900.BW.PRE.LW.060UC444.GRW","0600X0900.BW.PRE.LW.060UC444.GTB","0600X0900.BW.PRE.LW.060UC444.GTG","0600X0900.BW.PRE.LW.060UC444.GTW","0600X0900.BW.PRE.LW.060UC444.MBB","0600X0900.BW.PRE.LW.060UC444.MBG","0600X0900.BW.PRE.LW.060UC444.MBW","0600X0900.BW.PRE.LW.060UC444.MFB","0600X0900.BW.PRE.LW.060UC444.MFG","0600X0900.BW.PRE.LW.060UC444.MFW","0600X0900.BW.PRE.LW.060UC444.MGB","0600X0900.BW.PRE.LW.060UC444.MGG","0600X0900.BW.PRE.LW.060UC444.MGW","0600X0900.BW.PRE.LW.060UC444.MNB","0600X0900.BW.PRE.LW.060UC444.MNG","0600X0900.BW.PRE.LW.060UC444.MNW","0600X0900.BW.PRE.LW.060UC444.MRB","0600X0900.BW.PRE.LW.060UC444.MRG","0600X0900.BW.PRE.LW.060UC444.MRW","0600X0900.BW.PRE.LW.060UC444.MTB","0600X0900.BW.PRE.LW.060UC444.MTG","0600X0900.BW.PRE.LW.060UC444.MTW","0600X0900.BW.PRE.LW.060UW444.GBB","0600X0900.BW.PRE.LW.060UW444.GBG","0600X0900.BW.PRE.LW.060UW444.GBW","0600X0900.BW.PRE.LW.060UW444.GFB","0600X0900.BW.PRE.LW.060UW444.GFG","0600X0900.BW.PRE.LW.060UW444.GFW","0600X0900.BW.PRE.LW.060UW444.GGB","0600X0900.BW.PRE.LW.060UW444.GGG","0600X0900.BW.PRE.LW.060UW444.GGW","0600X0900.BW.PRE.LW.060UW444.GNB","0600X0900.BW.PRE.LW.060UW444.GNG","0600X0900.BW.PRE.LW.060UW444.GNW","0600X0900.BW.PRE.LW.060UW444.GRB","0600X0900.BW.PRE.LW.060UW444.GRG","0600X0900.BW.PRE.LW.060UW444.GRW","0600X0900.BW.PRE.LW.060UW444.GTB","0600X0900.BW.PRE.LW.060UW444.GTG","0600X0900.BW.PRE.LW.060UW444.GTW","0600X0900.BW.PRE.LW.060UW444.MBB","0600X0900.BW.PRE.LW.060UW444.MBG","0600X0900.BW.PRE.LW.060UW444.MBW","0600X0900.BW.PRE.LW.060UW444.MFB","0600X0900.BW.PRE.LW.060UW444.MFG","0600X0900.BW.PRE.LW.060UW444.MFW","0600X0900.BW.PRE.LW.060UW444.MGB","0600X0900.BW.PRE.LW.060UW444.MGG","0600X0900.BW.PRE.LW.060UW444.MGW","0600X0900.BW.PRE.LW.060UW444.MNB","0600X0900.BW.PRE.LW.060UW444.MNG","0600X0900.BW.PRE.LW.060UW444.MNW","0600X0900.BW.PRE.LW.060UW444.MRB","0600X0900.BW.PRE.LW.060UW444.MRG","0600X0900.BW.PRE.LW.060UW444.MRW","0600X0900.BW.PRE.LW.060UW444.MTB","0600X0900.BW.PRE.LW.060UW444.MTG","0600X0900.BW.PRE.LW.060UW444.MTW","0600X0900.BW.PRE.LW.080CW444.GBB","0600X0900.BW.PRE.LW.080CW444.GBG","0600X0900.BW.PRE.LW.080CW444.GBW","0600X0900.BW.PRE.LW.080CW444.GFB","0600X0900.BW.PRE.LW.080CW444.GFG","0600X0900.BW.PRE.LW.080CW444.GFW","0600X0900.BW.PRE.LW.080CW444.GGB","0600X0900.BW.PRE.LW.080CW444.GGG","0600X0900.BW.PRE.LW.080CW444.GGW","0600X0900.BW.PRE.LW.080CW444.GNB","0600X0900.BW.PRE.LW.080CW444.GNG","0600X0900.BW.PRE.LW.080CW444.GNW","0600X0900.BW.PRE.LW.080CW444.GRB","0600X0900.BW.PRE.LW.080CW444.GRG","0600X0900.BW.PRE.LW.080CW444.GRW","0600X0900.BW.PRE.LW.080CW444.GTB","0600X0900.BW.PRE.LW.080CW444.GTG","0600X0900.BW.PRE.LW.080CW444.GTW","0600X0900.BW.PRE.LW.080CW444.MBB","0600X0900.BW.PRE.LW.080CW444.MBG","0600X0900.BW.PRE.LW.080CW444.MBW","0600X0900.BW.PRE.LW.080CW444.MFB","0600X0900.BW.PRE.LW.080CW444.MFG","0600X0900.BW.PRE.LW.080CW444.MFW","0600X0900.BW.PRE.LW.080CW444.MGB","0600X0900.BW.PRE.LW.080CW444.MGG","0600X0900.BW.PRE.LW.080CW444.MGW","0600X0900.BW.PRE.LW.080CW444.MNB","0600X0900.BW.PRE.LW.080CW444.MNG","0600X0900.BW.PRE.LW.080CW444.MNW","0600X0900.BW.PRE.LW.080CW444.MRB","0600X0900.BW.PRE.LW.080CW444.MRG","0600X0900.BW.PRE.LW.080CW444.MRW","0600X0900.BW.PRE.LW.080CW444.MTB","0600X0900.BW.PRE.LW.080CW444.MTG","0600X0900.BW.PRE.LW.080CW444.MTW","0600X0900.BW.PRE.PB.060UC444.GXX","0600X0900.BW.PRE.PB.060UC444.MXX","0600X0900.BW.PRE.PB.060UW444.GXX","0600X0900.BW.PRE.PB.060UW444.MXX","0600X0900.BW.PRE.PB.080CW444.GXX","0600X0900.BW.PRE.PB.080CW444.MXX","0600X0900.BW.STD.CO.060UC444.GXX","0600X0900.BW.STD.CO.060UC444.MXX","0600X0900.BW.STD.CO.060UW444.GXX","0600X0900.BW.STD.CO.060UW444.MXX","0600X0900.BW.STD.CO.080CW444.GXX","0600X0900.BW.STD.CO.080CW444.MXX","0600X0900.BW.STD.CW.060UC444.GXX","0600X0900.BW.STD.CW.060UC444.MXX","0600X0900.BW.STD.CW.060UW444.GXX","0600X0900.BW.STD.CW.060UW444.MXX","0600X0900.BW.STD.CW.080CW444.GXX","0600X0900.BW.STD.CW.080CW444.MXX","0600X0900.BW.STD.LW.060UC444.GBB","0600X0900.BW.STD.LW.060UC444.GBG","0600X0900.BW.STD.LW.060UC444.GBW","0600X0900.BW.STD.LW.060UC444.GFB","0600X0900.BW.STD.LW.060UC444.GFG","0600X0900.BW.STD.LW.060UC444.GFW","0600X0900.BW.STD.LW.060UC444.GGB","0600X0900.BW.STD.LW.060UC444.GGG","0600X0900.BW.STD.LW.060UC444.GGW","0600X0900.BW.STD.LW.060UC444.GNB","0600X0900.BW.STD.LW.060UC444.GNG","0600X0900.BW.STD.LW.060UC444.GNW","0600X0900.BW.STD.LW.060UC444.GRB","0600X0900.BW.STD.LW.060UC444.GRG","0600X0900.BW.STD.LW.060UC444.GRW","0600X0900.BW.STD.LW.060UC444.GTB","0600X0900.BW.STD.LW.060UC444.GTG","0600X0900.BW.STD.LW.060UC444.GTW","0600X0900.BW.STD.LW.060UC444.MBB","0600X0900.BW.STD.LW.060UC444.MBG","0600X0900.BW.STD.LW.060UC444.MBW","0600X0900.BW.STD.LW.060UC444.MFB","0600X0900.BW.STD.LW.060UC444.MFG","0600X0900.BW.STD.LW.060UC444.MFW","0600X0900.BW.STD.LW.060UC444.MGB","0600X0900.BW.STD.LW.060UC444.MGG","0600X0900.BW.STD.LW.060UC444.MGW","0600X0900.BW.STD.LW.060UC444.MNB","0600X0900.BW.STD.LW.060UC444.MNG","0600X0900.BW.STD.LW.060UC444.MNW","0600X0900.BW.STD.LW.060UC444.MRB","0600X0900.BW.STD.LW.060UC444.MRG","0600X0900.BW.STD.LW.060UC444.MRW","0600X0900.BW.STD.LW.060UC444.MTB","0600X0900.BW.STD.LW.060UC444.MTG","0600X0900.BW.STD.LW.060UC444.MTW","0600X0900.BW.STD.LW.060UW444.GBB","0600X0900.BW.STD.LW.060UW444.GBG","0600X0900.BW.STD.LW.060UW444.GBW","0600X0900.BW.STD.LW.060UW444.GFB","0600X0900.BW.STD.LW.060UW444.GFG","0600X0900.BW.STD.LW.060UW444.GFW","0600X0900.BW.STD.LW.060UW444.GGB","0600X0900.BW.STD.LW.060UW444.GGG","0600X0900.BW.STD.LW.060UW444.GGW","0600X0900.BW.STD.LW.060UW444.GNB","0600X0900.BW.STD.LW.060UW444.GNG","0600X0900.BW.STD.LW.060UW444.GNW","0600X0900.BW.STD.LW.060UW444.GRB","0600X0900.BW.STD.LW.060UW444.GRG","0600X0900.BW.STD.LW.060UW444.GRW","0600X0900.BW.STD.LW.060UW444.GTB","0600X0900.BW.STD.LW.060UW444.GTG","0600X0900.BW.STD.LW.060UW444.GTW","0600X0900.BW.STD.LW.060UW444.MBB","0600X0900.BW.STD.LW.060UW444.MBG","0600X0900.BW.STD.LW.060UW444.MBW","0600X0900.BW.STD.LW.060UW444.MFB","0600X0900.BW.STD.LW.060UW444.MFG","0600X0900.BW.STD.LW.060UW444.MFW","0600X0900.BW.STD.LW.060UW444.MGB","0600X0900.BW.STD.LW.060UW444.MGG","0600X0900.BW.STD.LW.060UW444.MGW","0600X0900.BW.STD.LW.060UW444.MNB","0600X0900.BW.STD.LW.060UW444.MNG","0600X0900.BW.STD.LW.060UW444.MNW","0600X0900.BW.STD.LW.060UW444.MRB","0600X0900.BW.STD.LW.060UW444.MRG","0600X0900.BW.STD.LW.060UW444.MRW","0600X0900.BW.STD.LW.060UW444.MTB","0600X0900.BW.STD.LW.060UW444.MTG","0600X0900.BW.STD.LW.060UW444.MTW","0600X0900.BW.STD.LW.080CW444.GBB","0600X0900.BW.STD.LW.080CW444.GBG","0600X0900.BW.STD.LW.080CW444.GBW","0600X0900.BW.STD.LW.080CW444.GFB","0600X0900.BW.STD.LW.080CW444.GFG","0600X0900.BW.STD.LW.080CW444.GFW","0600X0900.BW.STD.LW.080CW444.GGB","0600X0900.BW.STD.LW.080CW444.GGG","0600X0900.BW.STD.LW.080CW444.GGW","0600X0900.BW.STD.LW.080CW444.GNB","0600X0900.BW.STD.LW.080CW444.GNG","0600X0900.BW.STD.LW.080CW444.GNW","0600X0900.BW.STD.LW.080CW444.GRB","0600X0900.BW.STD.LW.080CW444.GRG","0600X0900.BW.STD.LW.080CW444.GRW","0600X0900.BW.STD.LW.080CW444.GTB","0600X0900.BW.STD.LW.080CW444.GTG","0600X0900.BW.STD.LW.080CW444.GTW","0600X0900.BW.STD.LW.080CW444.MBB","0600X0900.BW.STD.LW.080CW444.MBG","0600X0900.BW.STD.LW.080CW444.MBW","0600X0900.BW.STD.LW.080CW444.MFB","0600X0900.BW.STD.LW.080CW444.MFG","0600X0900.BW.STD.LW.080CW444.MFW","0600X0900.BW.STD.LW.080CW444.MGB","0600X0900.BW.STD.LW.080CW444.MGG","0600X0900.BW.STD.LW.080CW444.MGW","0600X0900.BW.STD.LW.080CW444.MNB","0600X0900.BW.STD.LW.080CW444.MNG","0600X0900.BW.STD.LW.080CW444.MNW","0600X0900.BW.STD.LW.080CW444.MRB","0600X0900.BW.STD.LW.080CW444.MRG","0600X0900.BW.STD.LW.080CW444.MRW","0600X0900.BW.STD.LW.080CW444.MTB","0600X0900.BW.STD.LW.080CW444.MTG","0600X0900.BW.STD.LW.080CW444.MTW","0600X0900.BW.STD.PB.060UC444.GXX","0600X0900.BW.STD.PB.060UC444.MXX","0600X0900.BW.STD.PB.060UW444.GXX","0600X0900.BW.STD.PB.060UW444.MXX","0600X0900.BW.STD.PB.080CW444.GXX","0600X0900.BW.STD.PB.080CW444.MXX","0600X0900.FC.PRE.CO.060UW444.GXX","0600X0900.FC.PRE.CO.060UW444.MXX","0600X0900.FC.PRE.CO.080CW444.GXX","0600X0900.FC.PRE.CO.080CW444.MXX","0600X0900.FC.PRE.CW.060UW444.GXX","0600X0900.FC.PRE.CW.060UW444.MXX","0600X0900.FC.PRE.CW.080CW444.GXX","0600X0900.FC.PRE.CW.080CW444.MXX","0600X0900.FC.PRE.LW.060UW444.GBB","0600X0900.FC.PRE.LW.060UW444.GBG","0600X0900.FC.PRE.LW.060UW444.GBW","0600X0900.FC.PRE.LW.060UW444.GFB","0600X0900.FC.PRE.LW.060UW444.GFG","0600X0900.FC.PRE.LW.060UW444.GFW","0600X0900.FC.PRE.LW.060UW444.GGB","0600X0900.FC.PRE.LW.060UW444.GGG","0600X0900.FC.PRE.LW.060UW444.GGW","0600X0900.FC.PRE.LW.060UW444.GNB","0600X0900.FC.PRE.LW.060UW444.GNG","0600X0900.FC.PRE.LW.060UW444.GNW","0600X0900.FC.PRE.LW.060UW444.GRB","0600X0900.FC.PRE.LW.060UW444.GRG","0600X0900.FC.PRE.LW.060UW444.GRW","0600X0900.FC.PRE.LW.060UW444.GTB","0600X0900.FC.PRE.LW.060UW444.GTG","0600X0900.FC.PRE.LW.060UW444.GTW","0600X0900.FC.PRE.LW.060UW444.MBB","0600X0900.FC.PRE.LW.060UW444.MBG","0600X0900.FC.PRE.LW.060UW444.MBW","0600X0900.FC.PRE.LW.060UW444.MFB","0600X0900.FC.PRE.LW.060UW444.MFG","0600X0900.FC.PRE.LW.060UW444.MFW","0600X0900.FC.PRE.LW.060UW444.MGB","0600X0900.FC.PRE.LW.060UW444.MGG","0600X0900.FC.PRE.LW.060UW444.MGW","0600X0900.FC.PRE.LW.060UW444.MNB","0600X0900.FC.PRE.LW.060UW444.MNG","0600X0900.FC.PRE.LW.060UW444.MNW","0600X0900.FC.PRE.LW.060UW444.MRB","0600X0900.FC.PRE.LW.060UW444.MRG","0600X0900.FC.PRE.LW.060UW444.MRW","0600X0900.FC.PRE.LW.060UW444.MTB","0600X0900.FC.PRE.LW.060UW444.MTG","0600X0900.FC.PRE.LW.060UW444.MTW","0600X0900.FC.PRE.LW.080CW444.GBB","0600X0900.FC.PRE.LW.080CW444.GBG","0600X0900.FC.PRE.LW.080CW444.GBW","0600X0900.FC.PRE.LW.080CW444.GFB","0600X0900.FC.PRE.LW.080CW444.GFG","0600X0900.FC.PRE.LW.080CW444.GFW","0600X0900.FC.PRE.LW.080CW444.GGB","0600X0900.FC.PRE.LW.080CW444.GGG","0600X0900.FC.PRE.LW.080CW444.GGW","0600X0900.FC.PRE.LW.080CW444.GNB","0600X0900.FC.PRE.LW.080CW444.GNG","0600X0900.FC.PRE.LW.080CW444.GNW","0600X0900.FC.PRE.LW.080CW444.GRB","0600X0900.FC.PRE.LW.080CW444.GRG","0600X0900.FC.PRE.LW.080CW444.GRW","0600X0900.FC.PRE.LW.080CW444.GTB","0600X0900.FC.PRE.LW.080CW444.GTG","0600X0900.FC.PRE.LW.080CW444.GTW","0600X0900.FC.PRE.LW.080CW444.MBB","0600X0900.FC.PRE.LW.080CW444.MBG","0600X0900.FC.PRE.LW.080CW444.MBW","0600X0900.FC.PRE.LW.080CW444.MFB","0600X0900.FC.PRE.LW.080CW444.MFG","0600X0900.FC.PRE.LW.080CW444.MFW","0600X0900.FC.PRE.LW.080CW444.MGB","0600X0900.FC.PRE.LW.080CW444.MGG","0600X0900.FC.PRE.LW.080CW444.MGW","0600X0900.FC.PRE.LW.080CW444.MNB","0600X0900.FC.PRE.LW.080CW444.MNG","0600X0900.FC.PRE.LW.080CW444.MNW","0600X0900.FC.PRE.LW.080CW444.MRB","0600X0900.FC.PRE.LW.080CW444.MRG","0600X0900.FC.PRE.LW.080CW444.MRW","0600X0900.FC.PRE.LW.080CW444.MTB","0600X0900.FC.PRE.LW.080CW444.MTG","0600X0900.FC.PRE.LW.080CW444.MTW","0600X0900.FC.PRE.PB.060UW444.GXX","0600X0900.FC.PRE.PB.060UW444.MXX","0600X0900.FC.PRE.PB.080CW444.GXX","0600X0900.FC.PRE.PB.080CW444.MXX","0600X0900.FC.STD.CO.060UW444.GXX","0600X0900.FC.STD.CO.060UW444.MXX","0600X0900.FC.STD.CO.080CW444.GXX","0600X0900.FC.STD.CO.080CW444.MXX","0600X0900.FC.STD.CW.060UW444.GXX","0600X0900.FC.STD.CW.060UW444.MXX","0600X0900.FC.STD.CW.080CW444.GXX","0600X0900.FC.STD.CW.080CW444.MXX","0600X0900.FC.STD.LW.060UW444.GBB","0600X0900.FC.STD.LW.060UW444.GBG","0600X0900.FC.STD.LW.060UW444.GBW","0600X0900.FC.STD.LW.060UW444.GFB","0600X0900.FC.STD.LW.060UW444.GFG","0600X0900.FC.STD.LW.060UW444.GFW","0600X0900.FC.STD.LW.060UW444.GGB","0600X0900.FC.STD.LW.060UW444.GGG","0600X0900.FC.STD.LW.060UW444.GGW","0600X0900.FC.STD.LW.060UW444.GNB","0600X0900.FC.STD.LW.060UW444.GNG","0600X0900.FC.STD.LW.060UW444.GNW","0600X0900.FC.STD.LW.060UW444.GRB","0600X0900.FC.STD.LW.060UW444.GRG","0600X0900.FC.STD.LW.060UW444.GRW","0600X0900.FC.STD.LW.060UW444.GTB","0600X0900.FC.STD.LW.060UW444.GTG","0600X0900.FC.STD.LW.060UW444.GTW","0600X0900.FC.STD.LW.060UW444.MBB","0600X0900.FC.STD.LW.060UW444.MBG","0600X0900.FC.STD.LW.060UW444.MBW","0600X0900.FC.STD.LW.060UW444.MFB","0600X0900.FC.STD.LW.060UW444.MFG","0600X0900.FC.STD.LW.060UW444.MFW","0600X0900.FC.STD.LW.060UW444.MGB","0600X0900.FC.STD.LW.060UW444.MGG","0600X0900.FC.STD.LW.060UW444.MGW","0600X0900.FC.STD.LW.060UW444.MNB","0600X0900.FC.STD.LW.060UW444.MNG","0600X0900.FC.STD.LW.060UW444.MNW","0600X0900.FC.STD.LW.060UW444.MRB","0600X0900.FC.STD.LW.060UW444.MRG","0600X0900.FC.STD.LW.060UW444.MRW","0600X0900.FC.STD.LW.060UW444.MTB","0600X0900.FC.STD.LW.060UW444.MTG","0600X0900.FC.STD.LW.060UW444.MTW","0600X0900.FC.STD.LW.080CW444.GBB","0600X0900.FC.STD.LW.080CW444.GBG","0600X0900.FC.STD.LW.080CW444.GBW","0600X0900.FC.STD.LW.080CW444.GFB","0600X0900.FC.STD.LW.080CW444.GFG","0600X0900.FC.STD.LW.080CW444.GFW","0600X0900.FC.STD.LW.080CW444.GGB","0600X0900.FC.STD.LW.080CW444.GGG","0600X0900.FC.STD.LW.080CW444.GGW","0600X0900.FC.STD.LW.080CW444.GNB","0600X0900.FC.STD.LW.080CW444.GNG","0600X0900.FC.STD.LW.080CW444.GNW","0600X0900.FC.STD.LW.080CW444.GRB","0600X0900.FC.STD.LW.080CW444.GRG","0600X0900.FC.STD.LW.080CW444.GRW","0600X0900.FC.STD.LW.080CW444.GTB","0600X0900.FC.STD.LW.080CW444.GTG","0600X0900.FC.STD.LW.080CW444.GTW","0600X0900.FC.STD.LW.080CW444.MBB","0600X0900.FC.STD.LW.080CW444.MBG","0600X0900.FC.STD.LW.080CW444.MBW","0600X0900.FC.STD.LW.080CW444.MFB","0600X0900.FC.STD.LW.080CW444.MFG","0600X0900.FC.STD.LW.080CW444.MFW","0600X0900.FC.STD.LW.080CW444.MGB","0600X0900.FC.STD.LW.080CW444.MGG","0600X0900.FC.STD.LW.080CW444.MGW","0600X0900.FC.STD.LW.080CW444.MNB","0600X0900.FC.STD.LW.080CW444.MNG","0600X0900.FC.STD.LW.080CW444.MNW","0600X0900.FC.STD.LW.080CW444.MRB","0600X0900.FC.STD.LW.080CW444.MRG","0600X0900.FC.STD.LW.080CW444.MRW","0600X0900.FC.STD.LW.080CW444.MTB","0600X0900.FC.STD.LW.080CW444.MTG","0600X0900.FC.STD.LW.080CW444.MTW","0600X0900.FC.STD.PB.060UW444.GXX","0600X0900.FC.STD.PB.060UW444.MXX","0600X0900.FC.STD.PB.080CW444.GXX","0600X0900.FC.STD.PB.080CW444.MXX"]}'
+  recorded_at: Tue, 29 Dec 2026 18:35:43 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/cover-dimensions/
+    body:
+      encoding: UTF-8
+      string: '{"pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX","interior_page_count":200}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:43 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '7'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7fe7e1243b6-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"width":"919.000","height":"666.000","unit":"pt"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:43 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:43 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '16'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7ff1c087dc7-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:43 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX","page_count":200,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"Seattle","state_code":"WA","postcode":"98101","country_code":"US","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:44 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '145'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae7ffafe2114c-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"Seattle","postcode":"98101","phone_number":"+1
+        202 555 0100","state":"WA","country":"US","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"US","state_code":"WA","postcode":"98101","city":"Seattle","street1":"Not
+        provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"6.99","total_tax":"0.73","tax_rate":"0.105500","quantity":1,"total_cost_excl_tax":"6.99","total_cost_excl_discounts":"6.99","total_cost_incl_tax":"7.72","discounts":[],"unit_tier_cost":"6.99"}],"shipping_cost":{"total_cost_excl_tax":"5.69","total_cost_incl_tax":"6.29","total_tax":"0.60","tax_rate":"0.11"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.83","total_tax":"0.08","tax_rate":"0.11"},"total_tax":"1.41","total_cost_excl_tax":"13.43","total_cost_incl_tax":"14.84","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:44 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:44 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '14'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae801286c84fb-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:44 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX","page_count":200,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"London","postcode":"SW1A 2AA","country_code":"GB","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:44 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '120'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae801cfe9331a-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"street1":"Not provided","city":"London","postcode":"SW1A
+        2AA","phone_number":"+1 202 555 0100","state":null,"country":"GB","is_business":false,"first_name":".","last_name":".","warnings":[],"suggested_address":{"country_code":"GB","state_code":null,"postcode":"SW1A
+        2AA","city":"London","street1":"Not provided","street2":null}},"line_item_costs":[{"cost_excl_discounts":"6.99","total_tax":"0.00","tax_rate":"0.000000","quantity":1,"total_cost_excl_tax":"6.99","total_cost_excl_discounts":"6.99","total_cost_incl_tax":"6.99","discounts":[],"unit_tier_cost":"6.99"}],"shipping_cost":{"total_cost_excl_tax":"5.22","total_cost_incl_tax":"5.22","total_tax":"0.00","tax_rate":"0.00"},"fulfillment_cost":{"total_cost_excl_tax":"0.75","total_cost_incl_tax":"0.75","total_tax":"0.00","tax_rate":"0.00"},"total_tax":"0.00","total_cost_excl_tax":"12.96","total_cost_incl_tax":"12.96","total_discount_amount":"0.00","currency":"USD"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:44 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:48 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '18'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae81d0e0fedd5-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:48 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/validate-cover/
+    body:
+      encoding: UTF-8
+      string: '{"source_url":"https://files.example.com/coverok.pdf","pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX","interior_page_count":200}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 201
+      message: Created
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:48 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '21'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae81dbccb101e-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"id":1194938,"source_url":"https://files.example.com/coverok.pdf","errors":null,"status":null}'
+  recorded_at: Tue, 29 Dec 2026 18:35:48 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:53 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '17'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae8383aa50f71-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:53 GMT
+- request:
+    method: get
+    uri: https://api.sandbox.lulu.com/validate-cover/1194938/
+    body:
+      encoding: US-ASCII
+      string: ''
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 29 Dec 2026 18:35:53 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - GET, HEAD, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '9'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a71ae838dd645f91-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"id":1194938,"source_url":"https://files.example.com/coverok.pdf","errors":null,"status":"NORMALIZED"}'
+  recorded_at: Tue, 29 Dec 2026 18:35:53 GMT
+recorded_with: VCR 6.2.0

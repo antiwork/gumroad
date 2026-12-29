@@ -22,6 +22,7 @@ class BaseVariant < ApplicationRecord
   has_many :base_variant_integrations
   has_many :live_base_variant_integrations, -> { alive }, class_name: "BaseVariantIntegration"
   has_many :active_integrations, through: :live_base_variant_integrations, source: :integration
+  has_one :lulu_edition
 
   delegate :has_stampable_pdfs?, to: :link
 
