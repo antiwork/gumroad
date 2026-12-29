@@ -862,6 +862,7 @@ Rails.application.routes.draw do
       resources :upsells, only: %i[index create update destroy] do
         get :paged, on: :collection
         get :cart_item, on: :collection
+        get :affiliate_product, on: :collection
         get :statistics, on: :member
 
         scope module: :upsells do

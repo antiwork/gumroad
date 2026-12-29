@@ -35,20 +35,29 @@ class Checkout::UpsellsController < Sellers::BaseController
       current_seller.products_to_cross_sell_as_affiliate.find_by_external_id(params[:product_id]) ||
       Link.where(id: current_seller.upsells.alive.cross_sell.select(:product_id)).find_by_external_id!(params[:product_id])
 
-    checkout_presenter = CheckoutPresenter.new(logged_in_user: nil, ip: nil)
-    render json: checkout_presenter.checkout_product(
-      product,
-      product.cart_item({
-                          option: product.is_tiered_membership ? product.alive_variants.first.external_id : nil
-                        }),
-      {}
-    )
+    render json: cart_item_for(product)
+  end
+
+  # Finds another seller's product from its pasted URL, so the form can offer it.
+  def affiliate_product
+    authorize [:checkout, Upsell]
+
+    cross_sell_request = RequestAffiliateCrossSellService.new(seller: current_seller, url: params[:url])
+    product = cross_sell_request.product
+    return render json: { success: false, error: cross_sell_request.error } if product.nil?
+
+    render json: {
+      success: true,
+      product: Checkout::UpsellsPresenter.product_props([product], seller: current_seller).first,
+      cart_item: cart_item_for(product),
+      **cross_sell_request.terms,
+    }
   end
 
   def create
     authorize [:checkout, Upsell]
 
-    @upsell = SaveUpsellService.new(seller: current_seller, params:).perform
+    @upsell = SaveUpsellService.new(seller: current_seller, params:, affiliate_request:).perform
 
     if @upsell.errors.empty?
       pagination, upsells = fetch_upsells
@@ -62,7 +71,7 @@ class Checkout::UpsellsController < Sellers::BaseController
     @upsell = current_seller.upsells.includes(:product, :offer_code, upsell_variants: [:selected_variant]).find_by_external_id!(params[:id])
     authorize [:checkout, @upsell]
 
-    SaveUpsellService.new(seller: current_seller, params:, upsell: @upsell).perform
+    SaveUpsellService.new(seller: current_seller, params:, upsell: @upsell, affiliate_request:).perform
 
     if @upsell.errors.empty?
       pagination, upsells = fetch_upsells
@@ -120,6 +129,22 @@ class Checkout::UpsellsController < Sellers::BaseController
   end
 
   private
+    def affiliate_request
+      request = params.permit(affiliate_request: %i[product_url commission_percentage])[:affiliate_request]
+      # `permit` lets a list of objects through where one object is expected.
+      request.presence unless request.is_a?(Array)
+    end
+
+    def cart_item_for(product)
+      CheckoutPresenter.new(logged_in_user: nil, ip: nil).checkout_product(
+        product,
+        product.cart_item({
+                            option: product.is_tiered_membership ? product.alive_variants.first.external_id : nil
+                          }),
+        {}
+      )
+    end
+
     # `field` names the form input the message belongs to, when it belongs to one.
     def render_save_error
       error = @upsell.errors.first

@@ -1157,6 +1157,17 @@ describe Purchase::CreateService, :vcr do
       expect(purchase.affiliate_credit_cents).to eq(106)
     end
 
+    it "credits the seller's commission beside the product's collaborator" do
+      collaborator = create(:collaborator, seller: user, products: [product])
+
+      purchase, error = perform
+
+      expect(error).to be_nil
+      expect(purchase).to have_attributes(affiliate: collaborator, direct_affiliate: affiliate)
+      expect(purchase.direct_affiliate_credit_cents).to be_positive
+      expect(purchase.own_affiliate_credit_cents).to be_positive
+    end
+
     it "refuses the offer once the affiliation has ended" do
       affiliate.mark_deleted!
 

@@ -465,4 +465,43 @@ describe Upsell do
       expect(offer_code).not_to be_valid
     end
   end
+
+  describe "#affiliate_offer_terms" do
+    let(:seller) { create(:user) }
+    let(:requested_product) { create(:product) }
+    let!(:affiliate_request) { create(:affiliate_request, seller: requested_product.user, requester: seller, email: seller.email, product: requested_product, affiliate_basis_points: 3000) }
+    let!(:upsell) do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      create(:upsell, seller:, product: requested_product, cross_sell: true)
+    end
+
+    def terms
+      Upsell.find(upsell.id).affiliate_offer_terms
+    end
+
+    it "follows the owner's answer and the affiliation" do
+      expect(terms).to eq(status: "pending", commission_percentage: 30)
+      expect(upsell).not_to be_offerable
+
+      affiliate_request.approve!
+      expect(terms).to eq(status: "active", commission_percentage: 30)
+
+      affiliate = requested_product.user.direct_affiliates.last
+      affiliate.product_affiliates.sole.update!(affiliate_basis_points: 1500)
+      expect(terms).to eq(status: "active", commission_percentage: 15)
+
+      affiliate.mark_deleted!
+      expect(terms).to eq(status: "ended", commission_percentage: nil)
+    end
+
+    it "is declined when the owner ignores the request, and the upsell stays editable" do
+      affiliate_request.ignore!
+      expect(terms).to eq(status: "declined", commission_percentage: 30)
+      expect(Upsell.find(upsell.id).update(name: "Renamed")).to be(true)
+    end
+
+    it "does not cover another product of the same owner" do
+      expect(build(:upsell, seller:, product: create(:product, user: requested_product.user), cross_sell: true)).not_to be_valid
+    end
+  end
 end

@@ -79,13 +79,27 @@ class Upsell < ApplicationRecord
     affiliate if affiliate&.eligible_for_purchase_credit?(product:)
   end
 
-  # What this seller earns on the offered product. "ended" means the product's owner no longer has
-  # this seller as an affiliate for it, "unavailable" that the owner does but it can't sell right now.
+  def self.commission_percentage(basis_points)
+    return if basis_points.nil?
+
+    basis_points.multiple_of?(100) ? basis_points / 100 : basis_points / 100.0
+  end
+
+  # What this seller earns on the offered product. "pending" and "declined" are the owner's answer
+  # to this seller's request to become an affiliate, with the commission the request asks for.
+  # "ended" means the owner no longer has this seller as an affiliate for the product, "unavailable"
+  # that the owner does but it can't sell right now.
   def affiliate_offer_terms
     affiliate = affiliation if product.alive?
-    return { status: "active", commission_percentage: affiliate.basis_points(product_id:) / 100 } if affiliate
+    return { status: "active", commission_percentage: Upsell.commission_percentage(affiliate.basis_points(product_id:)) } if affiliate
+    return { status: "unavailable", commission_percentage: nil } if direct_affiliate
 
-    { status: direct_affiliate ? "unavailable" : "ended", commission_percentage: nil }
+    request = affiliate_request
+    case request&.state
+    when "created" then { status: "pending", commission_percentage: request.affiliate_percentage }
+    when "ignored" then { status: "declined", commission_percentage: request.affiliate_percentage }
+    else { status: "ended", commission_percentage: nil }
+    end
   end
 
   # The offer code this seller made for the upsell. An affiliated product's code belongs to its
@@ -185,8 +199,14 @@ class Upsell < ApplicationRecord
       end
     end
 
+    def affiliate_request
+      return unless offers_affiliated_product? && cross_sell? && not_is_content_upsell?
+
+      AffiliateRequest.where(requester_id: seller_id, product_id:, seller_id: product.user_id).last
+    end
+
     def product_belongs_to_seller
-      return if offerable?
+      return if offerable? || affiliate_request&.created?
       # An affiliation can end at any time, and its upsell must still pause, edit and delete.
       return if persisted? && !product_id_changed? && !seller_id_changed? && !cross_sell_changed?
 

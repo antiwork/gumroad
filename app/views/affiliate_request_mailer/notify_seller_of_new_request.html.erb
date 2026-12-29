@@ -1,8 +1,11 @@
 <%= header_section(@subject) %>
 <div>
+  <% if @affiliate_request.product %>
+    <p>If you approve, they become an affiliate for this product. They earn the commission below on each sale from their checkout or affiliate link.</p>
+  <% end %>
   <%= render("affiliate_request_mailer/request", affiliate_request: @affiliate_request) %>
 </div>
 <p class="actions">
   <%= link_to "Approve", approve_affiliate_request_url(@affiliate_request), class: "button primary" %>
-  <%= link_to "Ignore", ignore_affiliate_request_url(@affiliate_request), class: "button" %>
+  <%= link_to @affiliate_request.product ? "Decline" : "Ignore", ignore_affiliate_request_url(@affiliate_request), class: "button" %>
 </p>
