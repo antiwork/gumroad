@@ -712,6 +712,15 @@ describe("cartItemsForRetry", () => {
     ]);
     expect(retried[1]?.accepted_offer).toBeNull();
   });
+
+  it.each([true, false])("keeps in a frame that the seller's page asks for a new membership (asked: %s)", (asked) => {
+    const line = { ...triggering, force_new_subscription: asked };
+    const refreshed = { ...triggering, accepted_offer: null, force_new_subscription: !asked };
+    const result = { ...refused(), updated_product: refreshed };
+
+    expect(cartItemsForRetry([{ item: line, result }], true)[0]?.force_new_subscription).toBe(asked);
+    expect(cartItemsForRetry([{ item: line, result }])[0]?.force_new_subscription).toBe(!asked);
+  });
 });
 
 describe("hasFreeTrial", () => {

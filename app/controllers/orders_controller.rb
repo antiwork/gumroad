@@ -23,7 +23,7 @@ class OrdersController < ApplicationController
       buyer: logged_in_user,
       params: order_params,
       manage_cookie_verifier:,
-      keep_saved_cart: ActiveModel::Type::Boolean.new.cast(params[:embed]) || false
+      embedded: ActiveModel::Type::Boolean.new.cast(params[:embed]) || false
     ).perform
 
     save_meta_conversions_purchase_context(order)

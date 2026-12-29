@@ -132,8 +132,8 @@ class AffiliateMailer < ApplicationMailer
     @affiliate_user_name = @affiliate_user.name_or_username.presence || "An affiliate"
 
     @subject = "#{@affiliate_user_name} has left your affiliate program"
+    # Only the seller is told: copying the affiliate would show them the seller's account email.
     mail to: @seller.form_email,
-         cc: @affiliate_user.form_email,
          subject: @subject
   end
 
@@ -179,8 +179,8 @@ class AffiliateMailer < ApplicationMailer
 
     @subject = "#{@affiliate_user_name} has ended your collaboration"
 
+    # Only the seller is told: copying the collaborator would show them the seller's account email.
     mail to: @seller.form_email,
-         cc: @affiliate_user.form_email,
          subject: @subject
   end
 

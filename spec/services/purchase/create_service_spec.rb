@@ -6043,6 +6043,43 @@ describe Purchase::CreateService, :vcr do
       end
     end
 
+    context "when a guest asks for a new subscription in a checkout in a frame on the seller's site" do
+      let(:framed_params) { membership_params.merge(force_new_subscription: true, embedded: true) }
+
+      before { Feature.activate_user(:embedded_checkout, user) }
+
+      { "an active" => {}, "a lapsed" => { cancelled_at: 1.day.ago, cancelled_by_buyer: true, deactivated_at: 1.day.ago } }.each do |state, attrs|
+        context "and the email has #{state} subscription" do
+          let!(:subscription) { create_subscription_for(product: membership_product, purchaser: create(:user), email:, **attrs) }
+
+          it "buys a new one and leaves the old one as it is", vcr: { cassette_name: new_purchase_cassette } do
+            expect(Subscription::UpdaterService).not_to receive(:new)
+
+            purchase, error = Purchase::CreateService.new(product: membership_product, params: framed_params).perform
+
+            expect(error).to be_nil
+            expect(purchase.subscription).not_to eq(subscription)
+            expect(subscription.reload.alive?).to be(attrs.empty?)
+          end
+
+          it "refuses it without the request, outside a frame, and for a seller without the feature", vcr: { cassette_name: setup_cassette } do
+            refuses = lambda do |params|
+              purchase, error = Purchase::CreateService.new(product: membership_product, params:).perform
+              expect(purchase).to be_nil
+              expect(error).to be_present
+            end
+
+            expect do
+              refuses.call(framed_params.merge(force_new_subscription: false))
+              refuses.call(framed_params.merge(embedded: false))
+              Feature.deactivate_user(:embedded_checkout, user)
+              refuses.call(framed_params)
+            end.not_to change { [Purchase.count, Subscription.count] }
+          end
+        end
+      end
+    end
+
     context "when subscription was cancelled by seller" do
       before do
         create_subscription_for(

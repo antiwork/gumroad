@@ -21,6 +21,7 @@ import { startTrackingForSeller, trackProductEvent } from "$app/utils/user_analy
 
 import { Button } from "$app/components/Button";
 import { Checkout } from "$app/components/Checkout";
+import { useFrameAppearance } from "$app/components/Checkout/appearance";
 import {
   formatCheckoutPrice,
   formatPresentmentCents,
@@ -234,6 +235,7 @@ const CheckoutIndexPage = () => {
     ...props
   } = cast<CheckoutIndexPageProps>(usePage().props);
   const embedded = props.embed ?? false;
+  const appearance = useFrameAppearance(embedded);
 
   const user = useLoggedInUser();
   const email = user?.email ?? props.cart?.email ?? "";
@@ -818,6 +820,7 @@ const CheckoutIndexPage = () => {
         // so "Buy again" only resubmits the lines awaiting confirmation.
         const remainingItems = cartItemsForRetry(
           cartForm.data.cart.items.map((item) => ({ item, result: result.lineItems[getCartItemUid(item)] })),
+          embedded,
         );
         debouncedSaveCartState.cancel();
         cartForm.setData((prev) => ({ cart: { ...prev.cart, items: remainingItems } }));
@@ -831,6 +834,7 @@ const CheckoutIndexPage = () => {
 
       const failedItems = cartItemsForRetry(
         cartForm.data.cart.items.map((item) => ({ item, result: result.lineItems[getCartItemUid(item)] })),
+        embedded,
       );
 
       let redirectTo: null | "content-page" | "library-page" = null;
@@ -956,6 +960,7 @@ const CheckoutIndexPage = () => {
             items: retryable
               ? cartItemsForRetry(
                   prev.cart.items.map((item) => ({ item, result: retryable.lineItems[getCartItemUid(item)] })),
+                  embedded,
                 )
               : [],
             ...(retryable
@@ -1262,7 +1267,10 @@ const CheckoutIndexPage = () => {
   return (
     <StateContext.Provider value={reducer}>
       {/* Unlayered seller styles override the stock values declared in `@layer base`. */}
-      {checkoutStyle ? (
+      {appearance ? (
+        // Not in Head, which writes its tags after the first paint.
+        <style>{appearance.css}</style>
+      ) : checkoutStyle ? (
         <Head>
           <style>{`${checkoutStyle.css}\n${getCheckoutIndicatorCss(checkoutStyle.theme)}`}</style>
         </Head>
@@ -1287,8 +1295,9 @@ const CheckoutIndexPage = () => {
         ) : (
           <CheckoutThemeProvider
             value={{
-              theme: checkoutStyle?.theme ?? null,
+              theme: appearance?.theme ?? checkoutStyle?.theme ?? null,
               stripe_fonts_css_source: props.stripe_fonts_css_source,
+              appearance,
             }}
           >
             <Checkout

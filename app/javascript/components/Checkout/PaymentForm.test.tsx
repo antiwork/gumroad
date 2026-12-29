@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
+import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import {
   PayRecapContext,
   type PayRecap,
@@ -24,11 +26,13 @@ const paymentElementInputRender = vi.hoisted<{
   controller: PaymentElementController | null;
   setupFutureUsage: "off_session" | undefined;
   walletsEnabled: boolean | undefined;
+  tabs: boolean | undefined;
   onChange: ((evt: { value: { type: string } }) => void) | undefined;
 }>(() => ({
   controller: null,
   setupFutureUsage: undefined,
   walletsEnabled: undefined,
+  tabs: undefined,
   onChange: undefined,
 }));
 
@@ -90,11 +94,13 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
   PaymentElementInput: ({
     setupFutureUsage,
     walletsEnabled,
+    tabs,
     onReady,
     onChange,
   }: {
     setupFutureUsage?: "off_session" | undefined;
     walletsEnabled: boolean;
+    tabs?: boolean;
     onReady: (controller: PaymentElementController | null) => void;
     onChange?: (evt: { value: { type: string } }) => void;
   }) => {
@@ -103,6 +109,7 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
     }, [onReady]);
     paymentElementInputRender.setupFutureUsage = setupFutureUsage;
     paymentElementInputRender.walletsEnabled = walletsEnabled;
+    paymentElementInputRender.tabs = tabs;
     paymentElementInputRender.onChange = onChange;
     return null;
   },
@@ -213,12 +220,20 @@ const state = (overrides: Partial<State> = {}): State => ({
   ...overrides,
 });
 
-const renderPaymentForm = (checkoutState: State, props: React.ComponentProps<typeof PaymentForm> = {}) => {
+const renderPaymentForm = (
+  checkoutState: State,
+  props: React.ComponentProps<typeof PaymentForm> = {},
+  appearance: unknown = null,
+) => {
   const view = (s: State) => (
     <LoggedInUserProvider value={null}>
-      <StateContext.Provider value={[s, vi.fn()] as const}>
-        <PaymentForm {...props} />
-      </StateContext.Provider>
+      <CheckoutThemeProvider
+        value={{ theme: null, stripe_fonts_css_source: "", appearance: parseAppearance(appearance) }}
+      >
+        <StateContext.Provider value={[s, vi.fn()] as const}>
+          <PaymentForm {...props} />
+        </StateContext.Provider>
+      </CheckoutThemeProvider>
     </LoggedInUserProvider>
   );
   const utils = render(view(checkoutState));
@@ -286,6 +301,7 @@ describe("PaymentForm validation-failure feedback", () => {
     paymentElementInputRender.controller = null;
     paymentElementInputRender.setupFutureUsage = undefined;
     paymentElementInputRender.walletsEnabled = undefined;
+    paymentElementInputRender.tabs = undefined;
     paymentElementInputRender.onChange = undefined;
     paypalMock.buttonsConfig = null;
     cardElementInputRender.enableLink = undefined;
@@ -904,7 +920,7 @@ describe("PaymentForm validation-failure feedback", () => {
 
         pay();
         expect(await screen.findByText(notice)).toBeTruthy();
-        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
 
         pay();
         await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
@@ -2353,5 +2369,114 @@ describe("pay recap", () => {
     );
 
     expect(await screen.findByText("You are paying for: Lifetime Membership ($49)")).toBeTruthy();
+  });
+});
+
+describe("PaymentForm in the look of the page around a framed checkout", () => {
+  beforeEach(() => {
+    paymentElementInputRender.tabs = undefined;
+    paypalMock.loadScript.mockReset();
+    paypalMock.loadScript.mockResolvedValue({ Buttons: () => ({ render: vi.fn() }) });
+  });
+  afterEach(cleanup);
+
+  const paid = (overrides: Partial<State["products"][number]> = {}) =>
+    state().products.map((product) => ({ ...product, price: 1000, requirePayment: true, ...overrides }));
+  const shipped = paid({ requireShipping: true });
+
+  it.each<[label: string, field: string, words: string, overrides: Partial<State>]>([
+    ["Email address", "email", "Enter a valid email address.", {}],
+    ["Full name", "fullName", "Enter your full name.", { products: paid() }],
+    ["Country", "country", "Choose a country.", { products: paid() }],
+    ["ZIP code", "zipCode", "Enter your ZIP code.", { products: paid() }],
+    ["Postal", "zipCode", "Enter your postal code.", { products: paid(), country: "ES" }],
+    ["Full name", "fullName", "Enter your full name.", { products: shipped }],
+    ["Street address", "address", "Enter your street address.", { products: shipped }],
+    ["City", "city", "Enter your city.", { products: shipped }],
+    ["State", "state", "Enter your state.", { products: shipped, usStates: ["AL"] }],
+    ["County", "state", "Enter your county.", { products: shipped, country: "DE" }],
+  ])("says under %s what is wrong with it", (label, field, words, overrides) => {
+    const wrong = state({ ...overrides, status: { type: "input", errors: new Set([field]) } });
+
+    renderPaymentForm(wrong);
+    expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(label).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(words)).toBeNull();
+    cleanup();
+
+    renderPaymentForm(wrong, {}, {});
+    expect(screen.getByLabelText(label).getAttribute("aria-describedby")).toBe(screen.getByText(words).id);
+    cleanup();
+
+    renderPaymentForm(state({ ...overrides, status: { type: "input", errors: new Set(["other"]) } }), {}, {});
+    expect(screen.getByLabelText(label).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
+  it("keeps the reason why a country was cleared instead of asking for one twice", () => {
+    renderPaymentForm(
+      state({
+        products: shipped,
+        country: "",
+        unshippableCountry: "US",
+        status: { type: "input", errors: new Set(["country"]) },
+      }),
+      {},
+      {},
+    );
+
+    expect(screen.getByLabelText("Country").getAttribute("aria-describedby")).toBe(
+      screen.getByText(/^This order can't be shipped to your country/u).id,
+    );
+    expect(screen.queryByText("Choose a country.")).toBeNull();
+  });
+
+  it("shows the card fields as tabs only without boxes, and not when PayPal ends the list", async () => {
+    const checkoutPayment: CheckoutPaymentConfig = {
+      integration: "payment_element_client_confirm",
+      fallback_reason: null,
+      recurring_upi_registration: false,
+      save_card_available: false,
+      disable_wallets: false,
+      request_apple_pay_merchant_tokens: false,
+      payment_element_wallets: true,
+      flat_payment_methods: true,
+      elements_options: {
+        stripe_elements_mode: "payment",
+        currency: "usd",
+        buyer_currency_presentment: false,
+        presentment_amount_cents: null,
+        listed_currency_display: null,
+        payment_method_types: ["card"],
+        payment_method_list_token: null,
+        stripe_link_enabled: false,
+        stripe_connect_account_id: null,
+      },
+    };
+    const { surcharges } = state();
+    if (surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
+    const checkout = state({
+      products: paid(),
+      checkoutPayment,
+      surcharges: { type: "loaded", result: { ...surcharges.result, subtotal: 1_000 } },
+    });
+
+    renderPaymentForm(checkout, {}, {});
+    expect(paymentElementInputRender.tabs).toBe(false);
+    expect(screen.getByRole("heading", { name: "Pay with" }).className).not.toContain("sr-only");
+    cleanup();
+
+    renderPaymentForm(checkout, {}, { layout: "compact" });
+    expect(paymentElementInputRender.tabs).toBe(true);
+    expect(screen.getByRole("heading", { name: "Pay with" }).className).toBe("sr-only");
+    cleanup();
+
+    renderPaymentForm(
+      { ...checkout, paypalClientId: "paypal-client-id", products: paid({ supportsPaypal: "native" }) },
+      {},
+      { layout: "compact" },
+    );
+    expect(await screen.findByRole("radio", { name: "PayPal" })).toBeTruthy();
+    expect(paymentElementInputRender.tabs).toBe(false);
   });
 });
