@@ -258,7 +258,7 @@ const LinkNodeView = ({ node, editor, getPos, deleteNode }: NodeViewProps) => {
       </Popover>
     ) : (
       <NodeViewContent
-        style={{ display: "grid" }}
+        style={{ display: isButton ? "grid" : "inline" }}
         as="a"
         href={assertString(node.attrs.href)}
         contentEditable={editor.isEditable}
@@ -287,7 +287,7 @@ const LinkNodeView = ({ node, editor, getPos, deleteNode }: NodeViewProps) => {
   }
 
   return (
-    <NodeViewWrapper as="span" style={{ display: "inline-block" }}>
+    <NodeViewWrapper as="span" style={{ display: isButton ? "inline-block" : "inline" }}>
       {content}
     </NodeViewWrapper>
   );

@@ -69,6 +69,7 @@ export default function WishlistsPage() {
                       </span>
                     }
                     position="top"
+                    alignEndOnPhone
                     className="shrink-0"
                   >
                     <InfoCircle className="size-5" />

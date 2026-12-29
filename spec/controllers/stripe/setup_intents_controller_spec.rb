@@ -192,7 +192,7 @@ describe Stripe::SetupIntentsController, :vcr do
         post :create, params: card_params
 
         expect(response).to be_unprocessable
-        expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true, "recaptcha_challenge_available" => false)
+        expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true, "recaptcha_challenge_offer" => nil)
         expect(CardParamsHelper).not_to have_received(:build_chargeable)
       end
 
@@ -255,7 +255,7 @@ describe Stripe::SetupIntentsController, :vcr do
 
         post :create, params: card_params.merge("g-recaptcha-response" => "token")
 
-        expect(response.parsed_body["recaptcha_challenge_available"]).to be true
+        expect(response.parsed_body["recaptcha_challenge_offer"]).to be_present
       end
 
       it "does not let a wallet exempt a different card sent as a token" do
@@ -301,12 +301,12 @@ describe Stripe::SetupIntentsController, :vcr do
         enforce
         refuse_on_score_only
         allow($redis).to receive(:set).and_call_original
-        allow($redis).to receive(:set).with(RedisKey.recaptcha_challenge_offer("browser"), any_args).and_raise(RedisClient::ReadTimeoutError)
+        allow($redis).to receive(:set).with(start_with(RedisKey.recaptcha_challenge_offer("")), any_args).and_raise(RedisClient::ReadTimeoutError)
 
         post :create, params: card_params.merge("g-recaptcha-response" => "token")
 
         expect(response).to be_unprocessable
-        expect(response.parsed_body).to include("recaptcha_required" => true, "recaptcha_challenge_available" => false)
+        expect(response.parsed_body).to include("recaptcha_required" => true, "recaptcha_challenge_offer" => nil)
       end
 
       context "when the buyer is given back the card already stored on their membership" do

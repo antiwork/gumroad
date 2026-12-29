@@ -97,6 +97,7 @@ describe SettingsPresenter do
           disable_reviews_email: false,
           disable_review_reminders: false,
           review_reminder_message: "",
+          disable_buyer_refund_requests: false,
           show_nsfw_products: false,
           disable_affiliate_requests: false,
           product_level_support_emails: [],
@@ -259,6 +260,7 @@ describe SettingsPresenter do
                                                  ping_signing_secret: "abc123",
                                                  blocked_customer_emails: "",
                                                  custom_domain_name: "example.com",
+                                                 embedded_checkout_sites: nil,
                                                  custom_domain_verification_status: { message: "example.com domain is correctly configured!", success: true },
                                                  applications: [],
                                                  allow_deactivation: true,
@@ -266,6 +268,13 @@ describe SettingsPresenter do
                                                  recent_ping_deliveries: [],
                                                })
       end
+    end
+
+    it "returns the websites that can show the checkout when the seller has the framed checkout" do
+      Feature.activate_user(:embedded_checkout, seller)
+      seller.update!(embedded_checkout_sites: %w[https://example.com https://example.org])
+
+      expect(presenter.advanced_props[:embedded_checkout_sites]).to eq("https://example.com\nhttps://example.org")
     end
 
     context "when custom domain is verified" do
@@ -283,6 +292,7 @@ describe SettingsPresenter do
                                                  ping_signing_secret: nil,
                                                  blocked_customer_emails: "test1@example.com\ntest2@example.net",
                                                  custom_domain_name: "example.com",
+                                                 embedded_checkout_sites: nil,
                                                  custom_domain_verification_status: nil,
                                                  applications: [],
                                                  allow_deactivation: true,
@@ -305,6 +315,7 @@ describe SettingsPresenter do
                                                  ping_signing_secret: nil,
                                                  blocked_customer_emails: "",
                                                  custom_domain_name: "example.com",
+                                                 embedded_checkout_sites: nil,
                                                  custom_domain_verification_status: { message: "Domain verification failed. Please make sure you have correctly configured the DNS record for example.com.", success: false },
                                                  applications: [],
                                                  allow_deactivation: true,

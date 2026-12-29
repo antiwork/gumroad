@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ResponsiveContainer, ComposedChart, XAxisProps, YAxisProps, LineProps } from "recharts";
 
+import { useIsAboveBreakpoint } from "$app/components/useIsAboveBreakpoint";
 import { WithTooltip } from "$app/components/WithTooltip";
 
 export type TickProps = {
@@ -27,27 +28,43 @@ export const Chart = ({
   containerRef: React.RefObject<HTMLDivElement>;
   tooltipPosition: { left: number; top: number } | null;
   tooltip: React.ReactNode;
-} & React.ComponentPropsWithoutRef<typeof ComposedChart>) => (
-  <section className="rounded border border-border bg-background p-6 text-foreground">
-    <WithTooltip
-      tip={tooltip}
-      className="block"
-      position="top"
-      tooltipProps={{
-        style: { left: tooltipPosition?.left, top: tooltipPosition?.top, bottom: "unset" },
-        className: "-translate-y-full",
-      }}
-    >
-      <ResponsiveContainer aspect={aspect ?? 1092 / 450} maxHeight={650} ref={containerRef}>
-        <ComposedChart margin={{ top: 32, right: 0, bottom: 16, left: 0 }} data-testid="chart" {...props} />
-      </ResponsiveContainer>
-    </WithTooltip>
-  </section>
-);
+} & React.ComponentPropsWithoutRef<typeof ComposedChart>) => {
+  const isAboveSm = useIsAboveBreakpoint("sm");
+  // The margins and the x-axis take the same height at every width, so on a phone the aspect would leave only a thin
+  // strip for the plot.
+  const size = isAboveSm ? { aspect: aspect ?? 1092 / 450 } : { height: 240 };
+
+  return (
+    <section className="rounded border border-border bg-background p-6 text-foreground max-sm:p-4">
+      <WithTooltip
+        tip={tooltip}
+        className="block"
+        position="top"
+        tooltipProps={{
+          style: { left: tooltipPosition?.left, top: tooltipPosition?.top, bottom: "unset" },
+          className: "-translate-y-full",
+        }}
+      >
+        <ResponsiveContainer {...size} maxHeight={650} ref={containerRef}>
+          <ComposedChart margin={{ top: 32, right: 0, bottom: 16, left: 0 }} data-testid="chart" {...props} />
+        </ResponsiveContainer>
+      </WithTooltip>
+    </section>
+  );
+};
 
 export const xAxisProps: XAxisProps = {
+  // recharts leaves room for a label as if it were centered on its tick. On a phone there is no room to spare, and with
+  // these anchors the first and the last label would be printed over each other.
   tick: ({ x, y, payload }: TickProps) => (
-    <text x={x} y={y} dy={16} textAnchor={payload.index > 0 ? "end" : "start"} fill="currentColor">
+    <text
+      x={x}
+      y={y}
+      dy={16}
+      textAnchor={payload.index > 0 ? "end" : "start"}
+      fill="currentColor"
+      className="max-sm:[text-anchor:middle]"
+    >
       {payload.value}
     </text>
   ),

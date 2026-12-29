@@ -1034,8 +1034,8 @@ const AddressSection = ({
               onChange={(evt) => updateShipping({ street_address: evt.target.value })}
             />
           </Fieldset>
-          <div className="grid grid-cols-3 gap-2">
-            <Fieldset>
+          <div className="grid gap-2 max-sm:grid-cols-2 max-sm:gap-y-4 sm:grid-cols-3">
+            <Fieldset className="max-sm:col-span-2">
               <FieldsetTitle>
                 <Label htmlFor={`${uid}-city`}>City</Label>
               </FieldsetTitle>
@@ -1143,6 +1143,9 @@ const TrackingSection = ({
         <Fieldset>
           <Input
             type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
             placeholder="Tracking URL (optional)"
             value={url}
             onChange={(evt) => setUrl(evt.target.value)}
@@ -1203,6 +1206,9 @@ const EmailSection = ({
             <Fieldset>
               <Input
                 type="text"
+                inputMode="email"
+                autoCapitalize="none"
+                autoCorrect="off"
                 value={email}
                 onChange={(evt) => setEmail(evt.target.value)}
                 disabled={isLoading}
@@ -1986,8 +1992,8 @@ const ChargeRow = ({
 
   return (
     <div className={className}>
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-4 max-sm:flex-wrap max-sm:gap-y-3">
+        <div className="flex items-center gap-2 max-sm:flex-wrap">
           <h5>
             {formatPrice(purchase.amount_refundable, purchase.currency_type)} on{" "}
             {new Date(purchase.created_at).toLocaleDateString(userAgentInfo.locale, {
@@ -2019,7 +2025,7 @@ const ChargeRow = ({
           ) : null}
           {purchase.chargedback ? <Pill size="small">Chargedback</Pill> : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:flex-wrap">
           {canPing ? <PingButton purchaseId={purchase.id} /> : null}
           {!purchase.refunded && !purchase.chargedback && purchase.amount_refundable > 0 ? (
             <LinkButton className="text-sm" onClick={() => setIsRefunding((prev) => !prev)}>
@@ -2169,6 +2175,9 @@ const CallSection = ({ call, onChange }: { call: Call; onChange: (call: Call) =>
             <Fieldset>
               <Input
                 type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
                 value={callUrl}
                 onChange={(evt) => setCallUrl(evt.target.value)}
                 placeholder="Call URL"

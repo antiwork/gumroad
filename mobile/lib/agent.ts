@@ -322,6 +322,7 @@ export const streamAgentMessage = async ({
   try {
     const response = await streamingFetch(buildApiUrl("mobile/agent/messages/stream"), {
       method: "POST",
+      credentials: "omit",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         messages,

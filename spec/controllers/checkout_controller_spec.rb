@@ -399,6 +399,17 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:sold_out_arrival]).to be_nil
     end
 
+    it "tells the page to drop the saved cart when the link says clear_cart=true" do
+      Feature.activate(:checkout_link_clear_cart)
+      product = create(:product, user: seller)
+
+      get :show, params: { product: product.unique_permalink, clear_cart: "true" }
+      expect(inertia.props[:checkout][:clear_cart]).to be(true)
+
+      get :show, params: { product: product.unique_permalink }
+      expect(inertia.props[:checkout][:clear_cart]).to be(false)
+    end
+
     it "skips what a product list cannot add" do
       product = create(:product, user: seller)
 
@@ -412,6 +423,72 @@ describe CheckoutController, type: :controller, inertia: true do
       get :show, params: { product: { foo: "bar" }, username: { baz: "qux" }, wishlist: { id: "1" } }
 
       expect(response).to be_successful
+    end
+
+    describe "in a frame on the seller's site" do
+      let(:browser_guid) { SecureRandom.uuid }
+      let(:product) { create(:product, user: seller) }
+      let(:saved_product) { create(:product) }
+      let!(:saved_cart) { create(:cart, :guest, browser_guid:).tap { create(:cart_product, cart: _1, product: saved_product) } }
+
+      before do
+        cookies[:_gumroad_guid] = browser_guid
+        Feature.activate_user(:embedded_checkout, seller)
+      end
+
+      it "opens with the link's product alone and leaves the buyer's saved cart as it is" do
+        get :show, params: { product: product.unique_permalink, embed: "true" }
+
+        expect(inertia.props[:embed]).to be(true)
+        expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq([product.unique_permalink])
+        expect(inertia.props[:cart][:items]).to eq([])
+        expect(inertia.props[:cart_share_url]).to be_nil
+        expect(saved_cart.reload).to be_alive
+        expect(saved_cart.alive_cart_products.map(&:product)).to eq([saved_product])
+      end
+
+      it "takes the payment in the page, because a bank cannot send the buyer back into the frame" do
+        saved_cart.mark_deleted!
+        %i[stripe_payment_element_checkout stripe_payment_element_client_confirm].each { Feature.activate_user(_1, seller) }
+        integrations = ["false", "true"].map do |embed|
+          get :show, params: { product: product.unique_permalink, embed: }
+          inertia.props[:checkout_payment][:integration]
+        end
+
+        expect(integrations).to eq(%w[payment_element_client_confirm payment_element])
+      end
+
+      it "says in the frame that the membership is sold out" do
+        membership = create(:membership_product, user: seller)
+        membership.tiers.first.update!(max_purchase_count: 0)
+
+        get :show, params: { product: membership.unique_permalink, embed: "true" }
+
+        expect(inertia.props[:embed]).to be(true)
+        expect(inertia.props[:sold_out_arrival][:message]).to eq("#{membership.name} is sold out.")
+        expect(inertia.props[:cart][:items]).to eq([])
+      end
+
+      it "opens the usual checkout, saved cart included, without the parameter or the seller's flag" do
+        other_product = create(:product)
+        wishlist = create(:wishlist).tap { create(:wishlist_product, wishlist: _1, product:) }
+
+        [
+          { product: product.unique_permalink },
+          { product: product.unique_permalink, embed: "false" },
+          { product: other_product.unique_permalink, embed: "true" },
+          { product: [product.unique_permalink, other_product.unique_permalink], embed: "true" },
+          { product: "no-such-product", embed: "true" },
+          { wishlist: wishlist.external_id, embed: "true" },
+          { embed: "true" },
+        ].each do |params|
+          get(:show, params:)
+
+          expect(inertia.props[:embed]).to be(false), params.to_s
+          expect(inertia.props[:cart][:items].map { _1[:product][:permalink] }).to eq([saved_product.unique_permalink]), params.to_s
+          expect(inertia.props[:cart_share_url]).to be_present, params.to_s
+        end
+      end
     end
 
     describe "checkout_style prop" do
@@ -1839,6 +1916,82 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(cart.email).to eq("john@example.com")
         expect(cart.ip_address).to eq("127.1.2.4")
         expect(cart.browser_guid).to eq("123")
+      end
+    end
+
+    context "when the checkout is in a frame on the seller's site" do
+      let(:browser_guid) { SecureRandom.uuid }
+      let(:product) { create(:product, user: seller, price_cents: 2499) }
+      let(:line) { { product: { id: product.external_id }, price: 2499, quantity: 2, rent: false, referrer: "direct", url_parameters: {} } }
+      let(:saved_product) { create(:product) }
+      let(:props) { response.parsed_body.fetch("props") }
+
+      before { request.headers["X-Inertia-Partial-Data"] = "cart,cart_share_url,checkout_payment,flash,owned_in_cart" }
+
+      def save_cart(cart)
+        patch :update, params: { embed: true, cart: }, as: :json
+      end
+
+      context "with a cart saved on Gumroad" do
+        let!(:saved_cart) { create(:cart, :guest, browser_guid:, email: "saved@example.com").tap { create(:cart_product, cart: _1, product: saved_product) } }
+
+        before { cookies[:_gumroad_guid] = browser_guid }
+
+        def expect_saved_cart_unchanged
+          saved_cart.reload
+          expect(saved_cart).to be_alive
+          expect(saved_cart.email).to eq("saved@example.com")
+          expect(saved_cart.alive_cart_products.map(&:product)).to eq([saved_product])
+        end
+
+        it "prices the lines in the page and saves nothing" do
+          expect do
+            save_cart(email: "buyer@example.com", items: [line], discountCodes: [])
+          end.to not_change(Cart, :count).and not_change(CartProduct, :count)
+
+          expect(response).to have_http_status(:ok)
+          expect(props["cart"]["email"]).to eq("buyer@example.com")
+          expect(props["cart"]["items"].map { [_1["product"]["id"], _1["quantity"]] }).to eq([[product.external_id, 2]])
+          expect(props["checkout_payment"]["fallback_reason"]).not_to eq("empty_cart")
+          expect(props.fetch("cart_share_url")).to be_nil
+          expect_saved_cart_unchanged
+        end
+
+        it "keeps the saved cart when the page empties its own after a purchase" do
+          save_cart(items: [], discountCodes: [])
+
+          expect(props["cart"]["items"]).to eq([])
+          expect_saved_cart_unchanged
+        end
+      end
+
+      it "answers a refused save in place, because a redirect opens the saved cart and drops the message" do
+        [
+          "foo",
+          { items: [line.merge(quantity: 10**12)], discountCodes: [] },
+          { items: [line.except(:product)], discountCodes: [] },
+          { items: [line] * (Cart::MAX_ALLOWED_CART_PRODUCTS + 1), discountCodes: [] },
+        ].each do |cart|
+          save_cart(cart)
+
+          answer = response.parsed_body.fetch("props")
+          expect(response).to have_http_status(:ok)
+          expect(answer["flash"]).to include("message" => be_present, "status" => "danger")
+          expect(answer["cart"]["items"]).to eq([])
+        end
+      end
+
+      it "still names the products a signed-in buyer already owns" do
+        buyer = create(:user)
+        create(:cart, user: buyer)
+        create(:free_purchase, link: product, purchaser: buyer, email: buyer.email)
+        sign_in(buyer)
+
+        expect do
+          save_cart(items: [line], discountCodes: [])
+        end.to not_change(Cart, :count).and not_change(CartProduct, :count)
+
+        expect(props["owned_in_cart"].map { _1["permalink"] }).to eq([product.unique_permalink])
       end
     end
   end

@@ -31,6 +31,7 @@ const clientConfirmConfig: CheckoutPaymentConfig = {
   integration: "payment_element_client_confirm",
   fallback_reason: null,
   recurring_upi_registration: false,
+  save_card_available: false,
   disable_wallets: false,
   request_apple_pay_merchant_tokens: false,
   payment_element_wallets: true,
@@ -138,6 +139,7 @@ const clientConfirmPaymentMethod: PurchasePaymentMethod = {
   mountCurrency: "usd",
   methodListToken: null,
   selectedMethodType: "card",
+  keepOnFile: false,
 };
 
 // The held payment was tokenized while surcharges showed no tax (total 1000), so those are the

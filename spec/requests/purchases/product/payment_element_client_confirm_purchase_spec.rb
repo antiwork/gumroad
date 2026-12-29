@@ -65,6 +65,48 @@ describe("PurchaseScenario using StripeJs client-confirm", type: :system, js: tr
     expect(@product.sales.successful.count).to eq(1)
   end
 
+  it "saves the card of a one-time purchase, and the buyer can pay another seller with it" do
+    Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, @seller)
+    buyer = create(:user, credit_card: nil)
+    login_as(buyer)
+    visit("/checkout?product=#{@product.unique_permalink}")
+
+    expect(checkout_payment_props["integration"]).to eq("payment_element_client_confirm")
+    expect(page).to have_checked_field("Save card for future purchases")
+    check_out(@product, payment_element: true, logged_in_user: buyer)
+
+    purchase = @product.sales.successful.sole
+    expect(purchase.credit_card).to have_attributes(visual: "**** **** **** 4242", stripe_customer_id: /\Acus_/, processor_payment_method_id: /\Apm_/)
+    expect(buyer.reload.credit_card).to eq(purchase.credit_card)
+
+    other_product = create(:product, price_cents: 700)
+    visit("/checkout?product=#{other_product.unique_permalink}")
+    check_out(other_product, logged_in_user: buyer, credit_card: nil)
+
+    expect(other_product.sales.successful.sole.credit_card).to eq(purchase.credit_card)
+  end
+
+  it "does not save the card when the buyer unticks the box" do
+    Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, @seller)
+    buyer = create(:user, credit_card: nil)
+    login_as(buyer)
+    visit("/checkout?product=#{@product.unique_permalink}")
+
+    uncheck "Save card for future purchases"
+    check_out(@product, payment_element: true, logged_in_user: buyer)
+
+    expect(@product.sales.successful.sole.credit_card).to be_nil
+    expect(buyer.reload.credit_card).to be_nil
+  end
+
+  it "shows no save-card box while the card cannot be saved" do
+    login_as(create(:user))
+    visit("/checkout?product=#{@product.unique_permalink}")
+
+    expect(page).to have_selector("iframe[src*='elements-inner-payment']")
+    expect(page).not_to have_field("Save card for future purchases")
+  end
+
   it "completes a card purchase on a connected account through the client-confirm handshake" do
     @seller.update!(check_merchant_account_is_linked: true)
     connect_account = create(:merchant_account_stripe_connect, charge_processor_merchant_id: "acct_1SOb0DEwFhlcVS6d", user: @seller)

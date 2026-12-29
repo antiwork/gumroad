@@ -142,6 +142,49 @@ describe "Balance Pages Scenario", js: true, type: :system do
         end
       end
 
+      it "shows a returned loan repayment without a minus sign" do
+        data = {
+          should_be_shown_currencies_always: true,
+          displayable_payout_period_range: "Activity up to #{humanize_date(now)}",
+          payout_date_formatted: humanize_date(now),
+          payout_currency: "USD",
+          payout_cents: 6000,
+          payout_displayed_amount: "$60.00 USD",
+          is_processing: true,
+          arrival_date: 3.days.from_now.strftime("%B #{3.days.from_now.day.ordinalize}, %Y"),
+          status: "processing",
+          is_current_period: false,
+          payment_external_id: "12345",
+          sales_cents: 1000,
+          refunds_cents: 0,
+          chargebacks_cents: 0,
+          credits_cents: 0,
+          loan_repayment_cents: 5000,
+          fees_cents: 0,
+          taxes_cents: 0,
+          discover_fees_cents: 0,
+          direct_fees_cents: 0,
+          discover_sales_count: 0,
+          direct_sales_count: 0,
+          affiliate_credits_cents: 0,
+          affiliate_fees_cents: 0,
+          paypal_payout_cents: 0,
+          stripe_connect_payout_cents: 0,
+          payout_method_type: "none",
+          payout_note: nil,
+          type: Payouts::PAYOUT_TYPE_STANDARD,
+          stripe_connect_routing_active: false
+        }
+
+        allow_any_instance_of(UserBalanceStatsService).to receive(:payout_period_data).and_return(data)
+
+        visit balance_path
+
+        within_section "Payout initiated on #{humanize_date now}", match: :first do
+          expect(page).to have_content("Loan repayments\n$50.00 USD")
+        end
+      end
+
       it "shows processing payments for all bank account types" do
         UpdatePayoutMethod.bank_account_types.each do |bank_account_type, params|
           bank_account = create(bank_account_type.underscore, user: seller)

@@ -45,7 +45,7 @@ export const BundleProductItem = ({
         <Thumbnail url={bundleProduct.thumbnail_url} nativeType={bundleProduct.native_type} />
       </CartItemMedia>
       <CartItemMain className="h-20">
-        <CartItemTitle>{bundleProduct.name}</CartItemTitle>
+        <CartItemTitle className={selectedVariant ? "max-sm:line-clamp-1" : ""}>{bundleProduct.name}</CartItemTitle>
         <span className="sr-only">Qty: {bundleProduct.quantity}</span>
         {selectedVariant ? (
           <CartItemFooter>
@@ -55,7 +55,7 @@ export const BundleProductItem = ({
           </CartItemFooter>
         ) : null}
       </CartItemMain>
-      <CartItemEnd className="flex-row items-center gap-4 p-4">
+      <CartItemEnd className="flex-row items-center gap-4 p-4 max-sm:shrink-0 max-sm:flex-col max-sm:items-end max-sm:justify-center max-sm:gap-2 max-sm:py-0 max-sm:pl-0">
         {bundleProduct.is_quantity_enabled || bundleProduct.variants ? (
           <Popover>
             <PopoverTrigger className="underline">Configure</PopoverTrigger>

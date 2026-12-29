@@ -158,6 +158,7 @@ export type Option = {
     | null;
   is_pwyw: boolean;
   duration_in_minutes: number | null;
+  requires_shipping?: boolean;
   status?: string | undefined;
 };
 
@@ -371,7 +372,7 @@ export const OptionRadioButton = ({
   const descriptionId = description ? `${uid}-description` : undefined;
   const describedBy = [priceId, quantityLeftId, descriptionId].filter(Boolean).join(" ") || undefined;
   return (
-    <Tab isSelected={selected} asChild className={recurrence ? "flex-col" : undefined}>
+    <Tab isSelected={selected} asChild className={recurrence ? "flex-col" : "max-sm:flex-wrap"}>
       <Button
         role="radio"
         aria-checked={selected}
@@ -413,7 +414,8 @@ export const OptionRadioButton = ({
             ) : null}
           </Pill>
         )}
-        <div>
+        {/* On phones the price keeps its line to itself when it would leave the name less than half of the row. */}
+        <div className="max-sm:grow max-sm:basis-1/2">
           <h4>{name}</h4>
           {quantityLeft != null ? <small id={quantityLeftId} className="block">{`${quantityLeft} left`}</small> : null}
           {description ? (
@@ -851,7 +853,13 @@ export const ConfigurationSelector = React.forwardRef<
       // option picker when there is one, else the first control inside.
       const root = rootRef.current;
       const target = root?.querySelector("[data-option-picker]") ?? root?.firstElementChild;
-      target?.scrollIntoView(arg ?? { block: "nearest" });
+      if (!target) return;
+      target.scrollIntoView(arg ?? { block: "nearest" });
+      // Safari doesn't scroll a host page from a cross-origin frame, so the widget scripts do it.
+      if (window.parent !== window) {
+        const { top, bottom } = target.getBoundingClientRect();
+        window.parent.postMessage({ type: "scroll-into-view", top, bottom }, "*");
+      }
     },
   }));
   // Fetched now, the calendar is ready when the buyer picks a duration.
@@ -894,12 +902,12 @@ export const ConfigurationSelector = React.forwardRef<
   if (product.native_type === "coffee") {
     if (product.options.length === 1)
       return (
-        <div ref={rootRef} className="contents">
+        <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
           {pwywInput}
         </div>
       );
     return (
-      <div ref={rootRef} className="contents">
+      <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
         <Tabs
           variant="buttons"
           role="radiogroup"
@@ -969,7 +977,7 @@ export const ConfigurationSelector = React.forwardRef<
     product.options.every((option) => option.quantity_left === 0);
 
   return (
-    <div ref={rootRef} className="contents">
+    <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
       {hasMultipleRecurrences && product.recurrences ? (
         <TypeSafeOptionSelect
           aria-label="Recurrence"

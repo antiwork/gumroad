@@ -1,6 +1,12 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi, afterEach } from "vitest";
 
-import { isHeightMessage, isTranslationsMessage, isValidHost } from "$app/widget/utils";
+import {
+  isHeightMessage,
+  isScrollIntoViewMessage,
+  isTranslationsMessage,
+  isValidHost,
+  scrollFramePartIntoView,
+} from "$app/widget/utils";
 
 // isValidHost is the widget's entire trust boundary: both postMessage handlers (widget/embed.ts
 // L49, widget/overlay.ts L98) drop any message whose origin it rejects, and parseProductURL
@@ -132,5 +138,44 @@ describe("widget messages", () => {
     expect(isTranslationsMessage({ type: "translations", translations: { close: 1 } })).toBe(false);
     expect(isTranslationsMessage({ type: "translations" })).toBe(false);
     expect(isTranslationsMessage({ type: "height", translations: {} })).toBe(false);
+  });
+});
+
+describe("isScrollIntoViewMessage", () => {
+  it("accepts only a message with both positions as numbers", () => {
+    expect(isScrollIntoViewMessage({ type: "scroll-into-view", top: 10, bottom: 20 })).toBe(true);
+    expect(isScrollIntoViewMessage({ type: "scroll-into-view", top: "10", bottom: 20 })).toBe(false);
+    expect(isScrollIntoViewMessage({ type: "height", top: 10, bottom: 20 })).toBe(false);
+  });
+});
+
+describe("scrollFramePartIntoView", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const scrolledBy = (frameTop: number, top: number, bottom: number) => {
+    const scrollBy = vi.fn();
+    const scroller = { innerHeight: 800, scrollBy };
+    vi.stubGlobal("window", scroller);
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only these members are read
+    const iframe = { getBoundingClientRect: () => ({ top: frameTop }) } as HTMLIFrameElement;
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only these members are read
+    scrollFramePartIntoView(scroller as unknown as Window, iframe, { type: "scroll-into-view", top, bottom });
+    return scrollBy.mock.calls.map(([options]: { top: number }[]) => options?.top);
+  };
+
+  it("does not scroll when the part is already on the screen", () => {
+    expect(scrolledBy(-500, 600, 700)).toEqual([]);
+  });
+
+  it("scrolls up to a part above the screen", () => {
+    expect(scrolledBy(-1000, 400, 500)).toEqual([-616]);
+  });
+
+  it("scrolls down only as far as needed for a part below the screen", () => {
+    expect(scrolledBy(0, 900, 1000)).toEqual([216]);
+  });
+
+  it("shows the start of a part that is taller than the screen", () => {
+    expect(scrolledBy(0, 900, 2500)).toEqual([884]);
   });
 });

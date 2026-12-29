@@ -431,6 +431,8 @@ jobs:
         run: bash .buildkite/scripts/main_asset_cache_compile_test.sh
       - name: Self-test the web pre-scale step
         run: bash .buildkite/scripts/prescale_web_clusters_test.sh
+      - name: Self-test fetching the deploy credentials
+        run: bash .buildkite/scripts/copy_secrets_test.sh
 
   secret_scan:
     name: Secret scan

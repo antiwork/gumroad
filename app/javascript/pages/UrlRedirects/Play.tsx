@@ -59,7 +59,7 @@ const Play = () => {
   usePlayHeartbeat(heartbeat_url, heartbeat_interval_ms);
 
   return (
-    <div className="scoped-tailwind-preflight flex h-dvh flex-col bg-black">
+    <div className="scoped-tailwind-preflight flex h-screen flex-col bg-black supports-[height:100dvh]:h-dvh">
       {/* The app's player has its own header and back control, so the page's bar would be a second one. */}
       {is_mobile_app_web_view ? null : (
         <div role="menubar" className="flex items-center bg-background text-sm md:text-base">

@@ -134,4 +134,39 @@ describe StrippedFields do
       expect(stripped_email("  buyer@example.com  ")).to eq("BUYER@EXAMPLE.COM")
     end
   end
+
+  describe "a stored value on a save that does not change the field" do
+    def stored_legacy_record(model)
+      record = model.create!(name: "Plain")
+      record.update_columns(name: "  legacy   value ", email: "")
+      model.find(record.id)
+    end
+
+    it "is still normalized" do
+      # Saving the same bank account holder name again relies on this to send the cleaned
+      # name to Stripe, and a new user without an email relies on it to store no email.
+      record = stored_legacy_record(test_model)
+
+      record.update!(description: "changed")
+
+      expect(record.reload).to have_attributes(name: "LEGACY VALUE", email: nil)
+    end
+
+    it "is left alone when the model strips the field only on a change" do
+      model = Class.new(ApplicationRecord) do
+        self.table_name = "stripped_fields_test"
+
+        include StrippedFields
+
+        stripped_fields :name, if: :will_save_change_to_name?
+      end
+      record = stored_legacy_record(model)
+
+      record.update!(description: "changed")
+      expect(record.reload.name).to eq("  legacy   value ")
+
+      record.update!(name: "  new   value ")
+      expect(record.reload.name).to eq("new value")
+    end
+  end
 end

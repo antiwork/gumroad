@@ -41,6 +41,8 @@ export const SortableList = ({
         }}
         handle={handle}
         tag={tag}
+        // The native touch drag image is placed wrong once an ancestor is scrolled or transformed.
+        fallbackOnBody
         scrollSensitivity={150}
         swapThreshold={0.8}
         setData={(dataTransfer: DataTransfer, draggedElement: HTMLElement) => {

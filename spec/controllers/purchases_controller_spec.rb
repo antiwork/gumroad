@@ -1019,6 +1019,13 @@ describe PurchasesController, :vcr do
         expect(response.body).to include(last_second.external_id)
       end
 
+      it "sends the file when Ruby frees memory before the download starts" do
+        get :export
+        GC.start
+
+        expect_correct_csv(response.body)
+      end
+
       it "includes purchases at UTC midnight boundary regardless of seller's timezone" do
         seller.update!(timezone: "Pacific Time (US & Canada)")
 
@@ -1583,6 +1590,13 @@ describe PurchasesController, :vcr do
             expect(event.price_cents).to eq(purchase.price_cents)
             expect(event.was_product_recommended?).to eq(true)
           end.to change { Event.count }.by(1)
+        end
+
+        it "records one purchase event when the browser confirms twice" do
+          expect do
+            2.times { post :confirm, params: { id: secure_confirm_id } }
+          end.to change { Event.purchase.where(purchase_id: purchase.id).count }.by(1)
+          expect(response.parsed_body["success"]).to eq(true)
         end
 
         it "creates recommended purchase info" do

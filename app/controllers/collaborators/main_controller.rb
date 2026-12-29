@@ -2,6 +2,7 @@
 
 class Collaborators::MainController < Collaborators::BaseController
   prepend_before_action :set_collaborator, only: [:edit, :update, :destroy]
+  enable_mobile_app_web_view only: %i[index new edit]
 
   def index
     render inertia: "Collaborators/Index", props: CollaboratorsPresenter.new(seller: current_seller).index_props

@@ -2,6 +2,9 @@
 
 class AffiliatesController < Sellers::BaseController
   include Pagy::Backend
+  include SendsTempfile
+
+  enable_mobile_app_web_view only: %i[index onboarding new edit]
 
   PUBLIC_ACTIONS = %i[subscribe_posts unsubscribe_posts].freeze
   skip_before_action :authenticate_user!, only: PUBLIC_ACTIONS
@@ -122,7 +125,7 @@ class AffiliatesController < Sellers::BaseController
     )
 
     if result
-      send_file result.tempfile.path, filename: result.filename
+      send_tempfile result.tempfile, filename: result.filename
     else
       flash[:warning] = "You will receive an email with the data you've requested."
       redirect_back(fallback_location: affiliates_path)

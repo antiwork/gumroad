@@ -61,6 +61,7 @@ import {
   getUnshippableProducts,
   hasShipping,
   isCardReadyToPay,
+  isAbovePayPalMaximum,
   isProcessing,
   isSubmitDisabled,
   PaymentMethodType,
@@ -625,8 +626,8 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                   onChange={(e) => dispatch({ type: "set-value", address: e.target.value })}
                 />
               </Fieldset>
-              <div style={{ display: "grid", gridAutoFlow: "column", gridAutoColumns: "1fr", gap: "var(--spacer-2)" }}>
-                <Fieldset state={errors.has("city") ? "danger" : undefined}>
+              <div className="grid gap-2 max-sm:grid-cols-2 max-sm:gap-y-4 sm:auto-cols-fr sm:grid-flow-col">
+                <Fieldset state={errors.has("city") ? "danger" : undefined} className="max-sm:col-span-2">
                   <FieldsetTitle>
                     <Label htmlFor={`${uid}city`}>City</Label>
                   </FieldsetTitle>
@@ -722,6 +723,14 @@ const PayButton = ({
 
   return content;
 };
+
+// Whether the payment method the buyer selected can be saved to their account. The client-confirm
+// lane lists methods that cannot be kept (UPI, Pix, iDEAL...), and Apple Pay and Google Pay hand over
+// a card for that one payment only, so just a card from the card form qualifies there. The other
+// lanes only take cards.
+const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) =>
+  !canUseStripePaymentElementClientConfirm(state) ||
+  (state.checkoutPayment.save_card_available && paymentElementType === "card");
 
 const CreditCardContent = ({
   onPaymentElementReadyChange,
@@ -1021,6 +1030,7 @@ const CreditCardContent = ({
           methodListToken:
             "payment_method_list_token" in mountedElementConfig ? mountedElementConfig.payment_method_list_token : null,
           selectedMethodType: paymentElementTypeRef.current,
+          keepOnFile: isLoggedIn && keepOnFile && canSaveSelectedPaymentMethod(state, paymentElementTypeRef.current),
         };
         if (tokenResult.wallet && !hasShipping(state)) {
           const taxLocationChanged = applyWalletBillingAddressToCheckout(
@@ -1316,7 +1326,10 @@ const CreditCardContent = ({
         />
       )}
       {paymentMethodsAppendix}
-      {!useSavedCard && isLoggedIn && (!flatPaymentMethodsList || state.paymentMethod === "card") ? (
+      {!useSavedCard &&
+      isLoggedIn &&
+      (!flatPaymentMethodsList || state.paymentMethod === "card") &&
+      canSaveSelectedPaymentMethod(state, state.paymentElementType) ? (
         <Label className="flex items-center gap-2">
           <Checkbox
             disabled={isProcessing(state)}
@@ -2066,9 +2079,18 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
 };
 
 const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
-  const [state] = useState();
+  const [state, dispatch] = useState();
   const paypal = usePayPalImplementation();
-  const isPayPalAvailable = !!paypal.implementation;
+  // Hiding or showing PayPal can remount the card field, so the last quoted answer holds while a new quote loads.
+  const lastQuoteAbovePayPalMaximum = React.useRef(false);
+  if (getChargeTodayPrice(state) !== null) lastQuoteAbovePayPalMaximum.current = isAbovePayPalMaximum(state);
+  // A PayPal payment already under way keeps its button mounted; the server refuses it if the total grew too large.
+  const payingWithPayPal = isProcessing(state) && state.paymentMethod === "paypal";
+  const abovePayPalMaximum = !payingWithPayPal && lastQuoteAbovePayPalMaximum.current;
+  const isPayPalAvailable = !!paypal.implementation && !abovePayPalMaximum;
+  React.useEffect(() => {
+    if (abovePayPalMaximum && state.paymentMethod === "paypal") dispatch({ type: "set-value", paymentMethod: "card" });
+  }, [abovePayPalMaximum, state.paymentMethod]);
   const suppressClientConfirmWallets = shouldSuppressClientConfirmWallets(state);
   // The Payment Request Button is disabled when the Payment Element renders wallets itself
   // (payment_element_wallets — see antiwork/gumroad#5768): showing both would give the buyer two
@@ -2090,7 +2112,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
   const [useSavedPayPal, setUseSavedPayPal] = React.useState(true);
   // The saved account needs no PayPal SDK, so it stays selectable while the SDK loads or is
   // unavailable; only switching to a different account needs PayPal's button.
-  const showPayPal = isPayPalAvailable || !!state.savedPayPal;
+  const showPayPal = isPayPalAvailable || (!!state.savedPayPal && !abovePayPalMaximum);
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
   const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);
@@ -2218,11 +2240,14 @@ export const PaymentForm = ({
   showCustomFields = true,
   borderless = false,
   shareUrl = null,
+  refusal = null,
 }: React.HTMLAttributes<HTMLDivElement> & {
   notice?: string | null;
   showCustomFields?: boolean;
   borderless?: boolean;
   shareUrl?: string | null;
+  // HTML from the server, like the message of a refused line on the receipt.
+  refusal?: string | null;
 }) => {
   const [state, dispatch] = useState();
   const loggedInUser = useLoggedInUser();
@@ -2281,6 +2306,16 @@ export const PaymentForm = ({
     if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
   }, [state.paymentFailedCount]);
 
+  const refusalRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
+  const refusalAlert = refusal ? (
+    <Alert ref={refusalRef} variant="danger">
+      <div dangerouslySetInnerHTML={{ __html: refusal }} />
+    </Alert>
+  ) : null;
+
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
       dispatch({ type: "set-payment-method", paymentMethod: { type: "not-applicable" } });
@@ -2290,7 +2325,7 @@ export const PaymentForm = ({
       if (state.status.recaptchaPass || (isLocalEnvironment && state.recaptchaKey === null)) {
         dispatch({ type: "set-recaptcha-response" });
       } else {
-        (state.status.challengeFallback ? challengeRecaptcha : recaptcha)
+        (state.status.challengeOffer ? challengeRecaptcha : recaptcha)
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {
@@ -2325,6 +2360,7 @@ export const PaymentForm = ({
                   <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
                 </StripeElementsProvider>
               </RunCardSetupRecaptchaContext.Provider>
+              {refusalAlert}
             </div>
           </CardContent>
           {notice ? (
@@ -2343,6 +2379,7 @@ export const PaymentForm = ({
             <div className="flex grow flex-col gap-4">
               <SharedInputs awaitingFreeQuote={!isFreePurchase} />
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
+              {refusalAlert}
             </div>
           </CardContent>
         </Card>

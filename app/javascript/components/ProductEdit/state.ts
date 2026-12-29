@@ -8,6 +8,7 @@ import {
   AssetPreview,
   CustomButtonTextOption,
   FreeTrialDurationUnit,
+  ProductLayoutName,
   ProductNativeType,
   RatingsWithPercentages,
 } from "$app/parsers/product";
@@ -59,6 +60,8 @@ export type Variant = {
 
 export type Version = Variant & {
   price_difference_cents: number | null;
+  // Served only when the seller may set it. An omitted value means "unchanged".
+  is_printed_edition?: boolean;
 };
 
 export type Duration = Variant & {
@@ -179,6 +182,8 @@ export type Product = {
   can_enable_quantity: boolean;
   should_show_sales_count: boolean;
   hide_sold_out_variants: boolean;
+  // Absent when the seller cannot choose a layout. A save then leaves the stored one alone.
+  product_layout?: ProductLayoutName;
   waitlist_enabled: boolean;
   exclude_from_search: boolean;
   is_epublication: boolean;
@@ -347,6 +352,7 @@ export const ProductEditContext = React.createContext<{
     discoverReasons: Record<string, boolean> | undefined;
   }) => void;
   canCloseMembershipTiers: boolean;
+  canSetPrintedEditions?: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -395,6 +401,8 @@ export const ProductEditContext = React.createContext<{
   receiptEmailFrom: string;
   priceCheckerEnabled: boolean;
   pdfReaderControlsEnabled?: boolean;
+  descriptionImageGalleryEnabled?: boolean;
+  mediaEmbedDisplaySettingsEnabled?: boolean;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;

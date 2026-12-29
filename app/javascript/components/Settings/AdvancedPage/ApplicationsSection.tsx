@@ -65,7 +65,7 @@ const ApplicationRow = ({ application, onRemove }: { application: Application; o
         <h4>{application.name}</h4>
       </RowContent>
       <RowActions>
-        <Button>
+        <Button asChild>
           <Link className="no-underline" href={Routes.oauth_application_path(application.id)}>
             Edit
           </Link>

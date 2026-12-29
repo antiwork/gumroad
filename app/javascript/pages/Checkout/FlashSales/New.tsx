@@ -87,6 +87,7 @@ function FlashSaleNew() {
   return (
     <div>
       <PageHeader
+        className="max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:bg-body"
         title="Flash sale"
         actions={
           <>

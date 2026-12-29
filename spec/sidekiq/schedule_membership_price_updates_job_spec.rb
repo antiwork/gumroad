@@ -97,6 +97,158 @@ describe ScheduleMembershipPriceUpdatesJob do
             expect(latest_plan_change.recurrence).to eq enabled_subscription.recurrence
             expect(latest_plan_change.perceived_price_cents).to eq new_price - 1_50
           end
+
+          it "keeps a member free whose code takes off the full price for good" do
+            offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 100)
+            enabled_subscription.original_purchase.update!(offer_code:, displayed_price_cents: 0)
+
+            expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+          end
+
+          context "that covers only the first charges" do
+            let(:billing_cycles) { 1 }
+
+            before do
+              offer_code = create(:percentage_offer_code, products: [product], amount_percentage: 50, duration_in_billing_cycles: billing_cycles)
+              purchase = enabled_subscription.original_purchase
+              purchase.update!(offer_code:, displayed_price_cents: original_price / 2)
+              purchase.create_purchase_offer_code_discount!(
+                offer_code:, offer_code_amount: 50, offer_code_is_percent: true,
+                pre_discount_minimum_price_cents: original_price, duration_in_billing_cycles: billing_cycles
+              )
+            end
+
+            it "leaves out a code that has run out" do
+              described_class.new.perform(enabled_tier.id)
+
+              expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price
+            end
+
+            it "does nothing when the full price has not changed" do
+              enabled_tier.prices.alive.find_by(recurrence: "monthly").update!(price_cents: original_price)
+
+              expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+            end
+
+            it "drops the pending raise when the tier goes back to the full price the member pays now" do
+              described_class.new.perform(enabled_tier.id)
+              pending = enabled_subscription.subscription_plan_changes.sole
+              enabled_tier.prices.alive.find_by(recurrence: "monthly").update!(price_cents: original_price)
+
+              expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+
+              expect(pending.reload).to be_deleted
+            end
+
+            context "when the member picked their own price" do
+              let(:pending_changes) { enabled_subscription.subscription_plan_changes.alive }
+
+              before { enabled_tier.update!(customizable_price: true) }
+
+              def pick(price_cents)
+                enabled_subscription.original_purchase.purchase_offer_code_discount.update!(pre_discount_displayed_price_cents: price_cents)
+              end
+
+              def set_minimum(price_cents)
+                enabled_tier.prices.alive.find_by(recurrence: "monthly").update!(price_cents:)
+                described_class.new.perform(enabled_tier.id)
+              end
+
+              it "keeps a price that is above the new minimum" do
+                pick(new_price + 5_00)
+
+                expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+              end
+
+              it "raises a price that is below the new minimum, and drops the raise when the minimum goes back" do
+                pick(new_price + 5_00)
+
+                set_minimum(new_price + 6_00)
+                expect(pending_changes.sole.perceived_price_cents).to eq new_price + 6_00
+
+                set_minimum(new_price)
+                expect(pending_changes).to be_empty
+              end
+
+              it "raises a lower price the member asked for, also when the job runs again" do
+                pick(new_price + 5_00)
+                own_change = create(:subscription_plan_change, subscription: enabled_subscription, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: original_price - 50)
+
+                2.times { described_class.new.perform(enabled_tier.id) }
+
+                expect(pending_changes).to include(own_change)
+                expect(pending_changes.for_product_price_change.sole.perceived_price_cents).to eq new_price
+              end
+
+              it "follows the minimum when the member picked the minimum" do
+                pick(original_price)
+
+                set_minimum(original_price - 50)
+
+                expect(pending_changes.sole.perceived_price_cents).to eq original_price - 50
+              end
+            end
+
+            context "when the member also has an existing-customer code" do
+              let(:discounted_new_price) { new_price - (new_price * 0.2).round }
+
+              before do
+                buyer = create(:user)
+                enabled_subscription.update!(user: buyer)
+                enabled_subscription.original_purchase.update!(purchaser: buyer, email: buyer.email)
+                create(:percentage_offer_code, products: [product], code: "loyal", amount_percentage: 20, existing_customers_only: true, ownership_products: [product])
+              end
+
+              it "applies that code to the new price, and renewals keep it" do
+                described_class.new.perform(enabled_tier.id)
+                change = enabled_subscription.subscription_plan_changes.sole
+                expect(change.perceived_price_cents).to eq discounted_new_price
+
+                change.update!(notified_subscriber_at: Time.current)
+                travel_to(enabled_subscription.end_time_of_subscription + 1.minute)
+                RecurringChargeWorker.new.perform(enabled_subscription.id)
+                expect(Subscription.find(enabled_subscription.id).current_subscription_price_cents).to eq discounted_new_price
+              end
+
+              it "applies that code when a price change is already pending" do
+                create(:subscription_plan_change, subscription: enabled_subscription, tier: enabled_tier, recurrence: "monthly", perceived_price_cents: new_price + 1_00, for_product_price_change: true)
+
+                described_class.new.perform(enabled_tier.id)
+
+                expect(enabled_subscription.subscription_plan_changes.alive.sole.perceived_price_cents).to eq discounted_new_price
+              end
+
+              context "when the first code ends between now and the raise" do
+                let(:billing_cycles) { 2 }
+
+                it "applies the existing-customer code" do
+                  enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+                  described_class.new.perform(enabled_tier.id)
+
+                  expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq discounted_new_price
+                end
+              end
+            end
+
+            context "when it still covers the next charge" do
+              let(:billing_cycles) { 2 }
+
+              it "applies the code if the raise starts with that charge" do
+                described_class.new.perform(enabled_tier.id)
+
+                expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price / 2
+              end
+
+              it "leaves out the code if the raise starts later" do
+                enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+                described_class.new.perform(enabled_tier.id)
+
+                expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price
+              end
+            end
+          end
         end
 
         context "when the subscription has a pending plan change" do
@@ -280,6 +432,40 @@ describe ScheduleMembershipPriceUpdatesJob do
             expect do
               described_class.new.perform(enabled_tier.id)
             end.not_to change { sub.reload.subscription_plan_changes.count }
+          end
+        end
+
+        context "for a fixed length subscription with one charge left" do
+          before { enabled_subscription.update!(charge_occurrence_count: 2) }
+
+          it "records a plan change when that charge comes after the effective date" do
+            described_class.new.perform(enabled_tier.id)
+
+            expect(enabled_subscription.subscription_plan_changes.sole.perceived_price_cents).to eq new_price
+          end
+
+          it "does nothing when that charge comes before the effective date" do
+            enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+            expect { described_class.new.perform(enabled_tier.id) }.not_to change { SubscriptionPlanChange.count }
+          end
+
+          it "drops the earlier plan change when the date moves past that charge" do
+            described_class.new.perform(enabled_tier.id)
+            enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+            described_class.new.perform(enabled_tier.id)
+
+            expect(enabled_subscription.subscription_plan_changes.sole).to be_deleted
+          end
+
+          it "keeps a pending change to another tier" do
+            change = create(:subscription_plan_change, subscription: enabled_subscription, tier: disabled_tier, for_product_price_change: true)
+            enabled_tier.update!(subscription_price_change_effective_date: 40.days.from_now.to_date)
+
+            described_class.new.perform(enabled_tier.id)
+
+            expect(change.reload).not_to be_deleted
           end
         end
 

@@ -194,6 +194,8 @@ export type CheckoutPaymentConfig =
       integration: "payment_element_client_confirm";
       fallback_reason: null;
       recurring_upi_registration: boolean;
+      // Whether the server will save a new card to the buyer's account on this cart.
+      save_card_available: boolean;
       disable_wallets: boolean;
       request_apple_pay_merchant_tokens: boolean;
       india_card_mandate_reliability?: boolean;
@@ -494,22 +496,22 @@ export type State = {
     | { type: "offering" }
     | { type: "validating" }
     | { type: "starting" }
-    // `challengeFallback` marks the second pass through the CAPTCHA step after the server refused
+    // `challengeOffer` marks the second pass through the CAPTCHA step after the server refused
     // the order on risk score alone: the token comes from the challenge key rather than the score
-    // key, and the order request says so (see "retry-recaptcha-challenge").
+    // key, and the order request sends the offer back (see "retry-recaptcha-challenge").
     // `recaptchaPass` is set when the CAPTCHA already ran while saving the card, so this step must not
     // ask for a second one. The order spends it, so a retry of the same order has to drop it.
     | {
         type: "captcha";
         paymentMethod: PurchasePaymentMethod;
-        challengeFallback?: boolean;
+        challengeOffer?: string;
         recaptchaPass?: string;
       }
     | {
         type: "finished";
         recaptchaResponse?: string;
         paymentMethod: PurchasePaymentMethod;
-        challengeFallback?: boolean;
+        challengeOffer?: string;
         recaptchaPass?: string;
       };
   payLabel?: string;
@@ -581,7 +583,7 @@ type PublicAction =
   // The order was refused because the score key scored the session as risky. Send the buyer back
   // through the CAPTCHA step against the challenge key, which can ask them to prove humanity
   // instead of only scoring them (gumroad-private#1590).
-  | { type: "retry-recaptcha-challenge" }
+  | { type: "retry-recaptcha-challenge"; offer: string }
   | { type: "set-payment-method"; paymentMethod: PurchasePaymentMethod; recaptchaPass?: string | undefined }
   | { type: "acknowledge-email-typo"; email: string }
   | {
@@ -858,9 +860,9 @@ export function canDisplayBuyerCurrencyQuote(state: State): boolean {
 // Whether the save-card box may take the buyer-currency display away. It may only on the lanes
 // whose charge actually changes when a card is kept: the server-confirm Payment Element and
 // CardElement paths route a saved card through the canonical USD charge. The client-confirm lane
-// does not: its purchase payload never carries `save_card` (see buildStartCartPurchasePayload),
-// and prepare builds its buyer-currency decision with setup_future_charges: false, so the box
-// saves nothing and changes nothing about the amount charged. Suppressing the quote there
+// does not: it keeps the card with a card-only setup_future_usage on the same PaymentIntent, and
+// prepare builds its buyer-currency decision with setup_future_charges: false, so the box changes
+// nothing about the amount or currency charged. Suppressing the quote there
 // mispriced nothing but mounted the Element in USD, and a USD mount cannot carry a forced-currency
 // local method, so every logged-in Indian buyer (whose box starts checked) lost UPI.
 export function saveCardSuppressesBuyerCurrencyQuote(state: Pick<State, "checkoutPayment" | "willSaveCard">): boolean {
@@ -1329,6 +1331,16 @@ export function getFutureInstallmentsTotal(state: State) {
       (item.price - calculateFirstInstallmentPaymentPriceCents(item.price, item.installmentPlan.numberOfInstallments))
     );
   }, 0);
+}
+
+// The most PayPal lets an account send in one transaction; the server enforces the same limit
+// (PaypalChargeProcessor::MAX_CHARGE_USD_CENTS).
+export const PAYPAL_MAX_CHARGE_CENTS = 60_000_00;
+
+// False until the quote lands: only the quoted total says what is charged today.
+export function isAbovePayPalMaximum(state: State) {
+  const chargeToday = getChargeTodayPrice(state);
+  return chargeToday !== null && chargeToday > PAYPAL_MAX_CHARGE_CENTS;
 }
 
 // What the server will charge now, including only the tax on today's installment. The fallback
@@ -2019,15 +2031,15 @@ function applyCheckoutAction(state: State, action: Action) {
       // Only from "finished" — the refused pay attempt — and only once. A fallback attempt that is
       // refused again is terminal, so a buyer can't be bounced through challenges indefinitely;
       // the server withholds the offer there too.
-      if (state.status.type !== "finished" || state.status.challengeFallback) return;
-      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeFallback: true };
+      if (state.status.type !== "finished" || state.status.challengeOffer) return;
+      state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeOffer: action.offer };
       break;
     case "remint-recaptcha":
       // Only from the refused duplicate's `finished` status — the one holding the token the
       // refused submit already spent. The retry goes through the CAPTCHA step exactly like a first
       // attempt, against the buyer's normal key: a challenge-fallback pass has spent its one offer
       // server-side, and the score refusal it answers cannot recur without the server issuing a new
-      // offer, so the fallback flag is deliberately not carried over.
+      // offer, so the spent offer is deliberately not carried over.
       if (state.status.type !== "finished") return;
       state.status = { type: "captcha", paymentMethod: state.status.paymentMethod };
       break;

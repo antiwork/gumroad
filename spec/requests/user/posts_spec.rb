@@ -14,12 +14,12 @@ describe("Posts on seller profile", type: :system, js: true) do
     create(:seller_profile, seller:, json_data: { tabs: [{ name: "", sections: [section.id] }] })
     @product = create(:product, name: "a product", user: seller)
 
-    @visible_product_post = create(:installment, link: @product, published_at: 1.days.ago, shown_on_profile: true)
-    @hidden_product_post = create(:installment, link: @product, published_at: 2.days.ago, shown_on_profile: false)
-    @standard_post = create(:follower_installment, seller:, published_at: 3.days.ago, shown_on_profile: true)
-    @old_product_post = create(:installment, link: @product, published_at: 10.days.ago, shown_on_profile: true)
+    @visible_product_post = create(:installment, name: "Visible product post", link: @product, published_at: 1.days.ago, shown_on_profile: true)
+    @hidden_product_post = create(:installment, name: "Hidden product post", link: @product, published_at: 2.days.ago, shown_on_profile: false)
+    @standard_post = create(:follower_installment, name: "Standard post", seller:, published_at: 3.days.ago, shown_on_profile: true)
+    @old_product_post = create(:installment, name: "Old product post", link: @product, published_at: 10.days.ago, shown_on_profile: true)
 
-    @unpublished_audience_post = create(:audience_installment, seller:, shown_on_profile: true)
+    @unpublished_audience_post = create(:audience_installment, name: "Unpublished audience post", seller:, shown_on_profile: true)
     @installments = build_list(:audience_installment, 17, seller:, shown_on_profile: true) do |installment, i|
       installment.name = "Audience post #{i + 1}"
       installment.published_at = i.days.ago
@@ -61,9 +61,9 @@ describe("Posts on seller profile", type: :system, js: true) do
   describe "a product post slug page" do
     before do
       @new_installments = []
-      @new_installments << create(:installment, link: @product,  published_at: 3.days.ago, shown_on_profile: false)
-      @new_installments << create(:installment, link: @product, published_at: 4.days.ago, shown_on_profile: true)
-      @new_installments << create(:installment, link: @product,  published_at: 5.days.ago, shown_on_profile: true)
+      @new_installments << create(:installment, name: "New product post 1", link: @product, published_at: 3.days.ago, shown_on_profile: false)
+      @new_installments << create(:installment, name: "New product post 2", link: @product, published_at: 4.days.ago, shown_on_profile: true)
+      @new_installments << create(:installment, name: "New product post 3", link: @product, published_at: 5.days.ago, shown_on_profile: true)
     end
 
     it "shows the content slug page for a shown_on_profile=false product post if logged in as the purchaser" do

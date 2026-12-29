@@ -375,6 +375,28 @@ describe "Checkout cart", :js, type: :system do
         expect(buyer_cart.browser_guid).to eq(guest_cart.browser_guid)
       end
 
+      it "replaces the saved cart when a link asks for an empty cart, and adds to it otherwise" do
+        Feature.activate(:checkout_link_clear_cart)
+        @product.update!(name: "Linked product")
+        saved_product = create(:product, name: "Saved product")
+        visit "#{saved_product.long_url}?wanted=true"
+        expect(page).to have_cart_item(saved_product.name)
+        poll_until { CartProduct.alive.exists?(product: saved_product) }
+
+        visit "#{@product.long_url}?wanted=true"
+        expect(page).to have_cart_item(@product.name)
+        expect(page).to have_cart_item(saved_product.name)
+
+        visit "#{@product.long_url}?wanted=true&clear_cart=true"
+        expect(page).to have_cart_item(@product.name)
+        expect(page).to_not have_cart_item(saved_product.name)
+        poll_until { CartProduct.alive.pluck(:product_id) == [@product.id] }
+
+        visit checkout_path
+        expect(page).to have_cart_item(@product.name)
+        expect(page).to_not have_cart_item(saved_product.name)
+      end
+
       describe "when adding products to the cart" do
         let(:buyer) { create(:buyer_user) }
         let(:seller) { create(:named_seller, name: "John Doe") }

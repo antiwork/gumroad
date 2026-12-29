@@ -277,6 +277,16 @@ describe("streamAgentMessage", () => {
 
     expect(JSON.parse(mockFetch.mock.calls[0][1].body)).not.toHaveProperty("client_turn_id");
   });
+
+  it("shares no cookies with the web pages the app opens", async () => {
+    mockFetch.mockResolvedValue(
+      streamResponse(['event: done\ndata: {"reply":"Hi","proposed_action":null,"conversation_id":"conv-1"}\n\n']),
+    );
+
+    await streamAgentMessage({ messages: [{ role: "user", content: "Hi" }], accessToken: "token" });
+
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({ credentials: "omit" });
+  });
 });
 
 describe("recoverAgentTurn", () => {

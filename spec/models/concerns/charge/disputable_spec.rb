@@ -1884,6 +1884,16 @@ describe Charge::Disputable, :vcr do
               end
             end
 
+            it "raises instead of crediting twice when another event wins the dispute first" do
+              create(:dispute_formalized, purchase:, charge_processor_id: "stripe", charge_processor_dispute_id: "2")
+              stale_purchase = Purchase.find(purchase.id)
+              stale_purchase.dispute
+              Purchase.handle_charge_event(event)
+
+              expect { stale_purchase.handle_event_dispute_won!(event) }.to raise_error(StateMachines::InvalidTransition)
+              expect(Credit.where(dispute: purchase.reload.dispute).count).to eq(1)
+            end
+
             describe "existing dispute object has lost state already" do
               before do
                 Purchase.handle_charge_event(event)

@@ -1409,6 +1409,7 @@ const Form = ({
   return (
     <div>
       <PageHeader
+        className="max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:bg-body"
         title={title}
         actions={
           <>
@@ -1637,7 +1638,7 @@ const Form = ({
                 }
               />
               {discount.error ? (
-                <FieldsetDescription id={`${uid}discountError`} className="text-danger">
+                <FieldsetDescription id={`${uid}discountError`} className="text-danger-text">
                   {discountErrorMessage}
                 </FieldsetDescription>
               ) : null}
@@ -1904,7 +1905,7 @@ const Form = ({
                         {tier.percentError ? (
                           <FieldsetDescription
                             id={`${uid}${tier.id}percentError`}
-                            className="mt-2 text-danger sm:order-last sm:mt-0 sm:basis-full"
+                            className="mt-2 text-danger-text sm:order-last sm:mt-0 sm:basis-full"
                           >
                             {tier.percentError}
                           </FieldsetDescription>
@@ -1912,7 +1913,7 @@ const Form = ({
                         {tierMonthsErrors[index] ? (
                           <FieldsetDescription
                             id={`${uid}${tier.id}monthsError`}
-                            className="mt-2 text-danger sm:order-last sm:mt-0 sm:basis-full"
+                            className="mt-2 text-danger-text sm:order-last sm:mt-0 sm:basis-full"
                           >
                             {tierMonthsErrors[index]}
                           </FieldsetDescription>
@@ -1920,7 +1921,7 @@ const Form = ({
                         {index === 0 && isFirstTierStartErrorShown ? (
                           <FieldsetDescription
                             id={`${uid}firstTierStartError`}
-                            className="mt-2 text-danger sm:order-last sm:mt-0 sm:basis-full"
+                            className="mt-2 text-danger-text sm:order-last sm:mt-0 sm:basis-full"
                           >
                             {firstTierStartErrorMessage}
                           </FieldsetDescription>

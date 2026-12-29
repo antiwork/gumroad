@@ -14,9 +14,9 @@ describe OrdersController, :vcr do
   end
 
   describe "permitted order params" do
-    # The reCAPTCHA check reads its fields from the request, and only #prepare uses the amount token.
-    # `cc_zipcode_required` was already dropped before this spec.
-    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_fallback checkout_recaptcha_pass direct_listed_amount_token cc_zipcode_required] }
+    # The reCAPTCHA check reads its fields from the request, only #prepare uses the amount token, and
+    # only #create reads `embed`. `cc_zipcode_required` was already dropped before this spec.
+    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_offer checkout_recaptcha_pass direct_listed_amount_token embed cc_zipcode_required] }
 
     it "keeps every field the checkout page sends" do
       page = Rails.root.join("app/javascript/data/purchase.ts").read[/^export const createPurchasesRequestData = .*?^};$/m]
@@ -128,6 +128,22 @@ describe OrdersController, :vcr do
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body["success"]).to be(true)
+    end
+
+    it "empties the buyer's saved cart, but not for a checkout in a frame on the seller's site" do
+      product_1.update!(price_range: "0+")
+      cookies[:_gumroad_guid] = browser_guid = SecureRandom.uuid
+      cart = create(:cart, :guest, browser_guid:)
+      order_params = {
+        line_items: [{ uid: "unique-id-0", permalink: product_1.unique_permalink, perceived_price_cents: 0, price_range: "0", quantity: 1 }]
+      }.merge(common_purchase_params_without_payment)
+
+      { true => :alive, false => :deleted }.each do |embed, state|
+        post :create, params: order_params.merge(embed:, email: "#{state}@gumroad.com"), as: :json
+
+        expect(response.parsed_body["line_items"]["unique-id-0"]["success"]).to be(true)
+        expect(cart.reload.public_send("#{state}?")).to be(true), "expected the saved cart to be #{state} with embed: #{embed}"
+      end
     end
 
     context "single purchase" do
@@ -1292,7 +1308,8 @@ describe OrdersController, :vcr do
               stripe_setup_intent_id: "seti_123",
               line_items: contain_exactly(hash_including(uid: "unique-id-0"))
             ),
-            manage_cookie_verifier: anything
+            manage_cookie_verifier: anything,
+            keep_saved_cart: false
           ).and_return(create_service)
           allow(Order::ChargeService).to receive(:new).and_return(charge_service)
 
@@ -2002,7 +2019,7 @@ describe OrdersController, :vcr do
           # Stands in for the refusal that would have issued the offer, so examples about redeeming
           # one do not depend on the example that earns it.
           def issue_offer
-            $redis.set(RedisKey.recaptcha_challenge_offer(cookies[:_gumroad_guid]), "1")
+            "an-offer".tap { |offer| $redis.set(RedisKey.recaptcha_challenge_offer(offer), "1") }
           end
 
           it "offers a challenge retry alongside the low-score message when the score alone refused the order" do
@@ -2014,60 +2031,78 @@ describe OrdersController, :vcr do
 
             expect(response.parsed_body["success"]).to eq false
             expect(response.parsed_body["error_message"]).to eq ValidateRecaptcha::CAPTCHA_LOW_SCORE_MESSAGE
-            expect(response.parsed_body["recaptcha_challenge_available"]).to be true
+            offer = response.parsed_body["recaptcha_challenge_offer"]
+            expect(offer).to be_present
+            expect($redis.ttl(RedisKey.recaptcha_challenge_offer(offer))).to be_between(1, 15.minutes.to_i)
           end
 
           it "verifies a challenge-fallback token against the challenge key on the unscored checkout surface" do
-            issue_offer
+            offer = issue_offer
             expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?)
               .with(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"), surface: :checkout).and_return(true)
 
             expect do
-              post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+              post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
             end.to change(Purchase, :count).by(2)
 
             expect(response.parsed_body["success"]).to eq true
           end
 
+          # A browser keeps no Gumroad cookie for a checkout in a frame on another site, so there
+          # each request comes with a new browser id.
+          it "honours the offer when the retry comes with another browser id" do
+            allow_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?) do |controller, surface:, **|
+              controller.instance_variable_set(:@recaptcha_failed_on_score_only, surface == :checkout_score)
+              surface == :checkout
+            end
+            post :create, params: multiple_purchase_params
+            offer = response.parsed_body["recaptcha_challenge_offer"]
+
+            cookies[:_gumroad_guid] = SecureRandom.uuid
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
+
+            expect(response.parsed_body["success"]).to eq true
+          end
+
           it "refuses the order with the generic message when the challenge token is invalid" do
-            issue_offer
+            offer = issue_offer
             allow_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
 
             expect do
-              post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+              post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
             end.not_to change(Purchase, :count)
 
             expect(response.parsed_body["error_message"]).to eq ValidateRecaptcha::CAPTCHA_FAILURE_MESSAGE
-            expect(response.parsed_body["recaptcha_challenge_available"]).to be_nil
+            expect(response.parsed_body["recaptcha_challenge_offer"]).to be_nil
           end
 
           # Terminal after one retry even if :checkout ever gets a score threshold of its own —
           # otherwise the client and server could hand the same refusal back and forth.
           it "does not offer the fallback a second time to a request that already carried the marker" do
-            issue_offer
+            offer = issue_offer
             refuse_on_score_only
 
-            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
 
             expect(response.parsed_body["success"]).to eq false
-            expect(response.parsed_body["recaptcha_challenge_available"]).to be_nil
+            expect(response.parsed_body["recaptcha_challenge_offer"]).to be_nil
           end
 
           # Verifying a token against a blank key errors out to the infrastructure-error path, and
           # that path fails OPEN for :checkout — so an unconfigured challenge key must not turn the
-          # marker into a way around the score check.
+          # offer into a way around the score check.
           it "ignores the marker when the challenge key is not configured" do
+            offer = issue_offer
             allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SITE_KEY").and_return(nil)
 
             expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?)
               .with(site_key: "money_score_site_key", surface: :checkout_score).and_return(true)
 
-            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
           end
 
           # Advertising the fallback without a key to render the challenge with would hand the
-          # client `recaptcha_challenge_available: true` and a null challenge key — a dead end
-          # dressed up as recourse.
+          # client an offer and a null challenge key — a dead end dressed up as recourse.
           it "does not offer the fallback when the challenge key is not configured" do
             allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SITE_KEY").and_return(nil)
             refuse_on_score_only
@@ -2075,36 +2110,37 @@ describe OrdersController, :vcr do
             post :create, params: multiple_purchase_params
 
             expect(response.parsed_body["success"]).to eq false
-            expect(response.parsed_body["recaptcha_challenge_available"]).to be_nil
-            expect($redis.exists?(RedisKey.recaptcha_challenge_offer(cookies[:_gumroad_guid]))).to eq false
+            expect(response.parsed_body["recaptcha_challenge_offer"]).to be_nil
           end
 
-          # :checkout carries no score threshold, so an unearned marker is a way to opt out of the
+          # :checkout carries no score threshold, so an unearned offer is a way to opt out of the
           # score gate entirely on the first attempt.
           it "ignores a marker the server never offered and still verifies against the score key" do
+            issue_offer
             expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?)
               .with(site_key: "money_score_site_key", surface: :checkout_score).and_return(true)
 
-            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: "another-offer")
           end
 
           it "spends the offer, so a replayed marker falls back to the score key" do
-            issue_offer
+            offer = issue_offer
 
             expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?)
               .with(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"), surface: :checkout).and_return(true)
-            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
 
             expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?)
               .with(site_key: "money_score_site_key", surface: :checkout_score).and_return(true)
-            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: true)
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: offer)
           end
 
           it "keeps verifying against the score key when no marker is sent" do
+            issue_offer
             expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?)
               .with(site_key: "money_score_site_key", surface: :checkout_score).and_return(true)
 
-            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_fallback: false)
+            post :create, params: multiple_purchase_params.merge(recaptcha_challenge_offer: nil)
           end
         end
 
@@ -2119,7 +2155,7 @@ describe OrdersController, :vcr do
 
           post :create, params: multiple_purchase_params
 
-          expect(response.parsed_body["recaptcha_challenge_available"]).to be_nil
+          expect(response.parsed_body["recaptcha_challenge_offer"]).to be_nil
         end
       end
 

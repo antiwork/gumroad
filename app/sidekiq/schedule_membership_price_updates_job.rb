@@ -15,16 +15,29 @@ class ScheduleMembershipPriceUpdatesJob
       next if subscription.charges_completed? || subscription.deactivated?
       next unless subscription.for_tier?(tier)
       effective_on = subscription.end_time_of_subscription
-      effective_on += subscription.period until effective_on >= tier.subscription_price_change_effective_date
+      charges_before = 0
+      until effective_on >= tier.subscription_price_change_effective_date
+        effective_on += subscription.period
+        charges_before += 1
+      end
 
       original_purchase = subscription.original_purchase
+      discount_ended = !subscription.discount_applies_to_next_charge?(charges_before:)
       plan_change = subscription.latest_plan_change
       selected_tier = plan_change.present? ? plan_change.tier : subscription.tier
       next if selected_tier.id != tier_id
 
+      # There is no change to announce or keep when every remaining charge is made at the old price, or when a
+      # pay-what-you-want member picked more than the new minimum and did not ask for another plan or price since.
+      if (subscription.has_fixed_length? && subscription.remaining_charges_count <= charges_before) ||
+        (picked_above_minimum?(original_purchase) && subscription.subscription_plan_changes.alive.not_for_product_price_change.none?)
+        subscription.subscription_plan_changes.for_product_price_change.alive.each(&:mark_deleted!)
+        next
+      end
+
       selected_recurrence = plan_change.present? ? plan_change.recurrence : subscription.recurrence
 
-      existing_price = plan_change.present? ? plan_change.perceived_price_cents : original_purchase.displayed_price_cents
+      existing_price = plan_change.present? ? plan_change.perceived_price_cents : price_cents_on(effective_on, subscription, original_purchase, discount_ended:)
       new_price = nil
       if plan_change.present?
         ActiveRecord::Base.transaction do
@@ -43,13 +56,18 @@ class ScheduleMembershipPriceUpdatesJob
             Rails.logger.info("ScheduleMembershipPriceUpdatesJob failed for #{subscription.id}: #{e.class} (#{e.message})")
             raise ActiveRecord::Rollback
           end
-          new_price = subscription.reload.original_purchase.displayed_price_cents
+          new_price = price_cents_on(effective_on, subscription, subscription.reload.original_purchase, discount_ended:)
           raise ActiveRecord::Rollback
         end
       else
         ActiveRecord::Base.transaction do
           original_purchase.set_price_and_rate
-          new_price = original_purchase.displayed_price_cents
+          new_price = if discount_ended
+            full_price = original_purchase.minimum_paid_price_cents_per_unit_before_discount * original_purchase.quantity
+            subscription.price_cents_after_limited_discount(full_price, as_of: effective_on)
+          else
+            original_purchase.displayed_price_cents
+          end
           raise ActiveRecord::Rollback
         end
       end
@@ -72,7 +90,7 @@ class ScheduleMembershipPriceUpdatesJob
 
       # The seller set the price back to what the member pays now, so nothing is left to change or announce.
       pending_changes = subscription.subscription_plan_changes.alive.not_applied
-      if new_price == original_purchase.displayed_price_cents && pending_changes.any? && pending_changes.all?(&:for_product_price_change?)
+      if new_price == price_cents_on(effective_on, subscription, original_purchase, discount_ended:) && pending_changes.any? && pending_changes.all?(&:for_product_price_change?)
         pending_changes.each(&:mark_deleted!)
         next
       end
@@ -86,4 +104,20 @@ class ScheduleMembershipPriceUpdatesJob
       subscription.subscription_plan_changes.for_product_price_change.alive.where.not(id: new_plan_change.id).each(&:mark_deleted!)
     end
   end
+
+  private
+    # Known only for a member who bought with a code. One who picked the minimum follows it up and down.
+    def picked_above_minimum?(purchase)
+      discount = purchase.purchase_offer_code_discount
+      return false unless purchase.tier&.customizable_price? && discount&.pre_discount_displayed_price_cents.present?
+
+      minimum = [discount.pre_discount_minimum_price_cents, purchase.minimum_paid_price_cents_per_unit_before_discount].max
+      discount.pre_discount_displayed_price_cents > minimum * purchase.quantity
+    end
+
+    def price_cents_on(date, subscription, purchase, discount_ended:)
+      return purchase.displayed_price_cents unless discount_ended
+
+      subscription.price_cents_after_limited_discount(purchase.displayed_price_cents_before_offer_code(include_deleted: true), as_of: date)
+    end
 end

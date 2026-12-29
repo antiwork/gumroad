@@ -84,6 +84,7 @@ class SettingsPresenter
         disable_reviews_email: seller.disable_reviews_email,
         disable_review_reminders: seller.disable_review_reminders?,
         review_reminder_message: seller.review_reminder_message.to_s,
+        disable_buyer_refund_requests: seller.disable_buyer_refund_requests?,
         show_nsfw_products: seller.show_nsfw_products?,
         disable_affiliate_requests: seller.disable_affiliate_requests?,
         seller_refund_policy:,
@@ -125,6 +126,7 @@ class SettingsPresenter
       blocked_customer_emails: seller.blocked_customer_objects.active.email.pluck(:object_value).join("\n"),
       custom_domain_verification_status:,
       custom_domain_name: seller.custom_domain&.domain || "",
+      embedded_checkout_sites: (seller.embedded_checkout_sites.join("\n") if Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, seller)),
       applications: seller.oauth_applications.alive.map do |oauth_application|
         {
           id: oauth_application.external_id,

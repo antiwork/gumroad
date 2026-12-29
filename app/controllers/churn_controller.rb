@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ChurnController < Sellers::BaseController
+  enable_mobile_app_web_view only: :show
+
   layout "inertia"
 
   before_action :check_payment_details

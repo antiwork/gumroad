@@ -26,7 +26,7 @@ export const ProductsPopover = ({
         <ChevronDown className="size-5 shrink-0" />
       </InputGroup>
     </PopoverTrigger>
-    <PopoverContent matchTriggerWidth className="p-0">
+    <PopoverContent matchTriggerWidth className="p-0 max-sm:w-80">
       {/* Bounded on the Card, not PopoverContent, so the content keeps `overflow: visible` and the arrow isn't clipped. */}
       <Card className="max-h-[var(--radix-popover-content-available-height,80vh)] overflow-y-auto border-none shadow-none">
         <CardContent>

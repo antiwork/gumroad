@@ -8,7 +8,9 @@ import {
   AnalyticsDataByReferral,
   AnalyticsDataByState,
   AnalyticsFileDownloads,
+  AnalyticsReturningCustomers,
   fetchAnalyticsDataByCheckout,
+  fetchAnalyticsDataByCustomer,
   fetchAnalyticsDataByFile,
   fetchAnalyticsDataByReferral,
   fetchAnalyticsDataByState,
@@ -26,6 +28,7 @@ import { AnalyticsTableSkeleton, SalesChartSkeleton } from "$app/components/Anal
 import { LocationsTable } from "$app/components/Analytics/LocationsTable";
 import { ProductsPopover } from "$app/components/Analytics/ProductsPopover";
 import { ReferrersTable } from "$app/components/Analytics/ReferrersTable";
+import { ReturningCustomersTable } from "$app/components/Analytics/ReturningCustomersTable";
 import { SalesChartBoundary } from "$app/components/Analytics/SalesChartBoundary";
 import { SalesQuickStats } from "$app/components/Analytics/SalesQuickStats";
 import { useAnalyticsDateRange } from "$app/components/Analytics/useAnalyticsDateRange";
@@ -43,6 +46,8 @@ import placeholder from "$assets/images/placeholders/sales.png";
 const MAX_HOURLY_DATE_RANGE_DAYS = 7;
 // Past this width, daily rendering means thousands of chart points, so we default to monthly.
 const WIDE_RANGE_DAYS = 366;
+// Must match the longest of CreatorAnalytics::ReturningCustomers::RETURN_WINDOWS_IN_DAYS on the backend.
+const RETURN_WINDOW_DAYS = 90;
 // Names the exported range rather than calling it "the full range": by the time the export is
 // confirmed, the picker has usually moved to a narrower one, and only the dates say which is which.
 const csvOnItsWay = (range: string) => `A CSV of ${range} is on its way to your email.`;
@@ -158,6 +163,7 @@ export type AnalyticsProps = {
   // to weight the projected end-of-day total on the sales chart.
   expected_sales_fraction_of_day: number | null;
   show_file_downloads: boolean;
+  show_returning_customers: boolean;
   country_codes: Record<string, string>;
   state_names: Record<string, string>;
 };
@@ -173,6 +179,7 @@ const Analytics = ({
   earliest_date,
   expected_sales_fraction_of_day,
   show_file_downloads,
+  show_returning_customers,
   country_codes,
   state_names,
 }: AnalyticsProps) => {
@@ -378,6 +385,28 @@ const Analytics = ({
     };
   }, [startTime, endTime, show_file_downloads, hasContent]);
 
+  const [returningCustomers, setReturningCustomers] = React.useState<AnalyticsReturningCustomers | null | "loading">(
+    "loading",
+  );
+  React.useEffect(() => {
+    if (!show_returning_customers || !hasContent) return;
+    let obsolete = false;
+    setReturningCustomers("loading");
+    const { response, abort } = fetchAnalyticsDataByCustomer({ startTime, endTime });
+    response.then(
+      (report) => {
+        if (!obsolete) setReturningCustomers(report);
+      },
+      () => {
+        if (!obsolete) setReturningCustomers(null);
+      },
+    );
+    return () => {
+      obsolete = true;
+      abort.abort();
+    };
+  }, [startTime, endTime, show_returning_customers, hasContent]);
+
   // Loaded on its own, like the downloads above: a failure here never touches the chart.
   const [checkoutFunnel, setCheckoutFunnel] = React.useState<AnalyticsCheckoutFunnel | null | "loading">("loading");
   React.useEffect(() => {
@@ -419,7 +448,7 @@ const Analytics = ({
       selectedTab="sales"
       actions={
         hasContent ? (
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          <>
             <Select
               aria-label="Aggregate by"
               value={aggregateBy}
@@ -435,7 +464,7 @@ const Analytics = ({
               <option value="monthly">Monthly</option>
             </Select>
             <ProductsPopover products={products} setProducts={setProducts} />
-            <div className="col-span-2">
+            <div className="max-sm:basis-full!">
               <DateRangePicker {...dateRange} minDate={minDate} timeZone={seller_time_zone} />
             </div>
             <ExportAnalyticsCsvPopover
@@ -456,7 +485,7 @@ const Analytics = ({
               }
             />
             <ExportSalesPopover />
-          </div>
+          </>
         ) : null
       }
     >
@@ -514,6 +543,18 @@ const Analytics = ({
               }
             />
           )}
+          {show_returning_customers ? (
+            returningCustomers === "loading" ? (
+              <AnalyticsTableSkeleton label="returning customers" columns={5} />
+            ) : (
+              <ReturningCustomersTable
+                data={returningCustomers}
+                selectedProducts={selectedProducts}
+                locale={locale}
+                mayStillGrow={differenceInDays(new Date(), dateRange.to) <= RETURN_WINDOW_DAYS}
+              />
+            )
+          ) : null}
           {mainData ? (
             <ReferrersTable data={mainData.referrerTotal} />
           ) : (

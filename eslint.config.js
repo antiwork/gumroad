@@ -40,6 +40,11 @@ const baseConfig = {
         selector: "MemberExpression[object.name='Routes'][computed=true]",
         message: "Reference route helpers statically: a computed `Routes[...]` lookup ships every route on every page.",
       },
+      {
+        selector: "Literal[regex.pattern=/\\(\\?<[=!]/]",
+        message:
+          "Do not use a regex lookbehind: Safari before 16.4 cannot parse the file, so every page that loads it stays blank.",
+      },
     ],
     "no-var": "error",
     "no-unneeded-ternary": "error",

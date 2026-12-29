@@ -79,6 +79,7 @@ import {
   convertToUSD,
   hasFreeTrial,
   getDiscountedPrice,
+  itemRequiresShipping,
   type CartItem as CartItemProps,
   findCartItem,
 } from "./cartState";
@@ -283,6 +284,8 @@ export const Checkout = ({
   soldOutArrival,
   ownedInCart = [],
   shareUrl = null,
+  embedded = false,
+  refusal = null,
 }: {
   discoverUrl: string;
   cart: CartState;
@@ -297,6 +300,10 @@ export const Checkout = ({
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
   // What the in-app browser notice's "Copy link" copies; the current address when null.
   shareUrl?: string | null;
+  // In a frame on the seller's site, which has its own header and its own way out.
+  embedded?: boolean;
+  // Why the last payment in a frame was refused.
+  refusal?: string | null;
 }) => {
   const ownedLines = cart.items.flatMap((item) => {
     const owned = ownedInCart.find(
@@ -390,6 +397,8 @@ export const Checkout = ({
     const code = url.searchParams.get("code");
     if (code) {
       void applyDiscount(code, true);
+      // The frame keeps its address, so a reload opens the same checkout.
+      if (embedded) return;
       url.searchParams.delete("code");
       window.history.replaceState(window.history.state, "", url.toString());
     }
@@ -529,7 +538,7 @@ export const Checkout = ({
           usingSavedCard: displayedUsingSavedCard,
           paymentMethod: state.paymentMethod,
           hasTip: computeTip(state) > 0,
-          hasShipping: cart.items.some((item) => item.product.require_shipping),
+          hasShipping: cart.items.some(itemRequiresShipping),
         });
   // The per-line bases the ORDER submits its tip from: Show.tsx hands computeTipsForLines each
   // line's `getDiscountedPrice(...)`, in the product's own minor units. Passing the same bases to
@@ -717,12 +726,25 @@ export const Checkout = ({
       <div className="order-2 min-h-96 @[64rem]:hidden" aria-hidden data-testid="recommendations-placeholder" />
     ) : null;
 
+  // Seats are given to people in the seller's own app, which a frame belongs to.
+  const canGiveAsGift = !(embedded && cart.items.some((item) => item.product.is_multiseat_license));
   const giftForm =
-    state.products.length === 1 && state.products[0]?.canGift && !state.products[0]?.payInInstallments ? (
+    canGiveAsGift &&
+    state.products.length === 1 &&
+    state.products[0]?.canGift &&
+    !state.products[0]?.payInInstallments ? (
       <div className="border-t border-border p-4">
         <GiftForm isMembership={state.products[0].nativeType === "membership"} />
       </div>
     ) : null;
+  // Without its only line a checkout in a frame has nothing to show and no way to another product.
+  const canRemoveItems = !embedded || cart.items.length > 1;
+  // A sold-out line has quantity 0: a price of 0 and a button that buys nothing.
+  const soldOut =
+    embedded &&
+    cart.items.every(
+      (item) => item.quantity === 0 && item.product.options.every((option) => option.quantity_left === 0),
+    );
   const restart =
     !isGift &&
     cart.items.find(
@@ -745,7 +767,9 @@ export const Checkout = ({
             <NavigationButton color="accent" href={restart.product.restart_url}>
               Review membership
             </NavigationButton>
-            <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
+            {canRemoveItems ? (
+              <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
+            ) : null}
           </div>
           {giftForm}
         </CartItemList>
@@ -757,16 +781,20 @@ export const Checkout = ({
     // data-checkout-scope bounds PaymentForm's scroll-to-first-error scan: wide enough to reach
     // the tip and gift fields above it, narrow enough to ignore the rest of the page.
     <div className="@container mx-auto w-full max-w-400" data-checkout-scope>
-      <PageHeader
-        className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
-        title="Checkout"
-        actions={
-          <NavigationButton className="hidden @[64rem]:inline-flex" href={cart.returnUrl ?? discoverUrl}>
-            Continue shopping
-          </NavigationButton>
-        }
-        showTitleOnMobile
-      />
+      {embedded ? (
+        <h1 className="sr-only">Checkout</h1>
+      ) : (
+        <PageHeader
+          className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
+          title="Checkout"
+          actions={
+            <NavigationButton className="hidden @[64rem]:inline-flex" href={cart.returnUrl ?? discoverUrl}>
+              Continue shopping
+            </NavigationButton>
+          }
+          showTitleOnMobile
+        />
+      )}
       {/* In flow, not a floating toast: on a narrow viewport a toast sits on top of the heading
           above it, and the buyer loses the page title right when the message needs context. */}
       {soldOutArrival ? (
@@ -782,12 +810,14 @@ export const Checkout = ({
       {ownedNames.length > 0 ? (
         <div className="px-4 pt-4 md:px-16 md:pt-8">
           <Alert variant="warning">
-            You already own {joinNames(ownedNames)}.{secondChargeNotice} Remove {ownedNames.length > 1 ? "them" : "it"}{" "}
-            from your cart if you don't want to buy again.
+            You already own {joinNames(ownedNames)}.{secondChargeNotice}
+            {canRemoveItems
+              ? ` Remove ${ownedNames.length > 1 ? "them" : "it"} from your cart if you don't want to buy again.`
+              : null}
           </Alert>
         </div>
       ) : null}
-      {isOpenTuple(cart.items, 1) ? (
+      {isOpenTuple(cart.items, 1) && !soldOut ? (
         <div className="grid gap-8 p-4 md:p-8 md:px-16">
           <div
             className={classNames(
@@ -811,6 +841,7 @@ export const Checkout = ({
                     discountedPrice={linePrices[index]?.isDiscounted ? linePrices[index].price : null}
                     noCentsIfWhole={noCentsIfWhole}
                     updateCart={updateCart}
+                    canRemove={canRemoveItems}
                   />
                 ))}
                 {giftForm}
@@ -1051,22 +1082,29 @@ export const Checkout = ({
             <PayRecapContext.Provider value={payRecap}>
               <PaymentForm
                 shareUrl={shareUrl}
+                refusal={refusal}
                 className={classNames(
                   recommendations && "@[64rem]:row-span-2",
                   recommendationsAbovePaymentForm && "order-3 @[64rem]:order-none",
                 )}
               />
             </PayRecapContext.Provider>
-            <NavigationButton
-              className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
-              href={cart.returnUrl ?? discoverUrl}
-            >
-              Continue shopping
-            </NavigationButton>
+            {embedded ? null : (
+              <NavigationButton
+                className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
+                href={cart.returnUrl ?? discoverUrl}
+              >
+                Continue shopping
+              </NavigationButton>
+            )}
             {recommendations}
             {recommendationsPlaceholder}
           </div>
         </div>
+      ) : embedded ? (
+        soldOutArrival ? null : (
+          <p className="p-4 text-center md:p-8">This product isn't available right now.</p>
+        )
       ) : (
         <div className="p-4 md:p-8">
           <Placeholder>
@@ -1267,6 +1305,7 @@ const CartItemComponent = ({
   presentmentPriceCents,
   discountedPrice = null,
   noCentsIfWhole,
+  canRemove,
 }: {
   item: CartItemProps;
   cart: CartState;
@@ -1282,6 +1321,7 @@ const CartItemComponent = ({
   // The line's price after discounts, already formatted in the displayed currency; null when no discount applies.
   discountedPrice?: string | null;
   noCentsIfWhole: boolean;
+  canRemove: boolean;
 }) => {
   const [editPopoverOpen, setEditPopoverOpen] = React.useState(false);
   const [selection, setSelection] = React.useState<PriceSelection>({
@@ -1349,6 +1389,18 @@ const CartItemComponent = ({
   const option = item.product.options.find((option) => option.id === item.option_id);
   const freeTrial = !!hasFreeTrial(item, isGift);
   const price = freeTrial ? 0 : item.price * item.quantity;
+  const listedPrice =
+    presentmentPriceCents != null && buyerCurrencyDisplay
+      ? formatPresentmentCents(presentmentPriceCents, buyerCurrencyDisplay, { noCentsIfWhole })
+      : formatCheckoutPrice(convertToUSD(item, price), buyerCurrencyDisplay, { noCentsIfWhole });
+  const { discount: appliedDiscount, price: firstPayment } = getDiscountedPrice(cart, item);
+  // A free first payment saves no card, so it promises no renewal price.
+  const discountEndsAfterFirstPayment =
+    discountedPrice != null &&
+    firstPayment > 0 &&
+    !!appliedDiscount &&
+    appliedDiscount.type !== "ppp" &&
+    appliedDiscount.value.duration_in_billing_cycles === 1;
   // Rendered below the row, across the whole line: the details column is too
   // narrow for it at phone widths.
   const renewalNotice =
@@ -1386,6 +1438,8 @@ const CartItemComponent = ({
 
   return (
     <CartItem
+      // Below sm the price moves to its own line when it would leave the name less than its min-w-24.
+      className="max-sm:[&>section:first-child]:flex-wrap"
       extra={
         alreadyOwned || renewalNotice || bundleContents ? (
           <>
@@ -1414,9 +1468,8 @@ const CartItemComponent = ({
 
       {/* From sm up, min-w-33 = two cartActionButtonClasses widths (w-15) plus the gap-3 between
           them. Without it, a wide CartItemEnd (long price strings on free-trial
-          memberships) squeezes this zero-basis column until the buttons stack. Below sm the floor is
-          dropped so the nowrap price keeps its width and the title truncates instead. */}
-      <CartItemMain className="min-w-0 sm:min-w-33">
+          memberships) squeezes this zero-basis column until the buttons stack. */}
+      <CartItemMain className="min-w-24 sm:min-w-33">
         <CartItemTitle>
           {/* dir="auto" lets RTL product names render right-to-left (gumroad-private#1259). */}
           <a href={item.product.url} className="no-underline" dir="auto">
@@ -1476,38 +1529,33 @@ const CartItemComponent = ({
                 </PopoverContent>
               </Popover>
             ) : null}
-            <Button className={cartActionButtonClasses} onClick={() => removeCartItem(cart, item, updateCart)}>
-              Remove
-            </Button>
+            {canRemove ? (
+              <Button className={cartActionButtonClasses} onClick={() => removeCartItem(cart, item, updateCart)}>
+                Remove
+              </Button>
+            ) : null}
           </CartItemActions>
         </CartItemFooter>
       </CartItemMain>
-      {/* Cap this column at half the row so a long price string (e.g.
+      {/* From sm up, cap this column at half the row so a long price string (e.g.
           "US$99.99 monthly after" on a free-trial membership) wraps onto a
-          second line on narrow viewports instead of squeezing the title column
-          down to one letter per line. */}
-      <CartItemEnd className="max-w-1/2 text-right">
-        {(() => {
-          const listedPrice =
-            presentmentPriceCents != null && buyerCurrencyDisplay
-              ? formatPresentmentCents(presentmentPriceCents, buyerCurrencyDisplay, { noCentsIfWhole })
-              : formatCheckoutPrice(convertToUSD(item, price), buyerCurrencyDisplay, { noCentsIfWhole });
-          return discountedPrice != null ? (
-            // Wraps the struck price under the discounted one when the half-width column is too narrow.
-            <span className="flex flex-wrap items-baseline justify-end gap-x-2">
-              <s className="text-sm font-normal text-muted" aria-label="Original price">
-                {listedPrice}
-              </s>
-              <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
-                {discountedPrice}
-              </span>
-            </span>
-          ) : (
-            <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+          second line instead of squeezing the title column. */}
+      <CartItemEnd className="text-right sm:max-w-1/2">
+        {discountedPrice != null ? (
+          // Wraps the struck price under the discounted one when the half-width column is too narrow.
+          <span className="flex flex-wrap items-baseline justify-end gap-x-2">
+            <s className="text-sm font-normal text-muted" aria-label="Original price">
               {listedPrice}
+            </s>
+            <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+              {discountedPrice}
             </span>
-          );
-        })()}
+          </span>
+        ) : (
+          <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+            {listedPrice}
+          </span>
+        )}
         {freeTrial && item.product.free_trial ? (
           <>
             <span className="text-sm">
@@ -1540,6 +1588,11 @@ const CartItemComponent = ({
             // A fixed-length membership whose duration is one recurrence period
             // charges exactly once, so "Yearly" would wrongly suggest renewals.
             <span className="text-sm">One-time payment</span>
+          ) : discountEndsAfterFirstPayment ? (
+            <>
+              <span className="text-sm">First payment</span>
+              <span className="text-sm">{formatAmountPerRecurrence(item.recurrence, listedPrice)} after</span>
+            </>
           ) : (
             <span className="text-sm">{recurrenceNames[item.recurrence]}</span>
           )

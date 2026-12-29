@@ -88,6 +88,9 @@ const CustomDomain = ({
           id={uid}
           placeholder="yourdomain.com"
           type="text"
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
           value={customDomain}
           onChange={(e) => {
             setCustomDomain(e.target.value);

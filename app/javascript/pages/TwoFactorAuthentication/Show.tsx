@@ -85,7 +85,7 @@ function TwoFactorAuthentication() {
     <Layout
       header={
         <>
-          <h1>Two-Factor Authentication</h1>
+          <h1 className="max-sm:text-[clamp(2rem,11vw,2.5rem)]">Two-Factor Authentication</h1>
           <h3>
             {two_factor_method === "totp"
               ? "Enter the code from your authenticator app."

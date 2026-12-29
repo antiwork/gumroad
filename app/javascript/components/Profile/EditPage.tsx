@@ -6,6 +6,7 @@ import * as React from "react";
 import { ReactSortable as Sortable } from "react-sortablejs";
 
 import { updateProfileSettings } from "$app/data/profile_settings";
+import { classNames } from "$app/utils/classNames";
 import GuidGenerator from "$app/utils/guid_generator";
 import { assertResponseError } from "$app/utils/request";
 
@@ -13,6 +14,8 @@ import AutoLink from "$app/components/AutoLink";
 import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
 import { ProfileProps, TabWithId, tabsWithoutIds, useTabs } from "$app/components/Profile";
+import { ProfileBanner } from "$app/components/Profile/Banner";
+import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
 import { SectionLayout } from "$app/components/Profile/Sections";
 import { ImageUploadSettingsContext } from "$app/components/RichTextEditor";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -117,6 +120,9 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
   const { tabs, setTabs, selectedTab: activeTab, setSelectedTab } = useTabs(props.tabs);
   const selectedTab = selectedTabIndex != null ? (tabs[selectedTabIndex] ?? activeTab) : activeTab;
   const updateTab = (tab: TabWithId) => setTabs(tabs.map((existing) => (existing.id === tab.id ? tab : existing)));
+  const layout = useProfileLayout();
+  const isClassic = layout === "classic";
+  const bio = isClassic ? props.bio : null;
   const [hasAddedTab, setHasAddedTab] = React.useState(false);
 
   React.useEffect(() => {
@@ -210,8 +216,14 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
 
   return (
     <SectionReducerContext.Provider value={reducer}>
-      {controls || props.bio || tabs.length > 1 ? (
-        <header className="relative grid gap-4 border-b border-border px-4 py-8">
+      {isClassic && props.banner_url ? <ProfileBanner url={props.banner_url} /> : null}
+      {controls || bio || tabs.length > 1 ? (
+        <header
+          className={classNames(
+            "relative grid gap-4 border-b border-border px-4 py-8",
+            layout === "sidebar" && "lg:pr-0 lg:pl-8",
+          )}
+        >
           {controls ? (
             <SectionToolbar>
               <EditorMenu label="Page settings" onClose={() => void saveTabs(tabs)}>
@@ -222,6 +234,7 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
                       setList={setTabs}
                       tag={TabList}
                       handle="[aria-grabbed]"
+                      fallbackOnBody
                       onChoose={(e) => setDraggedTab(tabs[e.oldIndex ?? -1]?.id ?? null)}
                       onUnchoose={() => setDraggedTab(null)}
                     >
@@ -243,10 +256,10 @@ export const EditProfile = ({ controls = true, selectedTabIndex, onChange, ...pr
             </SectionToolbar>
           ) : null}
           <div className="mx-auto grid w-full max-w-6xl gap-4">
-            {props.bio ? (
+            {bio ? (
               /* Mirrors the public profile: the bio is a paragraph at normal body size, not a headline. */
               <p className="whitespace-pre-line">
-                <AutoLink text={props.bio} />
+                <AutoLink text={bio} />
               </p>
             ) : null}
             {controls || tabs.length > 1 ? (

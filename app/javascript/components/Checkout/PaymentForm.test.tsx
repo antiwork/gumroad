@@ -16,7 +16,7 @@ import {
 } from "$app/components/Checkout/payment";
 import type { PaymentElementController } from "$app/components/Checkout/PaymentElementInput";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
-import { LoggedInUserProvider } from "$app/components/LoggedInUser";
+import { LoggedInUserProvider, parseLoggedInUser } from "$app/components/LoggedInUser";
 import { showAlert } from "$app/components/server-components/Alert";
 
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
@@ -114,7 +114,10 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
 }));
 const executeRecaptcha = vi.hoisted(() => vi.fn());
 vi.mock("$app/components/useRecaptcha", () => ({
-  useRecaptcha: () => ({ execute: executeRecaptcha, container: null }),
+  useRecaptcha: ({ siteKey }: { siteKey: string | null }) => ({
+    execute: () => executeRecaptcha(siteKey),
+    container: null,
+  }),
   RecaptchaDisclosure: () => null,
   RECAPTCHA_UNAVAILABLE_MESSAGE: "unavailable",
   RECAPTCHA_CANCELLED_MESSAGE: "cancelled",
@@ -215,11 +218,11 @@ const state = (overrides: Partial<State> = {}): State => ({
   ...overrides,
 });
 
-const renderPaymentForm = (checkoutState: State) => {
+const renderPaymentForm = (checkoutState: State, props: React.ComponentProps<typeof PaymentForm> = {}) => {
   const view = (s: State) => (
     <LoggedInUserProvider value={null}>
       <StateContext.Provider value={[s, vi.fn()] as const}>
-        <PaymentForm />
+        <PaymentForm {...props} />
       </StateContext.Provider>
     </LoggedInUserProvider>
   );
@@ -232,7 +235,32 @@ type CheckoutDispatch = React.Dispatch<Parameters<typeof reduceCheckoutState>[1]
 type CheckoutAction = Parameters<typeof reduceCheckoutState>[1];
 type CheckoutHarness = { dispatch: CheckoutDispatch; actions: CheckoutAction[] };
 
-const StatefulPaymentForm = ({ initial, harness }: { initial: State; harness: CheckoutHarness }) => {
+const buyer = parseLoggedInUser({
+  id: "buyer-1",
+  email: "buyer@example.com",
+  name: "Buyer",
+  avatar_url: "",
+  team_memberships: [],
+  can_create_brand_account: false,
+  has_payout_setup_to_port: false,
+  can_port_bank_payout_setup: false,
+  will_copy_bank_payout: false,
+  policies: {},
+  promoted_nav_items: [],
+  confirmed: true,
+  lazy_load_offscreen_discover_images: false,
+  header_nav: false,
+});
+
+const StatefulPaymentForm = ({
+  initial,
+  harness,
+  loggedInUser = null,
+}: {
+  initial: State;
+  harness: CheckoutHarness;
+  loggedInUser?: ReturnType<typeof parseLoggedInUser>;
+}) => {
   const [checkoutState, rawDispatch] = React.useReducer(reduceCheckoutState, initial);
   const actionsRef = React.useRef(harness.actions);
   actionsRef.current = harness.actions;
@@ -246,7 +274,7 @@ const StatefulPaymentForm = ({ initial, harness }: { initial: State; harness: Ch
     [checkoutState, dispatch],
   );
   return (
-    <LoggedInUserProvider value={null}>
+    <LoggedInUserProvider value={loggedInUser}>
       <StateContext.Provider value={contextValue}>
         <PaymentForm />
       </StateContext.Provider>
@@ -339,6 +367,32 @@ describe("PaymentForm validation-failure feedback", () => {
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "cancel" }));
     expect(showAlert).toHaveBeenCalledWith("cancelled", "warning");
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "set-recaptcha-response" }));
+  });
+
+  it.each([
+    { offer: {}, siteKey: "score-key" },
+    { offer: { challengeOffer: "an-offer" }, siteKey: "challenge-key" },
+  ])("asks $siteKey when the server's offer is $offer", async ({ offer, siteKey }) => {
+    executeRecaptcha.mockResolvedValueOnce("a-token");
+    const dispatch = vi.fn();
+    const initial = state({
+      recaptchaKey: "score-key",
+      recaptchaScoreBased: true,
+      recaptchaChallengeKey: "challenge-key",
+      status: { type: "captcha", paymentMethod: { type: "saved" }, ...offer },
+    });
+    render(
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[initial, dispatch]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>,
+    );
+
+    await waitFor(() =>
+      expect(dispatch).toHaveBeenCalledWith({ type: "set-recaptcha-response", recaptchaResponse: "a-token" }),
+    );
+    expect(executeRecaptcha).toHaveBeenLastCalledWith(siteKey);
   });
 
   it("does not ask for a second CAPTCHA when the card setup already earned a pass", async () => {
@@ -767,7 +821,10 @@ describe("PaymentForm validation-failure feedback", () => {
   describe("client-confirm token errors", () => {
     const message =
       "We are experiencing issues connecting to our payments provider. Please check your internet connection.";
-    const renderClientConfirm = () => {
+    const renderClientConfirm = ({
+      loggedInUser = null,
+      saveCardAvailable = false,
+    }: { loggedInUser?: ReturnType<typeof parseLoggedInUser>; saveCardAvailable?: boolean } = {}) => {
       const submit = vi.fn().mockResolvedValue({});
       const createConfirmationToken = vi.fn().mockResolvedValue({ error: { type: "api_connection_error", message } });
       const stripe: Stripe = Object.create(null);
@@ -783,6 +840,7 @@ describe("PaymentForm validation-failure feedback", () => {
           integration: "payment_element_client_confirm",
           fallback_reason: null,
           recurring_upi_registration: false,
+          save_card_available: saveCardAvailable,
           disable_wallets: false,
           request_apple_pay_merchant_tokens: false,
           payment_element_wallets: true,
@@ -803,7 +861,7 @@ describe("PaymentForm validation-failure feedback", () => {
       if (initial.surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
       initial.surcharges.result.subtotal = 1000;
       const harness: CheckoutHarness = { dispatch: vi.fn(), actions: [] };
-      render(<StatefulPaymentForm initial={initial} harness={harness} />);
+      render(<StatefulPaymentForm initial={initial} harness={harness} loggedInUser={loggedInUser} />);
       const pay = () => {
         fireEvent.click(screen.getByRole("button", { name: "Pay" }));
         // Checkout normally advances the offer pipeline before PaymentForm validates.
@@ -833,6 +891,78 @@ describe("PaymentForm validation-failure feedback", () => {
       expect(submit).toHaveBeenCalledTimes(2);
       expect(createConfirmationToken).toHaveBeenCalledTimes(2);
       expect(showAlert).toHaveBeenCalledTimes(1);
+    });
+
+    describe("save card checkbox", () => {
+      const saveCard = () =>
+        screen.queryByRole<HTMLInputElement>("checkbox", { name: "Save card for future purchases" });
+      const select = (type: string) => act(() => paymentElementInputRender.onChange?.({ value: { type } }));
+      const payAndReadChoice = async ({
+        pay,
+        createConfirmationToken,
+        harness,
+      }: ReturnType<typeof renderClientConfirm>) => {
+        createConfirmationToken.mockResolvedValueOnce({
+          confirmationToken: { id: "ctoken_1", payment_method_preview: { card: { country: "US" } } },
+        });
+        pay();
+        await waitFor(() => expect(harness.actions.some((action) => action.type === "set-payment-method")).toBe(true));
+        const action = harness.actions.find((action) => action.type === "set-payment-method");
+        return action?.type === "set-payment-method" && action.paymentMethod.type === "payment-element-client-confirm"
+          ? action.paymentMethod.keepOnFile
+          : null;
+      };
+
+      it("shows a ticked box and asks to save the card", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        expect(saveCard()?.checked).toBe(true);
+        expect(await payAndReadChoice(view)).toBe(true);
+      });
+
+      it("does not ask to save the card when the buyer unticks the box", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        const box = saveCard();
+        if (!box) throw new Error("Expected the save-card box");
+        fireEvent.click(box);
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
+
+      it("hides the box when the server cannot save the card", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer });
+        expect(saveCard()).toBeNull();
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
+
+      it("hides the box for a logged-out buyer", async () => {
+        const view = renderClientConfirm({ saveCardAvailable: true });
+        expect(saveCard()).toBeNull();
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
+
+      it.each([
+        "upi",
+        "pix",
+        "ideal",
+        "bancontact",
+        "link",
+        "cashapp",
+        "klarna",
+        "us_bank_account",
+        "apple_pay",
+        "google_pay",
+      ])("hides the box while %s is selected and shows it again for a card", (type) => {
+        renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        select(type);
+        expect(saveCard()).toBeNull();
+        select("card");
+        expect(saveCard()).not.toBeNull();
+      });
+
+      it("does not ask to save a method that cannot be kept", async () => {
+        const view = renderClientConfirm({ loggedInUser: buyer, saveCardAvailable: true });
+        select("ideal");
+        expect(await payAndReadChoice(view)).toBe(false);
+      });
     });
 
     describe("in-app browser notice", () => {
@@ -938,6 +1068,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: true,
+      save_card_available: false,
       disable_wallets: true,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: false,
@@ -986,6 +1117,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: false,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: true,
@@ -1050,6 +1182,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: false,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: true,
@@ -1114,6 +1247,7 @@ describe("PaymentForm validation-failure feedback", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: true,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: true,
@@ -1183,6 +1317,7 @@ describe("PaymentForm validation-failure feedback", () => {
         integration: "payment_element_client_confirm",
         fallback_reason: null,
         recurring_upi_registration: false,
+        save_card_available: false,
         disable_wallets: disableWallets,
         request_apple_pay_merchant_tokens: false,
         payment_element_wallets: true,
@@ -1738,6 +1873,38 @@ describe("PaymentForm import charges notice", () => {
   });
 });
 
+describe("PaymentForm refused payment", () => {
+  const scrollIntoView = vi.fn();
+
+  beforeEach(() => {
+    scrollIntoView.mockClear();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
+  afterEach(cleanup);
+
+  it.each([
+    ["a paid cart", true, "Pay"],
+    ["a free cart", false, "Get"],
+  ])("says why under the button of %s, and brings it into view", (_, requirePayment, button) => {
+    const products = state().products.map((product) => ({ ...product, requirePayment }));
+
+    renderPaymentForm(state({ products }), { refusal: "Your card <b>was declined</b>." });
+
+    const alert = screen.getByText("was declined").closest("[role=alert]");
+    if (!alert) throw new Error("The reason is not in an alert");
+    expect(alert.textContent).toBe("Your card was declined.");
+    const pay = screen.getByRole("button", { name: button });
+    expect(pay.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+    expect(scrollIntoView.mock.instances[0]).toBe(alert);
+  });
+
+  it("shows no alert before a payment is refused", () => {
+    renderPaymentForm(state());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("PaymentForm payment method visibility", () => {
   it("passes the seller's Link setting down to the card fields — Link renders the save-info block", () => {
     const checkoutState = state();
@@ -1759,6 +1926,7 @@ describe("PaymentForm payment method visibility", () => {
       integration: "payment_element_client_confirm",
       fallback_reason: null,
       recurring_upi_registration: false,
+      save_card_available: false,
       disable_wallets: false,
       request_apple_pay_merchant_tokens: false,
       payment_element_wallets: false,
@@ -2124,6 +2292,58 @@ describe("PaymentForm saved PayPal account", () => {
         paymentMethod: { type: "not-applicable" },
       }),
     );
+  });
+
+  const priced = (price: number, overrides: Partial<State> = {}) => {
+    const base = managedPayPalState(overrides);
+    const surcharges = base.surcharges;
+    return {
+      ...base,
+      products: base.products.slice(0, 1).map((product) => ({ ...product, price })),
+      surcharges:
+        surcharges.type === "loaded"
+          ? { ...surcharges, result: { ...surcharges.result, subtotal: price, charge_canonical_total_cents: price } }
+          : surcharges,
+    };
+  };
+
+  it.each([
+    ["a saved account", {}],
+    ["PayPal's own button", { savedPayPal: null }],
+  ])("moves the buyer from %s to card when the total is above PayPal's $60,000 maximum", async (_, overrides) => {
+    const checkout = harness();
+    render(<StatefulPaymentForm initial={priced(60_000_01, overrides)} harness={checkout} />);
+
+    await waitFor(() => expect(checkout.actions).toContainEqual({ type: "set-value", paymentMethod: "card" }));
+    await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
+    expect(screen.queryByRole("radio", { name: /^PayPal/u })).toBeNull();
+    expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
+  });
+
+  it.each([
+    ["a card payment is processing", { status: { type: "validating" as const } }],
+    ["a new quote is loading", { surcharges: { type: "pending" as const } }],
+  ])("keeps PayPal hidden above its maximum while %s", async (_, change) => {
+    const initial = priced(60_000_01, { paymentMethod: "card" });
+    const checkoutWith = (value: State) => (
+      <LoggedInUserProvider value={null}>
+        <StateContext.Provider value={[value, () => undefined]}>
+          <PaymentForm />
+        </StateContext.Provider>
+      </LoggedInUserProvider>
+    );
+    const { rerender } = render(checkoutWith(initial));
+    await waitFor(() => expect(paypalMock.loadScript).toHaveBeenCalled());
+
+    rerender(checkoutWith({ ...initial, ...change }));
+
+    expect(screen.queryByRole("radio", { name: /^PayPal/u })).toBeNull();
+  });
+
+  it("keeps PayPal at exactly $60,000", () => {
+    render(<StatefulPaymentForm initial={priced(60_000_00)} harness={harness()} />);
+
+    expect(screen.getByRole("radio", { name: "PayPal · paypal-buyer@example.com" })).toHaveProperty("checked", true);
   });
 
   it("leaves checkout without a saved account on PayPal's own button", async () => {

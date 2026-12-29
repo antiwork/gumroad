@@ -197,6 +197,14 @@ export const PostCommentsSection = ({ paginated_comments }: Props) => {
   );
 };
 
+// A level of a thread is indented by 24px below sm and by 36px above it, so that the deepest reply on a phone still has
+// room for its text. The lines run from the middle of one avatar to the middle of the next.
+const avatarClassName = "col-start-1 row-span-2 row-start-1 sm:h-12 sm:w-12";
+const replyClassName = "relative mt-5 -ml-4 max-w-none sm:-ml-6";
+const replyElbowClassName =
+  "absolute -top-12 right-full -left-2 h-16 w-2 rounded-bl-lg border-b border-l border-border sm:-left-3 sm:h-18 sm:w-3";
+const replyLineClassName = "absolute top-0 -left-2 h-full border-l border-border sm:-left-3";
+
 type CommentContainerProps = {
   comment: CommentWithReplies;
   upsertComment: (comment: Comment) => void;
@@ -248,11 +256,11 @@ const CommentContainer = ({ comment, upsertComment, confirmCommentDeletion }: Co
   };
 
   return (
-    <article className="override grid grid-cols-[max-content_1fr] gap-3">
-      <UserAvatar size="large" className="col-start-1 row-span-2 row-start-1" alt="" src={comment.author_avatar_url} />
+    <article className="override grid grid-cols-[max-content_1fr] gap-x-2 gap-y-3 sm:gap-x-3">
+      <UserAvatar size="medium" className={avatarClassName} alt="" src={comment.author_avatar_url} />
       <div className="relative col-start-2 grid gap-3 whitespace-pre-wrap">
         {comment.replies.length > 0 || replyDraft != null ? (
-          <div className="absolute top-12 -left-9 h-[calc(100%-3rem)] border-l border-border" />
+          <div className="absolute top-8 -left-6 h-[calc(100%-2rem)] border-l border-border sm:top-12 sm:-left-9 sm:h-[calc(100%-3rem)]" />
         ) : null}
         <header className="flex flex-wrap items-center gap-3">
           <span className="text-decoration-none font-bold">{comment.author_name}</span>
@@ -310,11 +318,9 @@ const CommentContainer = ({ comment, upsertComment, confirmCommentDeletion }: Co
       </div>
       <div className="col-start-2">
         {replyDraft != null ? (
-          <div className="relative mt-5 -ml-6 max-w-none">
-            <div className="absolute -top-12 right-full -left-3 h-18 w-3 rounded-bl-lg border-b border-l border-border" />
-            {comment.replies.length > 0 ? (
-              <div className="absolute top-0 -left-3 h-full border-l border-border" />
-            ) : null}
+          <div className={replyClassName}>
+            <div className={replyElbowClassName} />
+            {comment.replies.length > 0 ? <div className={replyLineClassName} /> : null}
             <CommentTextarea
               value={replyDraft}
               onChange={(event) => setReplyDraft(event.target.value)}
@@ -337,11 +343,9 @@ const CommentContainer = ({ comment, upsertComment, confirmCommentDeletion }: Co
       </div>
       <div className="col-start-2">
         {comment.replies.map((reply, index) => (
-          <div key={reply.id} className="relative mt-5 -ml-6 max-w-none">
-            <div className="absolute -top-12 right-full -left-3 h-18 w-3 rounded-bl-lg border-b border-l border-border" />
-            {index < comment.replies.length - 1 ? (
-              <div className="absolute top-0 -left-3 h-full border-l border-border" />
-            ) : null}
+          <div key={reply.id} className={replyClassName}>
+            <div className={replyElbowClassName} />
+            {index < comment.replies.length - 1 ? <div className={replyLineClassName} /> : null}
             <CommentContainer
               comment={reply}
               key={reply.id}
@@ -372,12 +376,17 @@ const CommentTextarea = ({
   }, [props.value]);
 
   return (
-    <section className={classNames("override grid gap-3", showAvatar && "relative grid-cols-[max-content_1fr]")}>
+    <section
+      className={classNames(
+        "override grid gap-3",
+        showAvatar && "relative grid-cols-[max-content_1fr] gap-x-2 sm:gap-x-3",
+      )}
+    >
       <h3 className="sr-only">Write a comment</h3>
       {showAvatar ? (
         <UserAvatar
-          size="large"
-          className="col-start-1 row-span-2 row-start-1"
+          size="medium"
+          className={avatarClassName}
           alt=""
           src={loggedInUser?.avatarUrl ?? defaultUserAvatar}
         />
@@ -390,7 +399,9 @@ const CommentTextarea = ({
           <a href={Routes.signup_url({ host: appDomain })}>Register</a> to join the conversation
         </div>
       )}
-      {loggedInUser != null || purchase_id != null ? <div className="flex justify-end gap-3">{children}</div> : null}
+      {loggedInUser != null || purchase_id != null ? (
+        <div className="flex flex-wrap justify-end gap-3">{children}</div>
+      ) : null}
     </section>
   );
 };

@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class ReviewsController < ApplicationController
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: :index
+
   layout "inertia"
   before_action :authenticate_user!
   after_action :verify_authorized

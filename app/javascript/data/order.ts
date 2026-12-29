@@ -65,7 +65,7 @@ type ConfirmOrderResponse = {
 type OrderErrorResponse = {
   success: false;
   error_message: string;
-  recaptcha_challenge_available?: boolean;
+  recaptcha_challenge_offer?: string;
   recaptcha_required?: boolean;
 };
 
@@ -550,7 +550,7 @@ const translateOrderFailureResponseIntoLineItemFailures = (
   ),
   canBuyerSignUp: false,
   offerCodes,
-  recaptchaChallengeAvailable: cartResponse.recaptcha_challenge_available === true,
+  recaptchaChallengeOffer: cartResponse.recaptcha_challenge_offer ?? null,
   recaptchaRequired: cartResponse.recaptcha_required === true,
 });
 

@@ -18,13 +18,14 @@ class ReceiptPresenter::ItemInfo
   # the buyer's currency would sit under a USD total. Left undecided by the mails that
   # render a single item section with no receipt around it (the upcoming-call reminder),
   # which then decide from this purchase alone.
-  def initialize(purchase, presentment_currency: BuyerPresentmentDisplay::PRESENTMENT_CURRENCY_UNDECIDED, screen_seller_text: true)
+  def initialize(purchase, presentment_currency: BuyerPresentmentDisplay::PRESENTMENT_CURRENCY_UNDECIDED, screen_seller_text: true, included_purchases: [])
     @screen_seller_text = screen_seller_text
     @product = purchase.link
     @purchase = purchase
     @seller = purchase.link.user
     @subscription = purchase.subscription
     @presentment_currency = presentment_currency
+    @included_items = included_purchases.map { self.class.new(_1, presentment_currency:, screen_seller_text:) }
   end
 
   def props
@@ -35,6 +36,7 @@ class ReceiptPresenter::ItemInfo
       license_key:,
       gift_attributes:,
       general_attributes:,
+      included_attributes:,
       product: product_props,
       manage_subscription_note:
     }
@@ -49,8 +51,28 @@ class ReceiptPresenter::ItemInfo
     !empty_member_bundle_without_content?
   end
 
+  protected
+    # What a bundled product adds to a receipt that shows the bundle as one item. Its name is a
+    # label with no value, which the attributes table renders as a heading.
+    def attributes_within_bundle
+      [
+        { label: product.name },
+        *[
+          *call_attributes,
+          variant_attribute,
+          quantity_or_seats_attribute,
+          *custom_fields_attributes,
+          ({ label: "License key", value: license_key } if license_key)
+        ].compact.reject { _1[:value].blank? }
+      ]
+    end
+
+    def fulfillment_notes
+      [physical_product_note, rental_product_note].compact
+    end
+
   private
-    attr_reader :seller, :subscription
+    attr_reader :seller, :subscription, :included_items
 
     # True when this line should be stated in the buyer's currency: the document as a
     # whole settled on one buyer currency, AND this particular purchase has the
@@ -71,11 +93,11 @@ class ReceiptPresenter::ItemInfo
     def notes
       [
         free_trial_purchase_note,
-        physical_product_note,
-        rental_product_note,
+        *fulfillment_notes,
         preorder_note,
+        *included_items.flat_map { _1.fulfillment_notes },
         withdrawal_consent_note
-      ].compact
+      ].compact.uniq
     end
 
     # The confirmation of both statements on a durable medium, without which the right is not lost.
@@ -188,6 +210,10 @@ class ReceiptPresenter::ItemInfo
       ].flatten.compact
     end
 
+    def included_attributes
+      included_items.flat_map { _1.attributes_within_bundle }
+    end
+
     def bundle_attribute
       return unless purchase.is_bundle_product_purchase
 
@@ -222,7 +248,7 @@ class ReceiptPresenter::ItemInfo
 
       {
         label: "Tip",
-        value: show_buyer_presentment_amounts? ? purchase.formatted_document_tip : format_just_price_in_cents(purchase.tip.value_cents, purchase.displayed_price_currency_type),
+        value: show_buyer_presentment_amounts? ? purchase.formatted_document_tip : format_just_price_in_cents(purchase.total_tip_cents, purchase.displayed_price_currency_type),
       }
     end
 

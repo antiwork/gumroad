@@ -28,10 +28,13 @@ export const useProductUrl = (uniquePermalink: string, customPermalink?: string 
   });
 };
 
-const useCurrentTab = (): "product" | "content" | "share" => {
-  const componentToTab: Record<string, "product" | "content" | "share"> = {
+type BundleEditTab = "product" | "content" | "receipt" | "share";
+
+const useCurrentTab = (): BundleEditTab => {
+  const componentToTab: Record<string, BundleEditTab> = {
     "Bundles/Product/Edit": "product",
     "Bundles/Content/Edit": "content",
+    "Bundles/Receipt/Edit": "receipt",
     "Bundles/Share/Edit": "share",
   };
   return componentToTab[usePage().component] ?? "product";
@@ -48,6 +51,9 @@ type BundleEditLayoutProps = {
   canCreatePublishSchedule?: boolean;
   publicFiles?: PublicFileWithStatus[];
   preview?: React.ReactNode;
+  receiptTabEnabled?: boolean;
+  // Email headers for the Receipt tab, whose preview is an email and not the product page.
+  receiptEmail?: { from: string; subject: string | null };
   isLoading?: boolean;
   isProcessing?: boolean;
   onSave?: () => void;
@@ -69,6 +75,8 @@ export const BundleEditLayout = ({
   canCreatePublishSchedule = false,
   publicFiles = [],
   preview,
+  receiptTabEnabled = false,
+  receiptEmail,
   isLoading = false,
   isProcessing = false,
   onSave,
@@ -219,6 +227,16 @@ export const BundleEditLayout = ({
               Content
             </Link>
           </Tab>
+          {receiptTabEnabled ? (
+            <Tab asChild isSelected={tab === "receipt"}>
+              <Link
+                href={Routes.edit_bundle_receipt_path(id)}
+                onClick={(e) => handleTabClick(e, Routes.edit_bundle_receipt_path(id))}
+              >
+                Receipt
+              </Link>
+            </Tab>
+          ) : null}
           <Tab asChild isSelected={tab === "share"}>
             <Link
               href={Routes.edit_bundle_share_path(id)}
@@ -233,45 +251,51 @@ export const BundleEditLayout = ({
         <WithPreviewSidebar className="flex-1">
           {children}
           <PreviewSidebar>
-            <PreviewChrome
-              title={name}
-              url={url}
-              link={(props) => <Button {...props} onClick={onPreview} disabled={isBusy} />}
-            >
-              <Preview
-                scaleFactor={0.4}
-                style={{
-                  fontFamily: currentSeller?.profileFont === "ABC Favorit" ? undefined : currentSeller?.profileFont,
-                  ...profileColors,
-                  "--primary": "var(--color)",
-                  "--body-bg": "rgb(var(--filled))",
-                  "--contrast-primary": "var(--filled)",
-                  "--contrast-filled": "var(--color)",
-                  "--color-body": "var(--body-bg)",
-                  "--color-background": "rgb(var(--filled))",
-                  "--color-foreground": "rgb(var(--color))",
-                  "--color-border": "rgb(var(--color) / var(--border-alpha))",
-                  "--color-accent": "rgb(var(--accent))",
-                  "--color-accent-foreground": "rgb(var(--contrast-accent))",
-                  "--color-accent-with-text": "rgb(var(--accent-with-text))",
-                  "--color-primary": "rgb(var(--primary))",
-                  "--color-primary-foreground": "rgb(var(--contrast-primary))",
-                  "--color-active-bg": "rgb(var(--color) / var(--gray-1))",
-                  "--color-muted": "rgb(var(--color) / var(--gray-3))",
-                  backgroundColor: "rgb(var(--filled))",
-                  color: "rgb(var(--color))",
-                }}
-              >
-                {fontUrl ? (
-                  <>
-                    <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="anonymous" />
-                    <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-                    <link rel="stylesheet" href={fontUrl} />
-                  </>
-                ) : null}
+            {receiptEmail ? (
+              <PreviewChrome variant="email" from={receiptEmail.from} subject={receiptEmail.subject ?? undefined}>
                 {preview}
-              </Preview>
-            </PreviewChrome>
+              </PreviewChrome>
+            ) : (
+              <PreviewChrome
+                title={name}
+                url={url}
+                link={(props) => <Button {...props} onClick={onPreview} disabled={isBusy} />}
+              >
+                <Preview
+                  scaleFactor={0.4}
+                  style={{
+                    fontFamily: currentSeller?.profileFont === "ABC Favorit" ? undefined : currentSeller?.profileFont,
+                    ...profileColors,
+                    "--primary": "var(--color)",
+                    "--body-bg": "rgb(var(--filled))",
+                    "--contrast-primary": "var(--filled)",
+                    "--contrast-filled": "var(--color)",
+                    "--color-body": "var(--body-bg)",
+                    "--color-background": "rgb(var(--filled))",
+                    "--color-foreground": "rgb(var(--color))",
+                    "--color-border": "rgb(var(--color) / var(--border-alpha))",
+                    "--color-accent": "rgb(var(--accent))",
+                    "--color-accent-foreground": "rgb(var(--contrast-accent))",
+                    "--color-accent-with-text": "rgb(var(--accent-with-text))",
+                    "--color-primary": "rgb(var(--primary))",
+                    "--color-primary-foreground": "rgb(var(--contrast-primary))",
+                    "--color-active-bg": "rgb(var(--color) / var(--gray-1))",
+                    "--color-muted": "rgb(var(--color) / var(--gray-3))",
+                    backgroundColor: "rgb(var(--filled))",
+                    color: "rgb(var(--color))",
+                  }}
+                >
+                  {fontUrl ? (
+                    <>
+                      <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="anonymous" />
+                      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+                      <link rel="stylesheet" href={fontUrl} />
+                    </>
+                  ) : null}
+                  {preview}
+                </Preview>
+              </PreviewChrome>
+            )}
           </PreviewSidebar>
         </WithPreviewSidebar>
       ) : (

@@ -36,10 +36,11 @@ class Checkout::StripePaymentPresenter
   # other client-confirm checkouts start in USD and remount after the quote.
   CLIENT_CONFIRM_CURRENCY = "usd"
 
-  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip, :buyer
+  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip, :buyer, :embedded
 
-  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil)
+  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil, embedded: false)
     @buyer = buyer
+    @embedded = embedded
     @cart = cart
     @add_products = add_products
     @clear_cart = clear_cart
@@ -202,6 +203,9 @@ class Checkout::StripePaymentPresenter
     # cart-shape policy (single-seller, non-connect, one-time). One ConfirmationToken funds one
     # PaymentIntent, so client-confirm is limited to one seller.
     def client_confirm_eligible?
+      # Its methods leave for the buyer's bank and come back to a page of Gumroad, which a frame on
+      # the seller's site cannot do.
+      return false if embedded
       return false if price_still_pending?(items)
 
       sellers.all? { Feature.active?(STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME, _1) } &&
@@ -245,6 +249,14 @@ class Checkout::StripePaymentPresenter
     # enabling it for one seller never changes another seller's checkout.)
     def request_apple_pay_merchant_tokens?
       sellers.present? && sellers.all? { _1.present? && Feature.active?(APPLE_PAY_MERCHANT_TOKENS_FEATURE_NAME, _1) }
+    end
+
+    # Seller-complete like the wallet flags. A UPI Autopay signup keeps its card for that membership
+    # only, not on the buyer's account, so it does not offer the checkbox.
+    def save_card_available?
+      return false if recurring_upi_registration_shape?(items)
+
+      sellers.present? && sellers.all? { Checkout::ClientConfirmSaveCard.available_for?(_1) }
     end
 
     def india_card_mandate_reliability?
@@ -339,6 +351,12 @@ class Checkout::StripePaymentPresenter
         payment_method_types -= [Checkout::PaymentMethodResolver::KLARNA_PAYMENT_METHOD_TYPE,
                                  Checkout::PaymentMethodResolver::ALIPAY_PAYMENT_METHOD_TYPE]
       end
+      stripe_link_enabled = payment_method_types.include?(Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE)
+      # Stripe runs Link in one of two ways. Listed as its own method, a payment through Link is a
+      # `link` payment method, which a saved card on Gumroad cannot charge again. Left off the list
+      # while the Element still allows it, Link stays on the card form and Stripe hands over a card.
+      # A signed-in buyer who can save the card needs the second.
+      payment_method_types -= [Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE] if buyer.present? && save_card_available?
       signed_listed_rate = listed_currency ? listed_lane_rate(items) : nil
       elements_options = {
         stripe_elements_mode: STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
@@ -370,7 +388,7 @@ class Checkout::StripePaymentPresenter
           direct_listed_currency: listed_currency ? element_currency : nil,
           direct_listed_currency_rate: signed_listed_rate,
         ),
-        stripe_link_enabled: payment_method_types.include?(Checkout::PaymentMethodResolver::LINK_PAYMENT_METHOD_TYPE),
+        stripe_link_enabled:,
         stripe_connect_account_id: resolution.stripe_connect_account_id,
       }
       elements_options[:direct_listed_currency_rate] = signed_listed_rate if signed_listed_rate.present?
@@ -380,6 +398,7 @@ class Checkout::StripePaymentPresenter
         integration: STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_INTEGRATION,
         fallback_reason: nil,
         recurring_upi_registration: recurring_upi_registration_shape?(items),
+        save_card_available: save_card_available?,
         disable_wallets:,
         request_apple_pay_merchant_tokens: request_apple_pay_merchant_tokens?,
         india_card_mandate_reliability: india_card_mandate_reliability?,
@@ -685,7 +704,7 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product.installment_plan.present?,
           is_preorder: product.is_in_preorder_state,
           has_free_trial: product.free_trial_enabled && (cart.new_subscription?(cart_product) || !Subscription.restarts_at_checkout_for_buyer?(product:, buyer:)),
-          is_physical: product.is_physical || product.require_shipping?,
+          is_physical: product.is_physical || product.require_shipping? || !!cart_product.option&.ships_as_printed_edition?,
           native_type: product.native_type,
           buyer_currency_display: buyer_currency_display_props(product:, price_cents: cart_product.price, ip:),
           product_currency: product.price_currency_type.to_s.downcase,
@@ -713,7 +732,8 @@ class Checkout::StripePaymentPresenter
           offers_installment_plan: product[:installment_plan].present?,
           is_preorder: product[:is_preorder],
           has_free_trial: product[:free_trial].present? && (!product[:restarts_lapsed_membership] || checkout_product[:force_new_subscription]),
-          is_physical: product[:require_shipping],
+          is_physical: product[:require_shipping] ||
+              Array(product[:options]).any? { _1[:id] == checkout_product[:option_id] && _1[:requires_shipping] },
           native_type: product[:native_type],
           buyer_currency_display: product[:buyer_currency_display],
           # currency_code is the product's own pricing currency (price_currency_type), set by

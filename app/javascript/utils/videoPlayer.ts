@@ -156,6 +156,9 @@ const hasAirPlay = () => "WebKitPlaybackTargetAvailabilityEvent" in window;
 let castingPlayer: VideoPlayer | null = null;
 
 const CASTING_MESSAGE = "Playing on";
+// A cast link works for 12 hours (UrlRedirect::CAST_TOKEN_VALID_FOR). AirPlay keeps the one it was
+// given, so one this old is fetched again while there is still time for a long film.
+const AIRPLAY_LINK_RENEW_AFTER_MS = 60 * 60 * 1000;
 
 const players = new WeakMap<HTMLElement, VideoPlayer>();
 
@@ -230,8 +233,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   let remote: { player: RemotePlayer; seek: (position: number) => void; stop: () => void } | null = null;
   let castFramework: CastFramework | null = null;
   let castButton: HTMLElement | null = null;
-  // Whether the item already moved to its cast source for AirPlay, or is on its way there.
-  let onAirPlaySource = false;
+  // When the item moved to its cast source for AirPlay (or set out to); null while it has not.
+  let airPlayLinkAt: number | null = null;
 
   const emit = <E extends VideoPlayerEvent>(event: E, payload: VideoPlayerEvents[E]) => {
     if (removedAt) return;
@@ -527,9 +530,12 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   // moves to its cast source, from the same place, falling back to its own sources if that fails.
   const switchToAirPlaySource = (item: VideoPlayerItem) => {
     const castSourceUrl = item.castSourceUrl;
-    // Safari may report the device again once the source changes; switching again would loop.
-    if (!castSourceUrl || isProgressive || onAirPlaySource) return;
-    onAirPlaySource = true;
+    // Safari may report the device again once the source changes; switching again would loop. The
+    // cast link expires, though, so a tab left open gets a new one.
+    const previousLinkAt = airPlayLinkAt;
+    const linkIsRecent = previousLinkAt !== null && Date.now() - previousLinkAt < AIRPLAY_LINK_RENEW_AFTER_MS;
+    if (!castSourceUrl || isProgressive || linkIsRecent) return;
+    airPlayLinkAt = Date.now();
     const index = itemIndex;
     fetchCastSource(castSourceUrl).then(
       (source) => {
@@ -539,9 +545,14 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
         attachSource({ ...item, sources: [{ file: source.url, type: source.content_type }, ...item.sources] }, 0);
       },
       () => {
-        if (index === itemIndex) onAirPlaySource = false;
+        if (index === itemIndex) airPlayLinkAt = previousLinkAt;
       },
     );
+  };
+
+  const followAirPlay = () => {
+    const item = playlist[itemIndex];
+    if (item && Reflect.get(video, "webkitCurrentPlaybackTargetIsWireless") === true) switchToAirPlaySource(item);
   };
 
   const load = (index: number) => {
@@ -552,7 +563,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     itemIndex = index;
     started = false;
     failed = false;
-    onAirPlaySource = false;
+    airPlayLinkAt = null;
     message?.remove();
     message = null;
     if (item.image) video.poster = item.image;
@@ -578,6 +589,8 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
   listen("play", () => {
     started = true;
     wantsToPlay = true;
+    // Resuming on AirPlay after a long pause: the device may be left with a link that has expired.
+    if (airPlayLinkAt !== null) followAirPlay();
   });
   // The interface's "play" is entering the playing state, which `playing` is, also after a stall.
   listen("playing", () => emit("play", undefined));
@@ -619,10 +632,7 @@ const createNativePlayer = (container: HTMLElement, options: VideoPlayerOptions)
     inPictureInPicture = false;
     if (hls && (qualityControl.hidden || qualitySelect.value === "-1")) hls.capLevelToPlayerSize = true;
   });
-  video.addEventListener("webkitcurrentplaybacktargetiswirelesschanged", () => {
-    const item = playlist[itemIndex];
-    if (item && Reflect.get(video, "webkitCurrentPlaybackTargetIsWireless") === true) switchToAirPlaySource(item);
-  });
+  video.addEventListener("webkitcurrentplaybacktargetiswirelesschanged", followAirPlay);
   // Keep the browser's menu out of a file's way, as its "Save video as" would download it, but not
   // out of a stream's: that one has nothing to save, and Firefox puts the playback speed there.
   video.addEventListener("contextmenu", (event) => {

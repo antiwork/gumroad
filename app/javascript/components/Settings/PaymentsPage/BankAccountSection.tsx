@@ -1809,6 +1809,7 @@ const BankAccountSection = ({
                   <Input
                     type="text"
                     id={`${uid}-routing-number`}
+                    inputMode="numeric"
                     placeholder="121000497"
                     maxLength={9}
                     required
@@ -2596,6 +2597,7 @@ const BankAccountSection = ({
                     <Input
                       type="text"
                       id={`${uid}-account-number`}
+                      inputMode={user.country_code === "US" ? "numeric" : undefined}
                       {...nonIbanAccountNumberInputProps}
                       required
                       disabled={isFormDisabled}
@@ -2616,6 +2618,7 @@ const BankAccountSection = ({
                     <Input
                       type="text"
                       id={`${uid}-confirm-account-number`}
+                      inputMode={user.country_code === "US" ? "numeric" : undefined}
                       {...nonIbanAccountNumberInputProps}
                       required
                       disabled={isFormDisabled}

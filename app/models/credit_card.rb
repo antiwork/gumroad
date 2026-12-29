@@ -152,6 +152,29 @@ class CreditCard < ApplicationRecord
     )
   end
 
+  # Saves the card of a one-time checkout that the buyer confirmed in the browser and asked to keep.
+  def self.create_from_client_confirmed_purchase!(payment_intent:, processor_charge:)
+    unless processor_charge.payment_method_type.to_s == Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_TYPE
+      raise ArgumentError, "Cannot save #{processor_charge.payment_method_type.presence || 'unknown'} as a card"
+    end
+    unless Checkout::ClientConfirmSaveCard.requested_on?(payment_intent)
+      raise ArgumentError, "PaymentIntent #{payment_intent.id} was not set up to save its card"
+    end
+
+    create!(
+      charge_processor_id: StripeChargeProcessor.charge_processor_id,
+      payment_method_type: Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_TYPE,
+      stripe_customer_id: StripeChargeableUpi.stripe_object_id(payment_intent[:customer]),
+      processor_payment_method_id: StripeChargeableUpi.stripe_object_id(payment_intent[:payment_method]) || processor_charge.card_instance_id,
+      stripe_fingerprint: processor_charge.card_fingerprint,
+      visual: ChargeableVisual.build_visual(processor_charge.card_last4, processor_charge.card_number_length),
+      card_type: processor_charge.card_type,
+      card_country: processor_charge.card_country,
+      expiry_month: processor_charge.card_expiry_month,
+      expiry_year: processor_charge.card_expiry_year
+    )
+  end
+
   def charge_processor_unavailable_error
     charge_processor_id.blank? || stripe_charge_processor? ?
       PurchaseErrorCode::STRIPE_UNAVAILABLE :

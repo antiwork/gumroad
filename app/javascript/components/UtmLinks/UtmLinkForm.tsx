@@ -279,6 +279,7 @@ export const UtmLinkForm = (pageProps: UtmLinkFormProps | UtmLinkEditProps) => {
     <AnalyticsLayout
       selectedTab="utm_links"
       showTabs={false}
+      headerClassName="max-sm:sticky max-sm:top-0 max-sm:z-10 max-sm:bg-body"
       title={isEditing ? "Edit link" : "Create link"}
       actions={
         <>
@@ -372,7 +373,7 @@ export const UtmLinkForm = (pageProps: UtmLinkFormProps | UtmLinkEditProps) => {
                   </Button>
                 </CopyToClipboard>
                 {!isEditing && (
-                  <WithTooltip tip="Generate new short link">
+                  <WithTooltip tip="Generate new short link" alignEndOnPhone>
                     <Button
                       size="icon"
                       onClick={generateNewPermalink}
@@ -502,7 +503,7 @@ export const UtmLinkForm = (pageProps: UtmLinkFormProps | UtmLinkEditProps) => {
               <InputGroup>
                 <ResizableTextarea
                   id={`${uid}-utm-url`}
-                  className="resize-none"
+                  className="resize-none border-none bg-transparent px-0 focus:outline-none"
                   readOnly
                   value={finalUrl}
                   onChange={() => {}}
@@ -567,11 +568,18 @@ const UtmFieldSelect = ({
 
 const ResizableTextarea = (props: React.ComponentProps<"textarea">) => {
   const ref = React.useRef<HTMLTextAreaElement | null>(null);
-  React.useEffect(() => {
+  const fitToText = () => {
     if (!ref.current) return;
     ref.current.style.height = "inherit";
     ref.current.style.height = `${ref.current.scrollHeight}px`;
-  }, [props.value]);
+  };
+  React.useEffect(fitToText, [props.value]);
+  // The text wraps differently once the web font is there, or when the phone is turned.
+  React.useEffect(() => {
+    void document.fonts.ready.then(fitToText);
+    window.addEventListener("resize", fitToText);
+    return () => window.removeEventListener("resize", fitToText);
+  }, []);
 
   return <Textarea ref={ref} {...props} />;
 };

@@ -13,47 +13,54 @@ class Purchase::FinalizeConfirmedChargeService < Purchase::BaseService
     @charge_intent = charge_intent
   end
 
-  # with_lock serializes AJAX, abandonment-worker, and webhook finalizers so only one can fulfill
-  # the captured charge.
   def perform
-    purchase.with_lock do
-      restore_failed_purchase_after_late_success! if recoverable_late_success?
-
-      if purchase.successful?
-        nil
-      elsif !purchase.in_progress?
-        "There is a temporary problem, please try again (your card was not charged)."
-      elsif charge_intent.succeeded?
-        finalize_successful_charge
-      elsif charge_intent.processing?
-        purchase.update!(stripe_status: StripeIntentStatus::PROCESSING)
-        :pending
-      elsif charge_intent.awaiting_customer_initiated_payment?
-        # The buyer can still pay the Pix or UPI QR code, or the Multibanco voucher, after returning.
-        purchase.update!(stripe_status: StripeIntentStatus::REQUIRES_ACTION)
-        :pending
-      else
-        fail_purchase
-      end
-    end
-  rescue StandardError => e
-    raise unless charge_intent.succeeded?
-
-    # Stripe has captured the payment, so a local invariant failure must not return a resubmittable
-    # error or transition the purchase to failed. The row stays recoverable by status sync.
-    ErrorNotifier.notify(
-      e,
-      context: {
-        purchase_id: purchase.id,
-        payment_intent_id: charge_intent.payment_intent.id,
-      }
-    )
-    purchase.reload.update_column(:stripe_status, StripeIntentStatus::SUCCESS)
-    :pending
+    result = finalize
+    # After the purchase has committed: a card that cannot be saved must not undo a paid purchase.
+    save_card_for_buyer if result.nil? && purchase.successful?
+    result
   end
 
   private
     attr_reader :charge_intent
+
+    # with_lock serializes AJAX, abandonment-worker, and webhook finalizers so only one can fulfill
+    # the captured charge.
+    def finalize
+      purchase.with_lock do
+        restore_failed_purchase_after_late_success! if recoverable_late_success?
+
+        if purchase.successful?
+          nil
+        elsif !purchase.in_progress?
+          "There is a temporary problem, please try again (your card was not charged)."
+        elsif charge_intent.succeeded?
+          finalize_successful_charge
+        elsif charge_intent.processing?
+          purchase.update!(stripe_status: StripeIntentStatus::PROCESSING)
+          :pending
+        elsif charge_intent.awaiting_customer_initiated_payment?
+          # The buyer can still pay the Pix or UPI QR code, or the Multibanco voucher, after returning.
+          purchase.update!(stripe_status: StripeIntentStatus::REQUIRES_ACTION)
+          :pending
+        else
+          fail_purchase
+        end
+      end
+    rescue StandardError => e
+      raise unless charge_intent.succeeded?
+
+      # Stripe has captured the payment, so a local invariant failure must not return a resubmittable
+      # error or transition the purchase to failed. The row stays recoverable by status sync.
+      ErrorNotifier.notify(
+        e,
+        context: {
+          purchase_id: purchase.id,
+          payment_intent_id: charge_intent.payment_intent.id,
+        }
+      )
+      purchase.reload.update_column(:stripe_status, StripeIntentStatus::SUCCESS)
+      :pending
+    end
 
     # A purchase failed by an earlier finalize (the intent had not settled yet) is still funded by
     # this intent, so its success must complete it instead of answering "your card was not charged".
@@ -155,6 +162,36 @@ class Purchase::FinalizeConfirmedChargeService < Purchase::BaseService
       # save_charge_data ran before this client-confirmed card existed, so repeat the
       # observability-only Indian-card check now that it can see the saved mandate source.
       purchase.check_indian_card_mandate_was_registered(charge_intent.charge)
+    end
+
+    # Saves the card of a one-time purchase to the account of the signed-in buyer who ticked "Save
+    # card". Prepare recorded that choice on the intent. Every finalizer runs this, so one that
+    # failed here is repaired by the next, and one that already ran leaves the account alone.
+    def save_card_for_buyer
+      return unless charge_intent.succeeded?
+
+      payment_intent = charge_intent.payment_intent
+      return unless Checkout::ClientConfirmSaveCard.requested_on?(payment_intent)
+      return unless charge_intent.charge.payment_method_type.to_s == Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_TYPE
+
+      buyer = purchase.order&.purchaser
+      return if buyer.blank?
+
+      purchase.with_lock do
+        next if purchase.credit_card.present?
+
+        # Purchases of one cart share the charge, so they share the saved card.
+        credit_card = purchase.order.purchases.where.not(credit_card_id: nil).first&.credit_card
+        if credit_card.nil?
+          credit_card = CreditCard.create_from_client_confirmed_purchase!(payment_intent:, processor_charge: charge_intent.charge)
+          buyer.update!(credit_card:)
+        end
+        purchase.update!(credit_card:)
+      end
+    rescue StandardError => e
+      ErrorNotifier.notify(e, context: { purchase_id: purchase.id })
+      # Drop the unsaved card so a later save of this record cannot trip on it.
+      purchase.reload
     end
 
     # Client-confirm checkout never builds a server-side chargeable, so derive

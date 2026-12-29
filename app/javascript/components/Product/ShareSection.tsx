@@ -14,6 +14,7 @@ import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { Product, WishlistForProduct } from "$app/components/Product";
 import { PriceSelection } from "$app/components/Product/ConfigurationSelector";
+import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
 import { showAlert } from "$app/components/server-components/Alert";
 import { TwitterShareButton } from "$app/components/TwitterShareButton";
 import { Alert } from "$app/components/ui/Alert";
@@ -32,6 +33,7 @@ export const ShareSection = ({
 }) => {
   const loggedInUser = useLoggedInUser();
   const appDomain = useAppDomain();
+  const isBesideSidebar = useProfileLayout() === "sidebar";
   const [wishlists, setWishlists] = React.useState<WishlistForProduct[]>(initialWishlists);
   const [saveState, setSaveState] = React.useState<
     { type: "initial" | "saving" } | ({ type: "success" } & SuccessState)
@@ -94,7 +96,13 @@ export const ShareSection = ({
 
   return (
     <>
-      <div className="grid grid-cols-[1fr_auto] gap-2">
+      <div
+        className={classNames(
+          "grid grid-cols-[1fr_auto] gap-2",
+          // A product featured beside the profile's sidebar is too narrow for both on one line.
+          isBesideSidebar && "lg:grid-cols-1",
+        )}
+      >
         <ComboBox
           input={(props) => (
             <div
@@ -183,7 +191,8 @@ export const ShareSection = ({
           <PopoverAnchor>
             <PopoverTrigger aria-label="Share" asChild>
               <Button>
-                <Share className="size-5" /> Share
+                {/* On a 320px screen the word takes the room that "Add to wishlist" needs. */}
+                <Share className="size-5" /> <span className="max-[360px]:hidden">Share</span>
               </Button>
             </PopoverTrigger>
           </PopoverAnchor>

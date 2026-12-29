@@ -763,6 +763,9 @@ class ContactingCreatorMailer < ApplicationMailer
     @seller = @purchase.seller
     @reason_copy = PurchaseRefundRequest::REASON_LABELS[@refund_request.reason]
     @respond_by = @refund_request.escalation_deadline.strftime(PurchaseRefundRequest::DATE_FORMAT)
+    # Copied, not redirected: support addresses are never confirmed, and a missed request escalates.
+    support_email = @purchase.link.support_email.presence || @seller.support_email
+    @cc = support_email if EmailFormatValidator.valid?(support_email) && !support_email.casecmp?(@seller.form_email.to_s)
     @subject = "Refund requested for #{@purchase.link.name} (#{@purchase.formatted_display_price})"
   end
 

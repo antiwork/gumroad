@@ -18,7 +18,8 @@ class OrdersController < ApplicationController
     order, purchase_responses, offer_codes = Order::CreateService.new(
       buyer: logged_in_user,
       params: order_params,
-      manage_cookie_verifier:
+      manage_cookie_verifier:,
+      keep_saved_cart: ActiveModel::Type::Boolean.new.cast(params[:embed]) || false
     ).perform
 
     save_meta_conversions_purchase_context(order)
@@ -40,13 +41,18 @@ class OrdersController < ApplicationController
     order = Order.find_by_secure_external_id(params[:id], scope: "confirm")
     e404 unless order
 
-    confirm_responses, offer_codes = Order::ConfirmService.new(order:, params:).perform
+    service = Order::ConfirmService.new(order:, params:)
+    confirm_responses, offer_codes = service.perform
 
     confirm_responses.each do |purchase_id, response|
       next unless response[:success]
 
       purchase = Purchase.find(purchase_id)
-      create_purchase_event_and_recommendation_info(purchase)
+      if service.already_completed_purchase_ids.include?(purchase_id) && purchase_event_recorded?(purchase)
+        purchase.handle_recommended_purchase if purchase.was_product_recommended
+      else
+        create_purchase_event_and_recommendation_info(purchase)
+      end
     end
     order.send_charge_receipts
 
@@ -437,7 +443,7 @@ class OrdersController < ApplicationController
       return render_recaptcha_required if spent_checkout_recaptcha_pass?
 
       unless valid_checkout_recaptcha?
-        render_error(recaptcha_failure_message, recaptcha_challenge_available: offer_recaptcha_challenge_fallback?)
+        render_error(recaptcha_failure_message, recaptcha_challenge_offer: issue_recaptcha_challenge_offer)
       end
     end
 
@@ -517,11 +523,11 @@ class OrdersController < ApplicationController
       end
     end
 
-    def render_error(error_message, purchase: nil, recaptcha_challenge_available: false)
+    def render_error(error_message, purchase: nil, recaptcha_challenge_offer: nil)
       response = error_response(error_message, purchase:)
       # Only sent when the client actually has a next step, so an ordinary failure keeps today's
       # response shape byte for byte.
-      response[:recaptcha_challenge_available] = true if recaptcha_challenge_available
+      response[:recaptcha_challenge_offer] = recaptcha_challenge_offer if recaptcha_challenge_offer
       render json: response
     end
 

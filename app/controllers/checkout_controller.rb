@@ -9,6 +9,16 @@ class CheckoutController < ApplicationController
   before_action :process_cart_id_param, only: [:show]
 
   def show
+    if embedded_arrival?
+      # The browser refuses the frame on a site that the seller does not list.
+      # Without its scheme, `http://localhost` would only match https.
+      override_content_security_policy_directives(
+        preserve_schemes: true,
+        frame_ancestors: CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).frame_ancestors(params: checkout_params)
+      )
+      return render_checkout(empty_cart_presenter, embedded: true)
+    end
+
     render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cookies[:_gumroad_guid]))
   end
 
@@ -16,27 +26,31 @@ class CheckoutController < ApplicationController
     # Guard against the rare case where `cart` is sent as a scalar (e.g. `cart=foo`);
     # `params.require(:cart)` would return the String unchanged and `.permit` would raise.
     unless params[:cart].respond_to?(:permit)
-      return redirect_to checkout_path, alert: "Sorry, something went wrong. Please try again."
+      return refuse_cart_save("Sorry, something went wrong. Please try again.")
     end
 
     items = update_permitted_params[:items].to_a
     if items.length > Cart::MAX_ALLOWED_CART_PRODUCTS
-      return redirect_to checkout_path, alert: "You cannot add more than #{Cart::MAX_ALLOWED_CART_PRODUCTS} products to the cart."
+      return refuse_cart_save("You cannot add more than #{Cart::MAX_ALLOWED_CART_PRODUCTS} products to the cart.")
     end
 
     # Reject invalid items before the transaction; skipping them during filtering
     # would mark every existing cart product deleted.
     if items.any? { |item| item[:product].blank? || item[:product][:id].blank? }
-      return redirect_to checkout_path, alert: "A product in your cart is missing. Refresh the page and try again."
+      return refuse_cart_save("A product in your cart is missing. Refresh the page and try again.")
     end
 
     cart = nil
     new_subscription_ids = []
     ActiveRecord::Base.transaction do
-      browser_guid = cookies[:_gumroad_guid]
-      cart = Cart.fetch_by(user: logged_in_user, browser_guid:) || Cart.new(user: logged_in_user, browser_guid:)
+      if embedded_cart_save?
+        cart = Cart.new
+      else
+        browser_guid = cookies[:_gumroad_guid]
+        cart = Cart.fetch_by(user: logged_in_user, browser_guid:) || Cart.new(user: logged_in_user, browser_guid:)
+        cart.browser_guid = browser_guid
+      end
       cart.ip_address = request.remote_ip
-      cart.browser_guid = browser_guid
       cart.email = logged_in_user&.email || update_permitted_params[:email].presence
       cart.return_url = update_permitted_params[:returnUrl]
       cart.reject_ppp_discount = update_permitted_params[:rejectPppDiscount] || false
@@ -105,16 +119,22 @@ class CheckoutController < ApplicationController
       # records can have `quantity <= 0`, which would fail validation and abort the whole update, so
       # skip validations when removing them.
       cart.alive_cart_products.where.not(id: updated_cart_products.map(&:id)).find_each { _1.mark_deleted(validate: false) }
+
+      # The cart in a seller's frame lives in the page alone. These rows exist only to price the
+      # answer: saving them would replace the cart the buyer keeps on Gumroad.
+      if embedded_cart_save?
+        render_written_cart(cart, new_subscription_ids, embedded: true)
+        raise ActiveRecord::Rollback
+      end
     end
+    return if performed?
 
     # The page saves through Inertia and reads back `cart` and `checkout_payment`: answer from the
     # cart just written rather than redirecting to a GET that looks it up again by cookie (see
     # render_checkout). A plain form post still gets the redirect.
     return redirect_to checkout_path, status: :see_other unless request.inertia?
 
-    cart.reload
-    cart.new_subscription_cart_product_ids = new_subscription_ids
-    render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart:))
+    render_written_cart(cart, new_subscription_ids)
   rescue ActiveRecord::RecordInvalid, ActiveRecord::Deadlocked => e
     # Buyers occasionally submit absurd quantities or prices (for example by mashing digits)
     # that exceed the database column limits. Those are rejected by CartProduct's numericality
@@ -123,17 +143,49 @@ class CheckoutController < ApplicationController
     # validation failures, deadlocks) still notifies as before.
     ErrorNotifier.notify(e) unless cart_product_out_of_range_error?(e)
     Rails.logger.error(e.full_message) if Rails.env.development?
-    redirect_to checkout_path, alert: "Sorry, something went wrong. Please try again."
+    refuse_cart_save("Sorry, something went wrong. Please try again.")
   end
 
   private
+    # `embed=true` is a checkout inside a frame on the seller's own site.
+    def embedded_arrival?
+      params[:embed] == "true" && CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).embeddable?(params: checkout_params)
+    end
+
+    # The page sends this back only after the arrival above allowed it, and all it does is keep the
+    # buyer's saved cart out of the request.
+    def embedded_cart_save?
+      ActiveModel::Type::Boolean.new.cast(params[:embed]) || false
+    end
+
+    def empty_cart_presenter
+      CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: nil, cart: Cart.new)
+    end
+
+    # A redirect would answer a framed page with the buyer's saved cart, and lose the message when
+    # the browser blocks third-party cookies.
+    def refuse_cart_save(message)
+      return redirect_to(checkout_path, alert: message) unless embedded_cart_save?
+
+      flash.now[:alert] = message
+      render_checkout(empty_cart_presenter, embedded: true)
+    end
+
+    def render_written_cart(cart, new_subscription_ids, embedded: false)
+      cart.reload
+      # Not saved: a second live cart for one user is invalid, and only the ownership check reads it.
+      cart.user = logged_in_user if embedded
+      cart.new_subscription_cart_product_ids = new_subscription_ids
+      render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart:), embedded:)
+    end
+
     # Renders the page from the cart the caller resolved. The cart save hands in the cart it just
     # wrote instead of redirecting to `show`, because `show` finds the cart again by the
     # `_gumroad_guid` cookie: a guest checkout framed on a seller's site (the widget's overlay) is a
     # third-party context where the browser may not send that cookie, so the redirected GET found no
     # cart, returned `cart: null` and an empty-cart `checkout_payment`, and the payment form remounted
     # in the wrong currency (gp#6033).
-    def render_checkout(cart_presenter)
+    def render_checkout(cart_presenter, embedded: false)
       checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
       # Keep this cache request-scoped; callers can reuse presenters across product state changes.
       arrival_props = nil
@@ -142,6 +194,7 @@ class CheckoutController < ApplicationController
       set_checkout_analytics_meta_tags(rendered_products)
       record_checkout_page_view(rendered_products)
       render inertia: "Checkout/Show", props: {
+        embed: embedded,
         # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
         # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
         # viewport. The page strips the link's params after the first render, so it shows once rather
@@ -153,14 +206,14 @@ class CheckoutController < ApplicationController
         # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
         # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
         # process_cart_id_param). Depends on the cart, so the cart save re-requests it.
-        cart_share_url: -> { cart_share_url(cart_presenter.cart) },
+        cart_share_url: -> { cart_share_url(cart_presenter.cart) unless embedded },
         # Set by Checkout::ReturnsController, so a failed bank redirect shows the in-app browser notice.
         payment_failed: -> { flash[:payment_failed].present? },
         checkout: -> { checkout_presenter.checkout_props(params: checkout_params, browser_guid: cookies[:_gumroad_guid], cart: cart_presenter.cart, arrival_props: load_arrival_props.call) },
         # Depends on the cart's contents, so the page re-requests just this prop after every cart
         # edit (see the debounced cart save in pages/Checkout/Show.tsx). Kept out of `checkout` so
         # that refresh doesn't recompute country lists and wishlists as well.
-        checkout_payment: -> { checkout_presenter.checkout_payment_props(params: checkout_params, cart: cart_presenter.cart) },
+        checkout_payment: -> { checkout_presenter.checkout_payment_props(params: checkout_params, cart: cart_presenter.cart, embedded:) },
         recommended_products: InertiaRails.optional { recommended_products },
         recommendations_above_payment_form: -> { RecommendedProducts::CheckoutExperiment.phone_placement_treatment?(cookies[:_gumroad_guid]) },
         stripe_fonts_css_source: SellerProfile.seller_fonts_css_source,
@@ -359,7 +412,7 @@ class CheckoutController < ApplicationController
         :username, :product, :wishlist, :gift_wishlist_product,
         :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
         :option, :rent, :recurrence, :pay_in_installments, :price, :quantity,
-        :call_start_time, :force_new_subscription,
+        :call_start_time, :force_new_subscription, :clear_cart,
         product: []
       )
       # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.

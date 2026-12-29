@@ -143,6 +143,99 @@ describe("ExternalMediaFileEmbed node view", () => {
   });
 });
 
+describe("ExternalMediaFileEmbed title and link", () => {
+  const mount = async (
+    attrs: Record<string, unknown>,
+    { editable = true, displaySettingsEnabled = true }: { editable?: boolean; displaySettingsEnabled?: boolean } = {},
+  ) => {
+    const editor = new Editor({
+      editable,
+      extensions: [StarterKit, ExternalMediaFileEmbed.configure({ displaySettingsEnabled })],
+      content: {
+        type: "doc",
+        content: [
+          { type: "mediaEmbed", attrs: { html: "<p>preview</p>", title: EMBED.title, url: EMBED.url, ...attrs } },
+        ],
+      },
+    });
+    await act(async () => {
+      render(<EditorContent editor={editor} />);
+    });
+    return editor;
+  };
+  const savedAttrs = (editor: Editor) => editor.getJSON().content?.[0]?.attrs;
+
+  it("shows buyers the title and the address by default", async () => {
+    const editor = await mount({}, { editable: false });
+
+    expect(screen.getByRole("heading").textContent).toBe(EMBED.title);
+    expect(screen.getByRole("link").textContent).toBe(EMBED.url);
+    editor.destroy();
+  });
+
+  it("leaves buyers only the player when the title and link are hidden, whatever the option says", async () => {
+    const editor = await mount({ showTitleAndLink: false }, { editable: false, displaySettingsEnabled: false });
+
+    expect(screen.getByText("preview")).toBeTruthy();
+    expect(document.querySelector(".content")).toBeNull();
+    expect(document.body.textContent).not.toContain(EMBED.url);
+    editor.destroy();
+  });
+
+  it("shows the seller's link text instead of an address used as both title and link", async () => {
+    const editor = await mount({ title: EMBED.url, linkText: "Watch the film" }, { editable: false });
+
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.getByRole("link").textContent).toBe("Watch the film");
+    expect(screen.getByRole("link").getAttribute("href")).toBe(EMBED.url);
+    expect(document.body.textContent).not.toContain(EMBED.url);
+    editor.destroy();
+  });
+
+  it("falls back to the address when the link text is blank", async () => {
+    const editor = await mount({ linkText: "  " }, { editable: false });
+
+    expect(screen.getByRole("link").textContent).toBe(EMBED.url);
+    editor.destroy();
+  });
+
+  it("saves the link text and the hidden state from the drawer", async () => {
+    const editor = await mount({});
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText("Link text"), { target: { value: "Watch the film" } });
+    });
+    expect(savedAttrs(editor)).toMatchObject({ linkText: "Watch the film", showTitleAndLink: true });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("switch", { name: "Show title and link" }));
+    });
+    expect(savedAttrs(editor)).toMatchObject({ linkText: "Watch the film", showTitleAndLink: false });
+    expect(screen.queryByLabelText("Link text")).toBeNull();
+    expect(screen.getByText("Title and link hidden from buyers")).toBeTruthy();
+    editor.destroy();
+  });
+
+  it("offers no drawer when the option is off", async () => {
+    const editor = await mount({}, { displaySettingsEnabled: false });
+
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeTruthy();
+    editor.destroy();
+  });
+
+  it("keeps the settings through copy and paste", async () => {
+    const editor = await mount({ showTitleAndLink: false, linkText: "2024" });
+    const html = editor.getHTML();
+
+    editor.commands.setContent(html);
+
+    expect(savedAttrs(editor)).toMatchObject({ showTitleAndLink: false, linkText: "2024" });
+    editor.destroy();
+  });
+});
+
 describe("Raw node view", () => {
   const INTRO = { type: "paragraph", content: [{ type: "text", text: "Intro" }] };
   const RAW = {

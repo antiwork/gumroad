@@ -248,6 +248,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
     deletedFileIds,
     hasWebBuilds,
     webBuildPlayerEnabled,
+    mediaEmbedDisplaySettingsEnabled,
   } = useProductEditContext();
   const [webAppHistoryOpen, setWebAppHistoryOpen] = React.useState(false);
   const uid = React.useId();
@@ -568,6 +569,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
   const contentEditorExtensions = extensions(id, [
     FileEmbedGroup.configure({ getConfig: () => fileEmbedGroupConfig.current }),
     FileEmbed.configure({ getConfig: () => fileEmbedConfig.current }),
+    ExternalMediaFileEmbed.configure({ displaySettingsEnabled: mediaEmbedDisplaySettingsEnabled ?? false }),
   ]);
   const editor = useRichTextEditor({
     ariaLabel: "Content editor",
@@ -968,7 +970,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
         disabled={fileInputHeld}
         onChange={(e) => uploadFileInput(e.target)}
       />
-      <div className="h-screen sm:h-full md:flex md:flex-col">
+      <div className="max-sm:min-h-screen sm:h-full md:flex md:flex-col">
         {fileActionResult ? (
           <div className="p-4 md:px-8">
             <Alert role="status" variant={fileActionResult.status}>
@@ -1345,6 +1347,7 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
                       <ReactSortable
                         draggable="[role=tab]"
                         handle="[aria-grabbed]"
+                        fallbackOnBody
                         tag={isDesktop ? PageList : "div"}
                         className={isDesktop ? undefined : "grid border-t [&>:first-child]:rounded-t-none"}
                         list={pages.map((page) => ({ ...page, id: page.id }))}

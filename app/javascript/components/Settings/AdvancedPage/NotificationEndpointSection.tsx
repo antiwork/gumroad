@@ -72,7 +72,9 @@ const RecentDeliveries = ({ deliveries }: { deliveries: PingDelivery[] }) => {
             <div className="flex flex-col">
               <h4>{describeEvent(delivery)}</h4>
               <span className="break-all text-muted">{delivery.post_url}</span>
-              <span className={delivery.succeeded ? "text-muted" : "text-red"}>{describeDelivery(delivery)}</span>
+              <span className={delivery.succeeded ? "text-muted" : "text-danger-text"}>
+                {describeDelivery(delivery)}
+              </span>
             </div>
           </RowContent>
           <RowActions>{formatDate(new Date(delivery.created_at))}</RowActions>
@@ -190,8 +192,14 @@ const NotificationEndpointSection = ({
         <FieldsetTitle>
           <Label htmlFor={uid}>Ping endpoint</Label>
         </FieldsetTitle>
-        <InputGroup>
-          <Input type="url" id={uid} value={pingEndpoint} onChange={(e) => setPingEndpoint(e.target.value)} />
+        <InputGroup className="max-sm:flex-wrap max-sm:gap-y-0 max-sm:pb-3">
+          <Input
+            type="url"
+            id={uid}
+            value={pingEndpoint}
+            onChange={(e) => setPingEndpoint(e.target.value)}
+            className="max-sm:basis-full"
+          />
           <WithTooltip tip={isSendingPing ? null : "Send your most recent sale's JSON, with 'test' set to 'true'"}>
             <Pill asChild>
               <Button className="rounded-full! px-3! py-2!" onClick={sendTestPing} disabled={isSendingPing}>
@@ -228,7 +236,7 @@ const NotificationEndpointSection = ({
             <Button
               outline
               color="danger"
-              className="self-start text-danger"
+              className="self-start text-danger-text"
               onClick={() => setPendingSigningChange("disable")}
               disabled={isUpdatingSigning}
             >

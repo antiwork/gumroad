@@ -251,7 +251,7 @@ const CustomersPage = ({
         title="Sales"
         empty={customers.length === 0 && searchQuery === null && !hasActiveFilters && !failurePendingOnly}
         actions={
-          <div className="flex flex-wrap gap-2">
+          <>
             <Search value={searchQuery ?? ""} onSearch={(query) => updateQuery({ query })} placeholder="Search sales" />
             <Popover>
               <PopoverAnchor>
@@ -470,7 +470,7 @@ const CustomersPage = ({
                 Email these customers
               </NavigationButton>
             ) : null}
-          </div>
+          </>
         }
       />
       <section className="p-4 md:p-8">

@@ -49,6 +49,57 @@ describe Settings::AdvancedController, :vcr, type: :controller, inertia: true do
       expect(flash[:alert]).to eq("Something broke. We're looking into what happened. Sorry about this!")
     end
 
+    context "with the websites that can show the checkout" do
+      let(:params) { { user: { notification_endpoint: "https://example.com/ping" } } }
+
+      before do
+        Feature.activate_user(:embedded_checkout, seller)
+        seller.update!(embedded_checkout_sites: ["https://old.example.com"])
+      end
+
+      it "saves them" do
+        put :update, params: params.merge(embedded_checkout_sites: "example.com/shop\nhttps://*.example.org")
+
+        expect(flash[:notice]).to eq("Your account has been updated!")
+        expect(seller.reload.embedded_checkout_sites).to eq(%w[https://example.com https://*.example.org])
+        expect(seller.notification_endpoint).to eq("https://example.com/ping")
+      end
+
+      it "empties the list" do
+        put :update, params: params.merge(embedded_checkout_sites: "")
+
+        expect(seller.reload.embedded_checkout_sites).to eq([])
+      end
+
+      it "saves nothing when an address is not usable" do
+        put :update, params: params.merge(embedded_checkout_sites: "https://example.com\n*.com")
+
+        expect(flash[:alert]).to eq("*.com is not a website address we can use. Write it like https://example.com.")
+        expect(seller.reload.embedded_checkout_sites).to eq(["https://old.example.com"])
+        expect(seller.notification_endpoint).to be_blank
+      end
+
+      it "refuses more websites than the limit" do
+        put :update, params: params.merge(embedded_checkout_sites: Array.new(51) { "s#{_1}.example.com" }.join("\n"))
+
+        expect(flash[:alert]).to eq("You can list up to 50 websites.")
+        expect(seller.reload.embedded_checkout_sites).to eq(["https://old.example.com"])
+      end
+
+      it "keeps the list when the page sends none" do
+        put(:update, params:)
+
+        expect(seller.reload.embedded_checkout_sites).to eq(["https://old.example.com"])
+      end
+
+      it "keeps the list when the seller does not have the framed checkout" do
+        Feature.deactivate_user(:embedded_checkout, seller)
+        put :update, params: params.merge(embedded_checkout_sites: "example.org")
+
+        expect(seller.reload.embedded_checkout_sites).to eq(["https://old.example.com"])
+      end
+    end
+
     context "when params contains a domain" do
       context "when logged_in_user has an existing custom_domain" do
         before do

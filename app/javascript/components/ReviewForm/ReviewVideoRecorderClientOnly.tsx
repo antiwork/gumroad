@@ -122,7 +122,7 @@ const LoadingOverlay = () => (
 
 const ErrorOverlay = ({ message }: { message: string }) => (
   <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-    <p className="text-center text-red">{message}</p>
+    <p className="text-center text-white">{message}</p>
   </div>
 );
 

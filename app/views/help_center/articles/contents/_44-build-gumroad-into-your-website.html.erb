@@ -23,12 +23,15 @@
   <h3 id="custom-button">Using custom buttons</h3>
   <p>You can replace the native “Buy on Gumroad” button with your custom-designed button, an image, or just plain text by removing the attribute from the <code class="inline-code">&lt;a&gt;</code> tag.</p>
   <p>Your code will then look something like this:</p>
-  <pre>&lt;script src="https://gumroad.com/js/gumroad.js"&gt;&lt;/script&gt; &lt;a href="https://user.gumroad.com/l/prod1"&gt;Buy on&lt;/a&gt; </pre>
+  <pre>&lt;script src="https://gumroad.com/js/gumroad.js"&gt;&lt;/script&gt;
+&lt;a href="https://user.gumroad.com/l/prod1"&gt;Buy on&lt;/a&gt;</pre>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63535f04de258f5018eb6c99/file-M8djZRff4z.gif" %></figure>
   <h3 id="multiple-buttons">Inserting multiple buttons</h3>
   <p>If you wish to insert multiple overlay buttons on your website, either for the same product or different products, you only need to include the Gumroad JS script once. Inserting the <code class="inline-code">&lt;script&gt;</code> line multiple times can lead to errors.</p>
   <p>For multiple buttons, your code will look something like this:</p>
-  <pre>&lt;script src="https://gumroad.com/js/gumroad.js"&gt;&lt;/script&gt; &lt;a href="https://user.gumroad.com/l/prod1"&gt;Buy on&lt;/a&gt; &lt;a href="https://user.gumroad.com/l/prod2"&gt;Buy on&lt;/a&gt; </pre>
+  <pre>&lt;script src="https://gumroad.com/js/gumroad.js"&gt;&lt;/script&gt;
+&lt;a href="https://user.gumroad.com/l/prod1"&gt;Buy on&lt;/a&gt;
+&lt;a href="https://user.gumroad.com/l/prod2"&gt;Buy on&lt;/a&gt;</pre>
   <h3 id="direct-checkout">Send customers directly to checkout</h3>
   <p>To send the customer directly to the checkout page upon clicking the buy button, toggle on “Auto-trigger the payment form” on the <a href="https://gumroad.com/widgets">Widgets page</a> before copying the code. </p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63535f114d805871ceaa5c46/file-lfxHWcF4eA.gif" %></figure>

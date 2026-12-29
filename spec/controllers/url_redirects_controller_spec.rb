@@ -551,6 +551,29 @@ describe UrlRedirectsController, inertia: true do
           end
         end
 
+        context "when the seller made a test purchase of their own bundle" do
+          let(:purchase) do
+            bundle = create(:product, :bundle)
+            create(:purchase, link: bundle, purchaser: bundle.user, is_bundle_purchase: true, purchase_state: "in_progress")
+          end
+
+          before do
+            purchase.mark_test_successful!
+            sign_in purchase.purchaser
+          end
+
+          it "lists every product, because the Library shows no test purchase" do
+            get :download_page, params: { id: purchase.url_redirect.token }
+
+            expect(response).to have_http_status(:ok)
+            expect(purchase.product_purchases.map(&:purchaser_id).uniq).to eq([purchase.purchaser_id])
+            bundle_products = inertia.props.dig(:content, :bundle_products)
+            expect(bundle_products).to be_present
+            expect(bundle_products.map { _1[:url] })
+              .to match_array(purchase.product_purchases.map { _1.url_redirect.download_page_url })
+          end
+        end
+
         context "when only the bundle parent was attached" do
           let(:purchase) { create(:purchase, link: create(:product, :bundle), is_bundle_purchase: true) }
 
@@ -1244,6 +1267,24 @@ describe UrlRedirectsController, inertia: true do
         get :download_page, params: { id: url_redirect.token, purchase_email: "test@gumroad.com" }
 
         expect(response).to redirect_to(custom_domain_coffee_url(host: url_redirect.seller.subdomain_with_protocol, purchase_email: "test@gumroad.com"))
+      end
+
+      it "forwards purchase_free, so a free sign-up gets its own confirmation" do
+        get :download_page, params: { id: url_redirect.token, purchase_email: "test@gumroad.com", purchase_free: "true" }
+
+        expect(response).to redirect_to(custom_domain_coffee_url(host: url_redirect.seller.subdomain_with_protocol, purchase_email: "test@gumroad.com", purchase_free: "true"))
+      end
+
+      it "hands the finished purchase to the coffee page after checkout" do
+        get :download_page, params: { id: url_redirect.token, purchase_email: "test@gumroad.com" }
+
+        expect(flash[:coffee_purchase_id]).to eq(url_redirect.purchase.external_id)
+      end
+
+      it "does not hand over the purchase when the buyer opens the receipt email's link" do
+        get :download_page, params: { id: url_redirect.token }
+
+        expect(flash[:coffee_purchase_id]).to be_nil
       end
     end
 

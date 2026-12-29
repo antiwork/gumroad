@@ -205,7 +205,7 @@ export default function ThirdPartyAnalyticsPage() {
                     ) : null}
                   </div>
                   {metaTokenRejected ? (
-                    <FieldsetDescription id={`${uid}metaConversionsAccessTokenError`} className="text-danger">
+                    <FieldsetDescription id={`${uid}metaConversionsAccessTokenError`} className="text-danger-text">
                       Meta rejected this token. Paste a new one to replace it.
                     </FieldsetDescription>
                   ) : null}

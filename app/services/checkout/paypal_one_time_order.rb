@@ -41,6 +41,7 @@ class Checkout::PaypalOneTimeOrder
       # total and Gumroad fee this service can reproduce exactly.
       raise NotEligible, "Only a single one-time purchase can use a PayPal order" unless quantity == 1
       raise NotEligible, "PayPal order requires a positive price" unless price_cents.positive?
+      raise NotEligible, "Price is above the PayPal maximum" if price_cents > PaypalChargeProcessor::MAX_CHARGE_USD_CENTS
       raise NotEligible, "PayPal orders are USD-only" unless product.price_currency_type.to_s.casecmp?(CURRENCY)
       raise NotEligible, "Recurring products need a saved PayPal agreement" if product.is_recurring_billing?
       raise NotEligible, "Preorders need a saved PayPal agreement" if product.is_in_preorder_state?

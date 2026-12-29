@@ -213,9 +213,9 @@ export const Card = ({
           ) : null}
         </div>
         {purchase.subscription && !isTransferable ? null : (
-          <div className="p-4">
+          <div>
             <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
-              <PopoverTrigger ref={menuTriggerRef} aria-label="Open product action menu" className="relative">
+              <PopoverTrigger ref={menuTriggerRef} aria-label="Open product action menu" className="relative p-4">
                 <DotsHorizontalRounded className="size-5" />
               </PopoverTrigger>
               <PopoverContent

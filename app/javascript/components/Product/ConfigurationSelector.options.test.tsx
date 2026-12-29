@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { isScrollIntoViewMessage } from "$app/widget/utils";
 
 import {
   ConfigurationSelector,
@@ -327,5 +329,40 @@ describe("discounts validated against the full cart", () => {
     expect(
       screen.getByRole("radio", { name: "Listener's Edition" }).querySelector('[itemprop="price"]')?.textContent,
     ).toBe(expectedPrice);
+  });
+});
+
+describe("scrolling the choices into view inside a widget frame", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const scrollChoicesIntoView = () => {
+    const ref = React.createRef<ConfigurationSelectorHandle>();
+    render(
+      <ConfigurationSelector
+        ref={ref}
+        product={versionedProduct}
+        selection={initialSelection}
+        setSelection={() => {}}
+        discount={null}
+      />,
+    );
+    ref.current?.scrollIntoView();
+  };
+
+  it("tells the page that hosts the frame where the choices are", () => {
+    const postMessage = vi.fn();
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- only postMessage is called
+    vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage } as unknown as Window & typeof globalThis);
+
+    scrollChoicesIntoView();
+
+    expect(postMessage).toHaveBeenCalledOnce();
+    expect(isScrollIntoViewMessage(postMessage.mock.calls[0]?.[0])).toBe(true);
+  });
+
+  it("posts nothing when the page is not in a frame", () => {
+    const postMessage = vi.spyOn(window, "postMessage");
+    scrollChoicesIntoView();
+    expect(postMessage).not.toHaveBeenCalled();
   });
 });

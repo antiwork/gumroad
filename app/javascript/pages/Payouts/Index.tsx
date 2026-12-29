@@ -119,20 +119,18 @@ const Period = ({
 
   return (
     <section aria-label="Payout period">
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--spacer-4)",
-        }}
-      >
-        {payoutPeriodData.status === "completed" ? <span>{heading}</span> : <h2>{heading}</h2>}
-        {"type" in payoutPeriodData && payoutPeriodData.type === "instant" ? <Pill size="small">Instant</Pill> : null}
-        <span style={{ marginLeft: "auto" }}>{payoutPeriodData.displayable_payout_period_range}</span>
+      <div className="flex items-center gap-4 max-sm:flex-wrap max-sm:gap-y-2">
+        <div className="flex grow basis-36 flex-wrap items-center gap-x-4 gap-y-1 sm:contents">
+          {payoutPeriodData.status === "completed" ? <span>{heading}</span> : <h2>{heading}</h2>}
+          {"type" in payoutPeriodData && payoutPeriodData.type === "instant" ? <Pill size="small">Instant</Pill> : null}
+        </div>
+        <span className="ml-auto max-sm:order-last max-sm:ml-0 max-sm:basis-full">
+          {payoutPeriodData.displayable_payout_period_range}
+        </span>
         {payoutPeriodData.status === "completed" && payoutPeriodData.payment_external_id ? (
           <Button
             color="primary"
-            className="shrink-0"
+            className="shrink-0 max-sm:ml-auto"
             disabled={isCSVDownloadInProgress}
             onClick={handleRequestPayoutCSV}
           >
@@ -238,7 +236,11 @@ const Period = ({
         {payoutPeriodData.loan_repayment_cents !== 0 ? (
           <CardContent>
             <h4 className="grow font-bold">Loan repayments</h4>
-            <div>{formatNegativeDollarAmount(payoutPeriodData.loan_repayment_cents)}</div>
+            <div>
+              {payoutPeriodData.loan_repayment_cents > 0
+                ? formatDollarAmount(payoutPeriodData.loan_repayment_cents)
+                : formatNegativeDollarAmount(payoutPeriodData.loan_repayment_cents)}
+            </div>
           </CardContent>
         ) : null}
         {payoutPeriodData.affiliate_fees_cents !== 0 ? (
@@ -624,10 +626,10 @@ export default function PayoutsIndex() {
         }
         actions={
           settingsAction || bulkExportAction ? (
-            <div className="flex gap-2">
+            <>
               {settingsAction}
               {bulkExportAction}
-            </div>
+            </>
           ) : undefined
         }
       >

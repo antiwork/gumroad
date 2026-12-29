@@ -14,7 +14,7 @@ class Subscription::UpdaterService
   PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
 
   attr_reader :subscription, :gumroad_guid, :params, :logged_in_user, :remote_ip, :manage_cookie_verified
-  attr_accessor :original_purchase, :original_price, :new_purchase, :upgrade_purchase,
+  attr_accessor :original_purchase, :original_price, :original_price_cents, :new_purchase, :upgrade_purchase,
                 :overdue_for_charge, :is_resubscribing, :is_pending_cancellation,
                 :calculate_upgrade_cost_as_of, :prorated_discount_price_cents,
                 :card_data_handling_mode, :card_data_handling_error, :chargeable,
@@ -59,6 +59,7 @@ class Subscription::UpdaterService
     # Store existing, pre-updated values
     self.original_purchase = subscription.original_purchase
     self.original_price = subscription.price
+    self.original_price_cents = subscription.price_cents_before_plan_change(authenticated_offer_code_buyer: logged_in_user)
     self.overdue_for_charge = subscription.overdue_for_charge?
     self.is_resubscribing = !subscription.alive?(include_pending_cancellation: false)
     self.is_pending_cancellation = subscription.pending_cancellation?
@@ -178,6 +179,7 @@ class Subscription::UpdaterService
             clear_deleted_discount: should_clear_original_discount?,
             authenticated_offer_code_buyer: logged_in_user,
             submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents] || params[:price_range],
+            pre_discount_unit_price_cents: params[:pre_discount_unit_price_cents],
             once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
             purchasing_power_parity_country: (params[:purchasing_power_parity_country] if purchasing_power_parity_restart?),
           )
@@ -326,6 +328,7 @@ class Subscription::UpdaterService
 
     self.original_purchase = subscription.original_purchase
     self.original_price = subscription.price
+    self.original_price_cents = subscription.price_cents_before_plan_change(authenticated_offer_code_buyer: logged_in_user)
     self.is_resubscribing = !subscription.alive?(include_pending_cancellation: false)
     return if same_plan_and_price?
 
@@ -885,7 +888,7 @@ class Subscription::UpdaterService
     end
 
     def downgrade?
-      !same_plan_and_price? && original_purchase.displayed_price_cents > new_price_cents
+      !same_plan_and_price? && original_price_cents > new_price_cents
     end
 
     def upgrade?
@@ -932,7 +935,7 @@ class Subscription::UpdaterService
     end
 
     def same_pwyw_price?
-      pwyw? && original_purchase.displayed_price_cents == params[:perceived_price_cents]
+      pwyw? && original_price_cents == params[:perceived_price_cents]
     end
 
     def tiered_membership?

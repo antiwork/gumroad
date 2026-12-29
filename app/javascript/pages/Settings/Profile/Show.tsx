@@ -26,6 +26,8 @@ import { EditProfile, ProfileEditorProps, ProfileEditorState } from "$app/compon
 import { ProfileLandingPagePreview } from "$app/components/Profile/LandingPagePreview";
 import { Layout as ProfileLayout } from "$app/components/Profile/Layout";
 import { ProfileSectionsForm } from "$app/components/Profile/SectionsForm";
+import { BannerInput } from "$app/components/Profile/Settings/BannerInput";
+import { LayoutInput } from "$app/components/Profile/Settings/LayoutInput";
 import { LogoInput } from "$app/components/Profile/Settings/LogoInput";
 import { showAlert } from "$app/components/server-components/Alert";
 import { ToggleSettingRow } from "$app/components/SettingRow";
@@ -85,6 +87,8 @@ type ProfilePageProps = {
   theme_options: { border_radii: Record<string, string>; button_hover_offsets: Record<string, string> };
   username: string;
   email_confirmation?: EmailConfirmation | null;
+  profile_banner_enabled: boolean;
+  profile_layouts_enabled: boolean;
 } & ProfileProps;
 
 export default function SettingsPage() {
@@ -100,12 +104,17 @@ export default function SettingsPage() {
     theme_options,
     username,
     email_confirmation,
+    profile_banner_enabled,
+    profile_layouts_enabled,
+    banner_url,
   } = cast<ProfilePageProps>(usePage().props);
   const loggedInUser = useLoggedInUser();
   const [creatorProfile, setCreatorProfile] = React.useState(creator_profile);
   React.useEffect(() => setCreatorProfile(creator_profile), [creator_profile]);
   const updateCreatorProfile = (newProfile: Partial<CreatorProfile>) =>
     setCreatorProfile((prevProfile) => ({ ...prevProfile, ...newProfile }));
+  const [bannerUrl, setBannerUrl] = React.useState(banner_url ?? null);
+  React.useEffect(() => setBannerUrl(banner_url ?? null), [banner_url]);
   const [editableProfile, setEditableProfile] = React.useState(editable_profile);
   const lastSavedProfile = React.useRef<ProfileEditorState>({
     sections: editable_profile.sections,
@@ -386,18 +395,19 @@ export default function SettingsPage() {
               color: "rgb(var(--color))",
             }}
           >
-            <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="anonymous" />
-            <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-            <link rel="stylesheet" href={seller_fonts_css_source} />
             <div inert>
               <ProfileLayout
                 creatorProfile={previewCreatorProfile}
                 hideFollowForm={!previewSectionCount || profileSettings.hide_follow_form}
+                layout={profileSettings.profile_layout}
+                bio={profileSettings.bio}
+                bannerUrl={bannerUrl}
               >
                 <EditProfile
                   {...editableProfile}
                   creator_profile={previewCreatorProfile}
                   bio={profileSettings.bio}
+                  banner_url={bannerUrl}
                   controls={false}
                   selectedTabIndex={previewTabIndex}
                 />
@@ -411,6 +421,10 @@ export default function SettingsPage() {
 
   return (
     <>
+      {/* Outside the preview, which phones keep unmounted until it is opened. */}
+      <link rel="preconnect" href="https://fonts.googleapis.com" crossOrigin="anonymous" />
+      <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+      <link rel="stylesheet" href={seller_fonts_css_source} />
       {isMobileAppWebView ? (
         <div className="border-b border-border p-4 md:p-8">{tabBar}</div>
       ) : (
@@ -517,6 +531,23 @@ export default function SettingsPage() {
                   Your custom profile page uses its own design. This preview shows the theme used on your product pages
                   and other Gumroad surfaces.
                 </Alert>
+              ) : null}
+              {profile_layouts_enabled && !customLandingPageActive ? (
+                <LayoutInput
+                  value={profileSettings.profile_layout}
+                  onChange={(value) => updateProfileSettings({ profile_layout: value })}
+                  disabled={!canUpdate}
+                />
+              ) : null}
+              {profile_banner_enabled && !customLandingPageActive ? (
+                <BannerInput
+                  bannerUrl={bannerUrl}
+                  onChange={(blob) => {
+                    setBannerUrl(blob ? Routes.s3_utility_cdn_url_for_blob_path({ key: blob.key }) : null);
+                    updateProfileSettings({ banner_blob_id: blob?.signedId ?? null });
+                  }}
+                  disabled={!canUpdate}
+                />
               ) : null}
               <Fieldset>
                 <FieldsetTitle>Font</FieldsetTitle>

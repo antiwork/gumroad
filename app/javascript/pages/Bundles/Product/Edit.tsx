@@ -7,6 +7,7 @@ import {
   AssetPreview,
   CustomButtonTextOption,
   CUSTOM_BUTTON_TEXT_OPTIONS,
+  ProductLayoutName,
   RatingsWithPercentages,
 } from "$app/parsers/product";
 import { cast } from "$app/utils/cast";
@@ -30,6 +31,7 @@ import { CustomButtonTextOptionInput } from "$app/components/ProductEdit/Product
 import { CustomPermalinkInput } from "$app/components/ProductEdit/ProductTab/CustomPermalinkInput";
 import { CustomSummaryInput } from "$app/components/ProductEdit/ProductTab/CustomSummaryInput";
 import { DescriptionEditor, useImageUpload } from "$app/components/ProductEdit/ProductTab/DescriptionEditor";
+import { LayoutEditor } from "$app/components/ProductEdit/ProductTab/LayoutEditor";
 import { MaxPurchaseCountToggle } from "$app/components/ProductEdit/ProductTab/MaxPurchaseCountToggle";
 import { PriceEditor } from "$app/components/ProductEdit/ProductTab/PriceEditor";
 import { ThumbnailEditor } from "$app/components/ProductEdit/ProductTab/ThumbnailEditor";
@@ -45,6 +47,7 @@ import { Switch } from "$app/components/ui/Switch";
 
 type ProductPageProps = {
   bundle: {
+    receipt_tab_enabled?: boolean;
     name: string;
     description: string;
     custom_permalink: string | null;
@@ -59,6 +62,8 @@ type ProductPageProps = {
     max_purchase_count: number | null;
     quantity_enabled: boolean;
     should_show_sales_count: boolean;
+    // Absent when the seller cannot choose a layout.
+    product_layout?: ProductLayoutName;
     is_epublication: boolean;
     product_refund_policy_enabled: boolean;
     custom_button_text_option: CustomButtonTextOption | null;
@@ -83,6 +88,7 @@ type ProductPageProps = {
   ratings: RatingsWithPercentages;
   refund_policies: OtherRefundPolicy[];
   seller_refund_policy_enabled: boolean;
+  description_image_gallery_enabled?: boolean;
   seller_refund_policy: Pick<RefundPolicy, "title" | "fine_print">;
 };
 
@@ -96,6 +102,7 @@ type ProductFormData = {
   max_purchase_count: number | null;
   quantity_enabled: boolean;
   should_show_sales_count: boolean;
+  product_layout: ProductLayoutName | null;
   is_epublication: boolean;
   product_refund_policy_enabled: boolean;
   custom_button_text_option: CustomButtonTextOption | null;
@@ -125,6 +132,7 @@ export default function BundlesProductEdit() {
     ratings,
     refund_policies,
     seller_refund_policy_enabled,
+    description_image_gallery_enabled,
     seller_refund_policy,
   } = props;
 
@@ -183,6 +191,7 @@ export default function BundlesProductEdit() {
     max_purchase_count: bundle.max_purchase_count,
     quantity_enabled: bundle.quantity_enabled,
     should_show_sales_count: bundle.should_show_sales_count,
+    product_layout: bundle.product_layout ?? null,
     is_epublication: bundle.is_epublication,
     product_refund_policy_enabled: bundle.product_refund_policy_enabled,
     custom_button_text_option: bundle.custom_button_text_option,
@@ -223,6 +232,7 @@ export default function BundlesProductEdit() {
     max_purchase_count: form.data.max_purchase_count,
     quantity_enabled: form.data.quantity_enabled,
     should_show_sales_count: form.data.should_show_sales_count,
+    ...(form.data.product_layout ? { product_layout: form.data.product_layout } : {}),
     is_epublication: form.data.is_epublication,
     product_refund_policy_enabled: form.data.product_refund_policy_enabled,
     seller_refund_policy_enabled,
@@ -273,6 +283,7 @@ export default function BundlesProductEdit() {
     max_purchase_count: form.data.max_purchase_count,
     quantity_enabled: form.data.quantity_enabled,
     should_show_sales_count: form.data.should_show_sales_count,
+    ...(form.data.product_layout ? { product_layout: form.data.product_layout } : {}),
     custom_button_text_option: form.data.custom_button_text_option,
     custom_summary: form.data.custom_summary,
     custom_attributes: form.data.custom_attributes,
@@ -290,6 +301,7 @@ export default function BundlesProductEdit() {
       isPublished={bundle.is_published}
       publishSchedule={bundle.publish_schedule ?? null}
       canCreatePublishSchedule={bundle.can_create_publish_schedule ?? false}
+      receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       publicFiles={publicFiles}
       preview={
         <ProductPreview
@@ -330,6 +342,7 @@ export default function BundlesProductEdit() {
             setImagesUploading={setImagesUploading}
             publicFiles={publicFiles}
             updatePublicFiles={updatePublicFiles}
+            imageGalleryEnabled={description_image_gallery_enabled ?? false}
           />
           <CustomPermalinkInput
             value={form.data.custom_permalink}
@@ -447,6 +460,13 @@ export default function BundlesProductEdit() {
           setCovers={(covers) => form.setData("covers", covers)}
           permalink={unique_permalink}
         />
+        {form.data.product_layout ? (
+          <LayoutEditor
+            value={form.data.product_layout}
+            onChange={(value) => form.setData("product_layout", value)}
+            hasCovers={form.data.covers.length > 0}
+          />
+        ) : null}
         <section className="grid gap-8 border-t border-border p-4 md:p-8">
           <h2>Product info</h2>
           <CustomButtonTextOptionInput

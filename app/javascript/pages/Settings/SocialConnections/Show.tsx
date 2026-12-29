@@ -237,7 +237,11 @@ export default function SocialConnectionsPage() {
                       <FieldsetDescription>Not connected</FieldsetDescription>
                     )}
                     {writePermissionMissing ? (
-                      <FieldsetDescription className="text-warning">
+                      <FieldsetDescription>
+                        <AlertCircle
+                          pack="filled"
+                          className="mr-1 inline-block size-4 align-text-bottom text-warning"
+                        />
                         This connection can't post launch posts. Reconnect to fix it.
                       </FieldsetDescription>
                     ) : null}

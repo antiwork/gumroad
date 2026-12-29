@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Settings::BaseController < Sellers::BaseController
-  include MobileAppWebView
-
   layout "inertia"
 
   enable_mobile_app_web_view

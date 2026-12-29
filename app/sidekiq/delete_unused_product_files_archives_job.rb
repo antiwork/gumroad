@@ -13,6 +13,9 @@ class DeleteUnusedProductFilesArchivesJob
 
   FEATURE_FLAG = :delete_unused_product_files_archives
   UNUSED_AFTER = 30.days
+  # Shorter than UNUSED_AFTER on purpose: a ZIP last downloaded before tracking began looks unused,
+  # and dropping it early is accepted.
+  MIN_TRACKING_PERIOD = 7.days
   TRACKING_STARTED_AT_KEY = "product_files_archives:download_tracking_started_at"
   # Post and bundle ZIP downloads were recorded from a later deploy than folder ones.
   POST_TRACKING_STARTED_AT_KEY = "product_files_archives:post_download_tracking_started_at"
@@ -22,8 +25,8 @@ class DeleteUnusedProductFilesArchivesJob
 
   def perform(dry_run = false)
     cutoff = UNUSED_AFTER.ago
-    tracking_window_complete = tracking_window_complete?(TRACKING_STARTED_AT_KEY, cutoff)
-    post_tracking_window_complete = tracking_window_complete?(POST_TRACKING_STARTED_AT_KEY, cutoff)
+    tracking_window_complete = tracking_window_complete?(TRACKING_STARTED_AT_KEY)
+    post_tracking_window_complete = tracking_window_complete?(POST_TRACKING_STARTED_AT_KEY)
     dry_run ||= !tracking_window_complete || !Feature.active?(FEATURE_FLAG)
     counts = { never_downloaded: 0, would_delete: 0, deleted: 0 }
 
@@ -65,10 +68,9 @@ class DeleteUnusedProductFilesArchivesJob
       end
     end
 
-    # A legacy ZIP has no timestamp even if someone downloaded it just before tracking began.
-    def tracking_window_complete?(key, cutoff)
+    def tracking_window_complete?(key)
       $redis.set(key, Time.current.to_i, nx: true)
       tracking_started_at = Integer($redis.get(key), exception: false)
-      tracking_started_at.present? && tracking_started_at <= cutoff.to_i
+      tracking_started_at.present? && tracking_started_at <= MIN_TRACKING_PERIOD.ago.to_i
     end
 end

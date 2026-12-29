@@ -632,6 +632,15 @@ describe Link do
       product.html_safe_description
     end
 
+    it "keeps an image gallery with the link on each image" do
+      gallery = '<div class="image-gallery">' \
+        '<figure><a href="https://example.com/one" target="_blank" rel="noopener noreferrer nofollow"><img src="https://example.com/1.png"></a><p class="figcaption"></p></figure>' \
+        '<figure><img src="https://example.com/2.png"><p class="figcaption">Second</p></figure>' \
+        "</div>"
+
+      expect(scrubbed_description(gallery).delete("\n")).to eq(gallery)
+    end
+
     it "keeps a Heyzine shelf frame" do
       frame = %(<iframe src="https://heyzine.com/shelf/66f3c4fc1e.html" style="width: 100%; height: 800px;" allowfullscreen></iframe>)
 
@@ -768,6 +777,108 @@ describe Link do
       product.delete!
 
       expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /must be at least ₹73/)
+    end
+  end
+
+  describe "a stored price above the $999,999.99 maximum" do
+    let(:seller) { create(:user) }
+    let(:product) do
+      product = create(:product, user: seller, price_cents: 9_900)
+      Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
+      product.reload
+    end
+
+    it "cannot be priced above the maximum on a new product" do
+      expect(build(:product, user: seller, price_cents: 100_000_000)).not_to be_valid
+    end
+
+    it "lets an unverified seller price a product up to the maximum" do
+      expect(build(:product, user: seller, price_cents: 5_000_01)).to be_valid
+      expect(build(:product, user: seller, price_cents: 999_999_99)).to be_valid
+    end
+
+    it "applies the same maximum to a verified seller" do
+      seller.update!(verified: true)
+
+      expect(build(:product, user: seller, price_cents: 100_000_000)).not_to be_valid
+    end
+
+    it "cannot be edited into that price" do
+      expect { product.update!(price_cents: 100_000_000) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "can be unpublished" do
+      expect { product.unpublish! }.not_to raise_error
+      expect(product.reload.purchase_disabled_at).to be_present
+    end
+
+    it "lets an already unpublished product be saved again" do
+      product.update_columns(purchase_disabled_at: 1.month.ago)
+
+      expect { product.update!(name: "Renamed") }.not_to raise_error
+    end
+
+    it "lets a draft product be saved" do
+      product.update_columns(draft: true)
+
+      expect { product.update!(name: "Renamed") }.not_to raise_error
+    end
+
+    it "can be deleted" do
+      expect { product.delete! }.not_to raise_error
+      expect(product.reload).to be_deleted
+    end
+
+    it "lets an already deleted product be deleted again" do
+      product.delete!
+
+      expect { product.reload.delete! }.not_to raise_error
+    end
+
+    it "can be archived" do
+      expect { product.update!(archived: true, purchase_disabled_at: product.purchase_disabled_at || Time.current) }.not_to raise_error
+      expect(product.reload).to be_archived
+    end
+
+    it "can be banned" do
+      expect { product.update!(banned_at: Time.current) }.not_to raise_error
+      expect(product.reload).to be_banned
+    end
+
+    it "still rejects unbanning, which puts the product back on sale" do
+      product.update!(banned_at: Time.current)
+
+      expect { product.reload.update!(banned_at: nil) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects a rename while the product is on sale" do
+      expect { product.update!(name: "Renamed") }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects repricing an unpublished product above the maximum" do
+      product.unpublish!
+
+      expect { product.update!(price_cents: 100_000_001) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects publishing the product again" do
+      product.unpublish!
+
+      expect { product.publish! }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects restoring a deleted product" do
+      product.delete!
+
+      expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "rejects repricing an unpublished product and leaves the stored price" do
+      product.unpublish!
+
+      expect(product.update(price_cents: 100_000_001)).to be false
+      expect(product.errors.full_messages.join).to match(/above \$999,999\.99/)
+      expect(product.reload.default_price_cents).to eq(100_000_000)
     end
   end
 end

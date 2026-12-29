@@ -28,6 +28,8 @@ export type PurchasePaymentMethod =
       // predates it, where the server re-resolves as before.
       methodListToken: string | null;
       selectedMethodType: string;
+      // The buyer saw the save-card box and left it ticked.
+      keepOnFile: boolean;
     };
 
 export type SuccessfulLineItemResult = {
@@ -135,9 +137,10 @@ export type StartCartPurchaseRequestPayload = {
   };
   lineItems: PurchaseLineItemPayload[];
   recaptchaResponse: string | null;
-  // True when recaptchaResponse came from the challenge key because the score key refused this
-  // order, which tells the server to verify it against that key instead (gumroad-private#1590).
-  recaptchaChallengeFallback?: boolean;
+  // The server's offer to check this order again after the score key refused it. Sent back when
+  // recaptchaResponse came from the challenge key, so the server verifies it against that key
+  // instead (gumroad-private#1590).
+  recaptchaChallengeOffer?: string | null;
   // Set instead of recaptchaResponse when the CAPTCHA already ran while saving the card.
   recaptchaPass?: string | null;
   usedStripePaymentElement: boolean;
@@ -146,6 +149,8 @@ export type StartCartPurchaseRequestPayload = {
   // Server-confirm same-currency membership: the listed currency the Payment Element mounted in
   // and the signed rate token it was issued with. Null on every other order.
   serverConfirmDirectListed?: { mountCurrency: string; methodListToken: string } | null;
+  // Paid in a frame on the seller's site, so the server leaves the buyer's saved cart alone.
+  embed?: boolean;
 };
 
 export type PaymentDetailsSource = "card_element" | "payment_element" | "payment_request" | "saved_payment_method";
@@ -175,10 +180,10 @@ export type CartPurchaseResult = {
   lineItems: Record<LineItemUid, LineItemResult>;
   canBuyerSignUp: boolean;
   offerCodes: OfferCodes;
-  // The order was refused by the CAPTCHA check on risk score alone, and the buyer can re-prove
-  // themselves against the challenge key. Set on the whole result rather than per line item
-  // because the refusal happens before any line item is looked at.
-  recaptchaChallengeAvailable?: boolean;
+  // The order was refused by the CAPTCHA check on risk score alone, and with this offer the buyer
+  // can re-prove themselves against the challenge key. Set on the whole result rather than per line
+  // item because the refusal happens before any line item is looked at.
+  recaptchaChallengeOffer?: string | null;
   // The pass from the card setup expired before the order, so the page has to run a CAPTCHA after all.
   recaptchaRequired?: boolean;
 };
@@ -290,10 +295,11 @@ export const createPurchasesRequestData = (
     is_gift: payload.giftInfo != null,
     vat_id: payload.vatId || "",
     "g-recaptcha-response": payload.recaptchaResponse || "",
-    recaptcha_challenge_fallback: payload.recaptchaChallengeFallback ?? false,
+    recaptcha_challenge_offer: payload.recaptchaChallengeOffer ?? null,
     ...(payload.recaptchaPass ? { checkout_recaptcha_pass: payload.recaptchaPass } : {}),
     buyer_currency_quote: payload.buyerCurrencyQuote || "",
     direct_listed_amount_token: payload.directListedAmountToken,
+    embed: payload.embed ?? false,
     purchase,
     line_items: payload.lineItems.map((lineItem) => ({
       uid: lineItem.uid,
@@ -373,6 +379,7 @@ export const createPurchasesRequestData = (
     data.payment_element_mount_currency = payload.paymentMethod.mountCurrency;
     if (payload.paymentMethod.methodListToken !== null)
       data.payment_method_list_token = payload.paymentMethod.methodListToken;
+    data.save_card = payload.paymentMethod.keepOnFile;
   }
 
   if (payload.serverConfirmDirectListed) {

@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class TaxCenterController < Sellers::BaseController
+  include SendsTempfile
+
+  enable_mobile_app_web_view only: :index
+
   layout "inertia", only: [:index]
 
   before_action :ensure_tax_center_enabled
@@ -40,8 +44,7 @@ class TaxCenterController < Sellers::BaseController
 
     if pdf_tempfile
       filename = "#{form_type.delete_prefix('us_').tr('_', '-').upcase}-#{year}.pdf"
-      send_file pdf_tempfile.path, filename:, type: "application/pdf", disposition: "attachment"
-      pdf_tempfile.close
+      send_tempfile pdf_tempfile, filename:, type: "application/pdf", disposition: "attachment"
     else
       tax_form_download_url = current_seller.tax_form_1099_download_url(year:)
       return redirect_to tax_form_download_url, allow_other_host: true if tax_form_download_url.present?

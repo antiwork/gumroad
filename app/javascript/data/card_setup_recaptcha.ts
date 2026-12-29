@@ -11,7 +11,7 @@ type CardSetupResponse = {
   checkout_recaptcha_pass?: string;
   card_attempts_left?: number;
   recaptcha_required?: boolean;
-  recaptcha_challenge_available?: boolean;
+  recaptcha_challenge_offer?: string | null;
 };
 
 export class CardSetupRecaptcha {
@@ -28,10 +28,11 @@ export class CardSetupRecaptcha {
     }
 
     const first = await this.receive(send({ "g-recaptcha-response": await this.run({ challenge: false }) }));
-    if (first.response.ok || !first.data.recaptcha_challenge_available) return first.response;
+    const offer = first.data.recaptcha_challenge_offer;
+    if (first.response.ok || !offer) return first.response;
 
     const second = await this.receive(
-      send({ "g-recaptcha-response": await this.run({ challenge: true }), recaptcha_challenge_fallback: true }),
+      send({ "g-recaptcha-response": await this.run({ challenge: true }), recaptcha_challenge_offer: offer }),
     );
     return second.response;
   }

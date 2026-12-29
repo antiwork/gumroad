@@ -3,6 +3,7 @@
 class Collaborators::IncomingsController < Collaborators::BaseController
   skip_before_action :authorize_user, only: [:accept, :decline]
   prepend_before_action :set_collaborator, only: [:accept, :decline, :destroy]
+  enable_mobile_app_web_view only: :index
   before_action :set_invitation!, only: [:accept, :decline]
 
   def index

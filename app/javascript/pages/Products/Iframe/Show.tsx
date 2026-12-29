@@ -5,6 +5,7 @@ import { cast } from "$app/utils/cast";
 
 import { PoweredByFooter } from "$app/components/PoweredByFooter";
 import { Product, useSelectionFromUrl, Props as ProductProps } from "$app/components/Product";
+import { ConfigurationSelectorHandle } from "$app/components/Product/ConfigurationSelector";
 import { useSelectionDiscounts } from "$app/components/Product/selectionDiscounts";
 import { useElementDimensions } from "$app/components/useElementDimensions";
 import { useRunOnce } from "$app/components/useRunOnce";
@@ -22,6 +23,7 @@ function IframeProductShowPage() {
     if (dimensions) window.parent.postMessage({ type: "height", height: dimensions.height }, "*");
   }, [dimensions]);
 
+  const configurationSelectorRef = React.useRef<ConfigurationSelectorHandle>(null);
   const [selection, setSelection] = useSelectionFromUrl(props.product);
   const { discountCode, selectionDiscountCode, quote } = useSelectionDiscounts({
     product: props.product,
@@ -42,6 +44,8 @@ function IframeProductShowPage() {
             quote={quote}
             selection={selection}
             setSelection={setSelection}
+            configurationSelectorRef={configurationSelectorRef}
+            openRefundPolicyInNewTab
           />
         </section>
         <PoweredByFooter className="p-0" />

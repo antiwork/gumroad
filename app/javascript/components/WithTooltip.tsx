@@ -48,10 +48,20 @@ type Props = {
   children: React.ReactNode;
   tip: React.ReactNode | null;
   position?: Position | undefined;
+  // For triggers near the right edge of a phone, where a centred tip would run off the screen.
+  alignEndOnPhone?: boolean;
   tooltipProps?: React.HTMLAttributes<HTMLSpanElement> | undefined;
 } & React.HTMLAttributes<HTMLSpanElement>;
 
-export const WithTooltip = ({ tip, children, position = "bottom", className, tooltipProps, ...props }: Props) => {
+export const WithTooltip = ({
+  tip,
+  children,
+  position = "bottom",
+  alignEndOnPhone = false,
+  className,
+  tooltipProps,
+  ...props
+}: Props) => {
   const generatedId = React.useId();
   const id = tooltipProps?.id ?? generatedId;
   const contentRef = React.useRef<HTMLSpanElement>(null);
@@ -115,10 +125,17 @@ export const WithTooltip = ({ tip, children, position = "bottom", className, too
           className={classNames(
             "pointer-events-none absolute z-30 hidden w-40 max-w-max rounded-md bg-primary p-3 text-primary-foreground group-focus-within/tooltip:block group-hover/tooltip:block",
             positionClasses.tooltip,
+            alignEndOnPhone && "max-sm:right-0 max-sm:left-auto max-sm:translate-x-0",
             tooltipProps?.className,
           )}
         >
-          <div className={classNames("absolute border-6 border-transparent", positionClasses.arrow)}></div>
+          <div
+            className={classNames(
+              "absolute border-6 border-transparent",
+              positionClasses.arrow,
+              alignEndOnPhone && "max-sm:right-1 max-sm:left-auto max-sm:translate-x-0",
+            )}
+          ></div>
           {tip}
         </span>
       ) : null}

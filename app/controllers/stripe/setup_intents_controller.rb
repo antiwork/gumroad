@@ -118,7 +118,7 @@ class Stripe::SetupIntentsController < ApplicationController
         success: false,
         error_message: recaptcha_token_present? ? recaptcha_failure_message : RECAPTCHA_REQUIRED_MESSAGE,
         recaptcha_required: true,
-        recaptcha_challenge_available: recaptcha_purpose == CheckoutRecaptchaPass::CHECKOUT && offer_recaptcha_challenge_fallback?
+        recaptcha_challenge_offer: (issue_recaptcha_challenge_offer if recaptcha_purpose == CheckoutRecaptchaPass::CHECKOUT)
       }, status: :unprocessable_entity
     end
 

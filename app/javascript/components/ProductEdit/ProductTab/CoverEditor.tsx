@@ -103,6 +103,7 @@ export const CoverEditor = ({
                 See https://github.com/antiwork/gumroad-private/issues/1524 */}
             <Sortable
               animation={150}
+              fallbackOnBody
               tag={CoversTabList}
               list={covers}
               setList={setCovers}

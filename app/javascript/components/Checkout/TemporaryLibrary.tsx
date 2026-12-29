@@ -32,7 +32,7 @@ export const TemporaryLibrary = ({ results, canBuyerSignUp }: { results: Result[
   if (state.status.type !== "finished") return null;
   return (
     <div>
-      <PageHeader title="Library" />
+      <PageHeader title="Library" showTitleOnMobile />
       <section className="p-4 md:p-8">
         <div className="grid grid-cols-1 items-start gap-x-16 gap-y-8 lg:grid-cols-[var(--grid-cols-sidebar)]">
           {!user && canBuyerSignUp ? (

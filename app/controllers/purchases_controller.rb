@@ -4,6 +4,7 @@ class PurchasesController < ApplicationController
   include CurrencyHelper, PreorderHelper, RecommendationType, VerifyCheckoutRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
   include OptOutRetry
+  include SendsTempfile
   SEARCH_RESULTS_PER_PAGE = 100
   # ES rejects from + size past index.max_result_window, and a negative from outright.
   MAX_RESULT_WINDOW = 10_000
@@ -50,12 +51,13 @@ class PurchasesController < ApplicationController
     @purchase = Purchase.find_by_secure_external_id(params[:id], scope: "confirm")
     e404 unless @purchase
 
-    error = Purchase::ConfirmService.new(purchase: @purchase, params:).perform
+    service = Purchase::ConfirmService.new(purchase: @purchase, params:)
+    error = service.perform
 
     if error
       render_error(error, purchase: @purchase)
     else
-      create_purchase_event(@purchase)
+      create_purchase_event(@purchase) unless service.already_completed? && purchase_event_recorded?(@purchase)
       handle_recommended_purchase(@purchase) if @purchase.was_product_recommended
 
       render_create_success(@purchase)
@@ -390,7 +392,7 @@ class PurchasesController < ApplicationController
     )
 
     if tempfile
-      send_file tempfile.path
+      send_tempfile tempfile
     elsif request.format.json?
       # The analytics dashboard enqueues this export from JS and only tells the seller their CSV
       # is coming once it succeeds, so it needs an answer rather than a redirect to a whole page.

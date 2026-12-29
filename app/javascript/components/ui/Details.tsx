@@ -68,7 +68,16 @@ export const DetailsToggle = React.forwardRef<
       )}
       onClick={(e) => {
         onClick?.(e);
-        if (!onToggle) return;
+        if (!onToggle) {
+          // When the row holds a switch, a click beside it must turn the setting on or off. The native
+          // toggle opens the fields with the setting still off, and what is typed there is never saved.
+          const control = e.currentTarget.querySelector<HTMLInputElement>("input[role=switch]");
+          if (control && e.target instanceof Element && !e.target.closest("label")) {
+            e.preventDefault();
+            control.click();
+          }
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         onToggle(!open);

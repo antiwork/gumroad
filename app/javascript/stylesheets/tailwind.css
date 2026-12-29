@@ -78,6 +78,15 @@
   --product-cover-placeholder: url("/images/placeholders/product-cover.png");
 }
 
+/*
+ * Red for small text. --color-danger is too faint on the page backgrounds, so this leans toward the
+ * text color until it clears 4.5:1. `inline` resolves it on the element, so a subtree that sets its
+ * own --color, such as a seller theme preview, gets a shade that fits its background.
+ */
+@theme inline {
+  --color-danger-text: color-mix(in srgb, rgb(var(--danger)) 70%, rgb(var(--color)));
+}
+
 @layer base {
   .scoped-tailwind-preflight {
     @import "tailwindcss/preflight.css";
@@ -303,9 +312,15 @@
 
 /* Tiptap placeholder plugin */
 .ProseMirror p.is-editor-empty:first-child::before,
-.ProseMirror .node-image.is-empty .figcaption::before {
+.ProseMirror .node-image.is-empty .figcaption::before,
+.ProseMirror .image-gallery .figcaption.is-empty::before {
   content: attr(data-placeholder);
   @apply pointer-events-none float-left h-0 text-muted;
+}
+
+/* One line only: a wrapped hint would run under the next row of images */
+.ProseMirror .image-gallery .figcaption.is-empty::before {
+  white-space: nowrap;
 }
 
 /* Unset max-width for Rack::MiniProfiler results to (expectedly) expand beyond the narrow parent container */

@@ -30,6 +30,7 @@ import { DurationsEditor } from "$app/components/ProductEdit/ProductTab/Duration
 import { EmptyVersionsNotice } from "$app/components/ProductEdit/ProductTab/EmptyVersionsNotice";
 import { FreeTrialSelector } from "$app/components/ProductEdit/ProductTab/FreeTrialSelector";
 import { GoogleCalendarIntegrationEditor } from "$app/components/ProductEdit/ProductTab/GoogleCalendarIntegrationEditor";
+import { LayoutEditor } from "$app/components/ProductEdit/ProductTab/LayoutEditor";
 import { MaxPurchaseCountToggle } from "$app/components/ProductEdit/ProductTab/MaxPurchaseCountToggle";
 import { PriceCheckerCard } from "$app/components/ProductEdit/ProductTab/PriceChecker";
 import { PriceEditor } from "$app/components/ProductEdit/ProductTab/PriceEditor";
@@ -71,11 +72,15 @@ export const ProductTab = () => {
     seller_refund_policy_enabled,
     cancellationDiscountsEnabled,
     priceCheckerEnabled,
+    descriptionImageGalleryEnabled,
     aiGenerated,
     customAttributeNameSuggestions,
     seller,
     savedWaitlistEnabled,
+    customHtmlPagesEnabled,
   } = useProductEditContext();
+  // A custom HTML page replaces the product page, so a layout would change nothing.
+  const hasLandingPage = customHtmlPagesEnabled && !!product.custom_html?.trim();
   const [initialProduct] = React.useState(product);
 
   const [showAiNotification, setShowAiNotification] = React.useState(aiGenerated);
@@ -154,6 +159,7 @@ export const ProductTab = () => {
                   setImagesUploading={setImagesUploading}
                   publicFiles={product.public_files}
                   updatePublicFiles={(updater) => updateProduct((product) => updater(product.public_files))}
+                  imageGalleryEnabled={descriptionImageGalleryEnabled ?? false}
                 />
                 <CustomPermalinkInput
                   value={product.custom_permalink}
@@ -196,6 +202,13 @@ export const ProductTab = () => {
                 permalink={uniquePermalink}
                 nativeType={product.native_type}
               />
+              {product.product_layout && !hasLandingPage ? (
+                <LayoutEditor
+                  value={product.product_layout}
+                  onChange={(product_layout) => updateProduct({ product_layout })}
+                  hasCovers={product.covers.length > 0}
+                />
+              ) : null}
               <section className="grid gap-8 border-t border-border p-4 md:p-8">
                 <h2>Product info</h2>
                 {product.native_type !== "membership" ? (

@@ -24,6 +24,7 @@ export const ImageUploader = ({
   disabled,
   defaultImageUrl,
   circular = false,
+  wide = false,
 }: {
   id?: string;
   helpText: string;
@@ -35,6 +36,8 @@ export const ImageUploader = ({
   imageAlt: string;
   disabled?: boolean;
   circular?: boolean;
+  // A 4:1 frame that fills the row, with the help text below it.
+  wide?: boolean;
 }) => {
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -42,7 +45,7 @@ export const ImageUploader = ({
   const overlayColor = "rgb(var(--filled) / calc(1 - var(--disabled-opacity)))";
   const background =
     defaultImageUrl && `linear-gradient(${overlayColor}, ${overlayColor}), url(${defaultImageUrl}) center / cover`;
-  const shape = circular ? "rounded-full" : "rounded-sm";
+  const shape = classNames(circular ? "rounded-full" : "rounded-sm", wide ? "aspect-[4/1]" : "aspect-square");
 
   const handleFile = async (file: File) => {
     const prepared = isLikelyImageFile(file) ? await prepareImageForUpload(file) : file;
@@ -90,7 +93,7 @@ export const ImageUploader = ({
 
   return (
     <div
-      className="grid grid-cols-[12.5rem_1fr] items-center gap-5"
+      className={classNames("grid", wide ? "gap-3" : "grid-cols-[12.5rem_1fr] items-center gap-5")}
       onDragOver={(event: React.DragEvent) => {
         if (event.dataTransfer.types.includes("Files")) event.preventDefault();
       }}
@@ -102,11 +105,11 @@ export const ImageUploader = ({
       }}
     >
       {uploading ? (
-        <Placeholder className={classNames("aspect-square items-center", shape)}>
+        <Placeholder className={classNames("items-center", shape)}>
           <LoadingSpinner className="size-8" />
         </Placeholder>
       ) : imageUrl == null ? (
-        <Placeholder className={classNames("aspect-square items-center", shape)} style={{ background }}>
+        <Placeholder className={classNames("items-center", shape)} style={{ background }}>
           <label className={classNames(buttonVariants({ size: "default", color: "primary" }), "relative")}>
             {fileInput}
             <Plus pack="filled" className="size-5" />
@@ -114,11 +117,11 @@ export const ImageUploader = ({
           </label>
         </Placeholder>
       ) : (
-        <figure className="relative aspect-square">
+        <figure className={classNames("relative", wide ? "aspect-[4/1]" : "aspect-square")}>
           <img
             alt={imageAlt}
             src={imageUrl}
-            className={classNames("h-full w-full border border-border bg-background", shape)}
+            className={classNames("h-full w-full border border-border bg-background", wide && "object-cover", shape)}
           />
           {/* The file input stays outside the menu, so closing the menu does not unmount it while the
               file picker is open. */}
@@ -151,7 +154,7 @@ export const ImageUploader = ({
           </Popover>
         </figure>
       )}
-      <div>{helpText}</div>
+      <div className="max-sm:col-span-full">{helpText}</div>
     </div>
   );
 };

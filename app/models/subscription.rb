@@ -33,6 +33,8 @@ class Subscription < ApplicationRecord
   TOKEN_VALIDITY = 24.hours
   ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
+  CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
+
   AutoRenewalDiscount = Struct.new(:offer_code, :offer_code_amount, :offer_code_is_percent, keyword_init: true) do
     def resolved_percent
       offer_code_amount if offer_code_is_percent
@@ -256,6 +258,12 @@ class Subscription < ApplicationRecord
     auto_renewal_discounted_total_cents(auto, pre_discount)
   end
 
+  # For a renewal after a limited code has run out. An existing-customer code can still apply to it.
+  def price_cents_after_limited_discount(pre_discount, as_of:)
+    auto = compute_auto_renewal_offer_code(user, as_of:, pre_discount:, limited_discount_ended: true)
+    auto ? auto_renewal_discounted_total_cents(auto, pre_discount) : pre_discount
+  end
+
   def renewal_pre_discount_total_cents
     return cached_tiered_pwyw_renewal_pre_discount_total_cents if cached_tiered_pwyw_renewal_pre_discount_total_cents.present?
 
@@ -296,6 +304,15 @@ class Subscription < ApplicationRecord
     else
       original_purchase.displayed_price_cents_before_offer_code || original_purchase.displayed_price_cents
     end
+  end
+
+  # What a plan change is compared with. Once a limited-duration code ends, a pay-what-you-want member renews above
+  # their discounted first payment, so comparing with that payment would charge them today for keeping or lowering it.
+  def price_cents_before_plan_change(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
+    price_cents = original_purchase.displayed_price_cents
+    return price_cents unless tier&.customizable_price? && original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles.present?
+
+    [price_cents, current_subscription_price_cents(authenticated_offer_code_buyer:)].max
   end
 
   def update_last_payment_option
@@ -340,6 +357,7 @@ class Subscription < ApplicationRecord
     # not a location signal sanctions screening may act on.
     purchase.ip_location_inherited = override_params[:ip_address].blank?
     purchase.variant_attributes = original_purchase.variant_attributes
+    purchase.is_printed_edition_purchase = original_purchase.is_printed_edition_purchase?
     unless authenticated_offer_code_buyer.equal?(AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
       purchase.authenticated_offer_code_buyer = authenticated_offer_code_buyer
     end
@@ -462,12 +480,14 @@ class Subscription < ApplicationRecord
 
   def handle_purchase_success(purchase, succeeded_at: nil)
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
-    purchase.update_balance_and_mark_successful!
+    finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?
     self.stripe_mandate_id = nil if credit_card_id != purchase.credit_card_id
     self.credit_card_id = purchase.credit_card_id
     self.renewal_disabled_due_to_indian_card_mandate = false unless indian_card_mandate_requires_reauthorization?
     save!
+    return if finished_elsewhere && Event.exists?(purchase_id: purchase.id, purchase_state: purchase.purchase_state)
+
     create_purchase_event(purchase)
     if purchase.was_product_recommended
       recommendation_type = original_purchase.recommended_purchase_info.try(:recommendation_type)
@@ -1440,9 +1460,9 @@ class Subscription < ApplicationRecord
 
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
-  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
+  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, pre_discount_unit_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
     raise Subscription::UpdateFailed, "Installment plans cannot be updated." if is_installment_plan?
-    raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length?
+    raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length? && !is_applying_plan_change
 
     ActiveRecord::Base.transaction do
       payment_option = last_payment_option
@@ -1462,12 +1482,14 @@ class Subscription < ApplicationRecord
       new_purchase.is_applying_plan_change = is_applying_plan_change
       # avoid preparing chargeable, in cases where we simply want to calculate the new price
       new_purchase.skip_preparing_for_charge = skip_preparing_for_charge
+      new_purchase.assign_attributes(original_purchase.slice(CARD_ATTRIBUTES)) if skip_preparing_for_charge
       # no card is loaded in that case, so the buyer's country is checked when the card is charged
-      new_purchase.tax_location_check_deferred = skip_preparing_for_charge
+      new_purchase.tax_location_check_deferred = defer_tax_location_check
       new_purchase.variant_attributes = variants_for_plan_change(new_variants, scheduled: is_applying_plan_change)
       new_purchase.is_original_subscription_purchase = true
       new_purchase.perceived_price_cents = perceived_price_cents
       new_purchase.submitted_pre_discount_price_cents = submitted_pre_discount_price_cents
+      new_purchase.pre_discount_unit_price_cents = pre_discount_unit_price_cents
       new_purchase.once_per_cart_discount_allocation = once_per_cart_discount_allocation
       if purchasing_power_parity_country.present?
         new_purchase.is_purchasing_power_parity_discounted = true
@@ -2039,11 +2061,11 @@ class Subscription < ApplicationRecord
     !ended? && !cancelled_by_seller?
   end
 
-  def discount_applies_to_next_charge?
+  def discount_applies_to_next_charge?(charges_before: 0)
     return true if is_installment_plan
 
     duration = original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles
-    duration.blank? || charges_under_current_discount_count < duration
+    duration.blank? || charges_under_current_discount_count + charges_before < duration
   end
 
   # Charges made since the current offer code was applied. A code applied when the membership
@@ -2111,10 +2133,10 @@ class Subscription < ApplicationRecord
       PostToPingEndpointsWorker.perform_in(*args)
     end
 
-    def compute_auto_renewal_offer_code(offer_code_buyer, as_of: nil, pre_discount: nil, retained_code: nil)
+    def compute_auto_renewal_offer_code(offer_code_buyer, as_of: nil, pre_discount: nil, retained_code: nil, limited_discount_ended: false)
       return nil if is_installment_plan
       return nil if link.nil? || original_purchase.nil?
-      return nil if reuse_original_discount_on_next_charge?
+      return nil if !limited_discount_ended && reuse_original_discount_on_next_charge?
 
       product_codes = link.offer_codes.alive.renewal_eligible.includes(:ownership_products, :ownership_variants)
       universal_codes = link.universal_offer_codes.renewal_eligible.includes(:ownership_products, :ownership_variants)

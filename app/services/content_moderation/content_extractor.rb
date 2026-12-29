@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "crass"
+require "strscan"
 
 class ContentModeration::ContentExtractor
   include SignedUrlHelper
@@ -342,12 +343,42 @@ class ContentModeration::ContentExtractor
       true
     end
 
-    # `srcset` is a comma-separated candidate list, each entry a URL followed by an
-    # optional descriptor. A `data:` URL can itself contain a comma, so entries are
-    # split on the comma that precedes a new candidate rather than on every comma.
+    # `srcset` is read the way the HTML spec says a browser reads it, not as a
+    # plain comma split. A candidate URL is a run of non-whitespace characters,
+    # so a `data:` URL keeps its own commas and its base64 payload (which can
+    # contain `/`, `+` and `=`) whole. Only then do descriptors (`2x`, `100w`)
+    # run up to the comma that starts the next candidate.
     def srcset_urls(value)
-      value.to_s.split(/,(?=\s*(?:https?:|data:|[^\s,]*\/))/).filter_map do |candidate|
-        candidate.strip.split(/\s+/, 2).first.presence
+      scanner = StringScanner.new(value.to_s)
+      urls = []
+      until scanner.eos?
+        # ASCII whitespace and commas between candidates.
+        scanner.skip(/[\s,]+/)
+        break if scanner.eos?
+
+        url = scanner.scan(/[^\s]+/)
+        if url.end_with?(",")
+          # No descriptors: trailing commas end the candidate.
+          urls << url.sub(/,+\z/, "")
+        else
+          urls << url
+          skip_srcset_descriptors(scanner)
+        end
+      end
+      urls
+    end
+
+    # Advances past the descriptors of one srcset candidate, stopping after the
+    # comma that ends it. A comma inside parentheses belongs to the descriptor.
+    def skip_srcset_descriptors(scanner)
+      depth = 0
+      until scanner.eos?
+        case scanner.getch
+        when "(" then depth += 1
+        when ")" then depth -= 1 if depth > 0
+        when ","
+          break if depth.zero?
+        end
       end
     end
 

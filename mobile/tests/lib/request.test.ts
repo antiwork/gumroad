@@ -60,6 +60,12 @@ describe("request", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("shares no cookies with the web pages the app opens", async () => {
+    mockFetch.mockReturnValueOnce(jsonResponse({ id: 1 }));
+    await request("https://api.example.com/test");
+    expect(mockFetch.mock.calls[0][1]).toMatchObject({ credentials: "omit" });
+  });
+
   it("throws StaleResponseError when the response body's blob was purged (app suspended)", async () => {
     mockFetch.mockReturnValueOnce(
       Promise.resolve({

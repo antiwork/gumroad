@@ -403,9 +403,9 @@ class Purchase < ApplicationRecord
   # this ensures preorders that require shipping at a later date will pass this validation
   %w[full_name street_address country state zip_code city].each do |f|
     validates f.to_sym, presence: true, on: :create,
-                        if: -> { !is_applying_plan_change && (link.is_physical || (link.require_shipping? && !is_recurring_subscription_charge && !is_preorder_charge?)) }
+                        if: -> { !is_applying_plan_change && (link.is_physical || (require_shipping? && !is_recurring_subscription_charge && !is_preorder_charge?)) }
     validates f.to_sym, presence: true, on: :update,
-                        if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || link.require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
+                        if: -> { !is_applying_plan_change && is_updated_original_subscription_purchase && (link.is_physical || require_shipping?) && !is_recurring_subscription_charge && !is_preorder_charge? }
   end
   validates :call, presence: true, if: -> { link.native_type == Link::NATIVE_TYPE_CALL && !is_recurring_subscription_charge }
   validates_inclusion_of :recommender_model_name, in: RecommendedProductsService::MODELS, allow_nil: true
@@ -430,6 +430,7 @@ class Purchase < ApplicationRecord
   before_create :validate_quantity
   before_create :assign_is_multiseat_license
   before_create :check_for_fraud
+  before_create :record_printed_edition
   before_create :evaluate_chargeback_ring_signal
   before_create :toggle_off_can_contact_if_buyer_has_unsubscribed
 
@@ -710,6 +711,8 @@ class Purchase < ApplicationRecord
             # restart, not carried over from the previous plan. A limited-duration code counts its billing
             # cycles from this purchase (see Subscription#discount_applies_to_next_charge?).
             37 => :is_discount_duration_start,
+            # What checkout decided. The seller can change the version's switch after the sale.
+            38 => :is_printed_edition_purchase,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -1997,8 +2000,15 @@ class Purchase < ApplicationRecord
     format_price_in_cents(displayed_price_per_unit_cents)
   end
 
+  # The tip is for the whole purchase, so it comes off before dividing by the quantity.
   def formatted_total_display_price_per_unit
-    format_price_in_cents(displayed_price_per_unit_cents + (commission&.completion_display_price_cents || 0) - (tip&.value_cents || 0))
+    total_cents = commission&.total_display_price_cents || displayed_price_cents
+    format_price_in_cents((total_cents - total_tip_cents) / quantity)
+  end
+
+  # Each payment of a commission has its own part of the tip. This is the tip of both.
+  def total_tip_cents
+    commission&.total_tip_value_cents || tip&.value_cents.to_i
   end
 
   def total_in_purchase_currency
@@ -2152,20 +2162,26 @@ class Purchase < ApplicationRecord
     return if (direct ? direct_affiliate_credit : affiliate_credit).present?
 
     affiliate_user = affiliate_record.affiliate_user
-    affiliate_balance = balance_transactions.where(user: affiliate_user).where.not(balance_id: nil).last&.balance ||
-      create_affiliate_balance_transaction!(affiliate_user, amount_cents).balance
+    affiliate_balance = create_affiliate_balance_transaction!(affiliate_user, amount_cents).balance
 
-    credit = AffiliateCredit.create!(
-      purchase: self,
-      affiliate: affiliate_record,
-      affiliate_balance:,
-      affiliate_amount_cents: amount_cents,
-      affiliate_fee_cents: fee_cents.ceil,
-      is_direct_affiliate_credit: direct,
-      basis_points: direct ? direct_affiliate_basis_points : collaborator_basis_points,
-    )
+    posted_here = false
+    credit = with_purchase_row_locked do
+      AffiliateCredit.find_by(purchase_id: id, is_direct_affiliate_credit: direct) || begin
+        posted_here = true
+        AffiliateCredit.create!(
+          purchase: self,
+          affiliate: affiliate_record,
+          affiliate_balance:,
+          affiliate_amount_cents: amount_cents,
+          affiliate_fee_cents: fee_cents.ceil,
+          is_direct_affiliate_credit: direct,
+          basis_points: direct ? direct_affiliate_basis_points : collaborator_basis_points,
+        )
+      end
+    end
     direct ? (self.direct_affiliate_credit = credit) : (self.affiliate_credit = credit)
 
+    return unless posted_here
     return if using_gumroad_merchant_account_for_affiliate_user?
 
     if (transfer_account = merchant_account_for_affiliate_user(affiliate_record))&.charge_processor_merchant_id
@@ -2190,10 +2206,9 @@ class Purchase < ApplicationRecord
     affiliate_issued_amount = BalanceTransaction::Amount.create_issued_amount_for_affiliate(issued_affiliate_cents: amount_cents)
     affiliate_holding_amount = BalanceTransaction::Amount.create_holding_amount_for_affiliate(issued_affiliate_cents: amount_cents)
 
-    BalanceTransaction.create!(
+    find_or_create_balance_transaction!(
       user: affiliate_user,
       merchant_account: affiliate_merchant_account,
-      purchase: self,
       issued_amount: affiliate_issued_amount,
       holding_amount: affiliate_holding_amount,
       update_user_balance: update_user_balance_in_transaction_for_affiliate
@@ -2255,6 +2270,7 @@ class Purchase < ApplicationRecord
 
     return unless charged_using_gumroad_merchant_account?
 
+    # A retry has no flow of funds to rebuild the amounts from, so use the posted credit when there is one.
     if (seller_balance_transaction = balance_transactions.where(user: seller).where.not(balance_id: nil).last)
       self.purchase_success_balance = seller_balance_transaction.balance
       save! if purchase_success_balance_id != seller_balance_transaction.balance_id
@@ -2274,10 +2290,9 @@ class Purchase < ApplicationRecord
       merchant_account:
     )
 
-    seller_balance_transaction = BalanceTransaction.create!(
+    seller_balance_transaction = find_or_create_balance_transaction!(
       user: seller,
       merchant_account:,
-      purchase: self,
       issued_amount: seller_issued_amount,
       holding_amount: seller_holding_amount,
       update_user_balance: charged_using_gumroad_merchant_account?
@@ -2285,6 +2300,30 @@ class Purchase < ApplicationRecord
 
     self.purchase_success_balance = seller_balance_transaction.balance
     save!
+  end
+
+  # Returns the one credit `user` gets for this purchase, and adds it to their balance.
+  #
+  # Two processes can finish the same purchase at the same time, so the check and the insert happen
+  # under the purchase row lock. The balance is updated after that lock is released: many sales share
+  # one Balance row, and BalanceTransaction#update_balance! already applies a transaction only once.
+  # That also means a credit left without a balance by a crash is completed here, not written again.
+  def find_or_create_balance_transaction!(user:, merchant_account:, issued_amount:, holding_amount:, update_user_balance:)
+    balance_transaction = with_purchase_row_locked do
+      BalanceTransaction.where(purchase_id: id, user:).last ||
+        BalanceTransaction.create!(user:, merchant_account:, purchase: self, issued_amount:, holding_amount:, update_user_balance: false)
+    end
+    balance_transaction.update_balance! if update_user_balance
+    balance_transaction
+  end
+
+  # Unlike `with_lock`, this keeps unsaved changes: the charge data is not always saved at this point.
+  def with_purchase_row_locked
+    ApplicationRecord.connected_to(role: :writing) do
+      self.class.transaction do
+        yield self.class.lock.where(id:).pick(:purchase_state)
+      end
+    end
   end
 
   def notify_seller!
@@ -2421,7 +2460,7 @@ class Purchase < ApplicationRecord
   end
 
   def shipping_information
-    return {} unless link.require_shipping
+    return {} unless require_shipping?
 
     shipping_info = {}
     %w[full_name street_address country state zip_code city].each do |attr|
@@ -2444,7 +2483,21 @@ class Purchase < ApplicationRecord
   # lands inside the same second as the sale.
   def required_delivery_at_checkout?
     product = (link.paper_trail.version_at(created_at + 1.second) if created_at) || link
-    product.is_physical? || product.require_shipping?
+    product.is_physical? || product.require_shipping? || printed_edition?
+  end
+
+  def require_shipping?
+    # A bundle's checkout collects no address for its members' versions.
+    link.require_shipping? || printed_edition?
+  end
+
+  def printed_edition?
+    return true if is_printed_edition_purchase?
+
+    # Later charges copy the first sale's flag, so only a checkout may read the live switch.
+    return false unless new_record? && !is_preorder_charge? && !is_recurring_subscription_charge
+
+    !is_bundle_product_purchase && variant_attributes.any?(&:ships_as_printed_edition?)
   end
 
   def gross_amount_refunded_cents
@@ -2864,6 +2917,7 @@ class Purchase < ApplicationRecord
     self.chargeable = process_without_charging!(reservable_offer_code:, locked_rate:)
   end
 
+  # Returns false when another process marked the purchase successful first.
   def update_balance_and_mark_successful!
     if is_test_purchase?
       set_succeeded_at
@@ -2875,7 +2929,17 @@ class Purchase < ApplicationRecord
     else
       set_succeeded_at
       increment_sellers_balance!
-      mark_successful!
+      mark_successful_once!
+    end
+  end
+
+  # The transition sends the receipt, the seller's email and the webhooks, so only one process may run it.
+  def mark_successful_once!
+    with_purchase_row_locked do |current_state|
+      next mark_successful! unless in_progress? && current_state == "successful"
+
+      reload
+      false
     end
   end
 
@@ -3262,7 +3326,7 @@ class Purchase < ApplicationRecord
     # TODO: don't check require_shipping; this is really hacky.
     # we check require_shipping here because if the buyer entered shipping info,
     # the full name will be the giftee's name, not the gifter's.
-    full_name.present? && !link.require_shipping ? full_name : nil
+    full_name.present? && !require_shipping? ? full_name : nil
   end
 
   def paid?
@@ -4133,7 +4197,7 @@ class Purchase < ApplicationRecord
         return discounted_product_price + discount.offer_code_amount
       end
 
-      return discount.pre_discount_minimum_price_cents * quantity
+      return discount.pre_discount_displayed_price_cents || discount.pre_discount_minimum_price_cents * quantity
     end
 
     price = offer_code_to_use.original_price(displayed_price_cents)
@@ -4141,7 +4205,7 @@ class Purchase < ApplicationRecord
   end
 
   def verified_pre_discount_displayed_price_cents
-    return unless once_per_cart_fixed_offer_code?
+    return verified_limited_discount_picked_price_cents unless once_per_cart_fixed_offer_code?
     return if submitted_pre_discount_price_cents.blank?
 
     minimum_total = minimum_paid_price_cents_per_unit_before_discount * quantity
@@ -4916,6 +4980,10 @@ class Purchase < ApplicationRecord
   end
 
   private
+    def record_printed_edition
+      self.is_printed_edition_purchase = printed_edition?
+    end
+
     # Unsaved and read-only, so nothing can persist it as a presentment row: a row would turn
     # on the buyer-currency refund and balance paths, which PayPal does not use.
     # Not linked to this purchase either, so building it never fills the purchase_presentment
@@ -5162,6 +5230,23 @@ class Purchase < ApplicationRecord
     def once_per_cart_fixed_offer_code?
       pricing_offer_code = offer_code_for_pricing
       pricing_offer_code&.is_cents? && pricing_offer_code.once_per_cart?
+    end
+
+    # What a pay-what-you-want member renews at once a limited-duration code ends.
+    def verified_limited_discount_picked_price_cents
+      return unless tier&.customizable_price? && offer_code&.duration_in_billing_cycles.present?
+
+      # A free first payment saves no card to charge the picked price to.
+      return unless perceived_price_cents.to_i.positive?
+
+      unit_price = pre_discount_unit_price_cents
+      return if unit_price.nil? || unit_price < minimum_paid_price_cents_per_unit_before_discount
+
+      # Checkout and Ruby can round the percentage a cent apart on each unit.
+      discounted_total = [unit_price - offer_amount_off(unit_price), 0].max * quantity
+      return if (discounted_total - perceived_price_cents).abs > quantity
+
+      unit_price * quantity
     end
 
     def transformed_once_per_cart_price_cents(pre_discount_price_cents)
@@ -5900,12 +5985,10 @@ class Purchase < ApplicationRecord
     end
 
     def price_not_too_high
-      max_product_price = link.user.max_product_price
-      return if self.price_cents.nil? || max_product_price.nil?
-      return if self.price_cents <= max_product_price
+      return if self.price_cents.nil? || self.price_cents <= StripeChargeProcessor::MAX_CHARGE_USD_CENTS
 
       self.error_code = PurchaseErrorCode::PRICE_TOO_HIGH
-      errors.add(:base, "Sorry, we limit purchases to $5,000 at the moment.")
+      errors.add(:base, "Sorry, we limit purchases to $999,999.99.")
     end
 
     def price_not_too_low
@@ -6853,7 +6936,7 @@ class Purchase < ApplicationRecord
     def tax_location_valid?
       return true if tax_location_check_deferred
       return true if country.nil?
-      return true if link.is_physical || link.require_shipping
+      return true if link.is_physical || require_shipping?
       return true if card_country.nil? && country == ip_country
 
       country_code = Compliance::Countries.find_by_name(country)&.alpha2

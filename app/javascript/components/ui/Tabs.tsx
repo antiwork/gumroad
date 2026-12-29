@@ -8,6 +8,7 @@ import { selectAdjacentRadio, useRadioGroupTabStop } from "$app/utils/radioGroup
 
 import { TextTabsContext, useIsBelowWide } from "$app/components/HeaderNavContext";
 import { usePageSlots } from "$app/components/PageSlots";
+import { useOverflowEdges } from "$app/components/useOverflowEdges";
 
 // Wide screens only: a phone keeps the pills, which are easier to tap. The negative margins cancel
 // the page header's padding, so the selected tab's bar sits on the header's bottom border.
@@ -35,7 +36,8 @@ const selectedTextTabClasses = {
 const tabsVariants = cva("", {
   variants: {
     variant: {
-      pills: "flex gap-3 overflow-x-auto",
+      // The scroll padding is the length of the edge fade, so a tab that takes focus stops clear of it.
+      pills: "flex gap-3 overflow-x-auto max-sm:scroll-px-16",
       buttons: "grid gap-3 md:auto-cols-fr md:grid-flow-col",
     },
   },
@@ -43,6 +45,15 @@ const tabsVariants = cva("", {
     variant: "pills",
   },
 });
+
+// On a phone the row can end between two tabs and look complete, so it fades on each side that has more.
+const edgeFade = ({ start, end }: { start: boolean; end: boolean }) => {
+  if (start && end)
+    return "max-sm:[mask-image:linear-gradient(to_right,transparent,black_4rem,black_calc(100%_-_4rem),transparent)]";
+  if (start) return "max-sm:[mask-image:linear-gradient(to_right,transparent,black_4rem)]";
+  if (end) return "max-sm:[mask-image:linear-gradient(to_left,transparent,black_4rem)]";
+  return undefined;
+};
 
 const tabVariants = cva("", {
   variants: {
@@ -85,7 +96,7 @@ interface TabsProps extends React.HTMLProps<HTMLDivElement>, VariantProps<typeof
 
 export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
   ({ children, className, variant, role, onKeyDown, ...props }, ref) => {
-    const listRef = React.useRef<HTMLDivElement>(null);
+    const { listRef, edges } = useOverflowEdges();
     React.useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(ref, () => listRef.current);
 
     // A pill row scrolls sideways on narrow screens, so a selected tab past the edge would load hidden.
@@ -97,8 +108,15 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
         if (!list || !selected) return;
         const listRect = list.getBoundingClientRect();
         const tabRect = selected.getBoundingClientRect();
-        if (tabRect.right > listRect.right) list.scrollLeft += Math.ceil(tabRect.right - listRect.right);
-        else if (tabRect.left < listRect.left) list.scrollLeft -= Math.ceil(listRect.left - tabRect.left);
+        // Clear of the edge fade, or in the middle when the tab is too wide for that.
+        const inset = Math.min(
+          parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 0,
+          Math.max((listRect.width - tabRect.width) / 2, 0),
+        );
+        const left = listRect.left + inset;
+        const right = listRect.right - inset;
+        if (tabRect.right > right) list.scrollLeft += Math.ceil(tabRect.right - right);
+        else if (tabRect.left < left) list.scrollLeft -= Math.ceil(left - tabRect.left);
       };
       align();
       if ("fonts" in document) void document.fonts.ready.then(align);
@@ -125,7 +143,12 @@ export const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
                 }
               : onKeyDown
           }
-          className={classNames(tabsVariants({ variant }), textTabs && textTabsClasses[textTabs], className)}
+          className={classNames(
+            tabsVariants({ variant }),
+            (variant ?? "pills") === "pills" && textTabs !== "menu" && edgeFade(edges),
+            textTabs && textTabsClasses[textTabs],
+            className,
+          )}
           {...props}
           ref={listRef}
         >

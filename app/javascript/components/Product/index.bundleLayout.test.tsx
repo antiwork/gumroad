@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { trackUserProductAction } from "$app/data/user_action_event";
+import type { ProductLayoutName } from "$app/parsers/product";
 
 import { LONG_TITLE_LENGTH, Product, type Product as ProductData, type Purchase } from "$app/components/Product";
 import type { PriceSelection } from "$app/components/Product/ConfigurationSelector";
@@ -181,8 +182,23 @@ describe("long product titles", () => {
     expect(renderTitle(`  ${"A".repeat(LONG_TITLE_LENGTH)}  `).className).not.toContain("text-[2rem]");
   });
 
+  it("shrinks a short title with a long word on phones only", () => {
+    const title = renderTitle("Documentary, rental only");
+
+    expect(title.className).toContain("max-sm:text-[clamp(");
+    expect(title.className).not.toContain("text-[2rem]");
+  });
+
+  it("keeps a short title without a long word at the stock size", () => {
+    expect(renderTitle("The field guide to calm work").className).not.toContain("max-sm:text-");
+  });
+
   it("leaves the heading at its stock size when the surface opts out", () => {
     expect(renderTitle(longName, { scaleLongTitle: false }).className).not.toContain("text-[2rem]");
+  });
+
+  it("leaves a long word at the stock size when the surface opts out", () => {
+    expect(renderTitle("Documentary, rental only", { scaleLongTitle: false }).className).not.toContain("max-sm:text-");
   });
 });
 
@@ -633,6 +649,22 @@ describe("product page reading order below lg", () => {
     expect(article.querySelector('[class*="grid-area:controls"]')?.contains(ratingsHeading())).toBe(false);
     expect(article.querySelector('[class~="lg:hidden"]')?.contains(ratingsHeading())).toBe(true);
     expect(position(description())).toBeLessThan(position(ratingsHeading()));
+  });
+
+  it("keeps one set of reviews below the details in the centered layout, also on desktop", () => {
+    showLayout("desktop");
+    const view = (product_layout: ProductLayoutName) => (
+      <Product product={{ ...reviewed, product_layout }} purchase={null} selection={selection} disableAnalytics />
+    );
+    const { container, rerender } = render(view("classic"));
+    const area = (name: string) => container.querySelector(`[class*="grid-area:${name}"]`);
+    expect(area("controls")?.contains(ratingsHeading())).toBe(true);
+
+    rerender(view("centered"));
+    expect(area("social")?.contains(ratingsHeading())).toBe(true);
+
+    rerender(view("classic"));
+    expect(area("controls")?.contains(ratingsHeading())).toBe(true);
   });
 
   it("moves the same reviews between the layouts when the window crosses lg", () => {

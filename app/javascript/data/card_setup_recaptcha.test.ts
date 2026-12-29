@@ -63,7 +63,7 @@ describe("CardSetupRecaptcha", () => {
   });
 
   it("runs the image challenge once when the server offers it", async () => {
-    const refused = { success: false, recaptcha_required: true, recaptcha_challenge_available: true };
+    const refused = { success: false, recaptcha_required: true, recaptcha_challenge_offer: "an-offer" };
     const { recaptcha, run, send } = setup(respond(refused, 422), respond(refused, 422));
 
     const response = await recaptcha.submit(send);
@@ -72,7 +72,7 @@ describe("CardSetupRecaptcha", () => {
     expect(run.mock.calls).toEqual([[{ challenge: false }], [{ challenge: true }]]);
     expect(send).toHaveBeenLastCalledWith({
       "g-recaptcha-response": "challenge",
-      recaptcha_challenge_fallback: true,
+      recaptcha_challenge_offer: "an-offer",
     });
   });
 });

@@ -1,6 +1,10 @@
 # frozen_string_literal: true
 
 class CommunitiesController < ApplicationController
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: %i[index show]
+
   before_action :authenticate_user!
   before_action :set_default_page_title
   before_action :set_community, only: [:show]

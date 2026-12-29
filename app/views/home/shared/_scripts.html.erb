@@ -45,6 +45,15 @@
       }
     })
 
+    // An open answer wraps to more lines when a phone is turned upright, so measure it again.
+    window.addEventListener('resize', () => {
+      document.querySelectorAll('[data-accordion-content]').forEach(content => {
+        if (content.style.maxHeight !== '0px' && content.style.maxHeight !== '') {
+          content.style.maxHeight = `${content.scrollHeight}px`
+        }
+      })
+    })
+
     // Parallax functionality
     const parallaxElements = document.querySelectorAll('[data-parallax]');
     if (parallaxElements.length > 0) {

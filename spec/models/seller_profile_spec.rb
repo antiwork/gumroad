@@ -23,6 +23,21 @@ describe SellerProfile do
     end
   end
 
+  describe "layout" do
+    let(:seller_profile) { create(:user).seller_profile }
+
+    it "is classic until the seller picks another one" do
+      expect(seller_profile.profile_layout).to eq("classic")
+      seller_profile.update!(profile_layout: "centered")
+      expect(described_class.find(seller_profile.id).profile_layout).to eq("centered")
+    end
+
+    it "refuses a layout that does not exist" do
+      seller_profile.profile_layout = "masonry"
+      expect(seller_profile).not_to be_valid
+    end
+  end
+
   describe "share image" do
     let(:seller_profile) { create(:user).seller_profile }
 
@@ -95,6 +110,75 @@ describe SellerProfile do
 
       expect(seller_profile).not_to be_valid
       expect(seller_profile.errors[:base]).to include(a_string_matching(/smaller than/))
+    end
+  end
+
+  describe "banner" do
+    let(:seller_profile) { create(:seller_profile) }
+
+    def attach_banner(fixture: "smilie.png", content_type: "image/png")
+      seller_profile.banner.attach(
+        io: File.open(Rails.root.join("spec", "support", "fixtures", fixture)),
+        filename: fixture,
+        content_type:
+      )
+    end
+
+    it "resolves no URL until the seller uploads one" do
+      expect(seller_profile.banner_url).to be_nil
+    end
+
+    it "serves the upload until the display variant exists, then the variant" do
+      attach_banner
+      expect(seller_profile.banner_url).to eq(seller_profile.banner.url)
+
+      variant = seller_profile.banner.variant(:display).processed
+      expect(seller_profile.reload.banner_url).to eq(variant.url)
+      expect(variant.url).not_to eq(seller_profile.banner.url)
+    end
+
+    it "makes the display variant in a job after the upload" do
+      expect { attach_banner }.to have_enqueued_job(ActiveStorage::TransformJob)
+    end
+
+    it "resolves no URL when the storage URL cannot be built" do
+      attach_banner
+      allow(seller_profile.banner).to receive(:variant).and_raise(Aws::Sigv4::Errors::MissingCredentialsError)
+
+      expect(seller_profile.banner_url).to be_nil
+    end
+
+    it "rejects a file that is not a JPG or PNG" do
+      attach_banner(fixture: "test.pdf", content_type: "application/pdf")
+
+      expect(seller_profile.errors[:base]).to eq(["Please upload a banner in JPG or PNG format."])
+    end
+
+    it "rejects a blob already attached to another record" do
+      other_user = create(:user)
+      other_user.avatar.attach(
+        io: File.open(Rails.root.join("spec", "support", "fixtures", "smilie.png")),
+        filename: "smilie.png",
+        content_type: "image/png"
+      )
+      seller_profile.banner = other_user.avatar.blob
+
+      expect(seller_profile).not_to be_valid
+      expect(seller_profile.errors[:base]).to eq(["That image is already used elsewhere. Please upload a new banner."])
+    end
+
+    it "rejects an image over the size limit" do
+      blob = ActiveStorage::Blob.create!(
+        filename: "huge.png",
+        byte_size: described_class::MAXIMUM_BANNER_FILE_SIZE + 1,
+        checksum: Digest::MD5.base64digest("pixels"),
+        content_type: "image/png",
+        identified: true
+      )
+      seller_profile.banner = blob
+
+      expect(seller_profile).not_to be_valid
+      expect(seller_profile.errors[:base]).to eq(["Please upload a banner smaller than 5 MB."])
     end
   end
 

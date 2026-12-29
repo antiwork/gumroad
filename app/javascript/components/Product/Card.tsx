@@ -52,27 +52,15 @@ export const Card = ({
         ) : null}
         {product.ratings?.count ? <Rating ratings={product.ratings} /> : null}
       </ProductCardHeader>
-      <ProductCardFooter>
-        <div className={classNames("flex-1 p-4", product.sale_label && "flex flex-wrap items-center gap-2")}>
-          <PriceTag
-            url={product.url}
-            currencyCode={product.currency_code}
-            price={product.price_cents}
-            oldPrice={product.original_price_cents ?? undefined}
-            isPayWhatYouWant={product.is_pay_what_you_want}
-            isSalesLimited={product.is_sales_limited}
-            recurrence={
-              product.recurrence
-                ? { id: product.recurrence, duration_in_months: product.duration_in_months }
-                : undefined
-            }
-            creatorName={product.seller?.name}
-            buyerCurrency={product.buyer_currency}
-            buyerLocalCurrencyRate={product.buyer_local_currency_rate}
-            buyerLocalCurrencySubunitToUnit={product.buyer_local_currency_subunit_to_unit}
-            buyerLocalPriceCents={product.buyer_local_price_cents}
-            buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
-          />
+      {/* On phones the price has the whole width and the footer action goes below it. */}
+      <ProductCardFooter className="max-sm:flex-wrap">
+        <div
+          className={classNames(
+            "flex-1 p-4 max-sm:basis-full max-sm:border-r-0",
+            product.sale_label && "flex flex-wrap items-center gap-2",
+          )}
+        >
+          <CardPriceTag product={product} />
           {product.sale_label ? <SaleLabel label={product.sale_label} /> : null}
         </div>
         {footerAction}
@@ -118,25 +106,7 @@ export const HorizontalCard = ({ product, big, eager }: { product: CardProduct; 
         </ProductCardHeader>
         <ProductCardFooter className="items-center max-lg:flex-col max-lg:items-stretch max-lg:divide-x-0 max-lg:divide-y lg:divide-x-0">
           <div className={classNames("flex-1 p-4 lg:p-0", product.sale_label && "flex flex-wrap items-center gap-2")}>
-            <PriceTag
-              url={product.url}
-              currencyCode={product.currency_code}
-              price={product.price_cents}
-              oldPrice={product.original_price_cents ?? undefined}
-              isPayWhatYouWant={product.is_pay_what_you_want}
-              isSalesLimited={product.is_sales_limited}
-              recurrence={
-                product.recurrence
-                  ? { id: product.recurrence, duration_in_months: product.duration_in_months }
-                  : undefined
-              }
-              creatorName={product.seller?.name}
-              buyerCurrency={product.buyer_currency}
-              buyerLocalCurrencyRate={product.buyer_local_currency_rate}
-              buyerLocalCurrencySubunitToUnit={product.buyer_local_currency_subunit_to_unit}
-              buyerLocalPriceCents={product.buyer_local_price_cents}
-              buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
-            />
+            <CardPriceTag product={product} />
             {product.sale_label ? <SaleLabel label={product.sale_label} /> : null}
           </div>
           {product.ratings?.count ? (
@@ -149,6 +119,56 @@ export const HorizontalCard = ({ product, big, eager }: { product: CardProduct; 
     </ProductCard>
   );
 };
+
+// One product per row: the cover on the left at a fixed size, the name and the price beside it.
+export const RowCard = ({ product, eager }: { product: CardProduct; eager?: boolean }) => {
+  useRunOnce(() => trackBuyerCurrencyDisplayView(product.seller?.id, product.buyer_currency_display));
+
+  return (
+    <ProductCard className="flex-row">
+      <ProductCardFigure className="relative aspect-auto min-h-28 w-28 shrink-0 rounded-l rounded-tr-none border-r border-b-0 sm:min-h-40 sm:w-40 [&_img]:absolute [&_img]:inset-0">
+        <Thumbnail url={product.thumbnail_url} nativeType={product.native_type} eager={eager} />
+      </ProductCardFigure>
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-3 p-4 sm:px-6">
+        <div className="grid gap-2">
+          <StretchedLink href={product.url}>
+            <h4 itemProp="name" dir="auto" className="line-clamp-2 break-words sm:text-xl">
+              {product.name}
+            </h4>
+          </StretchedLink>
+          {product.ratings?.count ? <Rating ratings={product.ratings} /> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <CardPriceTag product={product} />
+          {product.sale_label ? <SaleLabel label={product.sale_label} /> : null}
+          {product.quantity_remaining != null ? (
+            <span className="text-sm text-muted">{product.quantity_remaining} left</span>
+          ) : null}
+        </div>
+      </div>
+    </ProductCard>
+  );
+};
+
+const CardPriceTag = ({ product }: { product: CardProduct }) => (
+  <PriceTag
+    url={product.url}
+    currencyCode={product.currency_code}
+    price={product.price_cents}
+    oldPrice={product.original_price_cents ?? undefined}
+    isPayWhatYouWant={product.is_pay_what_you_want}
+    isSalesLimited={product.is_sales_limited}
+    recurrence={
+      product.recurrence ? { id: product.recurrence, duration_in_months: product.duration_in_months } : undefined
+    }
+    creatorName={product.seller?.name}
+    buyerCurrency={product.buyer_currency}
+    buyerLocalCurrencyRate={product.buyer_local_currency_rate}
+    buyerLocalCurrencySubunitToUnit={product.buyer_local_currency_subunit_to_unit}
+    buyerLocalPriceCents={product.buyer_local_price_cents}
+    buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
+  />
+);
 
 const Rating = ({ ratings, style }: { ratings: Ratings; style?: React.CSSProperties }) => (
   <div className="flex shrink-0 items-center gap-1" aria-label="Rating" style={style}>

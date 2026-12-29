@@ -21,6 +21,8 @@ class OneOffMailer < ApplicationMailer
     @body = body
     @image_url = image_url
     @image_alt = image_alt
+    # The inbox shows this next to the subject. Without it, the subject shows there a second time.
+    @preheader ||= TextScrubber.format(body.to_s, encode_special_chars: false).squish.truncate(250)
 
     if unsubscribe_url.present?
       @unsub_link = unsubscribe_url
