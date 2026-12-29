@@ -16,6 +16,20 @@ export const useReceiptPreview = () => {
     uniquePermalink,
     product: { custom_receipt_text, custom_view_content_button_text },
   } = useProductEditContext();
+  return useReceiptPreviewRequest({ uniquePermalink, custom_receipt_text, custom_view_content_button_text });
+};
+
+export const useReceiptPreviewRequest = ({
+  uniquePermalink,
+  custom_receipt_text,
+  custom_view_content_button_text,
+  combined_receipt_enabled,
+}: {
+  uniquePermalink: string;
+  custom_receipt_text: string | null;
+  custom_view_content_button_text: string | null;
+  combined_receipt_enabled?: boolean;
+}) => {
   const [preview, setPreview] = React.useState<{ subject: string | null; html: string }>({
     subject: null,
     html: "",
@@ -30,6 +44,7 @@ export const useReceiptPreview = () => {
           params: {
             custom_receipt_text,
             custom_view_content_button_text,
+            ...(combined_receipt_enabled === undefined ? {} : { combined_receipt_enabled }),
           },
         });
 
@@ -72,7 +87,7 @@ export const useReceiptPreview = () => {
       active = false;
       if (timeout !== null) clearTimeout(timeout);
     };
-  }, [uniquePermalink, custom_receipt_text, custom_view_content_button_text]);
+  }, [uniquePermalink, custom_receipt_text, custom_view_content_button_text, combined_receipt_enabled]);
 
   return preview;
 };
