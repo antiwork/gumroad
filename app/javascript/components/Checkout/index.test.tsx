@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +10,7 @@ import type { CardProduct } from "$app/parsers/product";
 import { parseAppearance } from "$app/components/Checkout/appearance";
 import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
 import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
+import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { Checkout } from "$app/components/Checkout/index";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
 
@@ -30,6 +31,10 @@ vi.mock("$app/components/Checkout/PaymentForm", async () => {
     ),
   };
 });
+vi.mock("@inertiajs/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inertiajs/react")>()),
+  Head: () => null,
+}));
 vi.mock("$app/data/offer_code", () => ({ computeOfferDiscount: vi.fn() }));
 vi.mock("$app/components/Product/Card", () => ({
   Card: ({ product }: { product: { name: string } }) => <article>{product.name}</article>,
@@ -1816,12 +1821,12 @@ describe("Checkout layout while content loads", () => {
     recurrence: null,
   };
   const cart: CartState = { items: [cartItem()], discountCodes: [] };
-  const renderLayout = (state: State) =>
-    render(
-      <StateContext.Provider value={[state, vi.fn()]}>
-        <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} recommendedProducts={[recommendation]} />
-      </StateContext.Provider>,
-    );
+  const layout = (state: State) => (
+    <StateContext.Provider value={[state, vi.fn()]}>
+      <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} recommendedProducts={[recommendation]} />
+    </StateContext.Provider>
+  );
+  const renderLayout = (state: State) => render(layout(state));
   const followsPaymentForm = (view: ReturnType<typeof render>, text: string) =>
     !!(
       view.getByLabelText("Payment form").compareDocumentPosition(view.getByText(text)) &
@@ -1832,6 +1837,24 @@ describe("Checkout layout while content loads", () => {
     const view = renderLayout(buildState({ surcharges: { type: "pending" } }));
     expect(view.getByText("Subtotal")).toBeTruthy();
     expect(view.getByText("Total")).toBeTruthy();
+  });
+
+  it("is not ready in a frame before the total is there", () => {
+    vi.useFakeTimers();
+    const messages = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const saysReady = () => {
+      act(() => vi.advanceTimersByTime(1_000));
+      return messages.mock.calls.some(([message]) => message.type === "ready");
+    };
+    const { rerender } = render(
+      <EmbeddedCheckoutFrame>{layout(buildState({ surcharges: { type: "pending" } }))}</EmbeddedCheckoutFrame>,
+    );
+    expect(saysReady()).toBe(false);
+
+    rerender(<EmbeddedCheckoutFrame>{layout(buildState())}</EmbeddedCheckoutFrame>);
+    expect(saysReady()).toBe(true);
+    messages.mockRestore();
+    vi.useRealTimers();
   });
 
   it("puts recommendations after the payment form, so their arrival cannot move it", () => {

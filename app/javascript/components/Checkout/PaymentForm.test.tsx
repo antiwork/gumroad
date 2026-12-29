@@ -920,7 +920,7 @@ describe("PaymentForm validation-failure feedback", () => {
 
         pay();
         expect(await screen.findByText(notice)).toBeTruthy();
-        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
 
         pay();
         await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));

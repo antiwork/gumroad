@@ -19,6 +19,7 @@ import {
   useCheckoutStripeFonts,
   useNeutralCheckoutThemeColors,
 } from "$app/components/Checkout/checkoutTheme";
+import { useHoldsBackReady, useIsFramed } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import {
   STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT,
   paymentMethodTypesForMountCurrency,
@@ -275,6 +276,7 @@ const PaymentElementControllerInput = ({
   // next option change (e.g. the debounced name prefill), which throws and blanks checkout.
   // Resets with the rest of this state when the provider's key remounts Elements.
   const [loadFailed, setLoadFailed] = React.useState(false);
+  useHoldsBackReady(!ready && !loadFailed);
   // Which payment-method row the buyer currently has selected inside the element ("card",
   // "apple_pay", "google_pay", ...), reported by the element's change event. State (not a ref)
   // because it drives the fields option below, which must reach the mounted element via
@@ -415,6 +417,7 @@ const StripePaymentElementProvider = ({
   children: React.ReactNode;
 }) => {
   const [stripePromise] = React.useState(() => getCheckoutStripeInstance(stripeAccountIdFor(elementsOptions)));
+  const isFramed = useIsFramed();
   const currency = currencyOverride ?? elementsOptions.currency;
   const paymentMethodTypes = React.useMemo(
     () => paymentMethodTypesForMountCurrency(elementsOptions, currency, amount),
@@ -466,6 +469,8 @@ const StripePaymentElementProvider = ({
       ...("payment_method_creation" in elementsOptions
         ? { paymentMethodCreation: elementsOptions.payment_method_creation }
         : {}),
+      // Stripe's skeleton is taller than the fields, so a frame that follows our height would grow and shrink again.
+      ...(isFramed ? { loader: "never" as const } : {}),
       fonts: stripeFonts,
       appearance: mergeStripeAppearance(givenAppearance, {
         variables: {
@@ -546,6 +551,7 @@ const StripePaymentElementProvider = ({
       fontFamily,
       givenAppearance,
       initialAmount,
+      isFramed,
       paymentMethodTypes,
       setupFutureUsage,
       stripeFonts,
