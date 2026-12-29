@@ -246,7 +246,7 @@ describe SaveUpsellService do
     it "rejects an amount or an unknown code" do
       [{ amount_percentage: 50 }, { code: "nope" }].each do |offer_code|
         upsell = save(offer_code:)
-        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one from Owner for this product."])
+        expect(upsell.errors.full_messages).to eq(["Discount code not found. Enter one from Owner for this product, with no minimum purchase and no limits on customers, versions or membership payments."])
         expect(upsell).not_to be_persisted
       end
     end

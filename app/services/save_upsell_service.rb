@@ -124,7 +124,7 @@ class SaveUpsellService
       upsell.offer_code = active_offer_code
       return true if upsell.offer_code
 
-      upsell.errors.add(:base, "Discount code not found. Enter one from #{upsell.product.user.display_name} for this product.", field: :offer_code)
+      upsell.errors.add(:base, "Discount code not found. Enter one from #{upsell.product.user.display_name} for this product, with no minimum purchase and no limits on customers, versions or membership payments.", field: :offer_code)
       false
     end
 
