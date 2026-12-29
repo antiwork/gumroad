@@ -116,13 +116,25 @@ describe Charge::DirectListedPresentment do
                                                                       presentment_gumroad_tax_cents: 2_50)
     end
 
-    it "charges a business with a valid tax ID the listed price without the tax" do
-      purchase.update!(zip_tax_rate: nil, gumroad_tax_cents: 0, business_tax_removed_cents: 3_12, total_transaction_cents: 15_63)
-      charge.update!(amount_cents: 15_63)
+    context "when a business with a valid tax ID buys" do
+      before do
+        purchase.update!(zip_tax_rate: nil, gumroad_tax_cents: 0, business_tax_removed_cents: 3_12, business_tax_removed_rate: "0.2", total_transaction_cents: 15_63)
+        charge.update!(amount_cents: 15_63)
+      end
 
-      expect(result.presentment_total_cents).to eq(12_50)
-      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 12_50,
-                                                                      presentment_gumroad_tax_cents: 0)
+      it "charges the listed price without the tax" do
+        expect(result.presentment_total_cents).to eq(12_50)
+        expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 12_50,
+                                                                        presentment_gumroad_tax_cents: 0)
+      end
+
+      it "takes off the tax that another buyer pays, not its conversion" do
+        # As above, $2.92 tax would convert back to CA$2.34.
+        purchase.update!(displayed_price_cents: 14_00, price_cents: 14_58, business_tax_removed_cents: 2_92, total_transaction_cents: 14_58)
+        charge.update!(amount_cents: 14_58)
+
+        expect(result.presentment_total_cents).to eq(11_67)
+      end
     end
   end
 

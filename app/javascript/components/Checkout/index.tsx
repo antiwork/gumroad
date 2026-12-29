@@ -906,7 +906,11 @@ export const Checkout = ({
                       ) : null}
                       {summarySurcharges.tax_cents ? (
                         <CartPriceItem
-                          title={nameOfSalesTaxForCountry(state.country)}
+                          title={
+                            summarySurcharges.tax_included_cents
+                              ? `${nameOfSalesTaxForCountry(state.country)} (added)`
+                              : nameOfSalesTaxForCountry(state.country)
+                          }
                           price={
                             localAmounts && localCurrency
                               ? formatPresentmentCents(localAmounts.taxCents, localCurrency, { noCentsIfWhole })

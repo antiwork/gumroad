@@ -205,14 +205,14 @@ describe "Purchase tax-inclusive pricing" do
       expect(purchase.total_transaction_cents).to eq(8_33)
       expect(purchase.payment_cents).to eq(6_46)
       expect(purchase.was_purchase_taxable).to be(false)
-      expect(purchase.reload.business_tax_removed_cents).to eq(1_67)
+      expect(purchase.reload).to have_attributes(business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2")
     end
 
     it "pays the listed price where no tax is collected" do
       purchase = buy(country: "Brazil", business_vat_id: "GB123456789")
 
       expect(purchase.total_transaction_cents).to eq(10_00)
-      expect(purchase.business_tax_removed_cents).to eq(0)
+      expect(purchase).to have_attributes(business_tax_removed_cents: 0, business_tax_removed_rate: nil)
     end
 
     it "pays the listed price while the tax is added on top" do
@@ -347,6 +347,32 @@ describe "Purchase tax-inclusive pricing" do
 
       expect(upgrades.map(&:displayed_price_cents)).to eq([6_00, 6_00])
       expect(upgrades.map(&:total_transaction_cents)).to eq([6_00, 7_20])
+    end
+
+    describe "after the member changes the plan" do
+      let(:pricier_tier) { create(:variant, variant_category: membership.tier_category, name: "Pro") }
+
+      before { create(:variant_price, variant: pricier_tier, recurrence: BasePrice::Recurrence::MONTHLY, price_cents: 20_00) }
+
+      def terms_after_plan_change(subscription)
+        subscription.update_current_plan!(new_variants: [pricier_tier], new_price: subscription.price, skip_preparing_for_charge: true)
+        subscription.reload.original_purchase
+      end
+
+      it "keeps the tax inside the price, also when the feature is off by then" do
+        subscription = first_membership_sale(tax_inclusive: true).subscription.reload
+        Feature.deactivate_user(TaxInclusivePricing::FEATURE, seller)
+
+        expect(terms_after_plan_change(subscription))
+          .to have_attributes(was_priced_tax_inclusive: true, displayed_price_cents: 20_00, price_cents: 16_67, gumroad_tax_cents: 3_33)
+      end
+
+      it "keeps the tax on top of the price, also when the feature is on by then" do
+        subscription = first_membership_sale(tax_inclusive: false).subscription.reload
+
+        expect(terms_after_plan_change(subscription))
+          .to have_attributes(was_priced_tax_inclusive: false, displayed_price_cents: 20_00, price_cents: 20_00, gumroad_tax_cents: 4_00)
+      end
     end
 
     it "adds sales tax once the member lives in the United States" do

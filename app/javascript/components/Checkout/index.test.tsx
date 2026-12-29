@@ -1360,6 +1360,29 @@ describe("Checkout order summary with the tax in the listed price", () => {
     ]);
   });
 
+  it("tells the tax inside one seller's price from the tax added to another's", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        surcharges: {
+          type: "loaded",
+          result: surcharges({ subtotal: 2_000, tax_included_cents: 167, tax_cents: 200 }),
+        },
+      }),
+      {
+        items: [cartItem(), cartItem({ product: cartProduct({ id: "other-product-id", permalink: "other" }) })],
+        discountCodes: [],
+      },
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$20.00"],
+      ["VAT (included)", "US$1.67"],
+      ["VAT (added)", "US$2.00"],
+      ["Total", "US$22.00"],
+    ]);
+  });
+
   it("takes the tax off the listed price when a business tax ID removes it", () => {
     const { container } = renderCheckout(
       buildState({

@@ -209,7 +209,7 @@ describe ReceiptPresenter::PaymentInfo do
           end
 
           it "announces the price without the tax to a business that does not pay it" do
-            purchase.update!(was_purchase_taxable: false, gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, total_transaction_cents: 8_33)
+            purchase.update!(was_purchase_taxable: false, gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2", total_transaction_cents: 8_33)
 
             expect(upcoming_payment_attributes).to include({ label: "Membership product", value: "$8.33 on Feb 1, 2023" })
           end
@@ -556,7 +556,7 @@ describe ReceiptPresenter::PaymentInfo do
 
               it "shows the price without the tax to a business that did not pay it" do
                 purchase.update!(was_purchase_taxable: false, zip_tax_rate: nil, gumroad_tax_cents: 0,
-                                 business_tax_removed_cents: 1_67, total_transaction_cents: 8_33)
+                                 business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2", total_transaction_cents: 8_33)
 
                 expect(today_payment_attributes).to eq(
                   [

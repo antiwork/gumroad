@@ -67,7 +67,7 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
-                        :included_tax_cents, :included_tax_rate, :removed_tax_cents,
+                        :included_tax_cents, :included_tax_rate, :removed_tax_cents, :removed_tax_rate,
                         :charge_included_tax_cents, :charge_removed_tax_cents,
                         keyword_init: true) do
     # Builds a line from one product's surcharge calculation. The submitted price includes
@@ -147,6 +147,7 @@ class Checkout::BuyerCurrencyQuote
         included_tax_cents: tax_result.included_tax_cents.to_i,
         included_tax_rate: tax_result.included_tax_rate,
         removed_tax_cents: tax_result.removed_tax_cents.to_i,
+        removed_tax_rate: tax_result.removed_tax_rate,
         charge_included_tax_cents: charge_tax_result&.included_tax_cents.to_i,
         charge_removed_tax_cents: charge_tax_result&.removed_tax_cents.to_i
       )
@@ -185,6 +186,18 @@ class Checkout::BuyerCurrencyQuote
 
     def partial_or_setup_charge?
       later_charge_kind.in?(%w[installment preorder commission])
+    end
+
+    # The line a buyer who pays the tax sees.
+    def with_removed_tax
+      return self unless removed_tax_cents.to_i.positive?
+
+      dup.tap do |line_item|
+        line_item.gumroad_tax_cents += removed_tax_cents
+        line_item.included_tax_cents = removed_tax_cents
+        line_item.included_tax_rate = removed_tax_rate
+        line_item.removed_tax_cents = 0
+      end
     end
   end
 
@@ -785,18 +798,21 @@ class Checkout::BuyerCurrencyQuote
       end
       return if quote.blank?
       converted_total_cents = presentment_cents_for(charge_canonical_total_cents, quote.fx_rate, buyer_currency)
-      # Give the converted total the same price ending the seller chose in USD ($9.99 →
+      # The listed total still holds the tax that comes off for a business with a valid tax ID. For
+      # every other buyer it is the same as the total.
+      listed_line_items = charge_line_items.map(&:with_removed_tax)
+      listed_canonical_total_cents = listed_line_items.sum(&:canonical_total_cents)
+      listed_total_cents = presentment_cents_for(listed_canonical_total_cents, quote.fx_rate, buyer_currency)
+      # Give the listed total the same price ending the seller chose in USD ($9.99 →
       # €8,99, $10 → €9), HERE, before the token is signed, so the rounded amount is the one
       # the checkout displays, the buyer confirms, and the charge uses. Rounding any later
       # would charge an amount the buyer never saw. Applied per charge because the setting is
       # the seller's own, and because the rounding difference is booked against Gumroad's
-      # share of THAT charge. A total with the tax taken out for a business buyer has no
-      # ending the seller chose, so it stays exact.
-      rounding = if Checkout::PresentmentRounding.enabled_for?(seller) &&
-                    charge_line_items.none? { _1.partial_or_setup_charge? || _1.charge_removed_tax_cents.to_i.positive? }
+      # share of THAT charge.
+      rounding = if Checkout::PresentmentRounding.enabled_for?(seller) && charge_line_items.none?(&:partial_or_setup_charge?)
         Checkout::PresentmentRounding.round(
-          presentment_total_cents: converted_total_cents,
-          canonical_total_cents: charge_canonical_total_cents,
+          presentment_total_cents: listed_total_cents,
+          canonical_total_cents: listed_canonical_total_cents,
           currency: buyer_currency,
           # A round-down comes out of Gumroad's share of the charge, never the seller's, so
           # cap it at the presentment value of the fee we know Gumroad collects on this
@@ -812,7 +828,21 @@ class Checkout::BuyerCurrencyQuote
           )
         )
       else
-        Checkout::PresentmentRounding::Result.new(presentment_total_cents: converted_total_cents, delta_cents: 0)
+        Checkout::PresentmentRounding::Result.new(presentment_total_cents: listed_total_cents, delta_cents: 0)
+      end
+      if charge_line_items.any? { _1.removed_tax_cents.to_i.positive? }
+        listed_line_allocations = line_allocations_for(
+          listed_line_items,
+          listed_total_cents,
+          rounding.delta_cents,
+          presentment_component_overrides: presentment_component_overrides_for(
+            listed_line_items,
+            fx_rate: quote.fx_rate,
+            buyer_currency:,
+            include_zero_charge_slots: true
+          )
+        )
+        rounding = rounding_without_removed_tax(rounding, listed_line_allocations, converted_total_cents)
       end
 
       current_canonical_total_cents = charge_line_items.sum(&:charge_canonical_total_cents)
@@ -834,7 +864,8 @@ class Checkout::BuyerCurrencyQuote
         charge_line_items,
         converted_total_cents,
         rounding.delta_cents,
-        presentment_component_overrides: display_presentment_component_overrides
+        presentment_component_overrides: display_presentment_component_overrides,
+        listed_line_allocations:
       )
       future_installments_presentment_total_cents = 0
       later_charge_presentments = charge_line_items.each_with_index.filter_map do |line_item, index|
@@ -934,7 +965,7 @@ class Checkout::BuyerCurrencyQuote
     # A raise from the allocator (a difference with no non-tax component to carry it) is
     # caught by #create's rescue, which drops the whole cart back to canonical USD — a
     # cosmetic price ending must never break a checkout.
-    def line_allocations_for(charge_line_items, converted_total_cents, rounding_delta_cents, presentment_component_overrides:)
+    def line_allocations_for(charge_line_items, converted_total_cents, rounding_delta_cents, presentment_component_overrides:, listed_line_allocations: nil)
       Charge::PresentmentAllocator.allocate_lines(
         presentment_total_cents: converted_total_cents,
         rounding_delta_cents:,
@@ -960,16 +991,20 @@ class Checkout::BuyerCurrencyQuote
           presentment_shipping_cents: component_shares[4],
           presentment_total_cents: line_allocation.presentment_total_cents,
           presentment_included_tax_cents: line_item.included_tax_cents.to_i.positive? ? component_shares[3] : 0,
-          presentment_removed_tax_cents: presentment_removed_tax_cents(line_item, line_allocation)
+          # Nobody pays this tax, so it is not one of the components the allocator splits.
+          presentment_removed_tax_cents: listed_line_allocations ? listed_line_allocations[index].presentment_total_cents - line_allocation.presentment_total_cents : 0
         )
       end
     end
 
-    # Nobody pays this tax, so it is not one of the components the allocator splits.
-    def presentment_removed_tax_cents(line_item, line_allocation)
-      return 0 unless line_item.removed_tax_cents.to_i.positive?
+    # A business with a valid tax ID sees the same listed price as every buyer and pays it without
+    # the tax, so only the listed total has the seller's price ending. The part of its rounding
+    # difference that is not tax stays between zero and that difference, which Gumroad can absorb.
+    def rounding_without_removed_tax(listed_rounding, listed_line_allocations, converted_total_cents)
+      total_without_tax_cents = listed_line_allocations.sum { _1.presentment_total_cents - _1.presentment_included_tax_cents }
+      delta_cents = (total_without_tax_cents - converted_total_cents).clamp(*[0, listed_rounding.delta_cents].minmax)
 
-      (line_item.removed_tax_cents * line_allocation.presentment_total_cents.to_r / line_item.canonical_total_cents).round
+      Checkout::PresentmentRounding::Result.new(presentment_total_cents: converted_total_cents + delta_cents, delta_cents:)
     end
 
     def presentment_component_overrides_for(charge_line_items, fx_rate:, buyer_currency:, include_zero_charge_slots: false)

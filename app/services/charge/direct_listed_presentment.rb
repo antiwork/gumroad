@@ -81,7 +81,7 @@ class Charge::DirectListedPresentment
 
       added_tax_cents = (purchase.was_tax_excluded_from_price ? seller_tax_cents : 0) +
                         (purchase.was_priced_tax_inclusive? ? 0 : gumroad_tax_cents)
-      removed_tax_cents = usd_cents_to_currency(currency, purchase.business_tax_removed_cents.to_i, rate)
+      removed_tax_cents = purchase.business_tax_removed_from(purchase.displayed_price_cents)
       presentment_total_cents = purchase.displayed_price_cents + added_tax_cents - removed_tax_cents + shipping_cents
       # Mirror Charge::PresentmentAllocator's canonical decomposition: price is what
       # remains of the total after the separately-tracked components. Tax inside the listed price

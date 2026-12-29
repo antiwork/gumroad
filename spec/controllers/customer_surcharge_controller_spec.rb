@@ -821,6 +821,34 @@ describe CustomerSurchargeController, :vcr do
       )
     end
 
+    it "takes the tax off the listed price of a direct listed charge for a business with a valid tax ID" do
+      Feature.activate_user(TaxInclusivePricing::FEATURE, @user)
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
+      create(:zip_tax_rate, combined_rate: 0.2, country: "DE", state: nil, zip_code: nil, is_seller_responsible: false)
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      cad_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 14_00)
+      allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::CAD).and_return("1.25")
+
+      post "calculate_all", params: {
+        products: [{ permalink: cad_product.unique_permalink, price: 11_20, listed_price_cents: 14_00, quantity: 1 }],
+        country: "DE",
+        postal_code: 10115,
+        vat_id: "IE6388047V",
+        payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+        payment_element_mount_currency: Currency::CAD,
+        payment_element_direct_listed_currency: Currency::CAD,
+        payment_method_list_token: listed_payment_method_list_token(cad_product, rate: "1.25"),
+      }, as: :json
+
+      # The same CA$2.33 that a consumer sees as the tax in CA$14.00. The split in US dollars, 1.87 of 11.20, would give CA$2.34.
+      expect(response.parsed_body.fetch("direct_listed_line_allocations").sole).to include(
+        "price_cents" => 14_00,
+        "tax_cents" => 0,
+        "total_cents" => 11_67,
+        "tax_removed_cents" => 2_33
+      )
+    end
+
     it "calculates direct-listed tax from the same combined listed price and tip as purchase creation" do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       @user.update!(tipping_enabled: true)

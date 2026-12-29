@@ -25,9 +25,10 @@ describe SalesTaxCalculation do
     end
 
     it "still has the tax that a business does not pay" do
-      calculation = SalesTaxCalculation.zero_business_vat(10_00, removed_tax_cents: 1_67)
+      calculation = SalesTaxCalculation.zero_business_vat(10_00, removed_tax_cents: 1_67, removed_tax_rate: BigDecimal("0.2"))
 
-      expect(calculation).to have_attributes(listed_price_cents: 10_00, price_cents: 8_33, tax_cents: 0, included_tax_cents: 0, removed_tax_cents: 1_67)
+      expect(calculation).to have_attributes(listed_price_cents: 10_00, price_cents: 8_33, tax_cents: 0, included_tax_cents: 0, removed_tax_cents: 1_67,
+                                             removed_tax_rate: BigDecimal("0.2"))
     end
   end
 

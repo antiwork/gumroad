@@ -2804,7 +2804,7 @@ describe PaypalChargeProcessor, :vcr do
 
       it "has no tax line for a business with a valid tax ID" do
         @purchase.merchant_account.update!(currency: "usd")
-        @purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, total_transaction_cents: 8_33, quantity: 1)
+        @purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2", total_transaction_cents: 8_33, quantity: 1)
 
         expect(PaypalChargeProcessor.paypal_order_info(@purchase)).to include(price: 8.33, tax: 0, total: 8.33)
       end

@@ -84,9 +84,9 @@ class Purchase::LaterChargePresentmentService
     if purchase.was_priced_tax_inclusive?
       # The tax is a share of the stored price, so today's rate cannot move what the buyer pays.
       listed_presentment_cents = fixed_price_cents + tip_presentment_cents
-      listed_canonical_cents = canonical_price_cents + purchase.tip&.value_usd_cents.to_i
       gumroad_tax_presentment_cents = TaxInclusivePricing.tax_cents_in(listed_presentment_cents, purchase.included_tax_rate) if purchase.included_tax_rate
-      fixed_price_cents -= (listed_presentment_cents * purchase.business_tax_removed_cents.to_r / listed_canonical_cents).round
+      owed_presentment_cents = listed_presentment_cents - purchase.business_tax_removed_from(listed_presentment_cents)
+      fixed_price_cents = StripeChargeProcessor.align_charge_amount_cents(owed_presentment_cents, currency) - tip_presentment_cents
     end
 
     variable_canonical_cents = variable_component_canonical_cents(purchase)

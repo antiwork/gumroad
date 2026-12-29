@@ -2719,6 +2719,7 @@ class SalesTaxCalculatorTest < ActiveSupport::TestCase
           compare_calculations(expected: SalesTaxCalculation.zero_business_vat(813), actual: sales_tax)
           assert_equal :valid, sales_tax.business_vat_status
           assert_equal 187, sales_tax.removed_tax_cents
+          assert_equal BigDecimal("0.23"), sales_tax.removed_tax_rate
           assert_equal 0, sales_tax.included_tax_cents
           assert_equal 1_000, sales_tax.listed_price_cents
         end
@@ -2730,6 +2731,7 @@ class SalesTaxCalculatorTest < ActiveSupport::TestCase
 
           compare_calculations(expected: SalesTaxCalculation.zero_business_vat(1_000), actual: sales_tax)
           assert_equal 0, sales_tax.removed_tax_cents
+          assert_nil sales_tax.removed_tax_rate
         end
 
         test "keeps the tax in the price when the tax ID is not valid" do

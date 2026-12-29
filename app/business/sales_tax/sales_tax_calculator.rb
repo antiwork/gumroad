@@ -38,7 +38,10 @@ class SalesTaxCalculator
     return SalesTaxCalculation.zero_tax(price_cents) if product.user.has_brazilian_stripe_connect_account?
 
     if is_vat_id_valid?
-      return SalesTaxCalculation.zero_business_vat(price_cents, removed_tax_cents: tax_inclusive ? tax_cents_in_listed_price : 0)
+      removed_tax_cents = tax_inclusive ? tax_cents_in_listed_price : 0
+      return SalesTaxCalculation.zero_business_vat(price_cents,
+                                                   removed_tax_cents:,
+                                                   removed_tax_rate: (tax_rate.combined_rate if removed_tax_cents.positive?))
     end
 
     sales_tax_calculation = calculate_with_taxjar

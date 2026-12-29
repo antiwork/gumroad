@@ -129,8 +129,9 @@ class Purchase < ApplicationRecord
   # When a buyer gave this purchase to another account from their Library; see `transferred_to_another_user?`.
   attr_json_data_accessor :library_transferred_at
   # Tax-inclusive prices only: the tax inside the listed price that a business with a valid tax ID did
-  # not pay, in USD cents.
+  # not pay, in USD cents, and its rate.
   attr_json_data_accessor :business_tax_removed_cents, default: 0
+  attr_json_data_accessor :business_tax_removed_rate
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -1934,16 +1935,25 @@ class Purchase < ApplicationRecord
     zip_tax_rate&.combined_rate if was_priced_tax_inclusive?
   end
 
+  # The tax inside a listed amount that a business with a valid tax ID did not pay. Taken by the rate,
+  # in every currency, so it is the same amount as the tax that other buyers pay.
+  def business_tax_removed_from(listed_cents)
+    return 0 if business_tax_removed_rate.blank?
+
+    TaxInclusivePricing.tax_cents_in(listed_cents, business_tax_removed_rate.to_d)
+  end
+
   # A business with a valid tax ID does not owe the tax inside a listed price. It never paid that tax,
   # or got it back after adding the ID to its invoice. This takes the tax out of a listed amount.
   def without_unowed_tax(listed_cents)
     return listed_cents unless was_priced_tax_inclusive?
+    return listed_cents - business_tax_removed_from(listed_cents) if business_tax_removed_rate.present?
 
-    unowed_tax_cents = business_tax_removed_cents.to_i + tax_only_refunds.sum { _1.gumroad_tax_cents.to_i }
-    return listed_cents if unowed_tax_cents.zero?
+    refunded_tax_cents = tax_only_refunds.sum { _1.gumroad_tax_cents.to_i }
+    return listed_cents if refunded_tax_cents.zero?
 
     listed_usd_cents = get_usd_cents(displayed_price_currency_type, displayed_price_cents, rate: rate_converted_to_usd)
-    (listed_cents * (1 - unowed_tax_cents.to_r / listed_usd_cents)).round
+    (listed_cents * (1 - refunded_tax_cents.to_r / listed_usd_cents)).round
   end
 
   # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.
@@ -2034,7 +2044,7 @@ class Purchase < ApplicationRecord
   end
 
   def formatted_business_tax_removed_amount
-    format_price_in_cents(usd_cents_to_currency(displayed_price_currency_type, business_tax_removed_cents, rate_converted_to_usd))
+    format_price_in_cents(business_tax_removed_from(displayed_price_cents))
   end
 
   def formatted_display_price
@@ -6308,7 +6318,10 @@ class Purchase < ApplicationRecord
 
       if was_priced_tax_inclusive?
         self.price_cents = tax_calculation.price_cents
-        self.business_tax_removed_cents = tax_calculation.removed_tax_cents if tax_calculation.removed_tax_cents.positive?
+        if tax_calculation.removed_tax_cents.positive?
+          self.business_tax_removed_cents = tax_calculation.removed_tax_cents
+          self.business_tax_removed_rate = tax_calculation.removed_tax_rate.to_s
+        end
         # The tax comes out of the price first and out of the tip only when the price cannot hold it.
         tip.value_usd_cents = [tip.value_usd_cents, price_cents].min if tip.present?
       end

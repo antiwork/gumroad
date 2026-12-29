@@ -144,15 +144,27 @@ describe Purchase::LaterChargePresentmentService do
       )
     end
 
-    it "leaves the tax out of the stored price for a business buyer" do
-      renewal_purchase.update!(zip_tax_rate: nil, gumroad_tax_cents: 0, business_tax_removed_cents: 167, total_transaction_cents: 833)
+    context "when a business with a valid tax ID renews" do
+      before do
+        renewal_purchase.update!(zip_tax_rate: nil, gumroad_tax_cents: 0, business_tax_removed_cents: 167, business_tax_removed_rate: "0.2",
+                                 total_transaction_cents: 833)
+      end
 
-      expect(service(amount_cents: 833).perform.processor_amount_cents).to eq(749)
-      expect(renewal_purchase.reload.purchase_presentment).to have_attributes(
-        presentment_price_cents: 749,
-        presentment_gumroad_tax_cents: 0,
-        presentment_total_cents: 749
-      )
+      it "charges the stored price without the tax" do
+        expect(service(amount_cents: 833).perform.processor_amount_cents).to eq(749)
+        expect(renewal_purchase.reload.purchase_presentment).to have_attributes(
+          presentment_price_cents: 749,
+          presentment_gumroad_tax_cents: 0,
+          presentment_total_cents: 749
+        )
+      end
+
+      it "charges an amount that Stripe takes in a currency without cents" do
+        create(:later_charge_presentment, owner: subscription, presentment_currency: "twd", presentment_price_cents: 320_00, effective_from: 1.hour.ago)
+
+        # NT$320 without 20% is NT$266.67.
+        expect(service(amount_cents: 833).perform.processor_amount_cents).to eq(267_00)
+      end
     end
   end
 
