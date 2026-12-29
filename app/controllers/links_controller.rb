@@ -159,11 +159,12 @@ class LinksController < ApplicationController
     if @product.native_type == Link::NATIVE_TYPE_COFFEE
       # /coffee renders the product's custom landing page when it has one, so carry the two
       # flags that opt out of it: ?wanted=true (the custom page's buy button) and
-      # ?native=true (the standard-page escape).
+      # ?native=true (the standard-page escape). ?clear_cart=true goes along because the coffee
+      # page passes it on to checkout.
       # _url carrying PROTOCOL for the same reason as AffiliateRequestsController#create: a bare
       # path comes back http:// behind the custom-domain edge, whose http->https 301 drops these
       # flags with the rest of the query string.
-      return redirect_to custom_domain_coffee_url(**params.permit(:wanted, :native).to_h.symbolize_keys,
+      return redirect_to custom_domain_coffee_url(**params.permit(:wanted, :native, :clear_cart).to_h.symbolize_keys,
                                                  host: request.host_with_port, protocol: PROTOCOL)
     end
     # Force a preload of all association data used in rendering
@@ -1193,6 +1194,8 @@ class LinksController < ApplicationController
         snapshot_variants_params.each { |variant| normalize_page_descriptions!(variant[:rich_content]) }
         permitted = params.permit(policy(@product).product_permitted_attributes)
         permitted.delete(:custom_html) unless Feature.active?(:custom_html_pages, @product.user)
+        # Dropped, not refused: an editor opened before the flag went off must still save the rest.
+        permitted.delete(:product_layout) unless @product.layouts_enabled?
         sanitize_product_param_shapes!(permitted)
       end
     end

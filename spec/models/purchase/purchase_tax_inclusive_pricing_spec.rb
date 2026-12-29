@@ -229,8 +229,8 @@ describe "Purchase tax-inclusive pricing" do
   describe "a tip" do
     before { seller.update!(tipping_enabled: true) }
 
-    def buy_with_tip(tip_cents, link: product, **attributes)
-      total_cents = link.price_cents + tip_cents
+    def buy_with_tip(tip_cents, link: product, price_cents: link.price_cents, **attributes)
+      total_cents = price_cents + tip_cents
       purchase = build(:purchase_in_progress, link:, seller:, country: "United Kingdom", ip_country: "United Kingdom", price_range: total_cents / 100.0, perceived_price_cents: total_cents, **attributes)
       purchase.build_tip(value_cents: tip_cents, value_usd_cents: tip_cents)
       price!(purchase)
@@ -274,6 +274,27 @@ describe "Purchase tax-inclusive pricing" do
       create(:refund, purchase:, amount_cents: 0, gumroad_tax_cents: 2_00, total_transaction_cents: 2_00)
 
       expect(receipt_rows(purchase.reload)).to include("Product price" => "$8", "Tip" => "$2")
+    end
+
+    it "comes off the price of all units on the receipt of a business" do
+      accept_business_tax_id
+
+      purchase = buy_with_tip(4_00, price_cents: 20_00, quantity: 2, business_vat_id: "GB123456789")
+
+      expect(purchase.total_transaction_cents).to eq(20_00)
+      expect(receipt_rows(purchase)).to include("Product price" => "$8", "Tip" => "$4")
+    end
+
+    it "is for both payments on the commission receipt of a business" do
+      accept_business_tax_id
+      seller.update!(created_at: User::MIN_AGE_FOR_SERVICE_PRODUCTS.ago - 1.day)
+      commission_product = create(:commission_product, user: seller, price_cents: 20_00)
+
+      deposit = buy_with_tip(2_00, link: commission_product, price_cents: 10_00, is_commission_deposit_purchase: true, business_vat_id: "GB123456789")
+      deposit.create_commission!
+
+      expect(deposit.total_transaction_cents).to eq(10_00)
+      expect(receipt_rows(deposit.reload)).to include("Product price" => "$16", "Tip" => "$4")
     end
 
     it "is never larger on the receipt than what a business paid" do

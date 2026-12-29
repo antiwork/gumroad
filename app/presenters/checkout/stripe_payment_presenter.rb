@@ -36,10 +36,11 @@ class Checkout::StripePaymentPresenter
   # other client-confirm checkouts start in USD and remount after the quote.
   CLIENT_CONFIRM_CURRENCY = "usd"
 
-  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip, :buyer
+  attr_reader :cart, :add_products, :clear_cart, :saved_credit_card, :ip, :buyer, :embedded
 
-  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil)
+  def initialize(cart:, add_products:, clear_cart:, saved_credit_card:, ip: nil, buyer: nil, embedded: false)
     @buyer = buyer
+    @embedded = embedded
     @cart = cart
     @add_products = add_products
     @clear_cart = clear_cart
@@ -202,6 +203,9 @@ class Checkout::StripePaymentPresenter
     # cart-shape policy (single-seller, non-connect, one-time). One ConfirmationToken funds one
     # PaymentIntent, so client-confirm is limited to one seller.
     def client_confirm_eligible?
+      # Its methods leave for the buyer's bank and come back to a page of Gumroad, which a frame on
+      # the seller's site cannot do.
+      return false if embedded
       return false if price_still_pending?(items)
 
       sellers.all? { Feature.active?(STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME, _1) } &&

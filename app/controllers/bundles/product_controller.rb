@@ -139,6 +139,8 @@ class Bundles::ProductController < Bundles::BaseController
         :max_purchase_count,
         :quantity_enabled,
         :should_show_sales_count,
+        # As in LinksController, an editor opened before the flag went off must still save the rest.
+        *(@bundle.layouts_enabled? ? [:product_layout] : []),
         :custom_button_text_option,
         :custom_summary,
         :is_epublication,

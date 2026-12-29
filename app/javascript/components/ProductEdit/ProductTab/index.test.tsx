@@ -343,6 +343,38 @@ describe("ProductTab automatic discount code control", () => {
   });
 });
 
+describe("ProductTab layout", () => {
+  const picker = () => screen.queryByRole("radiogroup", { name: "Layout" });
+  const product: Product = { ...baseProduct, product_layout: "classic" };
+
+  it("puts the picked layout into the product that gets saved", () => {
+    const updateProduct = vi.fn();
+    renderProductTab(product, seller, updateProduct);
+
+    expect(screen.getByRole("radio", { name: /^Classic/u }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: /^Side by side/u }));
+    expect(updateProduct).toHaveBeenLastCalledWith({ product_layout: "side" });
+  });
+
+  it("says that Side by side needs a cover when the product has none", () => {
+    renderProductTab({ ...product, product_layout: "side" });
+
+    expect(screen.getByText(/Add a cover to see Side by side/u)).toBeTruthy();
+  });
+
+  it("offers no layout when the seller cannot choose one", () => {
+    renderProductTab(baseProduct);
+
+    expect(picker()).toBeNull();
+  });
+
+  it("offers no layout while a custom page replaces the product page", () => {
+    renderProductTab({ ...product, custom_html: "<p>Mine</p>" }, seller, vi.fn(), { customHtmlPagesEnabled: true });
+
+    expect(picker()).toBeNull();
+  });
+});
+
 describe("ProductTab first published date", () => {
   it("shows the date the listing first went live", () => {
     renderProductTab({ ...baseProduct, first_published_at: "2026-01-23T12:00:00Z" });

@@ -39,7 +39,7 @@ describe ReceiptPresenter::ItemInfo do
       expect(props.keys).to eq(
         %i[
           notes custom_receipt_note show_download_button license_key gift_attributes
-          general_attributes product manage_subscription_note
+          general_attributes included_attributes product manage_subscription_note
         ]
       )
     end
@@ -583,6 +583,28 @@ describe ReceiptPresenter::ItemInfo do
           )
         end
       end
+
+      context "when the purchase has a tip and more than one unit" do
+        it "takes the tip off the total before dividing by the quantity" do
+          purchase.update!(quantity: 2, displayed_price_cents: 24_00)
+          purchase.create_tip!(value_cents: 4_00)
+
+          expect(props[:general_attributes]).to include(
+            { label: "Product price", value: "$10" },
+            { label: "Tip", value: "$4" }
+          )
+        end
+
+        it "shows the product price when the tip is larger than the price of the units" do
+          purchase.update!(quantity: 2, displayed_price_cents: 7_00)
+          purchase.create_tip!(value_cents: 5_00)
+
+          expect(props[:general_attributes]).to include(
+            { label: "Product price", value: "$1" },
+            { label: "Tip", value: "$5" }
+          )
+        end
+      end
     end
 
     describe "#refund_policy_attribute" do
@@ -1056,6 +1078,47 @@ describe ReceiptPresenter::ItemInfo do
           purchase.update_columns(price_cents: 748, rate_converted_to_usd: "0.862")
           expect(described_class.new(purchase.reload).props[:general_attributes]).to include({ label: "Product price", value: "€12.90" })
         end
+      end
+    end
+
+    describe "commission with a tip" do
+      let(:seller) { create(:user, :eligible_for_service_products) }
+      let(:commission_product) { create(:commission_product, user: seller) }
+      let(:deposit_purchase) do
+        create(:purchase, link: commission_product, seller:, is_commission_deposit_purchase: true, price_cents: 1_20, displayed_price_cents: 1_20)
+      end
+
+      before do
+        deposit_purchase.create_tip!(value_cents: 20, value_usd_cents: 20)
+        deposit_purchase.create_commission!
+        deposit_purchase.reload
+      end
+
+      it "shows the full product price and the tip of both payments on the deposit receipt" do
+        expect(described_class.new(deposit_purchase).props[:general_attributes]).to include(
+          { label: "Product price", value: "$2" },
+          { label: "Tip", value: "$0.40" }
+        )
+      end
+
+      it "shows the same amounts on the completion receipt" do
+        completion_purchase = create(:purchase, link: commission_product, seller:, is_commission_completion_purchase: true, price_cents: 1_20, displayed_price_cents: 1_20)
+        completion_purchase.create_tip!(value_cents: 20, value_usd_cents: 20)
+        deposit_purchase.commission.update!(completion_purchase:)
+
+        expect(described_class.new(completion_purchase.reload).props[:general_attributes]).to include(
+          { label: "Product price", value: "$2" },
+          { label: "Tip", value: "$0.40" }
+        )
+      end
+
+      it "divides the price of both payments by the quantity" do
+        deposit_purchase.update!(quantity: 2, displayed_price_cents: 2_20)
+
+        expect(described_class.new(deposit_purchase).props[:general_attributes]).to include(
+          { label: "Product price", value: "$2" },
+          { label: "Tip", value: "$0.40" }
+        )
       end
     end
   end

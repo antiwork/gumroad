@@ -29,6 +29,7 @@ import { useOnScrollToBottom } from "$app/components/useOnScrollToBottom";
 
 type ContentPageProps = {
   bundle: {
+    receipt_tab_enabled?: boolean;
     name: string;
     is_published: boolean;
     products: BundleProduct[];
@@ -213,6 +214,7 @@ export default function BundlesContentEdit() {
       isPublished={bundle.is_published}
       publishSchedule={bundle.publish_schedule ?? null}
       canCreatePublishSchedule={bundle.can_create_publish_schedule ?? false}
+      receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       preview={
         <div>
           <header>

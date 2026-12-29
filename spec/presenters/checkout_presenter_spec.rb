@@ -1229,6 +1229,30 @@ describe CheckoutPresenter do
     end
   end
 
+  describe "#embeddable?" do
+    let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
+    let(:seller) { create(:user) }
+    let(:product) { create(:product, user: seller) }
+    let(:other_product) { create(:product) }
+
+    before { Feature.activate_user(:embedded_checkout, seller) }
+
+    it "needs the flag on the seller of every product in the link" do
+      expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "is false for a link without a known product and for a wishlist" do
+      expect(instance.embeddable?(params: {})).to be(false)
+      expect(instance.embeddable?(params: { product: "no-such-product" })).to be(false)
+      expect(instance.embeddable?(params: { product: product.unique_permalink, wishlist: "abc" })).to be(false)
+      expect(instance.embeddable?(params: { product: product.unique_permalink, gift_wishlist_product: "abc" })).to be(false)
+    end
+  end
+
   describe "#checkout_payment_props" do
     let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
 

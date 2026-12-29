@@ -114,6 +114,17 @@ describe TaxCenterController, type: :controller, inertia: true do
       pdf_tempfile.unlink
     end
 
+    it "sends the file when Ruby frees memory before the download starts" do
+      allow_any_instance_of(StripeTaxFormsApi).to receive(:download_tax_form) do
+        Tempfile.new(["tax_form", ".pdf"]).tap { _1.write("PDF content") }
+      end
+
+      get :download, params: { year:, form_type: }
+      GC.start
+
+      expect(response.body).to eq("PDF content")
+    end
+
     context "when tax form does not exist" do
       it "redirects with error message" do
         get :download, params: { year: 2020, form_type: }

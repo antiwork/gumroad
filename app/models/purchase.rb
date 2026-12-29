@@ -1946,14 +1946,6 @@ class Purchase < ApplicationRecord
     (listed_cents * (1 - unowed_tax_cents.to_r / listed_usd_cents)).round
   end
 
-  # The tax comes out of the price first and out of the tip only when the price cannot hold it.
-  def tip_without_unowed_tax_cents
-    tip_cents = tip&.value_cents.to_i
-    return tip_cents unless was_priced_tax_inclusive?
-
-    [tip_cents, without_unowed_tax(displayed_price_cents)].min
-  end
-
   # Per-unit prices exclude the tip, mirroring formatted_total_display_price_per_unit.
   def document_price_per_unit_cents
     return if document_presentment.nil?
@@ -2053,9 +2045,23 @@ class Purchase < ApplicationRecord
     format_price_in_cents(displayed_price_per_unit_cents)
   end
 
+  # The tip is for the whole purchase, so it comes off before dividing by the quantity.
   def formatted_total_display_price_per_unit
-    listed_cents = displayed_price_per_unit_cents + (commission&.completion_display_price_cents || 0)
-    format_price_in_cents(without_unowed_tax(listed_cents) - tip_without_unowed_tax_cents)
+    format_price_in_cents((without_unowed_tax(total_displayed_price_cents) - total_tip_cents) / quantity)
+  end
+
+  # Each payment of a commission has its own part of the price and of the tip. These are for both.
+  def total_displayed_price_cents
+    commission&.total_display_price_cents || displayed_price_cents
+  end
+
+  # Tax that a business does not owe comes out of the price first, and out of the tip only when the
+  # price cannot hold it.
+  def total_tip_cents
+    tip_cents = commission&.total_tip_value_cents || tip&.value_cents.to_i
+    return tip_cents unless was_priced_tax_inclusive?
+
+    [tip_cents, without_unowed_tax(total_displayed_price_cents)].min
   end
 
   def total_in_purchase_currency

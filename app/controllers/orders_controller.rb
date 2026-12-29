@@ -22,7 +22,8 @@ class OrdersController < ApplicationController
     order, purchase_responses, offer_codes = Order::CreateService.new(
       buyer: logged_in_user,
       params: order_params,
-      manage_cookie_verifier:
+      manage_cookie_verifier:,
+      keep_saved_cart: ActiveModel::Type::Boolean.new.cast(params[:embed]) || false
     ).perform
 
     save_meta_conversions_purchase_context(order)

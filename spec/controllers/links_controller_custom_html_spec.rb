@@ -63,6 +63,12 @@ describe LinksController, :vcr, type: :controller do
       expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{product.unique_permalink}?wanted=true\\u0026code=DISCOUNT20"))
     end
 
+    it "carries ?clear_cart=true to checkout" do
+      get :show, params: { id: product.unique_permalink, clear_cart: "true" }
+
+      expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{product.unique_permalink}?wanted=true\\u0026clear_cart=true"))
+    end
+
     # The sandboxed document prices its own markers, so it needs the same code the wrapper
     # carries into checkout; otherwise the page shows full price beside a discounted checkout.
     it "passes the URL offer code to the sandboxed landing frame" do
@@ -408,6 +414,12 @@ describe LinksController, :vcr, type: :controller do
       get :show, params: { id: coffee.unique_permalink, wanted: "true" }
 
       expect(response).to redirect_to(custom_domain_coffee_path(wanted: "true"))
+    end
+
+    it "carries ?clear_cart=true across the /coffee redirect" do
+      get :show, params: { id: coffee.unique_permalink, wanted: "true", clear_cart: "true" }
+
+      expect(response).to redirect_to(custom_domain_coffee_path(wanted: "true", clear_cart: "true"))
     end
 
     it "carries ?native=true across the /coffee redirect" do

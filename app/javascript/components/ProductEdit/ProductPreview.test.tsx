@@ -17,10 +17,12 @@ vi.mock("$app/components/ProductEdit/RefundPolicy", async (importOriginal) => ({
   RefundPolicyModalPreview: () => null,
 }));
 
-const captured = vi.hoisted<{ product: { refund_policy: unknown } | undefined }>(() => ({ product: undefined }));
+const captured = vi.hoisted<{ product: { refund_policy: unknown; product_layout?: string } | undefined }>(() => ({
+  product: undefined,
+}));
 vi.mock("$app/components/Product", () => ({
   ProductDiscount: {},
-  Product: ({ product }: { product: { refund_policy: unknown } }) => {
+  Product: ({ product }: { product: { refund_policy: unknown; product_layout?: string } }) => {
     captured.product = product;
     return null;
   },
@@ -189,6 +191,17 @@ const renderPreview = ({
       <ProductPreview />
     </ProductEditContext.Provider>,
   );
+
+describe("ProductPreview layout", () => {
+  it("shows the layout picked in the editor, and today's look when there is none", () => {
+    renderPreview({ product: { ...baseProduct, product_layout: "side" } });
+    expect(captured.product?.product_layout).toBe("side");
+
+    cleanup();
+    renderPreview({ product: baseProduct });
+    expect(captured.product?.product_layout).toBe("classic");
+  });
+});
 
 describe("ProductPreview refund policy", () => {
   it("renders no refund policy when neither the account nor the product has one enabled", () => {

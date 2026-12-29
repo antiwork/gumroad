@@ -4,6 +4,7 @@ class PurchasesController < ApplicationController
   include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
   include OptOutRetry
+  include SendsTempfile
   SEARCH_RESULTS_PER_PAGE = 100
   # ES rejects from + size past index.max_result_window, and a negative from outright.
   MAX_RESULT_WINDOW = 10_000
@@ -391,7 +392,7 @@ class PurchasesController < ApplicationController
     )
 
     if tempfile
-      send_file tempfile.path
+      send_tempfile tempfile
     elsif request.format.json?
       # The analytics dashboard enqueues this export from JS and only tells the seller their CSV
       # is coming once it succeeds, so it needs an answer rather than a redirect to a whole page.

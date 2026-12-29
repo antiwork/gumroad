@@ -287,6 +287,8 @@ class User < ApplicationRecord
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
+  # Origins that may show this seller's checkout in a frame. Written through `EmbeddedCheckoutSites.parse`.
+  attr_json_data_accessor :embedded_checkout_sites, default: -> { [] }
   # Seller's own note, in plain text, shown in the review reminder email above the button.
   attr_json_data_accessor :review_reminder_message
 

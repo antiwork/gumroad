@@ -8,6 +8,7 @@ import {
   AssetPreview,
   CustomButtonTextOption,
   FreeTrialDurationUnit,
+  ProductLayoutName,
   ProductNativeType,
   RatingsWithPercentages,
 } from "$app/parsers/product";
@@ -181,6 +182,8 @@ export type Product = {
   can_enable_quantity: boolean;
   should_show_sales_count: boolean;
   hide_sold_out_variants: boolean;
+  // Absent when the seller cannot choose a layout. A save then leaves the stored one alone.
+  product_layout?: ProductLayoutName;
   waitlist_enabled: boolean;
   exclude_from_search: boolean;
   is_epublication: boolean;
