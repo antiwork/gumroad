@@ -98,6 +98,11 @@ class BundlePresenter
   end
 
   private
+    # A custom HTML page replaces the product page, so a layout would change nothing.
+    def custom_page_active?
+      Feature.active?(:custom_html_pages, bundle.user) && bundle.custom_html.present?
+    end
+
     def refund_policy
       @refund_policy ||= bundle.find_or_initialize_product_refund_policy
     end
@@ -147,6 +152,8 @@ class BundlePresenter
           max_purchase_count: bundle.max_purchase_count,
           quantity_enabled: bundle.quantity_enabled,
           should_show_sales_count: bundle.should_show_sales_count,
+          # The editor offers and saves a layout only when it gets this key.
+          **(bundle.layouts_enabled? && !custom_page_active? ? { product_layout: bundle.product_layout } : {}),
           is_epublication: bundle.is_epublication?,
           product_refund_policy_enabled: bundle.product_refund_policy_enabled?,
           refund_policy: refund_policy_props,

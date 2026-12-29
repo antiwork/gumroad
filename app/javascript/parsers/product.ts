@@ -34,6 +34,9 @@ export type ProductNativeType = (typeof productNativeTypes)[number];
 
 export const isProductNativeType = (value: unknown): value is ProductNativeType => isOneOf(value, productNativeTypes);
 
+// Mirrors Link::PRODUCT_LAYOUT_CHOICES.
+export type ProductLayoutName = "classic" | "side" | "centered";
+
 export type Ratings = { count: number; average: number };
 
 export type RatingsWithPercentages = Ratings & { percentages: Tuple<number, 5> };
