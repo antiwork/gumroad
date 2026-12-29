@@ -840,6 +840,7 @@ class SettingsPresenter
       merchant_account = seller.stripe_connect_account
       return false if merchant_account.nil?
 
+      user_compliance_info = seller.fetch_or_build_user_compliance_info
       [merchant_account.country, user_compliance_info.country_code, user_compliance_info.business_country_code]
         .include?(Compliance::Countries::AUS.alpha2)
     end
