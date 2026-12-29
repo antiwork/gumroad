@@ -75,6 +75,37 @@ describe "Coffee product custom landing page", type: :request do
     expect(response.body).to include("Your purchase was successful! We sent a receipt to buyer@example.com.")
   end
 
+  [["the seller's own HTML page", true], ["the standard page", false]].each do |page_type, custom_html_on|
+    it "reports a sale from #{page_type} on the first page view after checkout, and not after a reload" do
+      Feature.deactivate_user(:custom_html_pages, seller) unless custom_html_on
+      seller.update!(google_analytics_id: "G-1234567")
+      purchase = create(:purchase, link: coffee, seller:)
+      create(:url_redirect, purchase:, link: coffee)
+
+      host! DOMAIN
+      get "/d/#{purchase.url_redirect.token}", params: { purchase_email: purchase.email }
+      follow_redirect!
+      follow_redirect!
+      page_url = request.fullpath
+
+      expect(page_url).to eq(custom_html_on ? "/coffee?native=true" : "/coffee")
+      expect(finished_purchase_on_page["id"]).to eq(purchase.external_id)
+      expect(finished_purchase_on_page.dig("seller_analytics", "purchase_event", "purchase_external_id")).to eq(purchase.external_id)
+
+      get page_url
+
+      expect(response).to have_http_status(:ok)
+      expect(finished_purchase_on_page).to be_nil
+    end
+  end
+
+  def finished_purchase_on_page
+    document = Nokogiri::HTML(response.body)
+    payload = document.at_css("[data-page]")
+    json = payload["data-page"].start_with?("{") ? payload["data-page"] : payload.text
+    JSON.parse(json).fetch("props").fetch("finished_purchase")
+  end
+
   it "keeps serving the standard coffee page when the feature is off" do
     Feature.deactivate_user(:custom_html_pages, seller)
 

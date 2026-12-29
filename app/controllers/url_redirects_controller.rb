@@ -586,6 +586,8 @@ class UrlRedirectsController < ApplicationController
     def redirect_to_coffee_page_if_needed
       return unless @url_redirect.referenced_link&.native_type == Link::NATIVE_TYPE_COFFEE
 
+      # Checkout adds purchase_email; the receipt email's link does not, so opening that link later is not a new sale.
+      flash[:coffee_purchase_id] = @url_redirect.purchase&.external_id if params[:purchase_email].present?
       redirect_to custom_domain_coffee_url(host: @url_redirect.seller.subdomain_with_protocol, purchase_email: params[:purchase_email], purchase_free: params[:purchase_free]), allow_other_host: true
     end
 

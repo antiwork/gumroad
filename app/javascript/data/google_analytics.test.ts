@@ -384,6 +384,18 @@ describe("seller event routing", () => {
     return sent;
   }
 
+  it("sends a free sale to the seller only when the seller tracks free sales", () => {
+    const sent = recordSentEvents();
+    const freeSale = { ...purchase, value: 0 };
+    const sellerSales = () => sent.filter(([name, target]) => name === "purchase" && target === "G-SELLERTEST1");
+
+    trackProductEvent(sellerConfig, freeSale);
+    expect(sellerSales()).toEqual([]);
+
+    trackProductEvent({ ...sellerConfig, trackFreeSales: true }, freeSale);
+    expect(sellerSales()).toHaveLength(1);
+  });
+
   it("sends every product event to the seller's measurement id, not the seller<id> group", () => {
     const sent = recordSentEvents();
 
