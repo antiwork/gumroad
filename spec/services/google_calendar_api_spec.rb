@@ -7,6 +7,7 @@ describe GoogleCalendarApi do
     it "makes an oauth authorization request with the given code and redirect uri" do
       WebMock.stub_request(:post, "#{GoogleCalendarApi::GOOGLE_CALENDAR_OAUTH_URL}/token").
         with(
+          headers: { "Content-Type" => "application/x-www-form-urlencoded" },
           body: {
             grant_type: "authorization_code",
             code: "test_code",
@@ -51,6 +52,7 @@ describe GoogleCalendarApi do
     it "requests refresh_token with the given token" do
       WebMock.stub_request(:post, "#{GoogleCalendarApi::GOOGLE_CALENDAR_OAUTH_URL}/token").
         with(
+          headers: { "Content-Type" => "application/x-www-form-urlencoded" },
           body: {
             grant_type: "refresh_token",
             refresh_token: "test_refresh_token",

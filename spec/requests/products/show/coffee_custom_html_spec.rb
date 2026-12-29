@@ -66,6 +66,15 @@ describe "Coffee product custom landing page", type: :request do
     expect(response.body).not_to include("gumroad-landing-frame")
   end
 
+  it "shows a buyer who just paid the confirmation, on the standard coffee page" do
+    get "/coffee", params: { purchase_email: "buyer@example.com" }
+    follow_redirect!
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("gumroad-landing-frame")
+    expect(response.body).to include("Your purchase was successful! We sent a receipt to buyer@example.com.")
+  end
+
   it "keeps serving the standard coffee page when the feature is off" do
     Feature.deactivate_user(:custom_html_pages, seller)
 

@@ -50,6 +50,20 @@ describe("PreviewSidebar", () => {
     expect(screen.getByRole("complementary", { name: "Preview" }).className).toContain("[scrollbar-gutter:stable]");
   });
 
+  it("sticks below a sticky page header instead of under it", () => {
+    isAboveBreakpoint.current = true;
+    render(
+      <WithPreviewSidebar>
+        <div>the edit form</div>
+        <PreviewSidebar>{preview()}</PreviewSidebar>
+      </WithPreviewSidebar>,
+    );
+
+    const { className } = screen.getByRole("complementary", { name: "Preview" });
+    expect(className).toContain("top-(--page-header-height,0px)");
+    expect(className).toContain("h-[calc(100dvh-var(--dashboard-header-height,0px)-var(--page-header-height,0px))]");
+  });
+
   it("does not mount the preview below lg while the seller is editing", () => {
     isAboveBreakpoint.current = false;
     render(
