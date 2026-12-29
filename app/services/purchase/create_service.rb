@@ -439,6 +439,9 @@ class Purchase::CreateService < Purchase::BaseService
         return nil, "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership."
       end
 
+      length_error = restart_length_mismatch_message(restartable_subscription)
+      return nil, length_error if length_error.present?
+
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
         product: product,
@@ -623,6 +626,28 @@ class Purchase::CreateService < Purchase::BaseService
             "#{component.name} is no longer available in the quantity this bundle includes. Please refresh the page!"
     end
 
+    # A restart keeps the length the membership started with, so a buyer who picked another length
+    # is told before anything is charged. The seller can have changed the length since then.
+    def restart_length_mismatch_message(subscription)
+      if params[:renews_after_duration].to_s.empty? || !product.offers_membership_length_choice?
+        # Checkout offered no choice, so it said the membership ends. A buyer who picked renewing
+        # earlier would be charged past that. A plan change does not copy the pick to its purchase.
+        return unless product.duration_in_months.present? && !subscription.has_fixed_length? && subscription.true_original_purchase.renews_after_duration?
+
+        return "You weren't charged for this membership. Your earlier membership had no end date. To restart it, select Manage membership in your receipt."
+      end
+
+      picked_months = product.duration_in_months unless product.renews_after_duration?(params[:renews_after_duration])
+      earlier_months = subscription.fixed_length_in_months
+      return if picked_months == earlier_months
+      return "You weren't charged for this membership. To restart your earlier membership, change Length to \"Renews automatically\"." if earlier_months.nil?
+
+      length = earlier_months == 1 ? "one month" : "#{earlier_months} months"
+      return "You weren't charged for this membership. To restart your earlier membership, change Length to \"Ends after #{length}\"." if earlier_months == product.duration_in_months
+
+      "You weren't charged for this membership. Your earlier membership was for #{length}. To restart it, select Manage membership in your receipt."
+    end
+
     def build_purchase(params_for_purchase)
       params_for_purchase[:country] = ISO3166::Country[params_for_purchase[:country]]&.common_name
 
@@ -639,6 +664,7 @@ class Purchase::CreateService < Purchase::BaseService
       set_purchaser_for(purchase, params_for_purchase[:email])
       purchase.is_installment_payment = params[:pay_in_installments] && product.allow_installment_plan?
       purchase.installment_plan = product.installment_plan if purchase.is_installment_payment
+      purchase.renews_after_duration = !is_gift? && product.renews_after_duration?(params[:renews_after_duration])
       purchase.save_card = !!params_for_purchase[:save_card] || (product.is_recurring_billing && !is_gift?) || purchase.is_preorder_authorization || purchase.is_installment_payment
       purchase.seller = product.user
       purchase.assign_direct_affiliate_for_collab(referring_affiliate) if referring_affiliate.present? && referring_affiliate != purchase.affiliate

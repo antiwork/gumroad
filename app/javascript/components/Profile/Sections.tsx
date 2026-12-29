@@ -216,6 +216,7 @@ export const FeaturedProductView = ({ props }: { props: ProductProps }) => {
     optionId: null,
     callStartTime: null,
     payInInstallments: false,
+    renewsAfterDuration: !!props.product.membership_length_choice?.renews_by_default,
   });
   const { discountCode, saleLabel, selectionDiscountCode, quote } = useSelectionDiscounts({
     product: props.product,

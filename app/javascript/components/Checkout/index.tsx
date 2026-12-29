@@ -13,6 +13,8 @@ import { formatCallDate } from "$app/utils/date";
 import { variantLabel } from "$app/utils/labels";
 import {
   formatAmountPerRecurrence,
+  durationForSelection,
+  formatDurationInMonths,
   isSingleChargeDuration,
   recurrenceNames,
   recurrenceDurationLabels,
@@ -1391,6 +1393,7 @@ const CartItemComponent = ({
     recurrence: item.recurrence,
     callStartTime: item.call_start_time,
     payInInstallments: item.pay_in_installments,
+    renewsAfterDuration: item.renews_after_duration,
   });
   const [error, setError] = React.useState<null | string>(null);
 
@@ -1407,6 +1410,7 @@ const CartItemComponent = ({
       rent: candidateSelection.rent,
       call_start_time: candidateSelection.callStartTime,
       pay_in_installments: candidateSelection.payInInstallments,
+      renews_after_duration: !!candidateSelection.renewsAfterDuration,
     };
     const provisionalCart = {
       ...cart,
@@ -1440,6 +1444,7 @@ const CartItemComponent = ({
       quantity: selection.quantity,
       call_start_time: selection.callStartTime,
       pay_in_installments: selection.payInInstallments,
+      renews_after_duration: !!selection.renewsAfterDuration,
     };
     updateCart({ items });
     setEditPopoverOpen(false);
@@ -1462,8 +1467,9 @@ const CartItemComponent = ({
     appliedDiscount.value.duration_in_billing_cycles === 1;
   // Rendered below the row, across the whole line: the details column is too
   // narrow for it at phone widths.
+  const durationInMonths = durationForSelection(item.product, item.renews_after_duration);
   const renewalNotice =
-    item.recurrence && !isGift && !isSingleChargeDuration(item.recurrence, item.product.duration_in_months)
+    item.recurrence && !isGift && !isSingleChargeDuration(item.recurrence, durationInMonths)
       ? renewalReminderNotice(item.product.recurrences, item.recurrence, { freeTrial })
       : null;
   const bundleContents =
@@ -1569,6 +1575,12 @@ const CartItemComponent = ({
               <strong>{variantLabel(item.product.native_type)}:</strong> {option.name}
             </span>
           ) : null}
+          {item.product.membership_length_choice && !isGift ? (
+            <span>
+              <strong>Length:</strong>{" "}
+              {durationInMonths ? `Ends after ${formatDurationInMonths(durationInMonths)}` : "Renews automatically"}
+            </span>
+          ) : null}
           {item.call_start_time ? (
             <span>
               <strong>Time:</strong> {formatCallDate(new Date(item.call_start_time), { date: { hideYear: true } })}
@@ -1599,6 +1611,7 @@ const CartItemComponent = ({
                         setSelection(selection);
                       }}
                       product={item.product}
+                      isGift={isGift}
                       discount={discount.discount && discount.discount.type !== "ppp" ? discount.discount.value : null}
                       discountForSelection={(candidateSelection) => {
                         const candidateDiscount = discountForSelection(candidateSelection).discount;
@@ -1669,7 +1682,7 @@ const CartItemComponent = ({
         ) : item.recurrence ? (
           isGift ? (
             <span className="text-sm">{recurrenceDurationLabels[item.recurrence]}</span>
-          ) : isSingleChargeDuration(item.recurrence, item.product.duration_in_months) ? (
+          ) : isSingleChargeDuration(item.recurrence, durationInMonths) ? (
             // A fixed-length membership whose duration is one recurrence period
             // charges exactly once, so "Yearly" would wrongly suggest renewals.
             <span className="text-sm">One-time payment</span>

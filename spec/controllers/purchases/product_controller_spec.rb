@@ -25,6 +25,20 @@ describe Purchases::ProductController, type: :controller, inertia: true do
       expect(inertia.props[:product][:seller][:name]).to eq(seller.display_name)
     end
 
+    it "does not show a membership length choice the seller added after the purchase", :versioning do
+      product = travel_to(1.hour.ago) { create(:membership_product, duration_in_months: 12) }
+      Feature.activate_user(:membership_length_choice, product.user)
+      purchase = travel_to(30.minutes.ago) do
+        create(:membership_purchase, link: product, subscription: create(:subscription, link: product, charge_occurrence_count: 12))
+      end
+      product.update!(membership_length_choice_enabled: true, membership_renews_by_default: true)
+
+      get :show, params: { purchase_id: purchase.external_id }
+
+      expect(inertia.props[:product][:duration_in_months]).to eq(12)
+      expect(inertia.props[:product][:membership_length_choice]).to be_nil
+    end
+
     it "404s for an invalid purchase id" do
       expect do
         get :show, params: { purchase_id: "1234" }

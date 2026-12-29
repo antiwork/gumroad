@@ -723,6 +723,9 @@ class Purchase < ApplicationRecord
             # The buyer was promised that the listed price is the price they pay (see TaxInclusivePricing).
             # Set even when no tax was due, because later charges for the same sale keep this promise.
             39 => :was_priced_tax_inclusive,
+            # The buyer of a fixed-length membership chose to keep renewing past its length, so
+            # its subscription is created without a charge limit.
+            40 => :renews_after_duration,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false

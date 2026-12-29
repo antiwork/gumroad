@@ -20,7 +20,7 @@ class Price < BasePrice
     }
     if recurrence.present?
       recurrence_formatted = " #{recurrence_long_indicator(recurrence)}"
-      recurrence_formatted += " x #{link.duration_in_months / BasePrice::Recurrence.number_of_months_in_recurrence(recurrence)}" if link.duration_in_months
+      recurrence_formatted += " x #{link.duration_in_months / BasePrice::Recurrence.number_of_months_in_recurrence(recurrence)}" if link.default_duration_in_months
       json[:recurrence_formatted] = recurrence_formatted
     end
     json

@@ -416,6 +416,34 @@ it.each([false, true])("keeps the trial choice on the same product (same product
   });
 });
 
+it("omits the renewal choice when the buyer switches to a gift", async () => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  const item = cast<CartItem>(cart.items[0]);
+  item.renews_after_duration = true;
+  item.recurrence = "yearly";
+  item.product.native_type = "membership";
+  item.product.recurrences = {
+    default: "yearly",
+    enabled: [{ recurrence: "yearly", price_cents: 1000, id: "yearly" }],
+  };
+  item.product.duration_in_months = 12;
+  item.product.membership_length_choice = { renews_by_default: true };
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByText("Toggle gift"));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+
+  expect(mocks.order.mock.lastCall?.[0]).toMatchObject({
+    giftInfo: { gifteeEmail: "gift@example.com" },
+    lineItems: [{ renewsAfterDuration: undefined }],
+  });
+});
+
 it.each([true, false])("copies the URL parameters to a cross-sell of the same seller only (%s)", async (sameSeller) => {
   mocks.props.checkout_payment = config(false);
   const cart = cast<CartState>(mocks.props.cart);

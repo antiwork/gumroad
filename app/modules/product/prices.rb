@@ -128,7 +128,7 @@ module Product::Prices
     price_formatted_verbose_for_price_cents(
       price_cents,
       recurrence: for_default_duration ? subscription_duration : display_recurrence,
-      duration_in_months: for_default_duration ? duration_in_months : nil
+      duration_in_months: for_default_duration ? default_duration_in_months : nil
     )
   end
 
@@ -293,7 +293,7 @@ module Product::Prices
         base_price_cents:,
         price_cents:,
         customizable:,
-        price: price_formatted_verbose_for_price_cents(price_cents, recurrence: subscription_duration, duration_in_months:, customizable:),
+        price: price_formatted_verbose_for_price_cents(price_cents, recurrence: subscription_duration, duration_in_months: default_duration_in_months, customizable:),
       }
     end
   end

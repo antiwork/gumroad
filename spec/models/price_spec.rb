@@ -96,5 +96,12 @@ describe Price do
                                            recurrence: "monthly",
                                            recurrence_formatted: " a month x 6")
     end
+
+    it "leaves the duration out when the seller preselects renewing" do
+      @product.update!(duration_in_months: 6, membership_length_choice_enabled: true, membership_renews_by_default: true)
+      Feature.activate_user(:membership_length_choice, @product.user)
+
+      expect(@price_monthly.reload.as_json).to include(recurrence_formatted: " a month")
+    end
   end
 end

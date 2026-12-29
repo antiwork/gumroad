@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 
 import {
+  durationForSelection,
   formatRecurrenceWithDuration,
   isSingleChargeDuration,
   renewalReminderNotice,
@@ -73,5 +74,20 @@ describe("renewalReminderNotice", () => {
     expect(
       renewalReminderNotice({ enabled: [{ recurrence: "yearly", renewal_reminder_days: [] }] }, "yearly"),
     ).toBeNull();
+  });
+});
+
+describe("durationForSelection", () => {
+  const choice = { duration_in_months: 12, membership_length_choice: { renews_by_default: false } };
+
+  it("has no length once the buyer picked renewing", () => {
+    expect(durationForSelection(choice, true)).toBeNull();
+    expect(durationForSelection(choice, false)).toBe(12);
+    expect(durationForSelection(choice, undefined)).toBe(12);
+  });
+
+  it("keeps the length when the product does not offer the choice", () => {
+    expect(durationForSelection({ duration_in_months: 12 }, true)).toBe(12);
+    expect(durationForSelection({}, true)).toBeNull();
   });
 });
