@@ -2780,6 +2780,63 @@ describe PaypalChargeProcessor, :vcr do
 
       expect(PaypalChargeProcessor.paypal_order_info(@purchase)).to eq(paypal_order_info)
     end
+
+    context "when the listed price includes tax" do
+      before do
+        @purchase.update!(was_priced_tax_inclusive: true, price_cents: 8_33, gumroad_tax_cents: 1_67, shipping_cents: 0,
+                          total_transaction_cents: 10_00, quantity: 3)
+      end
+
+      it "asks for exactly the listed price when the quantity does not divide the price without tax" do
+        @purchase.merchant_account.update!(currency: "usd")
+
+        expect(PaypalChargeProcessor.paypal_order_info(@purchase)).to include(unit_price: 2.77, price: 8.31, tax: 1.69, total: 10)
+      end
+
+      it "asks for exactly the listed price in the currency of the PayPal account" do
+        listed_price = PaypalChargeProcessor.format_money(10_00, "gbp")
+
+        info = PaypalChargeProcessor.paypal_order_info(@purchase)
+
+        expect(info).to include(total: listed_price)
+        expect(info[:unit_price] * 3 + info[:tax]).to eq(listed_price)
+      end
+
+      it "has no tax line for a business with a valid tax ID" do
+        @purchase.merchant_account.update!(currency: "usd")
+        @purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, total_transaction_cents: 8_33, quantity: 1)
+
+        expect(PaypalChargeProcessor.paypal_order_info(@purchase)).to include(price: 8.33, tax: 0, total: 8.33)
+      end
+    end
+  end
+
+  describe ".paypal_order_info_from_charge" do
+    let(:seller) { create(:user) }
+    let(:merchant_account) { create(:merchant_account_paypal, user: seller, country: "GB", currency: "gbp") }
+
+    def charge_for(tax_inclusive:, price_cents:, gumroad_tax_cents:)
+      purchases = [1, 3].map do |quantity|
+        create(:purchase, link: create(:product, user: seller), charge_processor_id: PaypalChargeProcessor.charge_processor_id,
+                          merchant_account:, price_cents:, gumroad_tax_cents:, was_priced_tax_inclusive: tax_inclusive,
+                          total_transaction_cents: price_cents + gumroad_tax_cents, quantity:)
+      end
+      create(:charge, seller:, merchant_account:, purchases:)
+    end
+
+    it "asks for the sum of the listed prices when they include tax" do
+      info = PaypalChargeProcessor.paypal_order_info_from_charge(charge_for(tax_inclusive: true, price_cents: 8_33, gumroad_tax_cents: 1_67))
+
+      expect(info[:total]).to eq(PaypalChargeProcessor.format_money(20_00, "gbp"))
+      expect(info[:tax]).to eq(info[:total] - info[:price])
+    end
+
+    it "adds the tax to the items when it is on top of the price" do
+      info = PaypalChargeProcessor.paypal_order_info_from_charge(charge_for(tax_inclusive: false, price_cents: 10_00, gumroad_tax_cents: 2_00))
+
+      expect(info[:tax]).to eq(PaypalChargeProcessor.format_money(4_00, "gbp"))
+      expect(info[:total]).to eq(info[:price] + info[:tax])
+    end
   end
 
   describe ".create_order_from_purchase" do

@@ -55,6 +55,64 @@ describe Charge::DirectListedPresentment do
                                                                     presentment_total_cents: 17_80)
   end
 
+  context "when the listed price includes tax" do
+    # CA$15 listed is $18.75 at the stored rate: $15.63 and $3.12 tax (20%).
+    before do
+      purchase.update!(was_priced_tax_inclusive: true,
+                       was_tax_excluded_from_price: false,
+                       price_cents: 15_63,
+                       tax_cents: 0,
+                       gumroad_tax_cents: 3_12,
+                       shipping_cents: 0,
+                       total_transaction_cents: 18_75)
+      charge.update!(amount_cents: 18_75)
+    end
+
+    it "charges the listed price and splits the tax out of it" do
+      expect(result.presentment_total_cents).to eq(15_00)
+      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 12_50,
+                                                                      presentment_gumroad_tax_cents: 2_50,
+                                                                      presentment_total_cents: 15_00)
+    end
+
+    it "adds shipping to the listed price" do
+      purchase.update!(price_cents: 17_63, shipping_cents: 2_00, total_transaction_cents: 20_75)
+      charge.update!(amount_cents: 20_75)
+
+      expect(result.presentment_total_cents).to eq(16_60)
+      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 12_50,
+                                                                      presentment_gumroad_tax_cents: 2_50,
+                                                                      presentment_shipping_cents: 1_60)
+    end
+
+    it "takes the tax out of the price and leaves the tip whole" do
+      create(:tip, purchase:, value_cents: 5_00, value_usd_cents: 6_25)
+
+      expect(result.presentment_total_cents).to eq(15_00)
+      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 7_50,
+                                                                      presentment_tip_cents: 5_00,
+                                                                      presentment_gumroad_tax_cents: 2_50)
+    end
+
+    it "takes the part of the tax that the price cannot hold out of the tip" do
+      create(:tip, purchase:, value_cents: 14_00, value_usd_cents: 15_63)
+
+      expect(result.presentment_total_cents).to eq(15_00)
+      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 0,
+                                                                      presentment_tip_cents: 12_50,
+                                                                      presentment_gumroad_tax_cents: 2_50)
+    end
+
+    it "charges a business with a valid tax ID the listed price without the tax" do
+      purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 3_12, total_transaction_cents: 15_63)
+      charge.update!(amount_cents: 15_63)
+
+      expect(result.presentment_total_cents).to eq(12_50)
+      expect(purchase.reload.purchase_presentment).to have_attributes(presentment_price_cents: 12_50,
+                                                                      presentment_gumroad_tax_cents: 0)
+    end
+  end
+
   it "raises when the purchase has no stored conversion rate" do
     purchase.update!(rate_converted_to_usd: nil)
 
