@@ -41,4 +41,46 @@ class WebWorkerWarmupTest < ActiveSupport::TestCase
 
     assert_nothing_raised { WebWorkerWarmup.run }
   end
+
+  test "renders product pages of recently bought products" do
+    product = purchases(:successful_purchase).link
+    requests = stub_app(status: 200)
+
+    WebWorkerWarmup.run
+
+    assert_equal WebWorkerWarmup::PRODUCT_PAGES, requests.size
+    assert_equal [product.long_url], requests.map { |env| Rack::Request.new(env).url }.uniq
+    assert_equal ["127.0.0.1"], requests.map { |env| env["REMOTE_ADDR"] }.uniq
+  end
+
+  test "does not render an unpublished product" do
+    purchases(:successful_purchase).link.update_columns(purchase_disabled_at: Time.current)
+    requests = stub_app(status: 200)
+
+    WebWorkerWarmup.run
+
+    assert_empty requests
+  end
+
+  test "stops at the first server error" do
+    requests = stub_app(status: 500)
+
+    WebWorkerWarmup.run
+
+    assert_equal 1, requests.size
+  end
+
+  test "a page that hangs does not hold the boot" do
+    Timeout.stubs(:timeout).with(WebWorkerWarmup::PRODUCT_PAGES_MAX_SECONDS).raises(Timeout::Error)
+    ErrorNotifier.expects(:notify).never
+
+    assert_nothing_raised { WebWorkerWarmup.run }
+  end
+
+  private
+    def stub_app(status:)
+      requests = []
+      Rails.application.stubs(:call).with { |env| requests << env }.returns([status, {}, []])
+      requests
+    end
 end
