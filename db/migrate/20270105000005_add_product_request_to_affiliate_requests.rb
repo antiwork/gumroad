@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 class AddProductRequestToAffiliateRequests < ActiveRecord::Migration[8.1]
-  # This migration first ran as 20270105000003, and this branch's preview database still records that
-  # number. main now uses it for AddProfileLayoutToSellerProfiles, so it is recorded nearly everywhere,
-  # and down keeps the columns there, as CONTRIBUTING.md asks for a renumbered migration.
+  # This migration first ran as 20270105000003 on this branch's preview database, which already has the
+  # columns. main now uses that number for AddProfileLayoutToSellerProfiles, so it is recorded nearly
+  # everywhere, and down keeps the columns there, as CONTRIBUTING.md asks for a renumbered migration.
   SUPERSEDED_VERSION = "20270105000003"
 
   # All of it is one ALTER, so a table with the first column has the others and the index too.

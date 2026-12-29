@@ -926,7 +926,7 @@ describe("Checkout upsells page", type: :system, js: true) do
     it "shows a declined request" do
       other_product = create(:product, user: create(:user, name: "Sample Works"), name: "Font bundle")
       create(:affiliate_request, seller: other_product.user, requester: seller, email: seller.email, product: other_product, affiliate_basis_points: 3000)
-      create(:upsell, seller:, product: other_product, cross_sell: true, name: "Font upsell")
+      create(:upsell, seller:, product: other_product, cross_sell: true, selected_products: [product1], name: "Font upsell")
       other_product.user.affiliate_requests.sole.ignore!
 
       visit checkout_upsells_path
