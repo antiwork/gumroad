@@ -289,9 +289,9 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
       {hasError ? (
         <ListMessage
           className="absolute inset-0 justify-center bg-body-bg"
-          title="Something went wrong"
-          description="We couldn't load this page. Please check your connection and try again."
-          action={{ label: "Retry", onPress: handleRetry }}
+          title="This page didn't load"
+          description="Check your connection and try again."
+          action={{ label: "Try again", onPress: handleRetry }}
         />
       ) : null}
     </Screen>

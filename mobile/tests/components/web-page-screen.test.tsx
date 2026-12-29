@@ -161,9 +161,9 @@ describe("WebPageScreen", () => {
   it("offers a retry when the page does not load", () => {
     const { uri } = webView().props.source as { uri: string };
     act(() => webView().props.onError({ nativeEvent: { url: uri, description: "offline" } }));
-    expect(screen.getByText("Something went wrong")).toBeTruthy();
+    expect(screen.getByText("This page didn't load")).toBeTruthy();
 
-    fireEvent.press(screen.getByText("Retry"));
-    expect(screen.queryByText("Something went wrong")).toBeNull();
+    fireEvent.press(screen.getByText("Try again"));
+    expect(screen.queryByText("This page didn't load")).toBeNull();
   });
 });
