@@ -13,4 +13,13 @@ describe "help center article about URL parameters", type: :view do
     render(partial:)
     expect(rendered).to include("Start with an empty cart", "clear_cart=true")
   end
+
+  it "explains several discount codes only once the feature is on for everyone" do
+    render(partial:)
+    expect(rendered).not_to include("code=CODE2")
+
+    Feature.activate(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE)
+    render(partial:)
+    expect(rendered).to include("code=CODE1&amp;code=CODE2")
+  end
 end

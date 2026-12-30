@@ -267,6 +267,22 @@ const CurrencyRefusalNotice = ({ summaryCurrencyCode }: { summaryCurrencyCode: s
 const joinNames = (names: string[]) =>
   names.length > 2 ? `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}` : names.join(" and ");
 
+// Each code is its own throttled request, so a link can bring only so many.
+const MAX_LINK_DISCOUNT_CODES = 10;
+
+const linkDiscountCodes = (url: URL, several: boolean) => {
+  if (!several) {
+    const code = url.searchParams.get("code");
+    return code ? [code] : [];
+  }
+  const codes = new Map<string, string>();
+  for (const value of url.searchParams.getAll("code")) {
+    const code = value.trim();
+    if (code && !codes.has(code.toLowerCase())) codes.set(code.toLowerCase(), code);
+  }
+  return [...codes.values()].slice(0, MAX_LINK_DISCOUNT_CODES);
+};
+
 const removeCartItem = (cart: CartState, item: CartItemProps, updateCart: (updated: Partial<CartState>) => void) => {
   const newItems = cart.items.filter((i) => i !== item);
   updateCart({
@@ -290,6 +306,7 @@ export const Checkout = ({
   ownedInCart = [],
   shareUrl = null,
   embedded = false,
+  severalLinkCodes = false,
   refusal = null,
 }: {
   discoverUrl: string;
@@ -307,6 +324,8 @@ export const Checkout = ({
   shareUrl?: string | null;
   // In a frame on the seller's site, which has its own header and its own way out.
   embedded?: boolean;
+  // A link can repeat `code`, one for each discount. Off, only the first one counts.
+  severalLinkCodes?: boolean;
   // Why the last payment in a frame was refused.
   refusal?: string | null;
 }) => {
@@ -332,26 +351,38 @@ export const Checkout = ({
   const isGift = state.gift != null;
   const compact = useCheckoutAppearance()?.compact ?? false;
 
-  async function applyDiscount(code: string, fromUrl = false) {
+  async function applyDiscounts(codes: string[], fromUrl = false) {
     setLoadingDiscount(true);
-    const discount = await computeOfferDiscount({
-      code,
-      products: Object.fromEntries(
-        cart.items.map((item, index) => [
-          index,
-          { permalink: item.product.permalink, quantity: item.quantity, variant_external_id: item.option_id ?? "" },
-        ]),
-      ),
-    });
-    if (discount.valid) {
+    const products = Object.fromEntries(
+      cart.items.map((item, index) => [
+        index,
+        { permalink: item.product.permalink, quantity: item.quantity, variant_external_id: item.option_id ?? "" },
+      ]),
+    );
+    const results = await Promise.all(
+      codes.map(async (code) => ({ code, discount: await computeOfferDiscount({ code, products }) })),
+    );
+
+    const applied: CartState["discountCodes"] = [];
+    const coveredProducts = new Set<string>();
+    const errors: string[] = [];
+    const warnings: string[] = [];
+    let clearInput = false;
+    // With several codes, each message says which code it is about.
+    const about = (code: string, message: string) => (codes.length > 1 ? `${code}: ${message}` : message);
+
+    for (const { code, discount } of results) {
+      if (!discount.valid) {
+        errors.push(about(code, discount.error_message));
+        continue;
+      }
       const entries = Object.entries(discount.products_data).flatMap(([permalink, value]) => {
         const applicable = checkoutDiscount(value, isGift);
         return applicable ? [[permalink, applicable] as const] : [];
       });
       if (entries.length === 0 && isGift) {
-        showAlert("This discount code is for existing customers and can't be used on a gift.", "error");
-        setLoadingDiscount(false);
-        return;
+        errors.push(about(code, "This discount code is for existing customers and can't be used on a gift."));
+        continue;
       }
       const pppDiscountGreaterCount = entries.reduce((acc, [permalink, discount]) => {
         const item = cart.items.find(({ product }) => product.permalink === permalink);
@@ -360,49 +391,60 @@ export const Checkout = ({
           ? acc + 1
           : acc;
       }, 0);
+      clearInput = true;
       if (pppDiscountGreaterCount === entries.length) {
-        showAlert(
-          "The offer code will not be applied because the purchasing power parity discount is greater than the offer code discount for all products.",
-          "error",
+        errors.push(
+          about(
+            code,
+            "The offer code will not be applied because the purchasing power parity discount is greater than the offer code discount for all products.",
+          ),
         );
-      } else {
-        // One showAlert, because the toast is a single slot — a second call replaces the first
-        // before it paints. Both reasons can be true and each names a different set of lines.
-        const warnings = [
-          pppDiscountGreaterCount > 0
-            ? "The offer code will not be applied to some products for which the purchasing power parity discount is greater than the offer code discount."
-            : null,
-          discount.notice,
-        ].filter(Boolean);
-        if (warnings.length > 0) showAlert(warnings.join(" "), "warning");
-        const coveredProducts = new Set(entries.map(([permalink]) => permalink));
-        updateCart({
-          discountCodes: [
-            { code, products: discount.products_data, fromUrl },
-            ...cart.discountCodes
-              .map((item) => ({
-                ...item,
-                products: Object.fromEntries(
-                  Object.entries(item.products).filter(([permalink]) => !coveredProducts.has(permalink)),
-                ),
-              }))
-              .filter((item) => item.code !== code && Object.keys(item.products).length > 0),
-          ],
-        });
+        continue;
       }
-      setNewDiscountCode("");
-    } else {
-      showAlert(discount.error_message, "error");
+      if (pppDiscountGreaterCount > 0)
+        warnings.push(
+          about(
+            code,
+            "The offer code will not be applied to some products for which the purchasing power parity discount is greater than the offer code discount.",
+          ),
+        );
+      if (discount.notice) warnings.push(about(code, discount.notice));
+      applied.push({ code, products: discount.products_data, fromUrl });
+      for (const [permalink] of entries) coveredProducts.add(permalink);
     }
+
+    if (applied.length > 0) {
+      const appliedCodes = new Set(applied.map(({ code }) => code));
+      updateCart({
+        // Codes applied together keep every product they cover: the larger discount wins on each line,
+        // as it does when the server quotes the saved cart.
+        discountCodes: [
+          ...applied,
+          ...cart.discountCodes
+            .map((item) => ({
+              ...item,
+              products: Object.fromEntries(
+                Object.entries(item.products).filter(([permalink]) => !coveredProducts.has(permalink)),
+              ),
+            }))
+            .filter((item) => !appliedCodes.has(item.code) && Object.keys(item.products).length > 0),
+        ],
+      });
+    }
+    if (clearInput) setNewDiscountCode("");
+
+    // One showAlert, because the toast is a single slot: a second call replaces the first before it paints.
+    const messages = [...errors, ...warnings];
+    if (messages.length > 0) showAlert(messages.join(" "), applied.length > 0 ? "warning" : "error");
 
     setLoadingDiscount(false);
   }
 
   useRunOnce(() => {
     const url = new URL(window.location.href);
-    const code = url.searchParams.get("code");
-    if (code) {
-      void applyDiscount(code, true);
+    const codes = linkDiscountCodes(url, severalLinkCodes);
+    if (codes.length > 0) {
+      void applyDiscounts(codes, true);
       // The frame keeps its address, so a reload opens the same checkout.
       if (embedded) return;
       url.searchParams.delete("code");
@@ -1049,7 +1091,7 @@ export const Checkout = ({
                       className="flex! gap-2"
                       onSubmit={(e) => {
                         e.preventDefault();
-                        void applyDiscount(newDiscountCode);
+                        void applyDiscounts([newDiscountCode]);
                       }}
                     >
                       <Input
