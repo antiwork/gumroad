@@ -6,10 +6,11 @@ appId: ${APP_ID}
       EMAIL: mobile_buyer_do_not_edit@gumroad.com
       PASSWORD: password
 - tapOn: Library
-- tapOn: Settings
-- extendedWaitUntil:
-    visible: Log out
-    timeout: 10000
+- tapOn:
+    id: settings-button
+- scrollUntilVisible:
+    element: Log out
+    centerElement: true
 - tapOn: Log out
 - extendedWaitUntil:
     visible: Sign in with Gumroad

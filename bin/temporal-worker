@@ -1,6 +1,14 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require_relative "../config/boot"
+
+# Foreman and the preview app's Nomad task treat an exit as a crash, so idle instead.
+unless Gem.loaded_specs.key?("temporalio")
+  puts "Temporal worker is off: the temporalio gem is not in the bundle"
+  sleep
+end
+
 require_relative "../config/environment"
 
 # Workflow code runs in a sandbox that rejects autoloading, so every constant

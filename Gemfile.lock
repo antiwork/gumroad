@@ -7,6 +7,13 @@ GIT
       capybara (~> 3.36)
 
 GIT
+  remote: https://github.com/eventmachine/eventmachine.git
+  revision: e4f55083c576148e97c50cfdb6714b32eff224f6
+  ref: e4f55083c576148e97c50cfdb6714b32eff224f6
+  specs:
+    eventmachine (1.3.0.dev.1)
+
+GIT
   remote: https://github.com/isaacsanders/omniauth-stripe-connect.git
   revision: 468dd9acaccdbba38a38cdbcdf7f10c17be25e89
   ref: 468dd9acaccdbba38a38cdbcdf7f10c17be25e89
@@ -223,7 +230,7 @@ GEM
       rack-test (>= 0.6.3)
       regexp_parser (>= 1.5, < 3.0)
       xpath (~> 3.2)
-    cbor (0.5.9.8)
+    cbor (0.6.2.2)
     cgi (0.5.1)
     chunky_png (1.4.0)
     closure_tree (7.4.0)
@@ -234,8 +241,8 @@ GEM
     concurrent-ruby (1.3.8)
     connection_pool (2.5.5)
     cookiejar (0.3.4)
-    cose (1.3.1)
-      cbor (~> 0.5.9)
+    cose (1.4.0)
+      cbor (~> 0.6.2.2)
       openssl-signature_algorithm (~> 1.0)
     countries (6.0.1)
       unaccent (~> 0.3)
@@ -334,7 +341,6 @@ GEM
       ffi (>= 1.15.0)
     event_emitter (0.2.6)
     event_stream_parser (1.0.0)
-    eventmachine (1.2.7)
     eventmachine_httpserver (0.2.1)
     factory_bot (6.4.6)
       activesupport (>= 5.0.0)
@@ -463,7 +469,7 @@ GEM
       domain_name (~> 0.5)
     http-form_data (2.3.0)
     http_accept_language (2.1.1)
-    http_parser.rb (0.6.0)
+    http_parser.rb (0.8.1)
     httparty (0.25.1)
       csv
       mini_mime (>= 1.0.0)
@@ -594,7 +600,7 @@ GEM
       net-protocol
     net-pop (0.1.2)
       net-protocol
-    net-protocol (0.2.2)
+    net-protocol (0.4.0)
       timeout
     net-smtp (0.5.1)
       net-protocol
@@ -737,13 +743,14 @@ GEM
       date
       stringio
     public_suffix (5.1.1)
-    puffing-billy (4.0.0)
+    puffing-billy (4.0.4)
       addressable (~> 2.5)
+      cgi
       em-http-request (~> 1.1, >= 1.1.0)
       em-synchrony
       eventmachine (~> 1.2)
       eventmachine_httpserver
-      http_parser.rb (~> 0.6.0)
+      http_parser.rb (~> 0.8.0)
       multi_json
     puma (6.6.0)
       nio4r (~> 2.0)
@@ -826,7 +833,7 @@ GEM
       erb
       psych (>= 4.0.0)
       tsort
-    redcarpet (3.6.0)
+    redcarpet (3.6.1)
     redis (5.2.0)
       redis-client (>= 0.22.0)
     redis-client (0.22.2)
@@ -1009,7 +1016,7 @@ GEM
     spring-commands-rspec (1.0.4)
       spring (>= 0.9.1)
     ssrf_filter (1.5.0)
-    stackprof (0.2.26)
+    stackprof (0.2.28)
     state_machines (0.6.0)
     state_machines-activemodel (0.9.0)
       activemodel (>= 6.0)
@@ -1038,26 +1045,6 @@ GEM
       http (>= 4.3)
       memoizable (~> 0.4.0)
       model_attribute (~> 3.2)
-    temporalio (1.13.0)
-      google-protobuf (>= 3.25.0)
-      json (< 3)
-      logger
-    temporalio (1.13.0-arm64-darwin)
-      google-protobuf (>= 3.25.0)
-      json (< 3)
-      logger
-    temporalio (1.13.0-x86_64-darwin)
-      google-protobuf (>= 3.25.0)
-      json (< 3)
-      logger
-    temporalio (1.13.0-x86_64-linux)
-      google-protobuf (>= 3.25.0)
-      json (< 3)
-      logger
-    temporalio (1.13.0-x86_64-linux-musl)
-      google-protobuf (>= 3.25.0)
-      json (< 3)
-      logger
     test-prof (1.6.1)
     thor (1.4.0)
     thread_safe (0.3.6)
@@ -1117,11 +1104,11 @@ GEM
     web-push (3.0.1)
       jwt (~> 2.0)
       openssl (~> 3.0)
-    webauthn (3.4.3)
+    webauthn (3.5.2)
       android_key_attestation (~> 0.3.0)
       bindata (~> 2.4)
-      cbor (~> 0.5.9)
-      cose (~> 1.1)
+      cbor (~> 0.6.2.2)
+      cose (~> 1.4)
       openssl (>= 2.2)
       safety_net_attestation (~> 0.5.0)
       tpm-key_attestation (~> 0.14.0)
@@ -1205,6 +1192,7 @@ DEPENDENCIES
   elasticsearch-rails (= 7.1.1)
   elasticsearch-transport (= 7.11.2)
   epub-parser (~> 0.4)
+  eventmachine!
   factory_bot_rails (~> 6.4)
   faker (~> 3.1)
   flag_shih_tzu (~> 0.3)
@@ -1318,7 +1306,6 @@ DEPENDENCIES
   suo (~> 0.4)
   super_diff (~> 0.12.0)
   taxjar-ruby (~> 3.0)
-  temporalio (~> 1.13)
   test-prof (~> 1.3)
   twitter (~> 8.0)
   typhoeus (~> 1.4)
@@ -1330,7 +1317,7 @@ DEPENDENCIES
   webmock (~> 3.18)
 
 RUBY VERSION
-  ruby 4.0.10
+  ruby 4.1.0
 
 BUNDLED WITH
-  4.0.20
+  4.1.4

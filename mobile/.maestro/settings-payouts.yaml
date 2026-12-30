@@ -9,6 +9,10 @@ appId: ${APP_ID}
 - tapOn:
     id: settings-button
 - extendedWaitUntil:
+    visible: ".*Payouts.*"
+    timeout: 10000
+- tapOn: "Settings"
+- extendedWaitUntil:
     visible: ".*Edit profile.*"
     timeout: 10000
 - tapOn: ".*Edit profile.*"
@@ -42,6 +46,12 @@ appId: ${APP_ID}
     file: utils/back.yaml
 - extendedWaitUntil:
     visible: ".*Payout settings.*"
+    timeout: 10000
+# Back to Account, then to the tabs
+- runFlow:
+    file: utils/back.yaml
+- extendedWaitUntil:
+    visible: ".*Payouts.*"
     timeout: 10000
 - runFlow:
     file: utils/back.yaml

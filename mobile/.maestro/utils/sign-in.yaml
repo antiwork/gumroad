@@ -17,9 +17,9 @@ appId: ${APP_ID}
       - tapOn: Library
       - tapOn:
           id: settings-button
-      - extendedWaitUntil:
-          visible: Log out
-          timeout: 10000
+      - scrollUntilVisible:
+          element: Log out
+          centerElement: true
       - tapOn: Log out
       - extendedWaitUntil:
           visible: Sign in with Gumroad

@@ -26,22 +26,20 @@ export const EmailUnconfirmedState = ({
 
   return (
     <View className="items-center gap-4 px-8 py-24">
-      <Text className="text-center font-sans text-lg font-bold text-foreground">
-        Confirm your email to see your library
-      </Text>
-      <Text className="text-center font-sans text-foreground" accessibilityLiveRegion="polite">
+      <Text className="text-center text-lg font-bold">Confirm your email to see your library</Text>
+      <Text className="text-center" accessibilityLiveRegion="polite">
         {intro}
       </Text>
       {message ? (
-        <Text className="text-center font-sans text-sm text-muted-foreground" accessibilityLiveRegion="polite">
+        <Text className="text-center text-sm text-muted" accessibilityLiveRegion="polite">
           {message}
         </Text>
       ) : null}
       <View className="w-full gap-3">
-        <Button disabled={isRefreshing} onPress={onRefresh}>
+        <Button variant="primary" disabled={isRefreshing} onPress={onRefresh}>
           <Text>I&apos;ve confirmed my email</Text>
         </Button>
-        <Button variant="outline" disabled={resendDisabled} onPress={resend}>
+        <Button disabled={resendDisabled} onPress={resend}>
           <Text>{secondsLeft > 0 ? `Send again in ${secondsLeft}s` : "Send the email again"}</Text>
         </Button>
       </View>

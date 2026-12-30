@@ -190,6 +190,18 @@ describe Oauth::ApplicationsController, type: :controller, inertia: true do
         expect(session[:inertia_errors][:base]).to eq(["Redirect URI must be an absolute URI."])
       end
     end
+
+    ["a string", ["a"], nil].each do |malformed|
+      it "redirects with an error instead of raising when oauth_application is #{malformed.inspect}" do
+        expect do
+          post(:create, params: { oauth_application: malformed })
+        end.not_to change { OauthApplication.count }
+
+        expect(response).to redirect_to(settings_advanced_path)
+        expect(flash[:alert]).to eq("Invalid application parameters.")
+        expect(session[:inertia_errors][:base]).to eq(["Invalid application parameters."])
+      end
+    end
   end
 
   describe "GET edit" do
@@ -333,12 +345,34 @@ describe Oauth::ApplicationsController, type: :controller, inertia: true do
         end
       end
 
+      ["a string", ["a"], nil].each do |malformed|
+        it "preserves the application and icon when oauth_application is #{malformed.inspect}" do
+          app.file.attach(fixture_file_upload("smilie.png"))
+
+          expect do
+            put(:update, params: { id: app.external_id, oauth_application: malformed, signed_blob_id: nil })
+          end.not_to change { [app.reload.name, app.redirect_uri, app.file.blob_id] }
+
+          expect(response).to redirect_to(edit_oauth_application_path(app.external_id))
+          expect(flash[:alert]).to eq("Invalid application parameters.")
+          expect(session[:inertia_errors][:base]).to eq(["Invalid application parameters."])
+        end
+      end
+
       context "with icon management" do
         let(:blob) do
           ActiveStorage::Blob.create_and_upload!(
             io: fixture_file_upload("smilie.png"),
             filename: "smilie.png",
           )
+        end
+
+        it "rejects an empty JSON array before attaching an icon" do
+          put(:update, params: { id: app.external_id, oauth_application: [], signed_blob_id: blob.signed_id }, as: :json)
+
+          expect(app.reload.file.attached?).to be(false)
+          expect(response).to redirect_to(edit_oauth_application_path(app.external_id))
+          expect(flash[:alert]).to eq("Invalid application parameters.")
         end
 
         it "attaches an icon when signed_blob_id is provided" do

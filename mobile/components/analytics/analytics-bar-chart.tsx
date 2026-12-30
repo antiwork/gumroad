@@ -10,21 +10,9 @@ export interface ChartDataPoint {
 }
 
 export const useChartColors = () => {
-  const [accent, muted, foreground, background, separator] = useCSSVariable([
-    "--color-accent",
-    "--color-muted",
-    "--color-foreground",
-    "--color-background",
-    "--color-separator",
-  ]);
+  const [accent, muted, separator] = useCSSVariable(["--color-accent", "--color-muted", "--color-separator"]);
 
-  return {
-    accent: accent as string,
-    muted: muted as string,
-    foreground: foreground as string,
-    background: background as string,
-    separator: separator as string,
-  };
+  return { accent: accent as string, muted: muted as string, separator: separator as string };
 };
 
 export const formatCurrency = (cents: number): string => {
@@ -99,7 +87,7 @@ export const SelectionOverlay = ({
   barWidth: number;
   spacing: number;
 }) => {
-  const [background] = useCSSVariable(["--color-background"]);
+  const selection = useCSSVariable("--color-secondary") as string;
   return (
     <View
       pointerEvents="none"
@@ -109,7 +97,7 @@ export const SelectionOverlay = ({
         height: SELECTION_OVERLAY_HEIGHT,
         left: activeIndex * (barWidth + spacing),
         width: barWidth,
-        backgroundColor: background as string,
+        backgroundColor: selection,
       }}
     />
   );

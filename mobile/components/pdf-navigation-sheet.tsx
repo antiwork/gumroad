@@ -1,10 +1,14 @@
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader } from "@/components/ui/sheet";
+import { ListMessage } from "@/components/list-message";
+import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PressableRow } from "@/components/ui/pressable-row";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Text } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
 import { Image } from "expo-image";
 import { memo, useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, TouchableOpacity, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TableContent } from "react-native-pdf";
 import { generateThumbnail } from "@/modules/pdf-thumbnail";
 import { downloadFileWithRetry } from "@/lib/file-utils";
@@ -12,7 +16,18 @@ import { Paths } from "expo-file-system";
 
 const THUMBNAIL_COLUMNS = 3;
 const THUMBNAIL_GAP = 12;
+const THUMBNAIL_HEIGHT_RATIO = 1.4;
 const THUMBNAIL_BATCH_SIZE = 9;
+const TOC_INDENT = 16;
+
+type NavigationTab = "contents" | "pages";
+
+const TABS: { label: string; value: NavigationTab }[] = [
+  { label: "Contents", value: "contents" },
+  { label: "Pages", value: "pages" },
+];
+
+type Thumbnail = { uri: string; aspectRatio: number };
 
 type FlattenedTocItem = {
   title: string;
@@ -26,10 +41,13 @@ const flattenToc = (items: TableContent[], depth = 0): FlattenedTocItem[] =>
     ...flattenToc(item.children ?? [], depth + 1),
   ]);
 
+const fitInside = (aspectRatio: number, width: number, height: number) =>
+  aspectRatio > width / height ? { width, height: width / aspectRatio } : { width: height * aspectRatio, height };
+
 const PageThumbnail = memo(
   ({
     page,
-    thumbnailUri,
+    thumbnail,
     thumbnailWidth,
     thumbnailHeight,
     isCurrent,
@@ -37,43 +55,43 @@ const PageThumbnail = memo(
     onPress,
   }: {
     page: number;
-    thumbnailUri: string | undefined;
+    thumbnail: Thumbnail | undefined;
     thumbnailWidth: number;
     thumbnailHeight: number;
     isCurrent: boolean;
     failed: boolean;
     onPress: (page: number) => void;
   }) => (
-    <TouchableOpacity
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Page ${page}`}
+      accessibilityState={{ selected: isCurrent }}
       onPress={() => onPress(page)}
+      className="active:opacity-60"
       style={{ width: thumbnailWidth }}
     >
-      <View
-        className={cn("overflow-hidden rounded-lg border-2", isCurrent ? "border-accent" : "border-border")}
-        style={{ width: thumbnailWidth, height: thumbnailHeight }}
-      >
-        {thumbnailUri ? (
-          <Image
-            source={{ uri: thumbnailUri }}
-            style={{ width: thumbnailWidth, height: thumbnailHeight }}
-            contentFit="contain"
-          />
-        ) : failed ? (
-          <View className="flex-1 items-center justify-center bg-muted">
-            <Text className="text-lg text-muted-foreground">{page}</Text>
+      <View className="items-center justify-center" style={{ height: thumbnailHeight }}>
+        <View
+          style={
+            thumbnail
+              ? fitInside(thumbnail.aspectRatio, thumbnailWidth, thumbnailHeight)
+              : { width: thumbnailWidth, height: thumbnailHeight }
+          }
+        >
+          <View className="flex-1 overflow-hidden rounded-media border border-separator">
+            {thumbnail ? (
+              <Image source={{ uri: thumbnail.uri }} style={{ flex: 1 }} contentFit="cover" />
+            ) : (
+              <View className="flex-1 items-center justify-center bg-secondary">
+                {failed ? <Text className="text-lg text-muted">{page}</Text> : <LoadingSpinner size="small" />}
+              </View>
+            )}
           </View>
-        ) : (
-          <View className="flex-1 items-center justify-center bg-muted">
-            <ActivityIndicator size="small" />
-          </View>
-        )}
+          {isCurrent ? <View className="absolute inset-0 rounded-media border-2 border-accent" /> : null}
+        </View>
       </View>
-      <Text className={cn("mt-1 text-center text-xs", isCurrent ? "font-bold text-accent" : "text-muted-foreground")}>
-        {page}
-      </Text>
-    </TouchableOpacity>
+      <Text className={cn("mt-0.5 text-center text-xs", isCurrent ? "font-bold" : "text-muted")}>{page}</Text>
+    </Pressable>
   ),
 );
 PageThumbnail.displayName = "PageThumbnail";
@@ -96,15 +114,16 @@ export const PdfNavigationSheet = ({
   onPageSelect: (page: number) => void;
 }) => {
   const hasToc = tableOfContents.length > 0;
-  const [activeTab, setActiveTab] = useState<"contents" | "pages">("pages");
+  const { bottom } = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<NavigationTab>("pages");
   const [hasOpened, setHasOpened] = useState(open);
   const [cachedUri, setCachedUri] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState(false);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [thumbnails, setThumbnails] = useState<Map<number, string>>(new Map());
+  const [thumbnails, setThumbnails] = useState<Map<number, Thumbnail>>(new Map());
   const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
   const thumbnailWidth = (containerWidth - THUMBNAIL_GAP * (THUMBNAIL_COLUMNS + 1)) / THUMBNAIL_COLUMNS;
-  const thumbnailHeight = thumbnailWidth * 1.4;
+  const thumbnailHeight = thumbnailWidth * THUMBNAIL_HEIGHT_RATIO;
   const isLocalFile = uri.startsWith("file://");
 
   useEffect(() => {
@@ -155,7 +174,7 @@ export const PdfNavigationSheet = ({
   useEffect(() => {
     if (!hasOpened || !cachedUri) return;
     let cancelled = false;
-    const results = new Map<number, string>();
+    const results = new Map<number, Thumbnail>();
     const failed = new Set<number>();
 
     const generateBatch = async (startPage: number) => {
@@ -164,13 +183,17 @@ export const PdfNavigationSheet = ({
       for (let i = startPage; i < batchEnd; i++) {
         promises.push(
           generateThumbnail(cachedUri, i, 60)
-            .then((result) => ({ page: i + 1, uri: result.uri, ok: true as const }))
+            .then(({ uri, width, height }) => ({
+              page: i + 1,
+              thumbnail: { uri, aspectRatio: width > 0 && height > 0 ? width / height : 1 / THUMBNAIL_HEIGHT_RATIO },
+              ok: true as const,
+            }))
             .catch(() => ({ page: i + 1, ok: false as const })),
         );
       }
       const batch = await Promise.all(promises);
       for (const result of batch) {
-        if (result.ok) results.set(result.page, result.uri);
+        if (result.ok) results.set(result.page, result.thumbnail);
         else failed.add(result.page);
       }
       if (!cancelled) {
@@ -203,28 +226,11 @@ export const PdfNavigationSheet = ({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetHeader onClose={handleClose}>
+      <SheetHeader className="pb-0" onClose={handleClose}>
         {hasToc ? (
-          <View className="flex-row gap-2">
-            <Button
-              variant={activeTab === "contents" ? "outline" : "ghost"}
-              size="sm"
-              className="rounded-full"
-              onPress={() => setActiveTab("contents")}
-            >
-              <Text>Contents</Text>
-            </Button>
-            <Button
-              variant={activeTab === "pages" ? "outline" : "ghost"}
-              size="sm"
-              className="rounded-full"
-              onPress={() => setActiveTab("pages")}
-            >
-              <Text>Pages</Text>
-            </Button>
-          </View>
+          <SegmentedControl options={TABS} value={activeTab} onChange={setActiveTab} />
         ) : (
-          <Text className="font-bold text-foreground">Pages</Text>
+          <SheetTitle>Pages</SheetTitle>
         )}
       </SheetHeader>
       <SheetContent>
@@ -233,28 +239,28 @@ export const PdfNavigationSheet = ({
             key="contents"
             data={flattenedToc}
             keyExtractor={(item, index) => `${item.pageIdx}-${index}`}
+            contentContainerStyle={{ paddingBottom: bottom }}
             renderItem={({ item }) => (
-              <TouchableOpacity
+              <PressableRow
                 onPress={() => {
                   onPageSelect(item.pageIdx + 1);
                   handleClose();
                 }}
+                className="py-4 pr-4"
+                style={{ paddingLeft: TOC_INDENT * (item.depth + 1) }}
               >
-                <View className="border-b border-border py-3 pr-4" style={{ paddingLeft: 16 + item.depth * 16 }}>
-                  <Text className="text-base text-foreground" numberOfLines={2}>
-                    {item.title}
-                  </Text>
-                </View>
-              </TouchableOpacity>
+                <Text className="flex-1" numberOfLines={2}>
+                  {item.title}
+                </Text>
+              </PressableRow>
             )}
           />
         ) : downloadError ? (
-          <View className="flex-1 items-center justify-center gap-4 px-8">
-            <Text className="text-center text-base text-foreground">Unable to load page thumbnails.</Text>
-            <Button onPress={downloadPdf}>
-              <Text className="text-base font-semibold text-white">Try Again</Text>
-            </Button>
-          </View>
+          <ListMessage
+            className="flex-1 justify-center"
+            title="The page previews didn't load"
+            action={{ label: "Try again", onPress: downloadPdf }}
+          />
         ) : cachedUri && containerWidth > 0 ? (
           <FlatList
             key="pages"
@@ -262,20 +268,20 @@ export const PdfNavigationSheet = ({
             numColumns={THUMBNAIL_COLUMNS}
             keyExtractor={(item) => String(item)}
             onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
-            contentContainerStyle={{ padding: THUMBNAIL_GAP }}
-            columnWrapperStyle={{ gap: THUMBNAIL_GAP, marginBottom: THUMBNAIL_GAP }}
-            initialNumToRender={9}
-            maxToRenderPerBatch={9}
+            contentContainerStyle={{ paddingHorizontal: THUMBNAIL_GAP, paddingTop: 16, paddingBottom: bottom }}
+            columnWrapperStyle={{ gap: THUMBNAIL_GAP, marginBottom: 16 }}
+            initialNumToRender={THUMBNAIL_BATCH_SIZE}
+            maxToRenderPerBatch={THUMBNAIL_BATCH_SIZE}
             windowSize={5}
             ListEmptyComponent={
               <View className="flex-1 items-center justify-center p-8">
-                <ActivityIndicator />
+                <LoadingSpinner size="small" />
               </View>
             }
             renderItem={({ item: page }) => (
               <PageThumbnail
                 page={page}
-                thumbnailUri={thumbnails.get(page)}
+                thumbnail={thumbnails.get(page)}
                 thumbnailWidth={thumbnailWidth}
                 thumbnailHeight={thumbnailHeight}
                 isCurrent={page === currentPage}
@@ -289,7 +295,7 @@ export const PdfNavigationSheet = ({
             className="flex-1 items-center justify-center"
             onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}
           >
-            <ActivityIndicator />
+            <LoadingSpinner size="small" />
           </View>
         )}
       </SheetContent>

@@ -1,15 +1,15 @@
+import { HeaderButton } from "@/components/header-button";
 import { Text } from "@/components/ui/text";
-import { TouchableOpacity } from "react-native";
+import { Platform } from "react-native";
 
 export const HeaderSaveButton = ({ disabled, onPress }: { disabled: boolean; onPress: () => void }) => (
-  <TouchableOpacity
-    accessibilityRole="button"
+  <HeaderButton
+    edge="end"
     accessibilityState={{ disabled }}
-    hitSlop={8}
     onPress={onPress}
     disabled={disabled}
-    className="px-3 py-1.5"
+    className={Platform.OS === "android" ? "pl-3" : "px-3 py-1.5"}
   >
     <Text className={disabled ? "text-muted" : "font-bold"}>Save</Text>
-  </TouchableOpacity>
+  </HeaderButton>
 );

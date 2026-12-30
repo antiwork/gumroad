@@ -34,12 +34,11 @@ class SearchMigration::ShardCopy
       shards
     end
 
-    private
-      def request(from, method, indices, action, params = {})
-        body = SearchMigration.client(from).perform_request(method, "#{indices.join(",")}/#{action}", { ignore_unavailable: true, **params }).body
-        raise ShardsFailed, "#{action}: #{body["_shards"]}" if body["_shards"]["failed"].positive?
-        body
-      end
+    def request(cluster, method, indices, action, params = {})
+      body = SearchMigration.client(cluster).perform_request(method, "#{indices.join(",")}/#{action}", { ignore_unavailable: true, **params }).body
+      raise ShardsFailed, "#{action}: #{body["_shards"]}" if body["_shards"]["failed"].positive?
+      body
+    end
   end
 
   def initialize(from, index, number, uuids, last_change, copied = $redis.hgetall(RedisKey.search_migration_checkpoints))
@@ -69,6 +68,9 @@ class SearchMigration::ShardCopy
       $redis.hset(RedisKey.search_migration_checkpoints, checkpoint, to)
     end
   end
+
+  # Counts every change so far as copied.
+  def skip = $redis.hset(RedisKey.search_migration_checkpoints, checkpoint, last_change)
 
   # The first documents whose last change is after `from` and not after `to`.
   def documents(from, to)

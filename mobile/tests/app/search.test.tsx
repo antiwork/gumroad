@@ -27,6 +27,7 @@ jest.mock("expo-router", () => {
 });
 jest.mock("@/components/tab-screen", () => ({ TabScreen: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/components/account-button", () => ({ AccountButton: () => null }));
+jest.mock("@/components/styled", () => ({ StyledImage: () => null }));
 jest.mock("@/components/search/search-results", () => ({ SearchResults: jest.fn(() => null) }));
 jest.mock("@/lib/auth-context", () => ({ useAuth: () => ({ isCreator: true }) }));
 

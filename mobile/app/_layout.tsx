@@ -3,7 +3,6 @@ import { HeaderCloseButton } from "@/components/header-close-button";
 import { RouteTeardownBreadcrumb, recordFocusedRoutePattern } from "@/components/route-teardown-breadcrumb";
 import { useMinimumVersion } from "@/components/use-minimum-version";
 import { useNavigationTheme } from "@/components/use-navigation-theme";
-import { PortalHost } from "@rn-primitives/portal";
 import { useNavigationContainerRef, useSegments, Stack, ThemeProvider } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { StatusBar } from "expo-status-bar";
@@ -42,9 +41,20 @@ const ForceUpdateGuard = () => {
 
 const RootLayout = () => {
   const ref = useNavigationContainerRef();
-  const [background, bodyBg] = useCSSVariable(["--color-background", "--color-body-bg"]) as [string, string];
+  const [background, bodyBg, grouped] = useCSSVariable([
+    "--color-background",
+    "--color-body-bg",
+    "--color-grouped",
+  ]) as string[];
   const navigationTheme = useNavigationTheme();
-  const settingsBackground = navigationTheme.dark ? background : bodyBg;
+
+  const settingsOptions = {
+    headerStyle: Platform.OS === "android" ? { backgroundColor: grouped } : undefined,
+    contentStyle: { backgroundColor: grouped },
+  };
+
+  // The stack default is the colour of gumroad.com for the web pages; a page drawn by the app sits on the app's.
+  const nativePageOptions = { headerStyle: { backgroundColor: background } };
 
   recordFocusedRoutePattern(useSegments());
 
@@ -86,21 +96,16 @@ const RootLayout = () => {
                 headerBackButtonDisplayMode: "minimal",
               }}
             >
-              <Stack.Screen name="login" options={{ title: "Sign In", headerShown: false, animation: "none" }} />
+              <Stack.Screen name="login" options={{ title: "Sign in", headerShown: false, animation: "none" }} />
               <Stack.Screen name="index" options={{ headerShown: false, animation: "none" }} />
               <Stack.Screen name="(tabs)" options={{ title: "Back", headerShown: false, animation: "none" }} />
               <Stack.Screen name="purchase/[token]" options={{ title: "" }} />
               <Stack.Screen name="sales-export" options={{ title: "Export all sales" }} />
-              <Stack.Screen
-                name="settings/index"
-                options={{
-                  title: "Settings",
-                  headerStyle: Platform.OS === "android" ? { backgroundColor: settingsBackground } : undefined,
-                  contentStyle: { backgroundColor: settingsBackground },
-                }}
-              />
-              <Stack.Screen name="settings/profile" options={{ title: "Profile" }} />
-              <Stack.Screen name="settings/payments" options={{ title: "Payouts" }} />
+              <Stack.Screen name="settings/index" options={{ ...settingsOptions, title: "Account" }} />
+              <Stack.Screen name="settings/preferences" options={{ ...settingsOptions, title: "Settings" }} />
+              <Stack.Screen name="web/[page]" options={{ title: "" }} />
+              <Stack.Screen name="settings/profile" options={{ title: "Edit profile" }} />
+              <Stack.Screen name="settings/payments" options={{ title: "Payout settings" }} />
               <Stack.Screen
                 name="create-product"
                 options={{
@@ -114,14 +119,13 @@ const RootLayout = () => {
                 name="edit-product"
                 options={{ title: "Edit product", headerLeft: () => <HeaderCloseButton /> }}
               />
-              <Stack.Screen name="post/[id]" options={{ title: "" }} />
+              <Stack.Screen name="post/[id]" options={{ ...nativePageOptions, title: "" }} />
               <Stack.Screen name="pdf-viewer" options={{ title: "PDF" }} />
-              <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
+              <Stack.Screen name="+not-found" options={{ ...nativePageOptions, title: "Not found" }} />
             </Stack>
           </ThemeProvider>
           {/* iOS already matches the status bar to the light or dark appearance. A style set here goes stale: web views save it when they mount and put it back later. */}
           {Platform.OS === "android" ? <StatusBar style="auto" /> : null}
-          <PortalHost />
         </AuthProvider>
       </QueryProvider>
     </GestureHandlerRootView>

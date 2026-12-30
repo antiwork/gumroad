@@ -33,4 +33,13 @@ describe "help center article about URL parameters", type: :view do
     expect(rendered).to include("quantity=2&amp;variant=&amp;product=product2&amp;quantity=&amp;variant=Pro")
     expect(rendered).not_to include("ignores parameters for quantity")
   end
+
+  it "explains several discount codes only once the feature is on for everyone" do
+    render(partial:)
+    expect(rendered).not_to include("code=CODE2")
+
+    Feature.activate(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE)
+    render(partial:)
+    expect(rendered).to include("code=CODE1&amp;code=CODE2")
+  end
 end

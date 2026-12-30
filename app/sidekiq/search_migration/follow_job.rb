@@ -9,7 +9,6 @@ class SearchMigration::FollowJob
   include RecurringLockTtl
   recurring_lock_ttl max_attempt: 2.minutes
 
-  FROM = "elasticsearch"
   RUN_FOR = 50.seconds
   FAR_BEHIND = 50_000
 
@@ -17,11 +16,12 @@ class SearchMigration::FollowJob
     return unless SearchMigration.enabled?
 
     deadline = RUN_FOR.from_now
-    uuids = SearchMigration::Indices.sync(FROM)
+    @from = SearchMigration.copies_from
+    uuids = SearchMigration::Indices.sync(@from)
     # Handed over or failed. They wait for the next run, so an error is reported once a minute.
     @set_aside = Set.new
     while deadline.future? && SearchMigration.enabled?
-      shards = SearchMigration::ShardCopy.pending(FROM, uuids)
+      shards = SearchMigration::ShardCopy.pending(@from, uuids)
       Rails.logger.info("[SearchMigration] #{shards.sum(&:behind)} changes to copy, in #{shards.size} shards")
       far_behind, close = shards.partition { _1.behind > FAR_BEHIND }
       far_behind.first(parallel_copies).each { hand_over(_1) }
@@ -37,7 +37,7 @@ class SearchMigration::FollowJob
       return if @set_aside.include?(shard.key)
 
       # No job id means the last run's job still works on it.
-      @set_aside << shard.key if SearchMigration::CopyShardJob.perform_async(FROM, *shard.key, shard.uuids, shard.last_change)
+      @set_aside << shard.key if SearchMigration::CopyShardJob.perform_async(@from, *shard.key, shard.uuids, shard.last_change)
     end
 
     def copy(shard, deadline:)

@@ -25,6 +25,8 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockRouterPush }),
 }));
 
+jest.mock("@/components/library/purchase-menu", () => ({ PurchaseMenu: () => null }));
+
 jest.mock("expo-file-system", () => ({
   File: { downloadFileAsync: jest.fn() },
   Paths: { cache: "/cache" },
@@ -126,6 +128,15 @@ describe("DownloadScreen", () => {
       shouldStart({ url: "https://cdn.example.test/embed", navigationType: "other", mainDocumentURL: expectedUrl }),
     ).toBe(true);
     expect(mockSafeOpenURL).not.toHaveBeenCalled();
+  });
+
+  it("opens a membership page in the browser, where the buyer can pay for another plan", () => {
+    render(<DownloadScreen />);
+    const membershipUrl = "https://example.com/subscriptions/abc/manage";
+
+    expect(getShouldStart()({ url: membershipUrl, navigationType: "click" })).toBe(false);
+    expect(mockSafeOpenURL).toHaveBeenCalledTimes(1);
+    expect(mockSafeOpenURL).toHaveBeenCalledWith(membershipUrl);
   });
 
   it("opens a build's player page in the app's own player screen", () => {

@@ -89,17 +89,17 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
   const showProjectionBar = projection !== null && timeRange !== "1d" && projectionIndex >= 0 && showRevenueChart;
 
   return (
-    <View className="px-4" onLayout={handleLayout}>
+    <View className="gap-4 px-4" onLayout={handleLayout}>
       <ChartContainer
         title="Revenue"
         selectedDate={selectedDate}
         showChart={showRevenueChart}
         emptyMessage="No sales revenue... yet"
       >
-        <View className="mb-1 flex-row flex-wrap items-baseline justify-between gap-x-2">
+        <View className="flex-row flex-wrap items-baseline justify-between gap-x-2">
           <Text className="text-2xl font-bold text-foreground">{formatCurrency(totalRevenue)}</Text>
           {activeIndex !== null ? (
-            <Text className="text-lg text-accent">{formatCurrency(selectedRevenue)}</Text>
+            <Text className="text-lg text-foreground">{formatCurrency(selectedRevenue)}</Text>
           ) : projection !== null ? (
             <Text className="text-sm text-muted">{formatCurrency(projection)} projected today</Text>
           ) : null}
@@ -138,6 +138,7 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
               barBorderTopRightRadius={4}
               yAxisThickness={0}
               yAxisLabelWidth={0}
+              xAxisLabelsHeight={0}
               xAxisThickness={1}
               xAxisColor={colors.separator}
               disablePress
@@ -152,10 +153,10 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
         showChart={showSalesChart}
         emptyMessage="No sales... yet"
       >
-        <View className="mb-1 flex-row items-baseline justify-between">
+        <View className="flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatNumber(totalSales)}</Text>
           {activeIndex !== null && (
-            <Text className="text-lg text-accent">
+            <Text className="text-lg text-foreground">
               {formatNumber(selectedSales)} sale{selectedSales !== 1 ? "s" : ""}
             </Text>
           )}
@@ -183,6 +184,7 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
               barBorderTopRightRadius={4}
               yAxisThickness={0}
               yAxisLabelWidth={0}
+              xAxisLabelsHeight={0}
               xAxisThickness={1}
               xAxisColor={colors.separator}
               disablePress
@@ -197,10 +199,10 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
         showChart={showViewsChart}
         emptyMessage="No views... yet"
       >
-        <View className="mb-1 flex-row items-baseline justify-between">
+        <View className="flex-row items-baseline justify-between">
           <Text className="text-2xl font-bold text-foreground">{formatNumber(totalViews)}</Text>
           {activeIndex !== null && (
-            <Text className="text-lg text-accent">
+            <Text className="text-lg text-foreground">
               {formatNumber(selectedViews)} view{selectedViews !== 1 ? "s" : ""}
             </Text>
           )}
@@ -228,6 +230,7 @@ export const SalesTab = ({ timeRange }: { timeRange: AnalyticsTimeRange }) => {
               barBorderTopRightRadius={4}
               yAxisThickness={0}
               yAxisLabelWidth={0}
+              xAxisLabelsHeight={0}
               xAxisThickness={1}
               xAxisColor={colors.separator}
               disablePress

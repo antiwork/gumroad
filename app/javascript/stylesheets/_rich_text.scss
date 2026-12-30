@@ -293,3 +293,30 @@
     }
   }
 }
+
+// Inside the mobile app, file cards and code blocks take the shape of the cards of the app.
+html[data-mobile-app] .rich-text:not([data-preview] *) {
+  pre {
+    border-color: transparent;
+    border-radius: 0.75rem;
+    @include bg-color(filled);
+  }
+
+  .embed {
+    border-color: transparent;
+    border-radius: 1.5rem;
+
+    > .preview {
+      border-radius: 1.5rem 1.5rem 0 0;
+      border-bottom-color: transparent;
+
+      &:only-child {
+        border-radius: 1.5rem;
+      }
+    }
+
+    .content > .thumbnail img {
+      border-radius: 0.75rem;
+    }
+  }
+}

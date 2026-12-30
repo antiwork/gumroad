@@ -22,6 +22,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             // 44px clears the 20px chevron at `right-4`, with a gap before it.
             "appearance-none truncate bg-none pr-11",
             stateBorderStyles[state],
+            state === "default" && "mobile-app:border-transparent",
             className,
           )}
           {...props}

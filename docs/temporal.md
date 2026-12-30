@@ -5,6 +5,10 @@ workflow records each completed step on the Temporal server; when its worker die
 replaces it, another worker replays that history and carries on from the next step. Use it for
 long, multi-step work that today needs Sidekiq watchdogs to notice a job died midway.
 
+The `temporalio` gem is commented out in the Gemfile because it has no Ruby 4.1 release yet
+([sdk-ruby#741](https://github.com/temporalio/sdk-ruby/issues/741)). Until that line is restored,
+`app/temporal/` is not loaded, its specs do not run and `bin/temporal-worker` idles.
+
 Everything lives in `app/temporal/`:
 
 - `TemporalClient` connects to the server (`TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`) and names the task queue (`TEMPORAL_TASK_QUEUE`).

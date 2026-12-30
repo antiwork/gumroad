@@ -79,8 +79,8 @@ export const ThumbnailEditor = ({
   };
 
   return (
-    <section className="grid gap-8 border-t border-border p-4 md:p-8">
-      <div className="flex items-center justify-between">
+    <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+      <div className="flex items-center justify-between mobile-app:-mb-2">
         <h2>Thumbnail</h2>
         <a href="/help/article/60-adding-a-cover-image" target="_blank" rel="noreferrer">
           Learn more

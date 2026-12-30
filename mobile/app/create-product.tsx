@@ -1,8 +1,7 @@
+import { ListMessage } from "@/components/list-message";
 import { StyledWebView } from "@/components/styled";
-import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Screen } from "@/components/ui/screen";
-import { Text } from "@/components/ui/text";
 import { useAuth } from "@/lib/auth-context";
 import { env } from "@/lib/env";
 import { safeOpenURL } from "@/lib/open-url";
@@ -151,7 +150,7 @@ const CreateProductScreen = () => {
   if (isLoading || url === null) return <PageLoading />;
 
   return (
-    <Screen>
+    <Screen avoidKeyboard>
       <StyledWebView
         key={`${webViewKey}-${reloadKey}`}
         ref={webViewRef}
@@ -179,15 +178,12 @@ const CreateProductScreen = () => {
         onHttpError={handleHttpError}
       />
       {hasError ? (
-        <View className="absolute inset-0 items-center justify-center gap-4 bg-body-bg p-6">
-          <Text className="text-center text-lg font-bold text-foreground">Something went wrong</Text>
-          <Text className="text-center font-sans text-muted">
-            We couldn&apos;t load the product creation page. Please check your connection and try again.
-          </Text>
-          <Button onPress={handleRetry}>
-            <Text>Retry</Text>
-          </Button>
-        </View>
+        <ListMessage
+          className="absolute inset-0 justify-center bg-body-bg"
+          title="The new product page didn't load"
+          description="Check your connection and try again."
+          action={{ label: "Try again", onPress: handleRetry }}
+        />
       ) : null}
     </Screen>
   );

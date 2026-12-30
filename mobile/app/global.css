@@ -4,95 +4,84 @@
 @source "../components";
 
 @theme {
+  /* The colours of the app are the ones named here: the Tailwind palette (blue-100, black, white ...) is switched off. */
+  --color-*: initial;
+
   /* Keep in sync with the `@variant light` block below. prettier-plugin-tailwindcss only reads the variables here, but Uniwind expects them to be declared per theme. */
-  --color-body-bg: #f4f4f0;
   --color-background: #ffffff;
+  --color-body-bg: #f4f4f0;
+  --color-grouped: #f4f4f0;
+  --color-card: #ffffff;
   --color-foreground: #000000;
-  --color-primary: #000000;
-  --color-primary-foreground: #ffffff;
-  --color-muted: #8a8a8a;
+  --color-muted: #6e6e6a;
+  --color-secondary: rgba(0, 0, 0, 0.07);
+  --color-separator: rgba(0, 0, 0, 0.11);
   --color-accent: #ff90e8;
   --color-accent-foreground: #000000;
   --color-destructive: #dc341e;
-  --color-destructive-foreground: #ffffff;
-  --color-info: #90a8ed;
-  --color-info-foreground: #000000;
-  --color-border: #000000;
-  --color-separator: #e3e3dd;
-  --color-card: var(--color-background);
-  --color-card-foreground: var(--color-foreground);
-  --color-popover: var(--color-background);
-  --color-popover-foreground: var(--color-foreground);
-  --color-secondary: var(--color-primary);
-  --color-secondary-foreground: var(--color-primary-foreground);
-  --color-muted-foreground: var(--color-muted);
-  --color-input: var(--color-border);
-  --color-ring: var(--color-accent);
+  --text-color-destructive: #c22a16;
   --color-player: #000000;
   --color-player-foreground: #ffffff;
+  --color-player-surface: #242423;
   --color-player-overlay: rgba(0, 0, 0, 0.6);
+  --color-scrim: rgba(0, 0, 0, 0.5);
 
   --font-sans: "ABC Favorit";
+
+  /* The radius scale is rounded-full, rounded-surface and rounded-media: nothing else exists. */
+  --radius-*: initial;
+}
+
+@utility rounded-surface {
+  border-radius: 26px;
+  border-curve: continuous;
+}
+
+@utility rounded-media {
+  border-radius: 12px;
+  border-curve: continuous;
 }
 
 @layer theme {
   :root {
     @variant light {
-      --color-body-bg: #f4f4f0;
       --color-background: #ffffff;
+      --color-body-bg: #f4f4f0;
+      --color-grouped: #f4f4f0;
+      --color-card: #ffffff;
       --color-foreground: #000000;
-      --color-primary: #000000;
-      --color-primary-foreground: #ffffff;
-      --color-muted: #8a8a8a;
+      --color-muted: #6e6e6a;
+      --color-secondary: rgba(0, 0, 0, 0.07);
+      --color-separator: rgba(0, 0, 0, 0.11);
       --color-accent: #ff90e8;
       --color-accent-foreground: #000000;
       --color-destructive: #dc341e;
-      --color-destructive-foreground: #ffffff;
-      --color-info: #90a8ed;
-      --color-info-foreground: #000000;
-      --color-border: #000000;
-      --color-separator: #e3e3dd;
-      --color-card: var(--color-background);
-      --color-card-foreground: var(--color-foreground);
-      --color-popover: var(--color-background);
-      --color-popover-foreground: var(--color-foreground);
-      --color-secondary: var(--color-primary);
-      --color-secondary-foreground: var(--color-primary-foreground);
-      --color-muted-foreground: var(--color-muted);
-      --color-input: var(--color-border);
-      --color-ring: var(--color-accent);
+      --text-color-destructive: #c22a16;
       --color-player: #000000;
       --color-player-foreground: #ffffff;
+      --color-player-surface: #242423;
       --color-player-overlay: rgba(0, 0, 0, 0.6);
+      --color-scrim: rgba(0, 0, 0, 0.5);
     }
 
     @variant dark {
-      --color-body-bg: #242423;
       --color-background: #000000;
+      --color-body-bg: #242423;
+      --color-grouped: #000000;
+      --color-card: #242423;
       --color-foreground: #dedede;
-      --color-primary: #dedede;
-      --color-primary-foreground: #000000;
-      --color-muted: #797979;
+      --color-muted: #9d9d98;
+      --color-secondary: rgba(255, 255, 255, 0.14);
+      --color-separator: rgba(255, 255, 255, 0.14);
       --color-accent: #ff90e8;
       --color-accent-foreground: #000000;
       --color-destructive: #dc341e;
-      --color-destructive-foreground: #ffffff;
-      --color-info: #90a8ed;
-      --color-info-foreground: #000000;
-      --color-border: #555555;
-      --color-separator: #333332;
-      --color-card: var(--color-background);
-      --color-card-foreground: var(--color-foreground);
-      --color-popover: var(--color-background);
-      --color-popover-foreground: var(--color-foreground);
-      --color-secondary: var(--color-primary);
-      --color-secondary-foreground: var(--color-primary-foreground);
-      --color-muted-foreground: var(--color-muted);
-      --color-input: var(--color-border);
-      --color-ring: var(--color-accent);
+      --text-color-destructive: #ff6b57;
       --color-player: #000000;
       --color-player-foreground: #ffffff;
+      --color-player-surface: #242423;
       --color-player-overlay: rgba(0, 0, 0, 0.6);
+      --color-scrim: rgba(0, 0, 0, 0.5);
     }
   }
 }

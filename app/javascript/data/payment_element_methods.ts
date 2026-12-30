@@ -18,3 +18,9 @@ const PAYMENT_ELEMENT_TYPES_REQUIRING_BILLING_NAME = ["upi", "bancontact"];
 
 export const paymentElementRequiresBillingName = (type: string | null | undefined) =>
   type != null && PAYMENT_ELEMENT_TYPES_REQUIRING_BILLING_NAME.includes(type);
+
+// Selections that hand over a card, which every checkout lane accepts. The rest are local methods
+// that only a cart with a single seller can offer.
+const CARD_PAYMENT_ELEMENT_TYPES = ["card", "link", "apple_pay", "google_pay"];
+
+export const isCardPaymentElementType = (type: string) => CARD_PAYMENT_ELEMENT_TYPES.includes(type);

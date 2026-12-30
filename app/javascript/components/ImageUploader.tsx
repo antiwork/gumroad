@@ -129,7 +129,7 @@ export const ImageUploader = ({
           <Popover>
             <PopoverAnchor className="absolute bottom-3 left-3">
               <PopoverTrigger asChild disabled={disabled}>
-                <Button color="primary" size="sm" disabled={disabled}>
+                <Button color="primary" size="sm" disabled={disabled} className="mobile-app:bg-background!">
                   <Pencil className="size-4" />
                   Edit
                 </Button>

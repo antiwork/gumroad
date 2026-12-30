@@ -24,7 +24,9 @@ const mocks = vi.hoisted(() => {
   const savedCarts: CartState[] = [];
   const saveUrls: string[] = [];
   const saveVisits: CartSaveVisit[] = [];
+  const loggedIn: { user: { id: string } | null } = { user: null };
   return {
+    loggedIn,
     props,
     savedCarts,
     saveUrls,
@@ -49,7 +51,7 @@ vi.mock("$app/data/user_action_event", () => ({
   getPlugins: () => "",
 }));
 vi.mock("$app/utils/user_analytics", () => ({ startTrackingForSeller: vi.fn(), trackProductEvent: vi.fn() }));
-vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => null }));
+vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => mocks.loggedIn.user }));
 vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({ useAddThirdPartyAnalytics: () => vi.fn() }));
 vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
 vi.mock("$app/components/Checkout/Receipt", () => ({
@@ -176,6 +178,11 @@ vi.mock("$app/components/Checkout", () => ({
           Pay
         </button>
         <button onClick={() => dispatch({ type: "offer" })}>Offer</button>
+        {["ideal", "link"].map((paymentElementType) => (
+          <button key={paymentElementType} onClick={() => dispatch({ type: "set-value", paymentElementType })}>
+            Pick {paymentElementType}
+          </button>
+        ))}
         <output>
           {state.surcharges.type === "loaded"
             ? (state.surcharges.result.direct_listed_line_allocations?.[0]?.total_cents ??
@@ -280,6 +287,7 @@ const config = (client: boolean): CheckoutPaymentConfig => {
 };
 
 beforeEach(() => {
+  mocks.loggedIn.user = null;
   vi.stubGlobal("SSR", false);
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-08T12:00:00Z"));
@@ -516,13 +524,24 @@ describe("queued offers", () => {
     versionUpsell = false,
     sameOfferedProduct = false,
     bundledAddOn = false,
+    laterAddOn = false,
+    addOnSeller = "",
+    paymentElementType = "card",
+    checkoutPayment = config(false),
+    surcharges = quote("2999-01-01T00:00:00Z"),
   } = {}) => {
-    mocks.props.checkout_payment = config(false);
+    mocks.props.checkout_payment = checkoutPayment;
     const cart = cast<CartState>(mocks.props.cart);
     const starter = cast<CartItem>(cart.items[0]);
     const offered = (id: string): CartItem => ({
       ...starter,
-      product: { ...starter.product, id, permalink: id, cross_sells: [] },
+      product: {
+        ...starter.product,
+        id,
+        permalink: id,
+        cross_sells: [],
+        ...(addOnSeller && id === "add-on" ? { creator: { ...starter.product.creator, id: addOnSeller } } : {}),
+      },
     });
     const crossSell = (id: string, product: string, replace: boolean) => ({
       id,
@@ -569,6 +588,7 @@ describe("queued offers", () => {
         cross_sells: [
           crossSell("add-on-offer", sameOfferedProduct ? "complete" : "add-on", false),
           crossSell("replacement-offer", "complete", true),
+          ...(laterAddOn ? [crossSell("later-offer", "later", false)] : []),
         ],
       },
     };
@@ -594,9 +614,10 @@ describe("queued offers", () => {
           : []),
       ],
     };
-    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.surcharges.mockResolvedValue(surcharges);
     render(<CheckoutPage />);
     await act(() => vi.advanceTimersByTimeAsync(400));
+    if (paymentElementType !== "card") await click(`Pick ${paymentElementType}`);
     await click("Offer");
   };
   const click = async (name: string) => {
@@ -613,6 +634,91 @@ describe("queued offers", () => {
     expect(currentOffer()).toBeUndefined();
     expect(savedPermalinks()).toEqual(["complete"]);
   });
+
+  it.each([
+    { picked: "ideal", shown: undefined },
+    { picked: "link", shown: "add-on-offer" },
+  ])("shows another seller's offer to a buyer who picked $picked: $shown", async ({ picked, shown }) => {
+    await setUp({ addOnSeller: "other-seller", paymentElementType: picked });
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Decline cross-sell");
+    expect(currentOffer()).toBe(shown);
+  });
+
+  it("leaves another seller's product out when a seller tests their own checkout", async () => {
+    mocks.loggedIn.user = { id: cast<CartState>(mocks.props.cart).items[0]?.product.creator.id ?? "" };
+    await setUp({ addOnSeller: "other-seller" });
+    await click("Decline cross-sell");
+    expect(currentOffer()).toBe("add-on-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["test-product"]);
+    expect(showAlert).toHaveBeenCalledWith(expect.stringContaining("because this is a test purchase"), "info");
+  });
+
+  it.each([
+    { from: "usd", asksAgain: false },
+    { from: "cad", asksAgain: true },
+  ])("asks for another Pay click after the charge moves from $from to usd: $asksAgain", async ({ from, asksAgain }) => {
+    const server = config(false);
+    if (server.integration !== "payment_element") throw new Error("wrong integration");
+    server.elements_options.buyer_currency_presentment = false;
+    await setUp({
+      addOnSeller: "other-seller",
+      checkoutPayment: config(true),
+      surcharges: { ...quote("2999-01-01T00:00:00Z"), ...(from === "usd" ? { buyer_currency_quote: null } : {}) },
+    });
+    await click("Decline cross-sell");
+    await click("Accept cross-sell");
+    const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+    act(() => {
+      save.onStart?.();
+      save.onSuccess({ props: { checkout_payment: server } });
+      save.onFinish({});
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(savedPermalinks()).toEqual(["test-product", "add-on"]);
+    expect(mocks.clientOrder).not.toHaveBeenCalled();
+    expect(mocks.order).toHaveBeenCalledTimes(asksAgain ? 0 : 1);
+    expect(screen.queryByText(/Your cart changed/u) !== null).toBe(asksAgain);
+  });
+
+  it.each(["Accept", "Decline"])(
+    "asks for another Pay click when the cart save answers before the buyer picks %s on a later offer",
+    async (answer) => {
+      const server = config(false);
+      if (server.integration !== "payment_element") throw new Error("wrong integration");
+      server.elements_options.buyer_currency_presentment = false;
+      const answerSave = async () => {
+        const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+        act(() => {
+          save.onStart?.();
+          save.onSuccess({ props: { checkout_payment: server } });
+          save.onFinish({});
+        });
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+      };
+      await setUp({ addOnSeller: "other-seller", laterAddOn: true, checkoutPayment: config(true) });
+      await click("Decline cross-sell");
+      expect(currentOffer()).toBe("add-on-offer");
+      await click("Accept cross-sell");
+      expect(currentOffer()).toBe("later-offer");
+      await answerSave();
+      expect(screen.getByLabelText("payment stale").textContent).toBe("true");
+      const savesBefore = mocks.saveVisits.length;
+
+      await click(`${answer} cross-sell`);
+      expect(currentOffer()).toBeUndefined();
+      expect(mocks.saveVisits.length).toBeGreaterThan(savesBefore);
+      await answerSave();
+
+      expect(savedPermalinks()).toEqual(["test-product", "add-on", ...(answer === "Accept" ? ["later"] : [])]);
+      expect(mocks.clientOrder).not.toHaveBeenCalled();
+      expect(mocks.order).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Your cart changed/u)).not.toBeNull();
+    },
+  );
 
   it("still offers the add-on when the replacement is declined", async () => {
     await setUp();

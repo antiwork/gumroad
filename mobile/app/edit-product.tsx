@@ -1,6 +1,6 @@
+import { ListMessage } from "@/components/list-message";
 import { PRODUCTS_QUERY_KEY } from "@/components/products/use-products";
 import { StyledWebView } from "@/components/styled";
-import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Screen } from "@/components/ui/screen";
 import { Text } from "@/components/ui/text";
@@ -137,7 +137,7 @@ const EditProductScreen = () => {
   if (!permalink) {
     return (
       <View className="flex-1 items-center justify-center bg-body-bg p-6">
-        <Text className="text-center font-sans text-foreground">This product could not be opened.</Text>
+        <Text className="text-center">This product could not be opened.</Text>
       </View>
     );
   }
@@ -151,7 +151,7 @@ const EditProductScreen = () => {
   }
 
   return (
-    <Screen>
+    <Screen avoidKeyboard>
       <StyledWebView
         key={`${webViewKey}-${reloadKey}`}
         ref={webViewRef}
@@ -176,15 +176,12 @@ const EditProductScreen = () => {
         onHttpError={handleHttpError}
       />
       {hasError ? (
-        <View className="absolute inset-0 items-center justify-center gap-4 bg-body-bg p-6">
-          <Text className="text-center text-lg font-bold text-foreground">Something went wrong</Text>
-          <Text className="text-center font-sans text-muted">
-            We couldn&apos;t load the product editor. Please check your connection and try again.
-          </Text>
-          <Button onPress={handleRetry}>
-            <Text>Retry</Text>
-          </Button>
-        </View>
+        <ListMessage
+          className="absolute inset-0 justify-center bg-body-bg"
+          title="The product editor didn't load"
+          description="Check your connection and try again."
+          action={{ label: "Try again", onPress: handleRetry }}
+        />
       ) : null}
     </Screen>
   );

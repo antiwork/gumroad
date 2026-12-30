@@ -22,7 +22,7 @@ export const ReceiptTab = () => {
     >
       <div className="squished">
         <form>
-          <section className="grid gap-8 p-4! md:p-8!">
+          <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
             <CustomViewContentButtonTextInput
               value={product.custom_view_content_button_text}
               onChange={(value) => updateProduct({ custom_view_content_button_text: value })}

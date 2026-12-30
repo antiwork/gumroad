@@ -132,6 +132,14 @@
   <ul>
     <li><a href="https://username.gumroad.com/%7BYourProductID%7D/%7BYourOfferCode%7D">https://username.gumroad.com/{YourProductID}/{YourDiscountCode}</a></li>
   </ul>
+  <% if Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE) %>
+    <h3 id="Several-products-and-discount-codes">Link to several products with their own discount codes</h3>
+    <p>To send a customer to checkout with several products, repeat the <code>product</code> parameter. To add discount codes, repeat the <code>code</code> parameter, up to 10 times. Each code applies to the products you chose for it in its settings. If two codes cover the same product, the customer gets the larger discount.</p>
+    <p>For example:</p>
+    <ul>
+      <li><code>https://gumroad.com/checkout?product=abcde&amp;product=fghij&amp;code=CODE1&amp;code=CODE2</code></li>
+    </ul>
+  <% end %>
   <% if Feature.active?(CheckoutPresenter::CLEAR_CART_LINK_FEATURE) %>
     <h3 id="Start-with-an-empty-cart">Start with an empty cart</h3>
     <p>Products a customer added to their cart earlier stay there when they open your checkout link. To show only the products in your link, add <code>clear_cart=true</code>. This removes everything else from their cart, including products from other creators.</p>

@@ -58,10 +58,11 @@ const edgeFade = ({ start, end }: { start: boolean; end: boolean }) => {
 const tabVariants = cva("", {
   variants: {
     variant: {
-      pills: "shrink-0 rounded-full border-transparent px-3 py-2 hover:border-border",
+      pills:
+        "shrink-0 rounded-full border-transparent px-3 py-2 hover:border-border mobile-app:border-transparent! mobile-app:not-aria-selected:bg-transparent!",
       // A Button inside the tab sets the halo to the store's offset, but this lift wins while hovered.
       buttons:
-        "flex items-start gap-3 rounded-sm border-border px-4 py-3 text-left transition-all not-active:hover:-translate-1 not-active:hover:shadow lift-halo not-active:hover:[--lift-halo-offset:var(--spacing)]",
+        "flex items-start gap-3 rounded-sm border-border mobile-app:rounded-xl px-4 py-3 text-left transition-all not-active:hover:-translate-1 not-active:hover:shadow lift-halo not-active:hover:[--lift-halo-offset:var(--spacing)]",
     },
     active: {
       true: "bg-background",
@@ -73,6 +74,11 @@ const tabVariants = cva("", {
       variant: "pills",
       active: true,
       className: "border-border text-foreground",
+    },
+    {
+      variant: "buttons",
+      active: false,
+      className: "mobile-app:border-transparent! mobile-app:bg-active-bg!",
     },
     {
       variant: "buttons",

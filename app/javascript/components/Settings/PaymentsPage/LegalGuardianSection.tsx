@@ -255,7 +255,7 @@ const LegalGuardianSection = ({
       <div className="grid gap-4" onKeyDown={handleKeyDown}>
         <div>{formError ? <Alert variant="danger">{formError}</Alert> : null}</div>
 
-        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
           <Fieldset>
             <FieldsetTitle>
               <Label htmlFor={`${uid}-first-name`}>Guardian's first name</Label>
@@ -282,7 +282,7 @@ const LegalGuardianSection = ({
           </Fieldset>
         </div>
 
-        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
           <Fieldset>
             <FieldsetTitle>
               <Label htmlFor={`${uid}-email`}>Guardian's email</Label>
@@ -340,7 +340,7 @@ const LegalGuardianSection = ({
         {/* Every field here is prefixed "Guardian's" on purpose: the seller's OWN city, state and ZIP
             sit in Account details directly above, and two identically labelled fields on one page
             leave the seller guessing which person each belongs to. */}
-        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+        <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
           <Fieldset>
             <FieldsetTitle>
               <Label htmlFor={`${uid}-city`}>Guardian's city</Label>

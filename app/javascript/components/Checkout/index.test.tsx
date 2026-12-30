@@ -8,11 +8,17 @@ import { computeOfferDiscount } from "$app/data/offer_code";
 import type { CardProduct } from "$app/parsers/product";
 
 import { parseAppearance } from "$app/components/Checkout/appearance";
-import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
+import {
+  getDiscountedPrice,
+  type CartItem,
+  type CartState,
+  type Product as CartProduct,
+} from "$app/components/Checkout/cartState";
 import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { Checkout } from "$app/components/Checkout/index";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
+import { showAlert } from "$app/components/server-components/Alert";
 
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
 
@@ -2593,6 +2599,123 @@ describe("Checkout in a frame on the seller's site", () => {
     renderFramed(one, {}, false);
     expect(window.location.search).toBe("?product=prod&embed=true");
     window.history.replaceState({}, "", "/");
+  });
+});
+
+describe("Checkout link with several discount codes", () => {
+  const covers = (products: Record<string, ReturnType<typeof percent>>) => ({
+    valid: true as const,
+    products_data: products,
+  });
+  const refused = { valid: false as const, error_code: "invalid_offer" as const, error_message: "Sorry, not valid." };
+  const cart: CartState = {
+    items: [cartItem(), cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) })],
+    discountCodes: [],
+  };
+  const open = async (
+    query: string,
+    answers: Record<string, Awaited<ReturnType<typeof computeOfferDiscount>>>,
+    { several = true, ...props }: Partial<React.ComponentProps<typeof Checkout>> & { several?: boolean } = {},
+  ) => {
+    const updateCart = vi.fn<(updated: Partial<CartState>) => void>();
+    vi.mocked(showAlert).mockClear();
+    vi.mocked(computeOfferDiscount).mockClear();
+    vi.mocked(computeOfferDiscount).mockImplementation(({ code }) => Promise.resolve(answers[code] ?? refused));
+    window.history.replaceState({}, "", `/checkout?product=prod&product=other&${query}`);
+    const view = render(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={updateCart} severalLinkCodes={several} {...props} />
+      </StateContext.Provider>,
+    );
+    await act(() => Promise.resolve());
+    return { view, updateCart };
+  };
+  const requestedCodes = () => vi.mocked(computeOfferDiscount).mock.calls.map(([{ code }]) => code);
+  const answers = { ONE: covers({ prod: percent(10) }), TWO: covers({ other: percent(20) }) };
+
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("applies each code to its own product in one cart update", async () => {
+    const { updateCart } = await open("code=ONE&code=TWO", answers);
+    expect(updateCart).toHaveBeenCalledTimes(1);
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [
+        { code: "ONE", products: { prod: percent(10) }, fromUrl: true },
+        { code: "TWO", products: { other: percent(20) }, fromUrl: true },
+      ],
+    });
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?product=prod&product=other");
+  });
+
+  it("uses only the first code while the feature is off", async () => {
+    const { updateCart } = await open("code=ONE&code=TWO", answers, { several: false });
+    expect(requestedCodes()).toEqual(["ONE"]);
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [{ code: "ONE", products: { prod: percent(10) }, fromUrl: true }],
+    });
+  });
+
+  it("applies the valid codes and names the one that is refused", async () => {
+    const { updateCart } = await open("code=BAD&code=TWO", answers);
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [{ code: "TWO", products: { other: percent(20) }, fromUrl: true }],
+    });
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith("BAD: Sorry, not valid.", "warning");
+  });
+
+  it("says a shared reason once for all the codes it is about", async () => {
+    const { updateCart } = await open("code=BAD&code=WORSE", answers);
+    expect(updateCart).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith("BAD and WORSE: Sorry, not valid.", "error");
+  });
+
+  it("keeps every code that covers the same product, so the larger discount can win", async () => {
+    const { updateCart } = await open("code=BIG&code=ALL", {
+      BIG: covers({ prod: percent(50) }),
+      ALL: covers({ prod: percent(10), other: percent(10) }),
+    });
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [
+        { code: "BIG", products: { prod: percent(50) }, fromUrl: true },
+        { code: "ALL", products: { prod: percent(10), other: percent(10) }, fromUrl: true },
+      ],
+    });
+  });
+
+  it.each(["code=BIG&code=ALL", "code=ALL&code=BIG"])("uses the larger discount on each line for %s", async (query) => {
+    const { updateCart } = await open(query, {
+      BIG: covers({ prod: percent(50) }),
+      ALL: covers({ prod: percent(10), other: percent(10) }),
+    });
+    const updated = { ...cart, ...updateCart.mock.calls[0]?.[0] };
+    expect(updated.items.map((item) => getDiscountedPrice(updated, item))).toMatchObject([
+      { price: 500, discount: { code: "BIG" } },
+      { price: 900, discount: { code: "ALL" } },
+    ]);
+  });
+
+  it("asks once for a repeated code, skips an empty one and stops at ten", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `C${i}`);
+    await open(`code=C0&code=c0&code=&${many.map((code) => `code=${code}`).join("&")}`, {});
+    expect(requestedCodes()).toEqual(many.slice(0, 10));
+  });
+
+  it("shows the plain message and keeps what the buyer typed when a single code is refused", async () => {
+    const withField: CartState = {
+      ...cart,
+      items: cart.items.map((item) => ({ ...item, product: { ...item.product, has_offer_codes: true } })),
+    };
+    const { view, updateCart } = await open("", {}, { cart: withField });
+    const input = view.getByPlaceholderText("Discount code");
+    fireEvent.change(input, { target: { value: "BAD" } });
+    fireEvent.click(view.getByRole("button", { name: "Apply" }));
+    await act(() => Promise.resolve());
+    expect(showAlert).toHaveBeenCalledWith("Sorry, not valid.", "error");
+    expect(updateCart).not.toHaveBeenCalled();
+    expect(input).toHaveProperty("value", "BAD");
   });
 });
 

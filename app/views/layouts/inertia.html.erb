@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<%= " data-mobile-app" if local_assigns.dig(:page, :props, :is_mobile_app_web_view) %>>
   <%= render("layouts/application/head") %>
   <% bclass = ["group/body"] %>
   <% bclass.push "mac" if request.headers["User-Agent"]&.include? "Macintosh" %>

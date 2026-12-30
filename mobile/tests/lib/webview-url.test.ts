@@ -1,8 +1,11 @@
 import {
   buildAuthenticatedWebViewUrl,
+  isSignedInPageUrl,
+  isStorefrontUrl,
   isWebBuildContentPageUrl,
   isWebBuildPlayerUrl,
   nativeScreenForWebViewUrl,
+  purchaseTokenFromUrl,
 } from "@/lib/webview-url";
 
 describe("nativeScreenForWebViewUrl", () => {
@@ -55,5 +58,38 @@ describe("isWebBuildContentPageUrl", () => {
     expect(isWebBuildContentPageUrl("https://example.com/d/token-1/play", "token-1")).toBe(false);
     expect(isWebBuildContentPageUrl("https://example.com/d/token-2", "token-1")).toBe(false);
     expect(isWebBuildContentPageUrl("https://example.org/d/token-1", "token-1")).toBe(false);
+  });
+});
+
+describe("isStorefrontUrl", () => {
+  it.each(["/", "/discover", "/l/abc", "/checkout", "/checkout/returns", "/pricing", "/subscriptions/abc/manage"])(
+    "finds a page that sells: %s",
+    (path) => expect(isStorefrontUrl(`https://example.com${path}`)).toBe(true),
+  );
+
+  it.each(["/checkout/discounts", "/checkout/upsells", "/library", "/products/abc/edit", "/emails"])(
+    "keeps a signed-in page in the app: %s",
+    (path) => {
+      expect(isStorefrontUrl(`https://example.com${path}`)).toBe(false);
+      expect(isSignedInPageUrl(`https://example.com${path}`)).toBe(true);
+    },
+  );
+
+  it("does not claim other sites", () => {
+    expect(isStorefrontUrl("https://example.org/discover")).toBe(false);
+    expect(isSignedInPageUrl("https://example.org/library")).toBe(false);
+  });
+});
+
+describe("purchaseTokenFromUrl", () => {
+  it("reads the token of a purchase's content page", () => {
+    expect(purchaseTokenFromUrl("https://example.com/d/token123")).toBe("token123");
+    expect(purchaseTokenFromUrl("https://example.com/d/token123/?receipt=true")).toBe("token123");
+  });
+
+  it("leaves the pages under it and other sites alone", () => {
+    expect(purchaseTokenFromUrl("https://example.com/d/token123/play")).toBeNull();
+    expect(purchaseTokenFromUrl("https://example.com/library")).toBeNull();
+    expect(purchaseTokenFromUrl("https://example.org/d/token123")).toBeNull();
   });
 });

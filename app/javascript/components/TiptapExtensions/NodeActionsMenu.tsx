@@ -83,7 +83,7 @@ export const NodeActionsMenu = ({
       >
         <PopoverAnchor>
           <PopoverTrigger aria-label="Actions" data-drag-handle draggable asChild>
-            <Button size="sm" color="filled" className="cursor-move">
+            <Button size="sm" color="filled" className="cursor-move mobile-app:bg-background!">
               <DotsVerticalRounded pack="filled" className="size-5" />
             </Button>
           </PopoverTrigger>

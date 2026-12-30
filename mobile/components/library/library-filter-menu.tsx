@@ -1,10 +1,11 @@
+import { HeaderButton } from "@/components/header-button";
 import { LineIcon } from "@/components/icon";
 import { type UseLibraryFiltersReturn } from "@/components/library/use-library-filters";
 import { type Seller } from "@/components/library/use-purchases";
 import { MenuView, type MenuComponentRef } from "@expo/ui/community/menu";
 import { Stack } from "expo-router";
 import { useRef } from "react";
-import { Platform, TouchableOpacity, View } from "react-native";
+import { Platform, View } from "react-native";
 import { useUniwind } from "uniwind";
 
 interface FilterOption {
@@ -88,17 +89,14 @@ export const LibraryFilterMenu = ({ filters, sellers }: { filters: UseLibraryFil
           ]}
           onPressAction={({ nativeEvent }) => options.find(({ id }) => id === nativeEvent.event)?.onPress()}
         >
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={MENU_LABEL}
-            hitSlop={8}
-            onPress={() => androidMenuRef.current?.show()}
-          >
-            <LineIcon name="menu-filter" size={24} className="text-foreground" />
-            {filters.hasActiveFilters ? (
-              <View className="absolute top-0 right-0 size-2.5 rounded-full border-2 border-background bg-accent" />
-            ) : null}
-          </TouchableOpacity>
+          <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => androidMenuRef.current?.show()}>
+            <View>
+              <LineIcon name="menu-filter" size={24} className="text-foreground" />
+              {filters.hasActiveFilters ? (
+                <View className="absolute top-0 right-0 size-2.5 rounded-full border-2 border-background bg-accent" />
+              ) : null}
+            </View>
+          </HeaderButton>
         </MenuView>
       </Stack.Toolbar>
     );

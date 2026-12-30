@@ -16,7 +16,10 @@ export const CartItemList = ({ children, className, ...props }: BaseProps) => (
   <div
     data-slot="cart-item-list"
     role="list"
-    className={classNames("rounded-sm border border-border bg-background", className)}
+    className={classNames(
+      "rounded-sm border border-border bg-background mobile-app:rounded-3xl mobile-app:border-transparent",
+      className,
+    )}
     {...props}
   >
     {children}

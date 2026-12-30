@@ -4,7 +4,7 @@ import { isEmailUnconfirmedError, shouldRetry } from "@/lib/email-confirmation";
 import { reportLibraryLoadFailure } from "@/lib/library-load-report";
 import { requestAPI, UnauthorizedError } from "@/lib/request";
 import { InfiniteData, keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export interface PostFile {
   id: string;
@@ -42,11 +42,12 @@ export interface Purchase {
   thumbnail_url: string | null;
   url_redirect_external_id?: string;
   url_redirect_token: string;
-  purchase_email: string;
+  purchase_email?: string;
   purchase_id?: string;
   is_archived?: boolean;
   content_updated_at?: string;
   purchased_at?: string;
+  subscription_data?: { id: string };
   file_data?: PostFile[];
   product_updates_data?: Post[];
 }
@@ -91,6 +92,7 @@ interface PurchaseDetailResponse {
 }
 
 const PER_PAGE = 24;
+const PURCHASE_EMAIL_WAIT_MS = 3_000;
 
 export const fetchPurchaseDetail = (urlRedirectExternalId: string, accessToken: string) =>
   requestAPI<PurchaseDetailResponse>(`mobile/url_redirects/get_url_redirect_attributes/${urlRedirectExternalId}`, {
@@ -230,6 +232,33 @@ export const usePurchase = (url_redirect_external_id: string | undefined): Purch
   });
 
   return detailQuery.data?.product;
+};
+
+/** The purchase with its email and membership, which the product screen's own request leaves out. */
+export const useOwnedPurchase = (purchase: Purchase) => {
+  const { accessToken } = useAuth();
+  const { purchase_id: purchaseId, purchase_email: email } = purchase;
+  const { data, isLoading, failureCount } = useQuery({
+    queryKey: ["purchase-attributes", purchaseId],
+    queryFn: () =>
+      requestAPI<{ product: Purchase }>(
+        `mobile/purchases/purchase_attributes/${encodeURIComponent(assertDefined(purchaseId))}`,
+        { accessToken: assertDefined(accessToken) },
+      ),
+    enabled: !!accessToken && !!purchaseId && !email,
+  });
+  const [slowPurchaseId, setSlowPurchaseId] = useState<string>();
+  const firstAttempt = !email && isLoading && failureCount === 0;
+  useEffect(() => {
+    if (!firstAttempt) return;
+    const timer = setTimeout(() => setSlowPurchaseId(purchaseId), PURCHASE_EMAIL_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [firstAttempt, purchaseId]);
+
+  return {
+    purchase: email || !data ? purchase : { ...purchase, ...data.product },
+    isWaitingForEmail: firstAttempt && slowPurchaseId !== purchaseId,
+  };
 };
 
 const removePurchaseFromCache = (queryClient: ReturnType<typeof useQueryClient>, purchaseId: string) => {

@@ -20,6 +20,13 @@
     @for $i from 1 through length($grays) {
       --gray-#{$i}: #{nth($grays, $i)};
     }
+
+    // Secondary text at half strength is too dim to read on a dark background.
+    @if $include-dark-tokens {
+      @media (prefers-color-scheme: dark) {
+        --gray-3: 0.65;
+      }
+    }
   }
 
   html,

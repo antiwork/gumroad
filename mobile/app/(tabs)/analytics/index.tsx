@@ -5,7 +5,7 @@ import { GettingStartedPlaceholder } from "@/components/getting-started-placehol
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { TabScreen } from "@/components/tab-screen";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { UnderlineTabs } from "@/components/ui/underline-tabs";
+import { Tabs } from "@/components/ui/tabs";
 import { useHasBeenOpened } from "@/components/use-has-been-opened";
 import { useAuth } from "@/lib/auth-context";
 import { useEffect, useState } from "react";
@@ -36,7 +36,7 @@ export default function Analytics() {
   }, [hasBeenOpened, isCreator, refreshCreatorStatus]);
 
   return (
-    <TabScreen>
+    <TabScreen grouped>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
@@ -46,7 +46,7 @@ export default function Analytics() {
           <GettingStartedPlaceholder message="You don't have any sales yet. Once you do, you'll see them here, along with powerful data that can help you see what's working, and what could be working better." />
         ) : (
           <>
-            <UnderlineTabs options={TABS} value={activeTab} onChange={setActiveTab} />
+            <Tabs options={TABS} value={activeTab} onChange={setActiveTab} />
             <View className="p-4">
               <SegmentedControl options={TIME_RANGES} value={timeRange} onChange={setTimeRange} />
             </View>
