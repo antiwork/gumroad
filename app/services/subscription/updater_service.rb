@@ -139,13 +139,12 @@ class Subscription::UpdaterService
     begin
       ActiveRecord::Base.transaction do
         # A slow processor call can outlast the Redis lock. Check again under the database lock.
-        subscription.lock!
+        current = Subscription.lock.find(subscription.id)
         raise Subscription::UpdateFailed, BANK_STILL_ASKING_MESSAGE if bank_still_asking?(lock: true)
-        if subscription.original_purchase != original_purchase || subscription.price != original_price ||
-           is_resubscribing != !subscription.alive?(include_pending_cancellation: false)
+        if current.original_purchase != original_purchase || current.price != original_price ||
+           is_resubscribing != !current.alive?(include_pending_cancellation: false)
           raise Subscription::UpdateFailed, "Your membership has changed. Refresh the page and try again."
         end
-        self.original_purchase = subscription.original_purchase
 
         # Update subscription contact info
         if params[:contact_info].present?
@@ -827,7 +826,13 @@ class Subscription::UpdaterService
           success_message:,
         }
       elsif upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?
-        subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase, paid_price: original_price) if new_purchase
+        if new_purchase
+          subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase, paid_price: original_price)
+        elsif is_resubscribing && subscription.deactivated?
+          upgrade_purchase.update!(pending_membership_purchase_id: original_purchase.id)
+          original_purchase.is_pending_replacement = true
+          original_purchase.save!(validate: false)
+        end
         {
           success: true,
           requires_card_action: true,

@@ -44,7 +44,7 @@ module Onetime
             OR p.flags & #{flag[:is_original_subscription_purchase]} != 0
             OR p.flags & #{flag[:is_gift_receiver_purchase]} != 0
           )
-          AND (p.subscription_id IS NULL OR s.deactivated_at IS NULL)
+          AND (p.subscription_id IS NULL OR s.deactivated_at IS NULL OR p.flags & #{flag[:is_pending_replacement]} != 0)
         SQL
       end
 

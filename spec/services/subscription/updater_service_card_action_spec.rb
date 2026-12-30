@@ -72,7 +72,10 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
   end
 
   context "when the feature is on" do
-    before { Feature.activate_user(:membership_card_action, @product.user) }
+    before do
+      Feature.activate_user(:membership_card_action, @product.user)
+      allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_return(true)
+    end
 
     it "keeps quarterly billing until the buyer approves yearly billing",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
@@ -107,6 +110,18 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       charge.subscription.handle_purchase_success(charge)
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
       expect(plan_change_notifications.size).to eq(1)
+    end
+
+    it "keeps a browser error recoverable if the bank cannot cancel the payment",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      expect(ChargeProcessor).to receive(:cancel_payment_intent!).with(charge.merchant_account, charge.processor_payment_intent_id).and_raise(ChargeProcessorError)
+      expect(refuse_in_browser).to include("still checking")
+      expect(charge.reload).to be_in_progress
+      expect(@subscription.purchases.is_pending_replacement).to exist
+      approve_in_browser
+      expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
     end
 
     it "hands the bank's question to the browser" do
@@ -315,10 +330,13 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
     it "finishes an approved restart once when settlement is late",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/takes_back_the_plan_of_a_refused_restart_and_ends_the_membership_again" } do
-      @subscription.update!(cancelled_at: @originally_subscribed_at + 3.months, cancelled_by_buyer: true)
       travel_to(@originally_subscribed_at + 4.months)
+      @subscription.cancel_effective_immediately!(by_buyer: true)
+      seats = @new_tier.reload.sales_count_for_inventory_cache
       change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
       expect(@subscription.reload).to be_is_resubscription_pending_confirmation
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats + 1)
+      expect(@subscription.purchases.counts_towards_inventory).to contain_exactly(@subscription.purchases.is_pending_replacement.sole)
       expect(@subscription).not_to be_alive
       expect(@subscription.subscription_mobile_json_data).to be_nil
       expect(ActivateIntegrationsWorker.jobs).to be_empty
@@ -331,16 +349,20 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload).not_to be_is_resubscription_pending_confirmation
       expect(confirm).to be_nil
       expect(@subscription.reload).to be_alive
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats + 1)
     end
 
     it "takes back the plan of a refused restart and ends the membership again" do
-      @subscription.update!(cancelled_at: @originally_subscribed_at + 3.months, cancelled_by_buyer: true)
       travel_to(@originally_subscribed_at + 4.months)
+      @subscription.cancel_effective_immediately!(by_buyer: true)
+      seats = @new_tier.reload.sales_count_for_inventory_cache
 
       result = change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
       expect(result[:requires_card_action]).to eq(true)
       expect(@subscription.reload).not_to be_alive
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats + 1)
       refuse_in_browser
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(@subscription).not_to be_alive

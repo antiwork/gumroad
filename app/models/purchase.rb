@@ -521,13 +521,14 @@ class Purchase < ApplicationRecord
     archived_original_bit = flag_mapping["flags"][:is_archived_original_subscription_purchase]
 
     return false if raw_flags & additional_contribution_bit != 0
-    return false if raw_flags & archived_original_bit != 0 && raw_flags & flag_mapping["flags"][:is_pending_replacement] == 0
+    reserved = raw_flags & flag_mapping["flags"][:is_pending_replacement] != 0
+    return false if raw_flags & archived_original_bit != 0 && !reserved
 
     if subscription_id.present?
       is_original = raw_flags & original_sub_bit != 0
       is_gift_receiver = raw_flags & gift_receiver_bit != 0
       return false unless is_original || is_gift_receiver
-      return false if subscription_deactivated_at.present?
+      return false if subscription_deactivated_at.present? && !reserved
     end
 
     true
@@ -979,8 +980,7 @@ class Purchase < ApplicationRecord
       .left_joins(:subscription)
       .not_subscription_or_original_purchase
       .not_additional_contribution
-      .merge(not_is_archived_original_subscription_purchase.or(is_pending_replacement))
-      .where(subscription: { deactivated_at: nil })
+      .merge(not_is_archived_original_subscription_purchase.where(subscription: { deactivated_at: nil }).or(is_pending_replacement))
   }
   scope :offer_code_statistics, lambda {
     where(purchase_state: NON_GIFT_SUCCESS_STATES)

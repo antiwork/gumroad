@@ -248,6 +248,7 @@ describe Purchase::ConfirmService, :vcr do
         ).perform
 
         @membership_upgrade_purchase = @subscription.reload.purchases.in_progress.last
+        allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_return(true)
       end
 
       it "reverts the subscription to old tier and returns an error message" do
@@ -339,6 +340,7 @@ describe Purchase::ConfirmService, :vcr do
         ).perform
 
         @membership_restart_purchase = @subscription.reload.purchases.in_progress.last
+        allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_return(true)
       end
 
       it "marks the purchase as failed and unsubscribes the membership" do

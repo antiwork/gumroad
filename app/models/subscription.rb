@@ -517,20 +517,25 @@ class Subscription < ApplicationRecord
       return unless plan
 
       paid_plan = purchases.find(charge.previous_original_purchase_id)
-      paid_plan.is_archived_original_subscription_purchase = true
-      paid_plan.save!(validate: false)
-      plan.is_archived_original_subscription_purchase = false
-      plan.is_access_revoked = false
+      if plan != paid_plan
+        paid_plan.is_archived_original_subscription_purchase = true
+        paid_plan.save!(validate: false)
+        plan.is_archived_original_subscription_purchase = false
+        plan.is_access_revoked = false
+        plan.save!(validate: false)
+        last_payment_option.update!(price: plan.price)
+        reload_original_purchase
+        plan.create_url_redirect!
+        move_membership_records(paid_plan, plan)
+      end
+
+      # The restart must see the reservation so it does not count the same seat twice.
+      complete_pending_restart!
       plan.is_pending_replacement = false
       plan.save!(validate: false)
-      last_payment_option.update!(price: plan.price)
-      reload_original_purchase
-      plan.create_url_redirect!
-      move_membership_records(paid_plan, plan)
       charge.pending_membership_purchase_id = nil
       charge.save!(validate: false)
-      complete_pending_restart!
-      announce_membership_plan_change(charge, paid_plan, plan)
+      announce_membership_plan_change(charge, paid_plan, plan) if plan != paid_plan
       after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id) }
     end
   end
@@ -2487,7 +2492,7 @@ class Subscription < ApplicationRecord
         p.subscription_id = #{id.to_i}
         AND p.purchase_state IN (#{counting_states_sql})
         AND (p.flags IS NULL OR p.flags & #{flag[:is_additional_contribution]} = 0)
-        AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0 OR p.flags & #{flag[:is_pending_replacement]} != 0)
+        AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0 AND p.flags & #{flag[:is_pending_replacement]} = 0)
         AND (p.flags & #{flag[:is_original_subscription_purchase]} != 0 OR p.flags & #{flag[:is_gift_receiver_purchase]} != 0)
         #{pending_clause}
       SQL
