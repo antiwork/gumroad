@@ -359,6 +359,7 @@ export const Checkout = ({
         { permalink: item.product.permalink, quantity: item.quantity, variant_external_id: item.option_id ?? "" },
       ]),
     );
+    // computeOfferDiscount never rejects: a failed request comes back as a refusal of its own code.
     const results = await Promise.all(
       codes.map(async (code) => ({ code, discount: await computeOfferDiscount({ code, products }) })),
     );
@@ -382,7 +383,7 @@ export const Checkout = ({
         return applicable ? [[permalink, applicable] as const] : [];
       });
       if (entries.length === 0 && isGift) {
-        report(errors, code, "This discount code is for existing customers and can't be used on a gift.");
+        report(errors, code, "Discount not applied. It's for existing customers and can't be used on a gift.");
         continue;
       }
       const pppDiscountGreaterCount = entries.reduce((acc, [permalink, discount]) => {
