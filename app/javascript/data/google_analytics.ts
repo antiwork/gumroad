@@ -38,6 +38,8 @@ const SENSITIVE_QUERY_PARAMS = [
   // The mobile app opens web pages with its sign-in in the URL.
   "access_token",
   "mobile_token",
+  // A seller's own site opens a buyer's membership page with this.
+  "manage_session",
 ];
 
 // GA4 auto-collects the full browser URL as page_location unless we override

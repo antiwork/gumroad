@@ -54,6 +54,12 @@ describe("sanitizedPageLocation", () => {
     ).toBe("https://gumroad.com/payouts?display=mobile_app");
   });
 
+  it("strips the session of a membership page that a seller's site opened", () => {
+    expect(sanitizedPageLocation("https://gumroad.com/subscriptions/abc/manage?manage_session=SECRET&quantity=3")).toBe(
+      "https://gumroad.com/subscriptions/abc/manage?quantity=3",
+    );
+  });
+
   it("strips a secret that a redirect nested inside another parameter", () => {
     expect(
       sanitizedPageLocation(

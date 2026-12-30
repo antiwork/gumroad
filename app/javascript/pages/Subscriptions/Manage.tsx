@@ -124,6 +124,8 @@ type Props = {
   recaptcha_key: string | null;
   paypal_client_id: string;
   request_apple_pay_merchant_tokens: boolean;
+  // Set when the page was opened from the seller's own site. Each request proves itself with it.
+  manage_session: string | null;
 };
 
 export default function SubscriptionsManage() {
@@ -139,6 +141,7 @@ export default function SubscriptionsManage() {
     used_card,
     used_paypal,
     request_apple_pay_merchant_tokens,
+    manage_session,
   } = cast<Props>(usePage().props);
 
   const url = new URL(useOriginalLocation());
@@ -340,6 +343,7 @@ export default function SubscriptionsManage() {
     testPurchase: subscription.is_test,
     requirePayment,
     subscription_id: subscription.id,
+    manage_session,
     subscriptionPlan,
     recommended_by: null,
     shippableCountryCodes: product.shippable_country_codes,
@@ -432,6 +436,7 @@ export default function SubscriptionsManage() {
       recaptchaResponse: state.status.recaptchaResponse ?? null,
       declined: url.searchParams.get("declined") === "true",
       subscription_id: subscription.id,
+      manage_session,
       ...subscriptionPlan,
       perceived_upgrade_price_cents: amountDueToday,
       contact_info: {
@@ -490,7 +495,7 @@ export default function SubscriptionsManage() {
     if (state.status.type === "offering") dispatchAction({ type: "validate" });
   }, [state.status.type]);
 
-  const cancelForm = useForm({});
+  const cancelForm = useForm({ manage_session });
   const unsubscribe = () => {
     cancelForm.post(Routes.unsubscribe_by_user_subscription_path(subscription.id), {
       preserveScroll: true,
