@@ -279,8 +279,8 @@ class Subscription::UpdaterService
           # these or charge the user.
           result = { success: true, success_message: }
         else
-          if downgrade?
-            if !apply_plan_change_immediately?
+          if downgrade? && !should_charge_user?
+            unless apply_plan_change_immediately?
               plan_change = record_plan_change!
               ContactingCreatorMailer.subscription_downgraded(subscription.id, plan_change.id).deliver_later(queue: "critical")
             end
@@ -917,13 +917,11 @@ class Subscription::UpdaterService
       Feature.active?(:membership_card_action, product.user)
     end
 
-    # The buyer left while the bank was asking. The new plan is in place but not paid until
-    # FailAbandonedPurchaseWorker takes it back, so another change now would be priced from it.
+    # The pending plan is unpaid even if the seller turns off the feature while the bank waits.
     def bank_still_asking?
-      card_action_enabled? &&
-        subscription.purchases.in_progress.where(created_at: BANK_STILL_ASKING_WINDOW.ago..).any? do |purchase|
-          purchase.previous_original_purchase_id.present? && !purchase.pending_buyer_presentment_settlement?
-        end
+      subscription.purchases.in_progress.where(created_at: BANK_STILL_ASKING_WINDOW.ago..).any? do |purchase|
+        purchase.previous_original_purchase_id.present? && !purchase.pending_buyer_presentment_settlement?
+      end
     end
 
     def should_charge_user?

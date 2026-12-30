@@ -46,6 +46,18 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     confirm(stripe_error: { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "We are unable to authenticate your payment method." })
   end
 
+  def plan_change_notifications
+    PostToPingEndpointsWorker.jobs.pluck("args").select do |_, _, resource, subscription_id, _|
+      resource == ResourceSubscription::SUBSCRIPTION_UPDATED_RESOURCE_NAME && subscription_id == @subscription.id
+    end
+  end
+
+  def approve_in_browser
+    allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
+    allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
+    expect(confirm).to be_nil
+  end
+
   context "when the feature is off" do
     it "changes nothing and says that the bank did not approve the payment" do
       result = change_plan
@@ -97,25 +109,28 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     it "refuses another change while the bank is still asking" do
       change_plan
 
-      result = change_plan(tier: @original_tier, tier_price: @original_tier_quarterly_price, upgrade_price: 0)
+      retry_change = -> { change_plan(tier: @original_tier, tier_price: @original_tier_quarterly_price, upgrade_price: 0) }
+      refusal = { success: false, error_message: Subscription::UpdaterService::BANK_STILL_ASKING_MESSAGE }
+      expect(retry_change.call).to eq(refusal)
 
-      expect(result).to eq(success: false, error_message: Subscription::UpdaterService::BANK_STILL_ASKING_MESSAGE)
-      expect(@subscription.reload.purchases.in_progress.count).to eq(1)
+      Feature.deactivate_user(:membership_card_action, @product.user)
+      expect(retry_change.call).to eq(refusal)
+      expect(@subscription.reload.subscription_plan_changes.alive).to be_empty
+      expect(@subscription.purchases.in_progress.count).to eq(1)
 
+      Feature.activate_user(:membership_card_action, @product.user)
       refuse_in_browser
       expect(change_plan[:requires_card_action]).to eq(true)
     end
 
     it "finishes the change after the bank approves" do
       change_plan
-      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
-      allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
       expect_any_instance_of(Subscription).to receive(:send_updated_notifification_webhook).once.with(
         hash_including(plan_change_type: "upgrade", old_tier: @original_tier, new_tier: @new_tier,
                        old_price: @original_tier_quarterly_price.price_cents, new_price: @new_tier_quarterly_price.price_cents)
       )
 
-      expect(confirm).to be_nil
+      approve_in_browser
 
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
       expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
@@ -130,6 +145,21 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       refuse_in_browser
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(plan_change_notifications).to be_empty
+    end
+
+    it "announces an overdue downgrade once after the bank approves",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/takes_back_an_overdue_change_to_a_lower_tier_that_the_bank_refuses" } do
+      travel_to(@originally_subscribed_at + 4.months)
+
+      result = change_plan(tier: @lower_tier, tier_price: @lower_tier_quarterly_price, upgrade_price: @lower_tier_quarterly_price.price_cents)
+      expect(result[:requires_card_action]).to eq(true)
+      expect(plan_change_notifications).to be_empty
+
+      approve_in_browser
+
+      expect(plan_change_notifications.size).to eq(1)
+      expect(plan_change_notifications.first.last).to include("type" => "downgrade")
     end
 
     it "takes back the plan of a refused restart and ends the membership again" do
