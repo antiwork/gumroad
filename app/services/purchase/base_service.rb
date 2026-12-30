@@ -106,16 +106,32 @@ class Purchase::BaseService
 
       subscription = purchase.subscription
       if subscription&.is_resubscription_pending_confirmation?
+        restore_previous_original_purchase(subscription) if purchase.previous_original_purchase_id.present?
         subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false)
         subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
-      elsif purchase.is_upgrade_purchase?
-        new_original_purchase = subscription.original_purchase
-        previous_original_purchase = subscription.purchases.is_archived_original_subscription_purchase.last
-        new_original_purchase.update_flag!(:is_archived_original_subscription_purchase, true, true)
-        previous_original_purchase.update_flag!(:is_archived_original_subscription_purchase, false, true)
-        subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
-        subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id)
+      elsif subscription.present?
+        restore_previous_original_purchase(subscription)
+        subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id) if purchase.is_upgrade_purchase?
       end
+    end
+
+    # Puts the member back on the plan from before a change that was not paid.
+    def restore_previous_original_purchase(subscription)
+      previous_original_purchase = if purchase.previous_original_purchase_id.present?
+        subscription.purchases.find(purchase.previous_original_purchase_id)
+      elsif purchase.is_upgrade_purchase?
+        # Charges from before the id was recorded.
+        subscription.purchases.is_archived_original_subscription_purchase.last
+      end
+      new_original_purchase = subscription.original_purchase
+      return if previous_original_purchase.nil? || previous_original_purchase == new_original_purchase
+
+      new_original_purchase.license&.update!(purchase_id: previous_original_purchase.id)
+      new_original_purchase.email_infos.each { |email_info| email_info.update!(purchase_id: previous_original_purchase.id) }
+      Comment.where(purchase: new_original_purchase).update_all(purchase_id: previous_original_purchase.id)
+      new_original_purchase.update_flag!(:is_archived_original_subscription_purchase, true, true)
+      previous_original_purchase.update_flag!(:is_archived_original_subscription_purchase, false, true)
+      subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
     end
 
     def mark_preorder_authorized

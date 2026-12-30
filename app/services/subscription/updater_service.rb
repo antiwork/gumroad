@@ -9,6 +9,9 @@ class Subscription::UpdaterService
   MANDATE_PENDING_SAVED_CARD_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Your membership stays active, and automatic renewals resume once your bank confirms."
   MANDATE_PENDING_SAVED_CARD_RETRY_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Please try again once your bank confirms."
   HELD_MANDATE_ENDED_MESSAGE = "We could not verify this card for recurring payments. Please use a different payment method."
+  BANK_STILL_ASKING_MESSAGE = "Your bank is still waiting for you to approve the first payment for this update. If you can no longer approve it, you will not be charged, and you can try again in 15 minutes."
+  # Longer than ChargeProcessor::TIME_TO_COMPLETE_SCA, for a FailAbandonedPurchaseWorker that runs late.
+  BANK_STILL_ASKING_WINDOW = 1.hour
   PRICE_TOO_LARGE_MESSAGE = "Sorry, the price entered is too large."
   # Buyer-submitted amounts, coerced to Integer in #initialize, that can end up on the new purchase's price_cents.
   PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
@@ -55,6 +58,7 @@ class Subscription::UpdaterService
 
     error_message = validate_params
     return { success: false, error_message: } if error_message.present?
+    return { success: false, error_message: BANK_STILL_ASKING_MESSAGE } if bank_still_asking?
 
     # Store existing, pre-updated values
     self.original_purchase = subscription.original_purchase
@@ -735,7 +739,8 @@ class Subscription::UpdaterService
         prorated_discount_price_cents:,
         is_upgrade_purchase: upgrade?,
         # The manage page shows dollars. Checkout can show the buyer's currency.
-        charge_shown_in: params[:charge_shown_in] || :usd
+        charge_shown_in: params[:charge_shown_in] || :usd,
+        previous_original_purchase_id: original_purchase.id,
       }
 
       unless use_existing_card?
@@ -759,6 +764,11 @@ class Subscription::UpdaterService
       # A saved UPI authorization is renewal-only. Buyer-present updates must not reuse its
       # full-period INR fixing in place of the prorated amount currently shown.
       off_session = setup_intent_authenticated || (!saved_payment_method&.requires_mandate? && !saved_payment_method&.recurring_upi?)
+
+      # The first try stays off-session, so a card whose bank asks nothing pays in one step.
+      if off_session && !setup_intent_authenticated && card_action_enabled?
+        purchase_params[:ask_buyer_when_bank_requires] = true
+      end
 
       self.upgrade_purchase = subscription.charge!(
         override_params: purchase_params,
@@ -803,6 +813,7 @@ class Subscription::UpdaterService
         }
       else
         logger.info("SubscriptionUpdater: Error charging user for subscription #{subscription.external_id}: #{error_message}")
+        error_message = PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE if upgrade_purchase.stripe_error_code.in?(PurchaseErrorCode::BANK_DID_NOT_APPROVE_ERROR_CODES)
         raise Subscription::UpdateFailed, error_message
       end
     end
@@ -900,6 +911,19 @@ class Subscription::UpdaterService
 
     def original_recurrence
       original_price.recurrence
+    end
+
+    def card_action_enabled?
+      Feature.active?(:membership_card_action, product.user)
+    end
+
+    # The buyer left while the bank was asking. The new plan is in place but not paid until
+    # FailAbandonedPurchaseWorker takes it back, so another change now would be priced from it.
+    def bank_still_asking?
+      card_action_enabled? &&
+        subscription.purchases.in_progress.where(created_at: BANK_STILL_ASKING_WINDOW.ago..).any? do |purchase|
+          purchase.previous_original_purchase_id.present? && !purchase.pending_buyer_presentment_settlement?
+        end
     end
 
     def should_charge_user?

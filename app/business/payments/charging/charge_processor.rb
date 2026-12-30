@@ -146,7 +146,7 @@ module ChargeProcessor
                                             mandate_expected: false,
                                             processor_amount_cents: nil, processor_currency: nil,
                                             processor_gumroad_amount_cents: nil, stripe_fx_quote_id: nil,
-                                            idempotency_key: nil, seller: nil)
+                                            idempotency_key: nil, seller: nil, ask_buyer_when_bank_requires: false)
     ensure_within_maximum_charge!(chargeable, amount_cents)
 
     charge_processor = get_charge_processor(merchant_account.charge_processor_id)
@@ -166,6 +166,8 @@ module ChargeProcessor
     charge_options[:processor_gumroad_amount_cents] = processor_gumroad_amount_cents unless processor_gumroad_amount_cents.nil?
     charge_options[:stripe_fx_quote_id] = stripe_fx_quote_id if stripe_fx_quote_id.present?
     charge_options[:idempotency_key] = idempotency_key if idempotency_key.present?
+    # Only Stripe can hand the bank's question to the buyer.
+    charge_options[:ask_buyer_when_bank_requires] = true if ask_buyer_when_bank_requires && charge_processor.is_a?(StripeChargeProcessor)
 
     charge_processor.create_payment_intent_or_charge!(merchant_account,
                                                       chargeable_for_charge_processor,

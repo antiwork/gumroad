@@ -35,6 +35,14 @@ module PurchaseErrorCode
   PRICE_CENTS_TOO_LOW = "price_cents_too_low"
   CONTRIBUTION_TOO_LOW = "contribution_too_low"
   BAD_PLUGINS = "bad_plugins"
+  # Stripe's code when the bank refuses a charge made without the buyer and asks for the buyer.
+  AUTHENTICATION_REQUIRED = "authentication_required"
+  # Stripe.js's code when the buyer fails or closes the bank's question.
+  BROWSER_AUTHENTICATION_FAILURE = "payment_intent_authentication_failure"
+  BANK_DID_NOT_APPROVE_ERROR_CODES = [
+    AUTHENTICATION_REQUIRED, "card_declined_#{AUTHENTICATION_REQUIRED}", BROWSER_AUTHENTICATION_FAILURE
+  ].freeze
+  MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE = "Your bank did not approve this payment, so you were not charged. Use a different card to complete this update."
   CREDIT_CARD_NOT_PROVIDED = "credit_card_not_provided"
   OFFER_CODE_INACTIVE = "offer_code_inactive"
   OFFER_CODE_INSUFFICIENT_QUANTITY = "offer_code_insufficient_quantity"

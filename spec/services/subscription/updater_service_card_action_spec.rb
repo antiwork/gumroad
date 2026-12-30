@@ -1,0 +1,147 @@
+# frozen_string_literal: false
+
+require "spec_helper"
+
+describe Subscription::UpdaterService, "when the bank asks the buyer at every payment", :vcr do
+  include ManageSubscriptionHelpers
+
+  let(:user) { create(:user) }
+  let(:bank_did_not_approve) { "Your bank did not approve this payment, so you were not charged. Use a different card to complete this update." }
+
+  before do
+    setup_subscription(is_multiseat_license: true)
+    card = create(:credit_card, user:, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_with_sca_at_every_payment))
+    @subscription.update!(credit_card: card)
+    travel_to(@originally_subscribed_at + 1.month)
+  end
+
+  after { Feature.deactivate_user(:membership_card_action, @product.user) }
+
+  def change_plan(tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
+    Subscription::UpdaterService.new(
+      subscription: Subscription.find(@subscription.id),
+      gumroad_guid: "abc123",
+      params: {
+        price_id: @quarterly_product_price.external_id,
+        variants: [tier.external_id],
+        quantity: 1,
+        use_existing_card: true,
+        perceived_price_cents: tier_price.price_cents,
+        perceived_upgrade_price_cents: upgrade_price,
+      },
+      logged_in_user: user,
+      remote_ip: "11.22.33.44",
+    ).perform
+  end
+
+  def pending_purchase
+    @subscription.reload.purchases.in_progress.last
+  end
+
+  def confirm(params = {})
+    Purchase::ConfirmService.new(purchase: pending_purchase, params:).perform
+  end
+
+  def refuse_in_browser
+    confirm(stripe_error: { type: "invalid_request_error", code: "payment_intent_authentication_failure", message: "We are unable to authenticate your payment method." })
+  end
+
+  context "when the feature is off" do
+    it "changes nothing and says that the bank did not approve the payment" do
+      result = change_plan
+
+      expect(result).to eq(success: false, error_message: bank_did_not_approve)
+      expect(pending_purchase).to be_nil
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+    end
+  end
+
+  context "when the feature is on" do
+    before { Feature.activate_user(:membership_card_action, @product.user) }
+
+    it "hands the bank's question to the browser" do
+      expect(CustomerLowPriorityMailer).not_to receive(:subscription_card_declined)
+
+      result = change_plan
+
+      expect(result).to include(success: true, requires_card_action: true, client_secret: a_string_starting_with("pi_"))
+      expect(pending_purchase.previous_original_purchase_id).to eq(@original_purchase.id)
+      expect(pending_purchase.displayed_price_cents).to eq(@new_tier_quarterly_upgrade_cost_after_one_month)
+      expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
+    end
+
+    it "puts the member and the license back on the old plan when the bank refuses" do
+      license = @original_purchase.reload.license
+      comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
+      change_plan
+      expect(license.reload.purchase).not_to eq(@original_purchase)
+
+      expect(refuse_in_browser).to eq(bank_did_not_approve)
+
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(license.reload.purchase).to eq(@original_purchase)
+      expect(comment.reload.purchase).to eq(@original_purchase)
+      expect(@subscription.price).to eq(@quarterly_product_price)
+    end
+
+    it "goes back to the paid plan after a second refusal" do
+      2.times do
+        expect(change_plan[:requires_card_action]).to eq(true)
+        refuse_in_browser
+      end
+
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@subscription.purchases.is_original_subscription_purchase.not_is_archived_original_subscription_purchase).to eq([@original_purchase])
+    end
+
+    it "refuses another change while the bank is still asking" do
+      change_plan
+
+      result = change_plan(tier: @original_tier, tier_price: @original_tier_quarterly_price, upgrade_price: 0)
+
+      expect(result).to eq(success: false, error_message: Subscription::UpdaterService::BANK_STILL_ASKING_MESSAGE)
+      expect(@subscription.reload.purchases.in_progress.count).to eq(1)
+
+      refuse_in_browser
+      expect(change_plan[:requires_card_action]).to eq(true)
+    end
+
+    it "finishes the change after the bank approves" do
+      change_plan
+      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
+      allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
+      expect_any_instance_of(Subscription).to receive(:send_updated_notifification_webhook).once.with(
+        hash_including(plan_change_type: "upgrade", old_tier: @original_tier, new_tier: @new_tier,
+                       old_price: @original_tier_quarterly_price.price_cents, new_price: @new_tier_quarterly_price.price_cents)
+      )
+
+      expect(confirm).to be_nil
+
+      expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+    end
+
+    it "takes back an overdue change to a lower tier that the bank refuses" do
+      travel_to(@originally_subscribed_at + 4.months)
+
+      result = change_plan(tier: @lower_tier, tier_price: @lower_tier_quarterly_price, upgrade_price: @lower_tier_quarterly_price.price_cents)
+      expect(result[:requires_card_action]).to eq(true)
+      expect(pending_purchase).not_to be_is_upgrade_purchase
+      refuse_in_browser
+
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+    end
+
+    it "takes back the plan of a refused restart and ends the membership again" do
+      @subscription.update!(cancelled_at: @originally_subscribed_at + 3.months, cancelled_by_buyer: true)
+      travel_to(@originally_subscribed_at + 4.months)
+
+      result = change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
+      expect(result[:requires_card_action]).to eq(true)
+      refuse_in_browser
+
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@subscription).not_to be_alive
+    end
+  end
+end

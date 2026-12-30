@@ -133,6 +133,9 @@ class Purchase < ApplicationRecord
   # not pay, in USD cents, and its rate.
   attr_json_data_accessor :business_tax_removed_cents, default: 0
   attr_json_data_accessor :business_tax_removed_rate
+  # Membership change charges only: the original purchase from before the change, so a payment that
+  # fails later can put the member back on it.
+  attr_json_data_accessor :previous_original_purchase_id
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -741,7 +744,7 @@ class Purchase < ApplicationRecord
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
                 :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country,
-                :tax_inclusive_pricing_at_restart
+                :tax_inclusive_pricing_at_restart, :ask_buyer_when_bank_requires
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -6011,6 +6014,7 @@ class Purchase < ApplicationRecord
                                                                          mandate_options:,
                                                                          mandate_expected:,
                                                                          seller:,
+                                                                         ask_buyer_when_bank_requires: ask_buyer_when_bank_requires == true,
                                                                          **presentment_args)
 
         if charge_intent.id.present?

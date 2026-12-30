@@ -3940,6 +3940,7 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:send_subscription_updated_api_notification)
         allow(service).to receive(:same_variants?).and_return(true)
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
+        service.original_purchase = build_stubbed(:purchase)
         allow(subscription).to receive(:credit_card_to_charge).and_return(nil)
         expect(subscription).to receive(:charge!).with(
           override_params: hash_including(perceived_price_cents: 12_34, is_upgrade_purchase: true, charge_shown_in: :usd),
@@ -3968,6 +3969,7 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:send_subscription_updated_api_notification)
         allow(service).to receive(:same_variants?).and_return(true)
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
+        service.original_purchase = build_stubbed(:purchase)
         allow(subscription).to receive(:credit_card_to_charge).and_return(saved_upi)
         expect(subscription).to receive(:charge!).with(
           override_params: hash_including(perceived_price_cents: 12_34, is_upgrade_purchase: true),
@@ -4011,6 +4013,7 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:send_subscription_updated_api_notification)
         allow(service).to receive(:same_variants?).and_return(true)
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
+        service.original_purchase = build_stubbed(:purchase)
         allow(subscription).to receive(:credit_card_to_charge).and_return(nil)
         allow(subscription).to receive(:charge!).and_return(pending_purchase)
       end
