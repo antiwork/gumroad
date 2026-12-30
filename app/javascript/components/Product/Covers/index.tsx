@@ -213,15 +213,16 @@ const PreviewArrow = ({ direction, onClick }: { direction: "previous" | "next"; 
 // Less than this on each side is rounding, not space.
 const MIN_SPACE = 0.5;
 
-// The size `object-contain` gives a cover that has another shape than its panel, and how much larger the panel is. Null
-// for a cover that fills the panel.
+// The size `object-contain` gives a cover that has another shape than its panel, how much larger the panel is, and
+// whether the space is on the left and right. Null for a cover that fills the panel.
 const getLetterbox = (cover: AssetPreview, panel: { width: number; height: number }) => {
   if (cover.type !== "image" || !cover.native_width || !cover.native_height) return null;
   const scale = Math.min(panel.width / cover.native_width, panel.height / cover.native_height);
   const width = cover.native_width * scale;
   const height = cover.native_height * scale;
   if (Math.max(panel.width - width, panel.height - height) / 2 <= MIN_SPACE) return null;
-  return { width, height, scaleToFill: Math.max(panel.width / width, panel.height / height) };
+  const [scaleX, scaleY] = [panel.width / width, panel.height / height];
+  return { width, height, scaleToFill: Math.max(scaleX, scaleY), isNarrow: scaleX > scaleY };
 };
 
 const CoverItem = ({
