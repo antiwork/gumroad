@@ -46,6 +46,22 @@ describe Lulu::ShippingRates do
       expect(rates["cost_cents_by_country"]).to eq(%w[US US_REMOTE CA GB].index_with(825))
     end
 
+    it "removes a route when Lulu stops offering mail to it" do
+      edition.update!(interior_status: "passed", shipping_cents_by_destination: { "CA" => [1200] })
+      allow(api).to receive(:cost_calculation) do |shipping_address:, **|
+        raise Lulu::Api::InvalidRequest, "No shipping option found for MAIL to CA" if shipping_address[:country_code] == "CA"
+
+        calculation(shipping: "5.69", tax: "0.60")
+      end
+
+      RefreshLuluShippingRatesJob.new.perform(edition.id)
+
+      expect(edition.reload.shippable_country_codes).to match_array(%w[US GB])
+      expect(edition.shipping_cents_to("CA", quantity: 1)).to be_nil
+      expect(edition.shipping_cents_to("US", quantity: 1)).to eq(629)
+      expect(edition.cost_cents_by_country.keys).to match_array(%w[US US_REMOTE GB])
+    end
+
     it "raises when Lulu refuses one copy" do
       allow(api).to receive(:cost_calculation).and_raise(Lulu::Api::InvalidRequest, "No shipping option found")
 

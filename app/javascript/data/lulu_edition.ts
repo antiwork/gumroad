@@ -17,7 +17,7 @@ export type LuluEdition = LuluFormat & {
   cover_size: { width: number; height: number } | null;
   currency_type: CurrencyCode;
   // What a buyer pays to ship one copy, in USD cents. US_REMOTE is Alaska, Hawaii and the military addresses.
-  shipping_cents: { US: number; US_REMOTE: number; CA: number; GB: number } | null;
+  shipping_cents: Partial<Record<"US" | "US_REMOTE" | "CA" | "GB", number>> | null;
   lowest_price_cents: number | null;
 };
 export type LuluEditionResponse = {

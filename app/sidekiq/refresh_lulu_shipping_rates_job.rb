@@ -13,7 +13,8 @@ class RefreshLuluShippingRatesJob
     return unless edition&.interior_status == "passed" && edition.base_variant.current_lulu_edition
 
     # A change by the seller during the calls starts a new check, which saves its own rates.
-    LuluEdition.where(id: edition.id, revision: edition.revision).update_all(**Lulu::ShippingRates.new(edition).quote.symbolize_keys, updated_at: Time.current)
+    rates = Lulu::ShippingRates.new(edition).quote(allow_missing_destinations: true)
+    LuluEdition.where(id: edition.id, revision: edition.revision).update_all(**rates.symbolize_keys, updated_at: Time.current)
   end
 
   private

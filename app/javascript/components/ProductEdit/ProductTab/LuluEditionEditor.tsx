@@ -506,15 +506,16 @@ const ShippingRates = ({ cents }: { cents: NonNullable<LuluEdition["shipping_cen
         Shipping
       </h4>
       <p>
-        Buyers pay Lulu's shipping rates, not your own. This version can ship only to the countries below. To sell in a
-        country, add it to your shipping destinations.
+        Buyers pay Lulu's shipping rates. To sell in a country with a rate below, add it to your shipping destinations.
       </p>
       <dl className="grid gap-1">
         {rates.map(([place, amount]) => (
           <div key={place} className="flex justify-between gap-4">
             <dt>{place}</dt>
             <dd className="shrink-0 tabular-nums">
-              {formatPriceCentsWithCurrencySymbol("usd", amount, { symbolFormat: "long" })}
+              {amount === undefined
+                ? "Unavailable"
+                : formatPriceCentsWithCurrencySymbol("usd", amount, { symbolFormat: "long" })}
             </dd>
           </div>
         ))}

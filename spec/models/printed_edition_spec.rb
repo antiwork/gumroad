@@ -155,6 +155,15 @@ describe "Printed editions of a digital product" do
       expect(shipping_of(country: "Canada", state: "ON", zip_code: "M5V 2T6")).to eq(1302)
     end
 
+    it "refuses two printed versions when checkout can quote only one" do
+      extra = create(:variant, variant_category: create(:variant_category, link: product), is_printed_edition: true)
+      create(:lulu_edition, :passed, base_variant: extra)
+      purchase = purchase_of(paperback, **address, variant_attributes: [paperback, extra])
+
+      expect(product.shipping_cents_to("US", quantity: 1, printed_edition: true, versions: [paperback, extra])).to be_nil
+      expect(errors_of(purchase)).to eq(["Choose one printed version of this product."])
+    end
+
     it "charges it in US dollars for a product in another currency" do
       product.update_columns(price_currency_type: "eur")
 

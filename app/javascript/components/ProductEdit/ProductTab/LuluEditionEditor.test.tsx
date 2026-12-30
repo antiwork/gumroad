@@ -442,6 +442,13 @@ describe("LuluEditionEditor", () => {
     expect(rates.textContent).toContain("United Kingdom$5.22");
   });
 
+  it("marks a destination as unavailable when Lulu withdraws its rate", async () => {
+    await renderEditor({ ...PASSED, shipping_cents: { US: 629, US_REMOTE: 823, GB: 522 } });
+    const rates = screen.getByRole("region", { name: "Shipping" });
+    expect(rates.textContent).toContain("CanadaUnavailable");
+    expect(rates.textContent).toContain("United States$6.29");
+  });
+
   it("warns only when the price of the version is below the lowest price", async () => {
     product.price_cents = 1000;
     const view = await renderEditor(PASSED, { price_difference_cents: 234 });

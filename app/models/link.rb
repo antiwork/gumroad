@@ -1393,7 +1393,11 @@ class Link < ApplicationRecord
     return if destination.nil?
 
     lulu_edition = versions.filter_map(&:current_lulu_edition).first
-    return lulu_edition.shipping_cents_to(country_code, quantity:, zip_code:) if lulu_edition
+    if lulu_edition
+      return if versions.many?(&:ships_as_printed_edition?)
+
+      return lulu_edition.shipping_cents_to(country_code, quantity:, zip_code:)
+    end
 
     destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
@@ -1407,6 +1411,10 @@ class Link < ApplicationRecord
       end
     else
       versions.filter_map { _1.current_lulu_edition&.shipping_limit_to(country_code, zip_code:) }
+    end
+    # Checkout quotes one version per product. A bundle prices each book separately.
+    if !is_bundle? && limits.any? && versions.many?(&:ships_as_printed_edition?)
+      return [PurchaseErrorCode::MISSING_VARIANTS, "Choose one printed version of this product."]
     end
     limit = limits.min
     return if limit.nil? || quantity.to_i <= limit
