@@ -42,8 +42,6 @@ import {
   type DiscountCode,
   cartItemsForRetry,
   convertToUSD,
-  CrossSell,
-  findCartItem,
   getDiscountedPrice,
   getShippableCountryCodes,
   isPrintedEditionItem,
@@ -53,6 +51,7 @@ import {
   type ProductToAdd,
   type Result,
 } from "$app/components/Checkout/cartState";
+import { type CheckoutOffer, isReplacedBy, offerApplies, offersForCart } from "$app/components/Checkout/checkoutOffers";
 import {
   buildCartSaveRefreshCallbacks,
   createLaneInvalidationSuppressor,
@@ -105,7 +104,7 @@ import {
   sessionStorageOrNull,
 } from "$app/components/Checkout/restartIntentStore";
 import { TemporaryLibrary } from "$app/components/Checkout/TemporaryLibrary";
-import { type OfferedUpsell, UpsellModal } from "$app/components/Checkout/UpsellModal";
+import { UpsellModal } from "$app/components/Checkout/UpsellModal";
 import { getAgreedWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
@@ -400,10 +399,8 @@ const CheckoutIndexPage = () => {
     });
   }, [state.status.type, isMobile, cartProductIdsKey]);
 
-  const completedOfferIds = React.useRef(new Set()).current;
-  const [offers, setOffers] = React.useState<
-    null | ((CrossSell & { type: "cross-sell" }) | (OfferedUpsell & { type: "upsell" }))[]
-  >(null);
+  const completedOfferIds = React.useRef(new Set<string>()).current;
+  const [offers, setOffers] = React.useState<null | CheckoutOffer[]>(null);
   const currentOffer = offers?.[0];
 
   // Because the Apple Pay dialog has to be opened synchronously, we need
@@ -427,13 +424,16 @@ const CheckoutIndexPage = () => {
   // for that one echo only. See createLaneInvalidationSuppressor for why the claim is consumed
   // rather than kept.
   const laneInvalidation = React.useRef(createLaneInvalidationSuppressor()).current;
-  const completeOffer = () => {
+  const completeOffer = (cart: CartState) => {
     if (!currentOffer) return;
     completedOfferIds.add(currentOffer.id);
-    if (offers.length === 1) dispatch({ type: "validate" });
+    // An accepted offer can remove the product a queued offer was for, or add the one it offers.
+    const remainingOffers = offers.slice(1).filter((offer) => offerApplies(offer, cart));
+    if (remainingOffers.length === 0) dispatch({ type: "validate" });
     setSurchargesIfAccepted(null);
-    setOffers((prevOffers) => prevOffers?.slice(1) ?? prevOffers);
+    setOffers(remainingOffers);
   };
+  const declineOffer = () => completeOffer(cartForm.data.cart);
   const acceptOffer = () => {
     const newCart = getCartIfAccepted();
     flushSync(() => cartForm.setData({ cart: newCart }));
@@ -465,7 +465,7 @@ const CheckoutIndexPage = () => {
       products: getProducts({ ...newCart, isGift }),
       ...(surchargesIfAccepted ? { surcharges: surchargesIfAccepted } : {}),
     });
-    completeOffer();
+    completeOffer(newCart);
   };
 
   // show (the Stripe Payment Request method that triggers the Apple Pay
@@ -473,35 +473,7 @@ const CheckoutIndexPage = () => {
   // synchronous layout effect.
   useOnChangeSync(() => {
     if (state.status.type !== "offering") return;
-    const seenCrossSellIds = new Set();
-    const newOffers = [
-      ...cartForm.data.cart.items
-        .flatMap(({ product }) => product.cross_sells)
-        .filter((crossSell) => {
-          const seen = seenCrossSellIds.has(crossSell.id);
-          seenCrossSellIds.add(crossSell.id);
-          return (
-            !completedOfferIds.has(crossSell.id) &&
-            !seen &&
-            !findCartItem(
-              cartForm.data.cart,
-              crossSell.offered_product.product.permalink,
-              crossSell.offered_product.option_id,
-            )
-          );
-        })
-        .map((crossSell) => ({ type: "cross-sell", ...crossSell }) as const),
-      ...cartForm.data.cart.items.flatMap((item) => {
-        const currentOption = item.product.options.find(({ id }) => id === item.option_id);
-        const offeredOption = item.product.options.find(({ id }) => id === currentOption?.upsell_offered_variant_id);
-        return item.product.upsell &&
-          !completedOfferIds.has(item.product.upsell.id) &&
-          offeredOption &&
-          !findCartItem(cartForm.data.cart, item.product.permalink, offeredOption.id)
-          ? ({ type: "upsell", ...item.product.upsell, item, offeredOption } as const)
-          : [];
-      }),
-    ];
+    const newOffers = offersForCart(cartForm.data.cart, completedOfferIds);
     if (newOffers.length === 0) dispatch({ type: "validate" });
     setOffers(newOffers);
   }, [state.status.type]);
@@ -1207,21 +1179,11 @@ const CheckoutIndexPage = () => {
       );
       const originalCartItem = originalCartItems[0];
       if (originalCartItem) {
-        // When a replace-type cross-sell offers a bundle, also drop any cart items for products
-        // that are already inside that bundle (e.g. products added by earlier accepted add-on
-        // cross-sells). Those items aren't tagged with this offer's id (their cross_sells were
-        // stripped when they were injected mid-checkout), so the originalCartItems filter alone
-        // would leave the buyer purchasing the bundle plus its own contents.
-        const offeredBundleProductIds = new Set(
-          currentOffer.offered_product.product.bundle_products.map(({ product_id }) => product_id),
-        );
-        const replacedItems = (item: CartItem) =>
-          originalCartItems.includes(item) || offeredBundleProductIds.has(item.product.id);
         return {
           ...cartForm.data.cart,
           items: [
             ...(currentOffer.replace_selected_products
-              ? cartForm.data.cart.items.filter((item) => !replacedItems(item))
+              ? cartForm.data.cart.items.filter((item) => !isReplacedBy(currentOffer, item))
               : cartForm.data.cart.items),
             {
               ...currentOffer.offered_product,
@@ -1336,16 +1298,16 @@ const CheckoutIndexPage = () => {
         )}
       </Frame>
       {currentOffer && surchargesIfAccepted ? (
-        <Modal open onClose={completeOffer} title={currentOffer.text}>
+        <Modal open onClose={declineOffer} title={currentOffer.text}>
           {currentOffer.type === "cross-sell" ? (
             <CrossSellModal
               crossSell={currentOffer}
               accept={acceptOffer}
-              decline={completeOffer}
+              decline={declineOffer}
               cart={{ ...getCartIfAccepted(), isGift }}
             />
           ) : (
-            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={completeOffer} />
+            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={declineOffer} />
           )}
         </Modal>
       ) : null}

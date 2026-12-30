@@ -1,0 +1,51 @@
+import { type CartItem, type CartState, type CrossSell, findCartItem } from "$app/components/Checkout/cartState";
+import { type OfferedUpsell } from "$app/components/Checkout/UpsellModal";
+
+export type CheckoutOffer = (CrossSell & { type: "cross-sell" }) | (OfferedUpsell & { type: "upsell" });
+
+const isSource = (crossSell: CrossSell, item: CartItem) =>
+  item.product.cross_sells.some(({ id }) => id === crossSell.id);
+
+// Also covers items a replacement bundle already contains, such as an add-on accepted earlier. Those
+// carry no cross-sells of their own, so their source alone would not remove them.
+export const isReplacedBy = (crossSell: CrossSell, item: CartItem) =>
+  isSource(crossSell, item) ||
+  crossSell.offered_product.product.bundle_products.some(({ product_id }) => product_id === item.product.id);
+
+// The server refuses an accepted add-on once the product it was offered with has left the cart.
+const strandsAcceptedAddOn = (crossSell: CrossSell, cart: CartState) =>
+  crossSell.replace_selected_products &&
+  cart.items.some(
+    (addOn) =>
+      addOn.accepted_offer?.original_product_id &&
+      addOn.accepted_offer.original_product_id !== addOn.product.id &&
+      !isReplacedBy(crossSell, addOn) &&
+      cart.items.some(
+        (item) => item.product.id === addOn.accepted_offer?.original_product_id && isReplacedBy(crossSell, item),
+      ),
+  );
+
+export const offerApplies = (offer: CheckoutOffer, cart: CartState) =>
+  offer.type === "cross-sell"
+    ? cart.items.some((item) => isSource(offer, item)) &&
+      !findCartItem(cart, offer.offered_product.product.permalink, offer.offered_product.option_id) &&
+      !strandsAcceptedAddOn(offer, cart)
+    : cart.items.includes(offer.item) && !findCartItem(cart, offer.item.product.permalink, offer.offeredOption.id);
+
+export const offersForCart = (cart: CartState, completedOfferIds: ReadonlySet<string>): CheckoutOffer[] => {
+  const crossSells = new Map(cart.items.flatMap(({ product }) => product.cross_sells).map((c) => [c.id, c]));
+  const offers: CheckoutOffer[] = [
+    // Replacements first: one accepted after an add-on would remove the product the add-on needs.
+    ...[...crossSells.values()]
+      .sort((a, b) => Number(b.replace_selected_products) - Number(a.replace_selected_products))
+      .map((crossSell) => ({ type: "cross-sell", ...crossSell }) as const),
+    ...cart.items.flatMap((item) => {
+      const currentOption = item.product.options.find(({ id }) => id === item.option_id);
+      const offeredOption = item.product.options.find(({ id }) => id === currentOption?.upsell_offered_variant_id);
+      return item.product.upsell && offeredOption
+        ? [{ type: "upsell", ...item.product.upsell, item, offeredOption } as const]
+        : [];
+    }),
+  ];
+  return offers.filter((offer) => !completedOfferIds.has(offer.id) && offerApplies(offer, cart));
+};
