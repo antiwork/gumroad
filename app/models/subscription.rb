@@ -604,13 +604,17 @@ class Subscription < ApplicationRecord
       succeeded_at ||= purchase.created_at
     end
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
-    finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     if purchase.membership_ended_before_approval
-      unless finished_elsewhere
-        after_commit { RefundPurchaseWorker.perform_async(purchase.id, GUMROAD_ADMIN_ID, "The membership ended before the bank approved the plan change.") }
+      # Commit the payment only after Sidekiq accepts the refund. A retry sees the saved cancellation.
+      purchase.transaction(requires_new: true) do
+        next if purchase.update_balance_and_mark_successful! == false
+
+        raise "Could not queue the membership refund" unless RefundEndedMembershipPaymentJob.perform_in(10.seconds, purchase.id)
       end
       return
     end
+
+    finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?
     self.stripe_mandate_id = nil if credit_card_id != purchase.credit_card_id
     self.credit_card_id = purchase.credit_card_id

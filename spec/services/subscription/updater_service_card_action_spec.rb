@@ -134,10 +134,21 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
       allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
 
+      allow(RefundEndedMembershipPaymentJob).to receive(:perform_in).and_return(nil)
+      expect { ReconcileMembershipPaymentJob.new.perform(charge.id) }.to raise_error("Could not queue the membership refund")
+      expect(charge.reload).to be_in_progress
+      expect(charge.membership_ended_before_approval).to be(true)
+      expect { RefundEndedMembershipPaymentJob.new.perform(charge.id) }.to raise_error("Membership payment has not settled")
+
+      allow(RefundEndedMembershipPaymentJob).to receive(:perform_in).and_call_original
       2.times { ReconcileMembershipPaymentJob.new.perform(charge.id) }
 
-      expect(RefundPurchaseWorker.jobs.size).to eq(1)
-      expect(RefundPurchaseWorker.jobs.first.fetch("args").first(2)).to eq([charge.id, GUMROAD_ADMIN_ID])
+      expect(RefundEndedMembershipPaymentJob.jobs.size).to eq(1)
+      expect(RefundEndedMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
+      expect_any_instance_of(Purchase).to receive(:refund_and_save!).with(GUMROAD_ADMIN_ID, reason: RefundEndedMembershipPaymentJob::REASON).and_return(false)
+      expect { RefundEndedMembershipPaymentJob.new.perform(charge.id) }.to raise_error("Could not refund the ended membership payment")
+      charge.update_column(:stripe_refunded, true)
+      RefundEndedMembershipPaymentJob.new.perform(charge.id)
       expect(Purchase::ConfirmService.new(purchase: charge, params: {}).perform).to include("membership ended")
       expect(@subscription.reload).not_to be_alive
       expect(@subscription.original_purchase).to eq(@original_purchase)

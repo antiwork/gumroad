@@ -57,7 +57,6 @@ class Purchase::ConfirmService < Purchase::BaseService
       return "There is a temporary problem, please try again (your card was not charged)." unless purchase.in_progress?
 
       # The first confirmation already announced this change. The settlement job finishes the purchase.
-      return if purchase.membership_ended_before_approval
       return if purchase.previous_original_purchase_id.present? && purchase.pending_processor_settlement?
 
       error_message = check_for_card_handling_error
