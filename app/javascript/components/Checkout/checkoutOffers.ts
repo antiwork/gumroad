@@ -19,6 +19,17 @@ export const isReplacedBy = (crossSell: CrossSell, item: CartItem) =>
   isSource(crossSell, item) ||
   crossSell.offered_product.product.bundle_products.some(({ product_id }) => product_id === item.product.id);
 
+// An offer that replaces a membership must not change the length the buyer picked for it. When the
+// replaced picks differ, "ends" wins, because the buyer must never start open-ended billing unasked.
+export const keepPickedLength = (
+  crossSell: CrossSell,
+  cart: CartState,
+): Pick<CrossSell["offered_product"], "renews_after_duration"> => {
+  if (!crossSell.replace_selected_products || !crossSell.offered_product.product.membership_length_choice) return {};
+  const picks = cart.items.filter((item) => item.product.membership_length_choice && isReplacedBy(crossSell, item));
+  return picks.length > 0 ? { renews_after_duration: picks.every((item) => !!item.renews_after_duration) } : {};
+};
+
 // The server refuses an accepted add-on once the product it was offered with has left the cart.
 const strandsAcceptedAddOn = (crossSell: CrossSell, cart: CartState) =>
   crossSell.replace_selected_products &&

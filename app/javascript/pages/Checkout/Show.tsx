@@ -56,6 +56,7 @@ import {
   type CheckoutOffer,
   isOtherSellersOffer,
   isReplacedBy,
+  keepPickedLength,
   offerApplies,
   offersForCart,
 } from "$app/components/Checkout/checkoutOffers";
@@ -1223,6 +1224,7 @@ const CheckoutIndexPage = () => {
               : cartForm.data.cart.items),
             {
               ...currentOffer.offered_product,
+              ...keepPickedLength(currentOffer, cartForm.data.cart),
               product: { ...currentOffer.offered_product.product, cross_sells: [] },
               quantity: 1,
               // These reach the product's owner in their sale webhooks, so another seller must not get them.

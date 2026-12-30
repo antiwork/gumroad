@@ -10,6 +10,7 @@ import {
   type CrossSell,
   type Product,
 } from "$app/components/Checkout/cartState";
+import { keepPickedLength } from "$app/components/Checkout/checkoutOffers";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
 import { UpsellModal, type OfferedUpsell } from "$app/components/Checkout/UpsellModal";
 import {
@@ -310,6 +311,70 @@ describe("checkout offer modals", () => {
     );
 
     expect(view.getAllByText("$19").length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    { picks: [false], price: "$20 a month x 2" },
+    { picks: [true], price: "$20 a month" },
+    { picks: [true, false], price: "$20 a month x 2" },
+  ])("keeps the length the buyer picked on the replaced memberships ($picks)", ({ picks, price }) => {
+    const membership = {
+      ...product(),
+      recurrences: { default: "monthly" as const, enabled: [] },
+      duration_in_months: 2,
+      membership_length_choice: { renews_by_default: true },
+    };
+    const item: CartItem = {
+      product: membership,
+      recurrence: "monthly",
+      price: 2_000,
+      option_id: null,
+      rent: false,
+      quantity: 1,
+      affiliate_id: null,
+      recommended_by: null,
+      call_start_time: null,
+      accepted_offer: null,
+      pay_in_installments: false,
+      force_new_subscription: false,
+      renews_after_duration: true,
+      url_parameters: {},
+      referrer: "",
+      recommender_model_name: null,
+    };
+    const crossSell: CrossSell = {
+      id: "cross-sell-id",
+      replace_selected_products: true,
+      text: "Upgrade",
+      description: "Upgrade",
+      offered_product: { ...item, accepted_offer: null },
+      discount: null,
+      ratings: null,
+    };
+    const cart: CartState = {
+      items: picks.map((renews_after_duration) => ({
+        ...item,
+        renews_after_duration,
+        product: { ...membership, cross_sells: [crossSell] },
+      })),
+      discountCodes: [],
+    };
+    const acceptedCart: CartState = {
+      ...cart,
+      items: [
+        {
+          ...item,
+          ...keepPickedLength(crossSell, cart),
+          accepted_offer: { id: crossSell.id, discount: null },
+        },
+      ],
+    };
+
+    const view = render(
+      <CrossSellModal crossSell={crossSell} accept={vi.fn()} decline={vi.fn()} cart={acceptedCart} />,
+    );
+
+    expect(view.getAllByText(price).length).toBeGreaterThan(0);
   });
 
   it("shows the rating of an offered product only when it has reviews", () => {
