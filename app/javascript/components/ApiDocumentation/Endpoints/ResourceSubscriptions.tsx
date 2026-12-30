@@ -81,7 +81,8 @@ const ResourceSubscriptionsDescription = () => (
         <br />
         <strong>created_at</strong>: timestamp when subscription was created
         <br />
-        <strong>charge_occurrence_count</strong>: number of charges made for this subscription
+        <strong>charge_occurrence_count</strong>: total number of charges before the subscription ends, or null if it
+        renews until it is canceled
         <br />
         <strong>recurrence</strong>: subscription duration - monthly/quarterly/biannually/yearly/every_two_years
         <br />
