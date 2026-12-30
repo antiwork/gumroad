@@ -193,7 +193,7 @@ describe "Printed editions of a digital product" do
     end
 
     it "refuses a US territory" do
-      expect(errors_of(purchase_of(paperback, **address, state: "PR", zip_code: "00901"))).to eq(["The creator cannot ship the product to this ZIP code."])
+      expect(errors_of(purchase_of(paperback, **address, state: "PR", zip_code: "00901"))).to eq(["#{product.name} can't ship to this ZIP code. Try a different shipping address."])
     end
 
     it "refuses more copies than Lulu mails in one parcel" do

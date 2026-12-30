@@ -506,7 +506,7 @@ const ShippingRates = ({ cents }: { cents: NonNullable<LuluEdition["shipping_cen
         Shipping
       </h4>
       <p>
-        Buyers pay Lulu's shipping rates. To sell in a country with a rate below, add it to your shipping destinations.
+        Buyers pay these rates, which Lulu sets. Add each country you want to sell in to your shipping destinations.
       </p>
       <dl className="grid gap-1">
         {rates.map(([place, amount]) => (

@@ -1420,7 +1420,7 @@ class Link < ApplicationRecord
     return if limit.nil? || quantity.to_i <= limit
 
     if limit.zero?
-      [PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED, "The creator cannot ship the product to this ZIP code."]
+      [PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED, "#{name} can't ship to this ZIP code. Try a different shipping address."]
     else
       [PurchaseErrorCode::INVALID_QUANTITY, "This many printed copies can't ship in one order. Please lower the quantity to #{limit}."]
     end
