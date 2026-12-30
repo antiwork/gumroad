@@ -192,7 +192,7 @@ module Purchase::Searchable
       when "not_refunded_except_subscriptions"
         !stripe_refunded? || subscription_id?
       when "not_subscription_or_original_subscription_purchase"
-        subscription_id.nil? || (selected_flags.include?(:is_original_subscription_purchase) && !selected_flags.include?(:is_archived_original_subscription_purchase))
+        subscription_id.nil? || current_membership_plan?
       when "successful_authorization_or_without_preorder"
         purchase_state.in?(["preorder_authorization_successful", "preorder_concluded_successfully"]) || preorder_id.nil?
       when "country_or_ip_country"

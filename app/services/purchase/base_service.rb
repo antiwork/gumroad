@@ -111,7 +111,9 @@ class Purchase::BaseService
         subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
       elsif subscription.present?
         restore_previous_original_purchase(subscription)
-        subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id) if purchase.is_upgrade_purchase?
+        if purchase.is_upgrade_purchase? || purchase.pending_membership_purchase_id.present?
+          subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id)
+        end
       end
     end
 
@@ -128,6 +130,7 @@ class Purchase::BaseService
 
       Purchase.transaction do
         # Both saves must run the inventory callbacks to return the seat to the paid tier.
+        new_original_purchase.is_pending_replacement = false
         new_original_purchase.is_archived_original_subscription_purchase = true
         new_original_purchase.save!(validate: false)
         previous_original_purchase.has_pending_replacement = false

@@ -732,6 +732,7 @@ class Purchase < ApplicationRecord
             40 => :renews_after_duration,
             # The paid plan still grants access while its replacement awaits bank approval.
             41 => :has_pending_replacement,
+            42 => :is_pending_replacement,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -1010,7 +1011,7 @@ class Purchase < ApplicationRecord
         time_now - UrlRedirect::TIME_TO_WATCH_RENTED_PRODUCT_AFTER_FIRST_PLAY
       )
   }
-  scope :with_current_plan_access, -> { not_is_archived_original_subscription_purchase.or(has_pending_replacement) }
+  scope :with_current_plan_access, -> { not_is_archived_original_subscription_purchase.not_is_pending_replacement.or(has_pending_replacement) }
   scope :for_mobile_listing, -> {
     all_success_states
     .not_is_deleted_by_buyer
@@ -1020,7 +1021,6 @@ class Purchase < ApplicationRecord
     .not_refunded_except_subscriptions
     .not_chargedback_or_chargedback_reversed
     .with_current_plan_access
-    .not_is_access_revoked
     .not_rental_expired
     .order(id: :desc)
     .includes(:preorder, :purchaser, :seller, :subscription, :url_redirect, link: [:user, :thumbnail_alive, { display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }])
@@ -3398,6 +3398,10 @@ class Purchase < ApplicationRecord
       variant_attributes.not_is_default_sku
     end
     variants_and_quantity_displayable(variants, quantity)
+  end
+
+  def current_membership_plan?
+    is_original_subscription_purchase? && (has_pending_replacement? || (!is_archived_original_subscription_purchase? && !is_pending_replacement?))
   end
 
   def is_recurring_subscription_charge

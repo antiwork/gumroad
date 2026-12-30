@@ -15,7 +15,10 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     travel_to(@originally_subscribed_at + 1.month)
   end
 
-  after { Feature.deactivate_user(:membership_card_action, @product.user) }
+  after do
+    Feature.deactivate_user(:membership_card_action, @product.user)
+    Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
+  end
 
   def change_plan(tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
     Subscription::UpdaterService.new(
@@ -159,6 +162,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.purchases.for_mobile_listing).to contain_exactly(@original_purchase)
       expect(@original_purchase.reload.should_be_audience_member?).to be(true)
       expect(unpaid_plan.should_be_audience_member?).to be(false)
+      expect(@original_purchase.as_indexed_json["not_subscription_or_original_subscription_purchase"]).to be(true)
+      expect(unpaid_plan.as_indexed_json["not_subscription_or_original_subscription_purchase"]).to be(false)
       expect(unpaid_plan.url_redirect).to be_nil
       expect(license.reload.purchase).to eq(@original_purchase)
 
@@ -218,6 +223,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(license.reload.purchase).to eq(@subscription.original_purchase)
       expect(@original_purchase.reload.should_be_audience_member?).to be(false)
       expect(@subscription.original_purchase.should_be_audience_member?).to be(true)
+      expect(@original_purchase.as_indexed_json["not_subscription_or_original_subscription_purchase"]).to be(false)
+      expect(@subscription.original_purchase.as_indexed_json["not_subscription_or_original_subscription_purchase"]).to be(true)
       expect(@subscription.purchases.for_library).to contain_exactly(@subscription.original_purchase)
       expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
     end
@@ -231,7 +238,11 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(result[:requires_card_action]).to eq(true)
       expect(pending_purchase).not_to be_is_upgrade_purchase
       expect(counts.call).not_to eq(original_counts)
+      Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
+      @subscription.reload.update!(renewal_disabled_due_to_indian_card_mandate: true, indian_card_mandate_requires_reauthorization: true)
       refuse_in_browser
+      expect(@subscription.reload.renewal_disabled_due_to_indian_card_mandate?).to be(false)
+      expect(@subscription.indian_card_mandate_requires_reauthorization?).to be(false)
       expect(counts.call).to eq(original_counts)
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)

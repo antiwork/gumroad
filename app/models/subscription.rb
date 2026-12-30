@@ -486,9 +486,11 @@ class Subscription < ApplicationRecord
   def hold_plan_access!(charge, plan)
     return if plan.is_access_revoked?
 
-    purchases.find(charge.previous_original_purchase_id).update_flag!(:has_pending_replacement, true, true)
+    paid_plan = purchases.find(charge.previous_original_purchase_id)
+    paid_plan.has_pending_replacement = true
+    paid_plan.save!(validate: false)
     charge.update!(pending_membership_purchase_id: plan.id)
-    plan.update!(is_access_revoked: true)
+    plan.update!(is_access_revoked: true, is_pending_replacement: true)
     plan.url_redirect&.destroy!
     plan.license&.update!(purchase_id: charge.previous_original_purchase_id)
   end
@@ -511,12 +513,13 @@ class Subscription < ApplicationRecord
 
     transaction do
       plan = purchases.is_original_subscription_purchase.not_is_archived_original_subscription_purchase.lock.find_by(id: charge.pending_membership_purchase_id)
-      return unless plan&.is_access_revoked?
+      return unless plan&.is_pending_replacement?
 
-      plan.update!(is_access_revoked: false)
+      plan.update!(is_access_revoked: false, is_pending_replacement: false)
       plan.create_url_redirect!
       paid_plan = purchases.find(charge.previous_original_purchase_id)
-      paid_plan.update_flag!(:has_pending_replacement, false, true)
+      paid_plan.has_pending_replacement = false
+      paid_plan.save!(validate: false)
       paid_plan.license&.update!(purchase_id: plan.id)
       charge.pending_membership_purchase_id = nil
       charge.save!(validate: false)
