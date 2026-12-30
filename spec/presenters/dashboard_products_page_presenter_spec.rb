@@ -116,6 +116,21 @@ describe DashboardProductsPagePresenter do
         expect(membership_ids("icons")).to eq([membership.id])
       end
 
+      it "checks the tag per product of the seller instead of reading every product with the tag" do
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM `links`.*`product_taggings`/m) }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          product_ids("icons")
+          membership_ids("icons")
+        end
+
+        expect(queries).to be_present
+        queries.each do |sql|
+          plan = Link.connection.select_all("EXPLAIN #{sql}").to_a
+          expect(plan.find { _1["table"] == "product_taggings" }["select_type"]).to eq("DEPENDENT SUBQUERY")
+        end
+      end
+
       it "finds the tag however it is spelled and returns its stored name" do
         expect(product_ids(" ICONS ")).to eq([tagged.id])
         expect(presenter_for(" ICONS ").page_props).to include(tag_filter_enabled: true, tag: "icons")

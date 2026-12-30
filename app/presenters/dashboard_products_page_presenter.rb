@@ -138,9 +138,12 @@ class DashboardProductsPagePresenter
     end
 
     # A subquery, not a join, so the paginated relation stays free of extra rows and columns.
+    # Without the hint MySQL rewrites it to a semijoin that starts from the tag and reads every
+    # seller's products with it, which takes over 10 seconds for a popular tag.
     def filter_by_tag(products)
       return products if tag_filter.nil?
-      products.where(id: ProductTagging.has_tag_name(tag_filter).select(:product_id))
+      taggings = ProductTagging.has_tag_name(tag_filter).where("product_taggings.product_id = links.id")
+      products.where(taggings.optimizer_hints("NO_SEMIJOIN()").arel.exists)
     end
 
     def status_filter
