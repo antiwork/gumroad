@@ -141,7 +141,8 @@ class Subscription::UpdaterService
       ActiveRecord::Base.transaction do
         # A slow processor call can outlast the Redis lock. Check again under the database lock.
         current = Subscription.lock.find(subscription.id)
-        pending_message = pending_change_message(lock: true)
+        # Recovery locks the purchase first. Read its last committed state without waiting on that lock.
+        pending_message = Purchase.uncached { pending_change_message }
         raise Subscription::UpdateFailed, pending_message if pending_message
         if current.original_purchase != original_purchase || current.price != original_price ||
            is_resubscribing != !current.alive?(include_pending_cancellation: false)
@@ -954,8 +955,8 @@ class Subscription::UpdaterService
     end
 
     # A reversal can still restore the old plan until settlement finishes.
-    def pending_change_message(lock: false)
-      purchase = subscription.purchases.in_progress.lock(lock).find { _1.previous_original_purchase_id.present? }
+    def pending_change_message
+      purchase = subscription.purchases.in_progress.find { _1.previous_original_purchase_id.present? }
       return unless purchase
       return BANK_STILL_ASKING_MESSAGE unless purchase.pending_processor_settlement?
 

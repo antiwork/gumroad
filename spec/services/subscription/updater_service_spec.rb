@@ -1123,13 +1123,14 @@ describe Subscription::UpdaterService, :vcr do
               expect(@subscription.credit_card.last_four_digits).to eq("0123")
 
               expect(@subscription.reload.original_purchase).to eq(@original_purchase)
-              updated_purchase = @subscription.purchases.is_pending_replacement.sole
+              upgrade_purchase = @subscription.purchases.in_progress.sole
+              updated_purchase = @subscription.purchases.find(upgrade_purchase.pending_membership_purchase_id)
+              expect(updated_purchase).not_to be_counts_towards_inventory
               expect(updated_purchase.id).not_to eq @original_purchase.id
               expect(updated_purchase.displayed_price_cents).to eq 7_99
               expect(updated_purchase.purchase_state).to eq "not_charged"
               expect(updated_purchase).to be_is_archived_original_subscription_purchase
 
-              upgrade_purchase = @subscription.purchases.last
               expect(upgrade_purchase.id).not_to eq @original_purchase.id
               expect(upgrade_purchase.is_upgrade_purchase).to eq true
               expect(upgrade_purchase.total_transaction_cents).to eq 3_38
@@ -1172,7 +1173,8 @@ describe Subscription::UpdaterService, :vcr do
 
               expect(response).to include(success: true, requires_card_action: true)
               expect(@subscription.reload.original_purchase).to eq(@original_purchase)
-              expect(@subscription.purchases.is_pending_replacement).to exist
+              pending_id = @subscription.purchases.in_progress.sole.pending_membership_purchase_id
+              expect(@subscription.purchases.find(pending_id)).not_to be_counts_towards_inventory
               expect(@subscription).to be_renewal_disabled_due_to_indian_card_mandate
               expect(@subscription).to be_indian_card_mandate_requires_reauthorization
               expect(@subscription.purchases.is_upgrade_purchase.in_progress).to exist

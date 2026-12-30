@@ -79,11 +79,14 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
     it "keeps quarterly billing until the buyer approves yearly billing",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      seats = @original_tier.reload.sales_count_for_inventory_cache
       result = change_plan(product_price: @yearly_product_price, tier: @original_tier, tier_price: @original_tier_yearly_price, upgrade_price: @original_tier_yearly_upgrade_cost_after_one_month)
       expect(result).to include(requires_card_action: true)
       expect(@subscription.reload.price).to eq(@quarterly_product_price)
+      expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
       approve_in_browser
       expect(@subscription.reload.price).to eq(@yearly_product_price)
+      expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
     end
 
     it "waits for an update already in progress before starting another payment",
@@ -140,6 +143,24 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       StripeEventHandler.new(event).handle_stripe_event
       expect(charge.reload).to be_failed
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(plan_change_notifications).to be_empty
+    end
+
+    it "does not restore a disputed Indian card payment from a late charge success event",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      charge.update_column(:card_country, "IN")
+      event = build(:charge_event_charge_succeeded, charge_id: "ch_reversed", processor_payment_intent_id: charge.processor_payment_intent_id)
+      reversed = instance_double(StripeCharge, refunded: false, disputed: true)
+      allow(ChargeProcessor).to receive(:get_charge).and_return(reversed)
+      allow(ChargeProcessor).to receive(:confirm_payment_intent!).and_return(instance_double(StripeChargeIntent, succeeded?: true, charge: reversed))
+      expect_any_instance_of(Purchase).not_to receive(:save_charge_data)
+
+      charge.handle_event_succeeded!(event)
+
+      expect(charge.reload).to be_failed
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(plan_change_notifications).to be_empty
     end
@@ -252,19 +273,6 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
       approve_in_browser
       expect(@subscription.reload.original_purchase.tier).to eq(@new_tier)
-    end
-
-    it "counts the same seat only once while changing the billing interval",
-       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
-      seats = @original_tier.reload.sales_count_for_inventory_cache
-      result = change_plan(product_price: @yearly_product_price, tier: @original_tier, tier_price: @original_tier_yearly_price,
-                           upgrade_price: @original_tier_yearly_upgrade_cost_after_one_month)
-      expect(result).to include(requires_card_action: true)
-      expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
-      expect(@subscription.reload.recurrence).to eq(BasePrice::Recurrence::QUARTERLY)
-      approve_in_browser
-      expect(@subscription.reload.recurrence).to eq(BasePrice::Recurrence::YEARLY)
-      expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
     end
 
     it "asks for approval and blocks a second change when the seller holds the funds",
