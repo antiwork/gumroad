@@ -16,7 +16,10 @@ module RecordMediaLocation
       product_id = Purchase.find_by(id: purchase_id).try(:link).try(:id)
       return false if product_id.blank? || purchase_id.blank?
 
-      consumed_at = params[:consumed_at].present? ? Time.zone.parse(params[:consumed_at]) : Time.current
+      consumed_at = params[:consumed_at].present? ? parse_consumed_at(params[:consumed_at]) : Time.current
+      # An unparseable consumed_at parsed to nil and raised on the `>` comparison below; an
+      # out-of-range one raised ArgumentError. Both answer { success: false } instead.
+      return false if consumed_at.nil?
       product_file = ProductFile.find(ObfuscateIds.decrypt(params[:product_file_id]))
       return false unless product_file.consumable?
       epub_cfi = product_file.epub? ? params[:epub_cfi].presence : nil
@@ -37,5 +40,11 @@ module RecordMediaLocation
       )
 
       true
+    end
+
+    def parse_consumed_at(value)
+      Time.zone.parse(value.to_s)
+    rescue ArgumentError
+      nil
     end
 end
