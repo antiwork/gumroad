@@ -13,6 +13,9 @@ describe Lulu::ShippingRates do
 
   # A heavy book: Lulu's cheapest mail in the US stops at two copies of it.
   it "asks Lulu for each place and quantity, until the parcel is too heavy", vcr: { match_requests_on: %i[method uri body] } do
+    # The sandbox recording predates the switch to a higher-tax Canadian destination.
+    vancouver = { country_code: "CA", state_code: "BC", city: "Vancouver", postcode: "V6B 1A1" }
+    stub_const("Lulu::ShippingRates::ADDRESSES", described_class::ADDRESSES.merge("CA" => vancouver))
     rates = described_class.new(edition).quote
 
     expect(rates["shipping_cents_by_destination"]).to match("US" => [be_positive] * 2, "US_REMOTE" => [be_positive] * 2, "CA" => [be_positive] * 10, "GB" => [be_positive] * 10)
@@ -44,6 +47,20 @@ describe Lulu::ShippingRates do
 
       expect(rates["shipping_cents_by_destination"]).to eq(%w[US US_REMOTE CA GB].index_with([629] * 10))
       expect(rates["cost_cents_by_country"]).to eq(%w[US US_REMOTE CA GB].index_with(825))
+    end
+
+    it "uses Lulu's quote from New Brunswick for the Canadian rate and minimum price" do
+      allow(api).to receive(:cost_calculation) do |shipping_address:, **|
+        tax = shipping_address[:state_code] == "NB" ? "1.50" : "0.50"
+        calculation(shipping: "10.00", tax:)
+      end
+
+      edition.update!(described_class.new(edition).quote)
+
+      expect(edition.shipping_cents_to("CA", quantity: 1)).to eq(1150)
+      minimum = Lulu::LowestPrice.new(edition).cents
+      edition.shipping_cents_by_destination = edition.shipping_cents_by_destination.except("CA")
+      expect(Lulu::LowestPrice.new(edition).cents).to be < minimum
     end
 
     it "removes a route when Lulu stops offering mail to it" do

@@ -6,12 +6,11 @@ class Lulu::ShippingRates
   # More copies than this in one order are refused. Lulu's cheapest mail stops at a weight, so a heavy book can stop earlier.
   MOST_COPIES = 10
 
-  # Lulu's rate is the same all over a destination, but its tax is not. Seattle and Kodiak have some of the highest
-  # rates of theirs.
+  # Each region uses one quote. Choose higher-tax locations so the minimum price covers more destinations.
   ADDRESSES = {
     "US" => { country_code: "US", state_code: "WA", city: "Seattle", postcode: "98101" },
     "US_REMOTE" => { country_code: "US", state_code: "AK", city: "Kodiak", postcode: "99615" },
-    "CA" => { country_code: "CA", state_code: "BC", city: "Vancouver", postcode: "V6B 1A1" },
+    "CA" => { country_code: "CA", state_code: "NB", city: "Moncton", postcode: "E1C 1E8" },
     "GB" => { country_code: "GB", city: "London", postcode: "SW1A 2AA" },
   }.freeze
   COUNTRY_CODES = ADDRESSES.values.pluck(:country_code).uniq.freeze
