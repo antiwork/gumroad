@@ -387,7 +387,7 @@ describe("Covers", () => {
       await loadPictures(container);
 
       expect(getBackdrops(container)).toHaveLength(1);
-      expect(getBackdrops(container)[0]?.getAttribute("aria-hidden")).toBe("true");
+      expect(getBackdrops(container)[0]?.closest("[aria-hidden=true]")).toBeTruthy();
       expect(container.querySelectorAll("img")).toHaveLength(1);
       expect(draws[0]?.source).toBe(container.querySelector("img"));
     });
@@ -417,6 +417,23 @@ describe("Covers", () => {
         expect(step.height / (previous?.height ?? 0)).toBe(step.width / (previous?.width ?? 0));
       });
     });
+
+    // At the full zoom, a space of a few pixels shows a color from well inside the cover, like a line along its edge.
+    it.each([
+      { space: "wide", width: 1000, height: 2000, zoom: 1.2 },
+      { space: "narrow", width: 1340, height: 640, zoom: 1.175 },
+    ])(
+      "enlarges the copy $zoom times in a $space space, and cuts it off at the panel",
+      async ({ width, height, zoom }) => {
+        const { container } = renderCovers([image(width, height)]);
+
+        await loadPictures(container);
+
+        const [backdrop] = getBackdrops(container);
+        expect(backdrop?.style.transform).toBe(`scale(${zoom})`);
+        expect(backdrop?.parentElement?.className).toContain("overflow-hidden");
+      },
+    );
 
     it("keeps the copy only where the corners of the cover are solid", async () => {
       const { container } = renderCovers([image(1000, 2000)]);
@@ -455,15 +472,17 @@ describe("Covers", () => {
         rerender(<Covers covers={covers} activeCoverId="portrait" setActiveCoverId={() => {}} />);
       };
 
+      const getCoverId = (backdrop: HTMLElement) => backdrop.closest("[role=tabpanel]")?.id;
+
       it("fills the new space above and below the first cover at once", async () => {
         const { container, rerender } = renderCovers(covers);
         await loadPictures(container);
-        expect(getBackdrops(container).map((backdrop) => backdrop.parentElement?.id)).toEqual(["portrait"]);
+        expect(getBackdrops(container).map(getCoverId)).toEqual(["portrait"]);
 
         swipeToPortrait(rerender);
 
         const backdrops = getBackdrops(container);
-        expect(backdrops.map((backdrop) => backdrop.parentElement?.id)).toEqual(["landscape", "portrait"]);
+        expect(backdrops.map(getCoverId)).toEqual(["landscape", "portrait"]);
         expect(backdrops.every((backdrop) => draws.some(({ target }) => target === backdrop))).toBe(true);
       });
 
@@ -492,18 +511,18 @@ describe("Covers", () => {
 
     it("puts the page background behind the cover, and ends it short of the cover's edges", () => {
       // Read from the markup, because happy-dom drops a background it cannot parse.
-      const getMarkup = (letterboxedSize: Size | null) =>
+      const getMarkup = (letterbox: (Size & { scaleToFill: number }) | null) =>
         renderToStaticMarkup(
           <ImageCover
             cover={image(1000, 2000)}
             dimensions={{ width: 670, height: 376 }}
             frameIsShaped
             loading="eager"
-            letterboxedSize={letterboxedSize}
+            letterbox={letterbox}
           />,
         );
 
-      expect(getMarkup({ width: 188, height: 376 })).toContain(
+      expect(getMarkup({ width: 188, height: 376, scaleToFill: 3.56 })).toContain(
         "background:linear-gradient(var(--color-background) 0 0) center / 184px 372px no-repeat",
       );
       expect(getMarkup(null)).not.toContain("background");

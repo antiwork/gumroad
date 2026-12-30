@@ -16,10 +16,10 @@ type Props = {
   // track, so with a 15-cover gallery the browser would otherwise fetch every one on
   // page load. The first stays eager because it is what the buyer lands on.
   loading: "eager" | "lazy";
-  // The size of a cover that leaves space in its panel; null when it fills the panel.
-  letterboxedSize: { width: number; height: number } | null;
+  // The size of a cover that leaves space in its panel, and how much larger the panel is; null when it fills the panel.
+  letterbox: { width: number; height: number; scaleToFill: number } | null;
 };
-const Image = ({ cover, dimensions, frameIsShaped, productName, loading, letterboxedSize }: Props) => {
+const Image = ({ cover, dimensions, frameIsShaped, productName, loading, letterbox }: Props) => {
   const [loadedCover, setLoadedCover] = React.useState<{ image: HTMLImageElement } | null>(null);
 
   return (
@@ -35,9 +35,9 @@ const Image = ({ cover, dimensions, frameIsShaped, productName, loading, letterb
         // each edge, or rounding leaves a hairline of it around the cover. It also keeps the cover sharp: Chrome puts a
         // picture on top of a canvas in a layer of its own, and softens it when there is nothing else in that layer.
         style={
-          letterboxedSize
+          letterbox
             ? {
-                background: `linear-gradient(var(--color-background) 0 0) center / ${letterboxedSize.width - 4}px ${letterboxedSize.height - 4}px no-repeat`,
+                background: `linear-gradient(var(--color-background) 0 0) center / ${letterbox.width - 4}px ${letterbox.height - 4}px no-repeat`,
               }
             : undefined
         }
@@ -51,11 +51,11 @@ const Image = ({ cover, dimensions, frameIsShaped, productName, loading, letterb
         onLoad={({ currentTarget: image }) => {
           const addBackdrop = () => setLoadedCover({ image });
           // The browser can show the cover itself once it is decoded. Drawing the backdrop before that would hold it up.
-          if (letterboxedSize) image.decode().then(addBackdrop, () => {});
+          if (letterbox) image.decode().then(addBackdrop, () => {});
           else addBackdrop();
         }}
       />
-      {loadedCover && letterboxedSize ? <Backdrop cover={loadedCover} /> : null}
+      {loadedCover && letterbox ? <Backdrop cover={loadedCover} scaleToFill={letterbox.scaleToFill} /> : null}
     </>
   );
 };

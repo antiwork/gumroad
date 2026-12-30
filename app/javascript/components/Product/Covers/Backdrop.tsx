@@ -4,7 +4,7 @@ import * as React from "react";
 const SMALLEST_SIZE = 32;
 // Keeps the largest canvas far below the size at which Safari on a phone stops drawing.
 const MAX_SCALE = 64;
-const ZOOM = 1.2;
+const MAX_ZOOM = 1.2;
 
 // Paints the cover into `target`, blurred by making it very small and then large again: Safari has no blur filter for a
 // canvas. A second <img> with a CSS blur leaves a pale rim along the frame, and keeps playing when the cover is a GIF.
@@ -15,8 +15,7 @@ const paintBackdrop = (target: HTMLCanvasElement, image: HTMLImageElement) => {
   const height = Math.round((naturalHeight / shorterSide) * SMALLEST_SIZE);
 
   let picture: HTMLImageElement | HTMLCanvasElement = image;
-  const resize = (scale: number) => {
-    const canvas = document.createElement("canvas");
+  const resize = (scale: number, canvas = document.createElement("canvas")) => {
     canvas.width = width * scale;
     canvas.height = height * scale;
     const context = canvas.getContext("2d");
@@ -33,20 +32,10 @@ const paintBackdrop = (target: HTMLCanvasElement, image: HTMLImageElement) => {
   // Averages each pixel with its neighbors. Without it a round shape comes back with a lumpy edge.
   for (const shift of [0.5, -0.5, 0.5, -0.5]) smallest?.drawImage(smallest.canvas, shift, shift);
   // Enlarges step by step, because the browser draws straight lines between two pixels and one big step shows them.
-  for (scale = 2; scale <= 8; scale *= 2) resize(scale);
-
-  target.width = picture.width;
-  target.height = picture.height;
-  const context = target.getContext("2d");
+  resize(2);
+  resize(4);
+  const context = resize(8, target);
   if (!context) return;
-  const margin = (ZOOM - 1) / 2;
-  context.drawImage(
-    picture,
-    -margin * target.width,
-    -margin * target.height,
-    ZOOM * target.width,
-    ZOOM * target.height,
-  );
   // Keeps the backdrop only when all four corners of the cover are solid. Beside a transparent, rounded or cut-out
   // cover the page background stays. No pixels are read, so a cover on the CDN needs no second download with CORS.
   context.globalCompositeOperation = "destination-in";
@@ -55,8 +44,13 @@ const paintBackdrop = (target: HTMLCanvasElement, image: HTMLImageElement) => {
   }
 };
 
+type Props = {
+  cover: { image: HTMLImageElement };
+  // How much larger than the cover its panel is.
+  scaleToFill: number;
+};
 // Fills the space beside a cover, or above and below it, with a blurred and enlarged copy of the cover.
-export const Backdrop = ({ cover }: { cover: { image: HTMLImageElement } }) => {
+export const Backdrop = ({ cover, scaleToFill }: Props) => {
   const canvasRef = React.useRef<HTMLCanvasElement>(null);
 
   // Before the browser paints, so that space that appears in the middle of a swipe is filled at once.
@@ -66,6 +60,14 @@ export const Backdrop = ({ cover }: { cover: { image: HTMLImageElement } }) => {
   }, [cover]);
 
   return (
-    <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 -z-1 size-full object-cover" />
+    <div aria-hidden className="pointer-events-none absolute inset-0 -z-1 overflow-hidden">
+      <canvas
+        ref={canvasRef}
+        className="size-full object-cover"
+        // Zooms less when the space is only a few pixels wide, as on a phone. Those pixels would otherwise show a color
+        // from well inside the cover, which looks like a line drawn along its edge.
+        style={{ transform: `scale(${Math.min(MAX_ZOOM, scaleToFill)})` }}
+      />
+    </div>
   );
 };

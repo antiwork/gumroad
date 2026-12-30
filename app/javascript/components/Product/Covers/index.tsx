@@ -213,13 +213,15 @@ const PreviewArrow = ({ direction, onClick }: { direction: "previous" | "next"; 
 // Less than this on each side is rounding, not space.
 const MIN_SPACE = 0.5;
 
-// The size `object-contain` gives a cover that has another shape than its panel. Null for one that fills the panel.
-const getLetterboxedSize = (cover: AssetPreview, panel: { width: number; height: number }) => {
+// The size `object-contain` gives a cover that has another shape than its panel, and how much larger the panel is. Null
+// for a cover that fills the panel.
+const getLetterbox = (cover: AssetPreview, panel: { width: number; height: number }) => {
   if (cover.type !== "image" || !cover.native_width || !cover.native_height) return null;
   const scale = Math.min(panel.width / cover.native_width, panel.height / cover.native_height);
   const width = cover.native_width * scale;
   const height = cover.native_height * scale;
-  return Math.max(panel.width - width, panel.height - height) / 2 > MIN_SPACE ? { width, height } : null;
+  if (Math.max(panel.width - width, panel.height - height) / 2 <= MIN_SPACE) return null;
+  return { width, height, scaleToFill: Math.max(panel.width / width, panel.height / height) };
 };
 
 const CoverItem = ({
@@ -242,7 +244,7 @@ const CoverItem = ({
   const dimensions = useElementDimensions(containerRef, frameShape);
   const width = dimensions?.width;
   // Only a shaped frame gives the panel a height of its own to compare the cover with.
-  const letterboxedSize = frameIsShaped && dimensions ? getLetterboxedSize(cover, dimensions) : null;
+  const letterbox = frameIsShaped && dimensions ? getLetterbox(cover, dimensions) : null;
 
   let coverComponent: React.ReactNode;
   if (cover.type === "unsplash") {
@@ -273,7 +275,7 @@ const CoverItem = ({
           frameIsShaped={frameIsShaped}
           productName={productName}
           loading={index === 0 ? "eager" : "lazy"}
-          letterboxedSize={letterboxedSize}
+          letterbox={letterbox}
         />
       );
     } else if (cover.type === "oembed") {
@@ -300,7 +302,7 @@ const CoverItem = ({
         "mt-0! flex min-h-[1px] flex-[1_0_100%] snap-start items-center justify-center border-0! p-0!",
         frameIsShaped && "self-stretch",
         // The backdrop sits behind the cover but in front of the frame's own background.
-        letterboxedSize && "relative isolate",
+        letterbox && "relative isolate",
       )}
     >
       {coverComponent}
