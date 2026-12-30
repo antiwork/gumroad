@@ -34,8 +34,9 @@ describe EmailAudienceFilterParams do
 
     expect(error_for({ not_bought_products: ["nope"] })).to eq("not_bought_products: product nope was not found.")
     expect(error_for({ bought_products: [deleted.external_id] })).to include("was not found")
-    expect(error_for({ not_bought_products: { a: "b" } })).to eq("not_bought_products has an invalid value.")
-    expect(error_for({ not_bought_products: [["a"]] })).to eq("not_bought_products has an invalid value.")
+    expect(error_for({ not_bought_products: { a: "b" } })).to eq("not_bought_products must be an ID or a list of IDs.")
+    expect(error_for({ not_bought_products: [["a"]] })).to eq("not_bought_products must be an ID or a list of IDs.")
+    expect(error_for({ created_after: ["2026-01-01"] })).to eq("created_after must be a single value, not a list or an object.")
   end
 
   it "accepts the seller's variants and SKUs and rejects others" do

@@ -14,8 +14,8 @@ class Api::V2::EmailsController < Api::V2::BaseController
     "follower" => Installment::FOLLOWER_TYPE,
     "product" => Installment::PRODUCT_TYPE,
   }.freeze
-  FILTERS_UNAVAILABLE_MESSAGE = "Audience filters are not available in the API yet."
-  CHANNELS_UNAVAILABLE_MESSAGE = "send_emails and shown_on_profile are not available in the API yet."
+  FILTERS_UNAVAILABLE_MESSAGE = "Audience filters are not available for your account yet."
+  CHANNELS_UNAVAILABLE_MESSAGE = "Your account cannot use send_emails=false or shown_on_profile=true yet."
 
   def index
     installments = filter_installments_by_type(scoped_installments)

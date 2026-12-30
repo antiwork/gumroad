@@ -398,11 +398,11 @@ describe Api::V2::EmailsController do
         product = create(:product, user: @user)
 
         post @action, params: @params.merge(not_bought_products: [product.external_id])
-        expect(response.parsed_body).to eq("success" => false, "message" => "Audience filters are not available in the API yet.")
+        expect(response.parsed_body).to eq("success" => false, "message" => "Audience filters are not available for your account yet.")
 
         [{ send_emails: "false" }, { shown_on_profile: "true" }].each do |channel|
           post @action, params: @params.merge(channel)
-          expect(response.parsed_body).to eq("success" => false, "message" => "send_emails and shown_on_profile are not available in the API yet.")
+          expect(response.parsed_body).to eq("success" => false, "message" => "Your account cannot use send_emails=false or shown_on_profile=true yet.")
         end
         expect(@user.installments.count).to eq(0)
       end

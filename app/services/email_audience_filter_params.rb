@@ -160,13 +160,19 @@ class EmailAudienceFilterParams
     end
 
     def strings(name, value)
-      (value.is_a?(Array) ? value : [value]).map { string(name, _1) }.uniq
+      values = Array.wrap(value)
+      invalid!("#{name} must be an ID or a list of IDs.") unless values.all? { scalar?(_1) }
+      values.map(&:to_s).uniq
     end
 
     def string(name, value)
-      return value.to_s if value.is_a?(String) || value.is_a?(Numeric)
+      return value.to_s if scalar?(value)
 
-      invalid!("#{name} has an invalid value.")
+      invalid!("#{name} must be a single value, not a list or an object.")
+    end
+
+    def scalar?(value)
+      value.is_a?(String) || value.is_a?(Numeric)
     end
 
     def invalid!(message)

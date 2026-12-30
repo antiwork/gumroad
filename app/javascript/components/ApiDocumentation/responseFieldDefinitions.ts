@@ -875,7 +875,8 @@ export const INSTALLMENT_FIELDS: FieldDefinition[] = [
   {
     name: "audience_count",
     type: "number | null",
-    description: "Estimated audience size when include_audience_count is true and it is available, null otherwise",
+    description:
+      "Estimated audience size. Pass include_audience_count=true to get it. Null if you do not ask for it or no estimate is available",
   },
   {
     name: "recipients_count",
