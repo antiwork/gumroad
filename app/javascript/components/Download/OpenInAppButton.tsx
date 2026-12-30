@@ -10,7 +10,12 @@ export const OpenInAppButton = ({ iosAppUrl, androidAppUrl }: Props) => (
   <Popover>
     <PopoverAnchor>
       <PopoverTrigger asChild>
-        <Button>Get Gumroad app</Button>
+        <Button>
+          {/* The short label keeps this button on one line with the one next to it on a phone. */}
+          <span>
+            <span className="max-sm:hidden">Get </span>Gumroad app
+          </span>
+        </Button>
       </PopoverTrigger>
     </PopoverAnchor>
     <PopoverContent sideOffset={4}>
