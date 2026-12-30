@@ -434,6 +434,18 @@ describe Settings::MainController, type: :controller, inertia: true do
       expect(seller.reload.disable_buyer_refund_requests?).to be(false)
     end
 
+    it "hides and shows links to the Gumroad app, and leaves the choice alone when the form does not send it" do
+      put :update, params: { user: user_params.merge(hide_gumroad_app_links: true) }
+      expect(flash[:notice]).to eq("Your account has been updated!")
+      expect(seller.reload.hide_gumroad_app_links?).to be(true)
+
+      put :update, params: { user: user_params }
+      expect(seller.reload.hide_gumroad_app_links?).to be(true)
+
+      put :update, params: { user: user_params.merge(hide_gumroad_app_links: false) }
+      expect(seller.reload.hide_gumroad_app_links?).to be(false)
+    end
+
     it "updates the show_nsfw_products flag correctly" do
       expect do
         put :update, params: { user: user_params.merge(show_nsfw_products: true) }

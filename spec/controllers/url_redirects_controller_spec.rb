@@ -50,6 +50,34 @@ describe UrlRedirectsController, inertia: true do
       expect(inertia.props[:product_has_third_party_analytics]).to be_nil
     end
 
+    describe "iPhone app banner" do
+      let(:app_banner) { Nokogiri::HTML(response.body).at_css("meta[name='apple-itunes-app']") }
+
+      it "is offered by default" do
+        get :download_page, params: { id: @token }
+
+        expect(app_banner["content"]).to eq("app-id=#{IOS_APP_ID}, app-argument=#{@url_redirect.download_page_url}")
+      end
+
+      it "is left off when the seller hides links to the Gumroad app" do
+        @product.user.update!(hide_gumroad_app_links: true)
+
+        get :download_page, params: { id: @token }
+
+        expect(response).to be_successful
+        expect(app_banner).to be_nil
+      end
+
+      it "is left off a post sent to followers when the seller hides links to the Gumroad app" do
+        post = create(:follower_installment, seller: create(:user, hide_gumroad_app_links: true))
+
+        get :download_page, params: { id: create(:installment_url_redirect, installment: post).token }
+
+        expect(response).to be_successful
+        expect(app_banner).to be_nil
+      end
+    end
+
     it "sends the seller's store theme only when the flag is on for the seller" do
       create(:seller_profile, seller: @product.user, highlight_color: "#009a49")
 

@@ -218,6 +218,7 @@ class UrlRedirectPresenter
           connected: DiscordIntegration.discord_user_id_for(purchase).present?
         } : nil,
         community_chat_url:,
+        hide_gumroad_app_links: url_redirect.with_product_files&.user&.hide_gumroad_app_links? || false,
         ios_app_url: IOS_APP_STORE_URL,
         android_app_url: ANDROID_APP_STORE_URL,
         download_all_button: product_files.any? && url_redirect.with_product_files.is_a?(Installment) && url_redirect.with_product_files.post_archive_buildable? ? {

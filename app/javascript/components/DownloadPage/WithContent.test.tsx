@@ -26,11 +26,20 @@ vi.mock("$app/data/products", () => ({
   getProductFileDownloadInfos: vi.fn(),
 }));
 
-// The real Layout renders the product page around the content; this test is about the page list and
-// the URL, both of which the layout only has to mount.
+// The real Layout renders the product page around the content; this test is about the header actions, the
+// page list and the URL, all of which the layout only has to mount.
 vi.mock("$app/components/DownloadPage/Layout", () => ({
-  Layout: ({ pageList, children }: { pageList?: React.ReactNode; children: React.ReactNode }) => (
+  Layout: ({
+    headerActions,
+    pageList,
+    children,
+  }: {
+    headerActions?: React.ReactNode;
+    pageList?: React.ReactNode;
+    children: React.ReactNode;
+  }) => (
     <div>
+      {headerActions ? <div role="toolbar">{headerActions}</div> : null}
       {pageList}
       {children}
     </div>
@@ -68,6 +77,7 @@ const content = (lastContentPageId: string | null): ContentProps => ({
   video_transcoding_info: null,
   custom_receipt: null,
   discord: null,
+  hide_gumroad_app_links: false,
   ios_app_url: "",
   android_app_url: "",
   download_all_button: null,
@@ -345,6 +355,30 @@ describe("DownloadPage commission deliverables", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Downloads/u }));
 
     await expectDeliverablesListedOnceOnDownloadsPage();
+  });
+});
+
+describe("DownloadPage header actions", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/d/token"));
+
+  afterEach(() => cleanup());
+
+  it("offers the Gumroad app", () => {
+    renderPage(content(null));
+
+    expect(screen.getByRole("button", { name: "Get Gumroad app" })).toBeTruthy();
+  });
+
+  it("passes none when the seller hides the app button and no other button shows", () => {
+    renderPage({ ...content(null), hide_gumroad_app_links: true });
+
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("keeps the other buttons when the seller hides the app button", () => {
+    renderPage({ ...content(null), hide_gumroad_app_links: true, community_chat_url: "/communities/course" });
+
+    expect(screen.getByRole("toolbar").textContent).toBe("Community");
   });
 });
 
