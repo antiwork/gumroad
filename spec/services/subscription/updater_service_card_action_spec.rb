@@ -301,7 +301,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(Purchase::ConfirmService.new(purchase: stale, params: {}).perform).to be_nil
 
       expect(plan_change_notifications.size).to eq(1)
-      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id, @original_purchase.id)
       expect(@subscription.purchases.for_library).to contain_exactly(@subscription.reload.original_purchase)
     end
 
@@ -386,6 +386,9 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       Feature.activate_user(:membership_card_action, @product.user)
       refuse_in_browser
       expect(change_plan[:requires_card_action]).to eq(true)
+      approve_in_browser
+
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id, @original_purchase.id)
     end
 
     it "finishes the change after the bank approves" do
@@ -419,7 +422,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@original_purchase.as_indexed_json["not_subscription_or_original_subscription_purchase"]).to be(false)
       expect(@subscription.original_purchase.as_indexed_json["not_subscription_or_original_subscription_purchase"]).to be(true)
       expect(@subscription.purchases.for_library).to contain_exactly(@subscription.original_purchase)
-      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id, @original_purchase.id)
     end
 
     it "takes back an overdue change to a lower tier that the bank refuses" do

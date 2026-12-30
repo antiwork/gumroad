@@ -6,7 +6,7 @@ class UpdateIntegrationsOnTierChangeWorker
 
   def perform(subscription_id, previous_purchase_id = nil)
     subscription = Subscription.find(subscription_id)
-    # After a reversal, the restored purchase is older than the one it replaces.
+    # Refusals and reversals break the order of the paid plans in the purchase history.
     previous_purchase = subscription.purchases.find(previous_purchase_id) if previous_purchase_id
 
     [Integrations::CircleIntegrationService, Integrations::DiscordIntegrationService].each do |integration_service|

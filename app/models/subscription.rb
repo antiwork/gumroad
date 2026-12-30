@@ -556,7 +556,7 @@ class Subscription < ApplicationRecord
         plan.schedule_workflows_for_variants(excluded_variants: paid_plan.variant_attributes)
         send_membership_plan_change_webhook(paid_plan, plan, upgrade: charge.is_upgrade_purchase?, effective_as_of: plan.created_at)
       end
-      after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id) }
+      after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id, paid_plan.id) }
     end
   end
 

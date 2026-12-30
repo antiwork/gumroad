@@ -2884,6 +2884,7 @@ describe Subscription::UpdaterService, :vcr do
 
       describe "enqueueing update integrations worker" do
         it "enqueues worker if new tier is different" do
+          paid_plan = @subscription.original_purchase
           result = Subscription::UpdaterService.new(
             subscription: @subscription,
             gumroad_guid: @gumroad_guid,
@@ -2893,7 +2894,7 @@ describe Subscription::UpdaterService, :vcr do
           ).perform
 
           expect(result[:success]).to eq true
-          expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+          expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id, paid_plan.id)
         end
 
         it "does not enqueue worker if tier did not change" do

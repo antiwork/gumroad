@@ -151,7 +151,7 @@ class Purchase::ConfirmService < Purchase::BaseService
         pending_plan_change = purchase.pending_membership_purchase_id.present?
         purchase.subscription.handle_purchase_success(purchase)
         purchase.subscription.complete_pending_restart!(purchase)
-        UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id) unless pending_plan_change
+        UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id, purchase.previous_original_purchase_id) unless pending_plan_change
       else
         handle_purchase_success
       end

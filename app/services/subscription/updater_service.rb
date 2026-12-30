@@ -342,7 +342,7 @@ class Subscription::UpdaterService
     end
 
     if apply_plan_change_immediately? && !same_variants? && result[:success] && !result[:requires_card_action]
-      UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id)
+      UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id, original_purchase.id)
     end
 
     subscription.send_restart_notifications! if is_resubscribing && result[:success] && !result[:requires_card_action] && terminated_or_scheduled_for_termination
