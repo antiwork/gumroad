@@ -170,7 +170,7 @@ describe CheckWatchedPricePointsJob do
       expect(described_class.sidekiq_options["lock"]).to eq(:until_executing)
     end
 
-    it "enqueues a check when a listing is created or its price changes" do
+    it "enqueues a check when a listing is created or its price changes", :freeze_time do
       product = list(500)
       expect(described_class).to have_enqueued_sidekiq_job(seller.id).in(described_class::ENQUEUE_DELAY)
 
