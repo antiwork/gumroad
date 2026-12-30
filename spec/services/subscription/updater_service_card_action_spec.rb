@@ -305,7 +305,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       charge = pending_purchase
       expect(ReconcileMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
       allow(ChargeProcessor).to receive(:get_charge_intent).with(charge.merchant_account, intent_id).and_return(
-        instance_double(StripeChargeIntent, succeeded?: false, requires_action?: false), instance_double(StripeChargeIntent, succeeded?: true, requires_action?: false)
+        StripeChargeIntent.new(payment_intent: Stripe::PaymentIntent.construct_from(status: "processing")), instance_double(StripeChargeIntent, succeeded?: true)
       )
       ReconcileMembershipPaymentJob.new.perform(charge.id)
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
@@ -317,19 +317,26 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase.tier).to eq(@new_tier)
     end
 
-    it "releases the change when the bank needs an approval the browser never received",
-       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
-      allow(Stripe::PaymentIntent).to receive(:confirm).and_raise(Stripe::APIConnectionError, "Lost response")
-      expect(change_plan).to include(success: false)
-      charge = pending_purchase
-      allow(ChargeProcessor).to receive(:get_charge_intent).and_return(instance_double(StripeChargeIntent, succeeded?: false, requires_action?: true))
-      expect(ChargeProcessor).to receive(:cancel_payment_intent!).with(charge.merchant_account, charge.processor_payment_intent_id).and_return(true)
+    %w[requires_action requires_payment_method canceled].each do |status|
+      it "releases an unpaid change after a lost #{status} response",
+         vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+        allow(Stripe::PaymentIntent).to receive(:confirm).and_raise(Stripe::APIConnectionError, "Lost response")
+        expect(change_plan).to include(success: false)
+        charge = pending_purchase
+        payment_intent = Stripe::PaymentIntent.construct_from(status:, next_action: { type: "use_stripe_sdk" })
+        allow(ChargeProcessor).to receive(:get_charge_intent).and_return(StripeChargeIntent.new(payment_intent:))
+        if status == "canceled"
+          expect(ChargeProcessor).not_to receive(:cancel_payment_intent!)
+        else
+          expect(ChargeProcessor).to receive(:cancel_payment_intent!).with(charge.merchant_account, charge.processor_payment_intent_id).and_return(true)
+        end
 
-      ReconcileMembershipPaymentJob.new.perform(charge.id)
+        ReconcileMembershipPaymentJob.new.perform(charge.id)
 
-      expect(charge.reload).to be_failed
-      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
-      expect(@subscription.purchases.is_pending_replacement).to be_empty
+        expect(charge.reload).to be_failed
+        expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+        expect(@subscription.purchases.is_pending_replacement).to be_empty
+      end
     end
 
     it "asks for approval and blocks a second change when the seller holds the funds",
