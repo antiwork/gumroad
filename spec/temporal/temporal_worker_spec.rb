@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+return unless Gem.loaded_specs.key?("temporalio")
+
 require "temporalio/testing"
 
 describe TemporalWorker do

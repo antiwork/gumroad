@@ -60,6 +60,8 @@ group :test do
   gem "json_matchers", "~> 0.11", require: "json_matchers/rspec"
   gem "capybara_accessible_selectors", github: "citizensadvice/capybara_accessible_selectors",
                                        ref: "161b8c5b1a0a5408af914d7544956372e9da2c9e"
+  # For puffing-billy. The last release, 1.2.7, does not compile on Ruby 4.1; master does.
+  gem "eventmachine", github: "eventmachine/eventmachine", ref: "e4f55083c576148e97c50cfdb6714b32eff224f6"
   gem "puffing-billy", "~> 4.0.0", require: "billy/capybara/rspec"
   gem "super_diff", "~> 0.12.0", require: false
   gem "test-prof", "~> 1.3", require: false
@@ -211,7 +213,9 @@ gem "state_machines-activerecord", "~> 0.8"
 gem "streamio-ffmpeg", "~> 3.0"
 gem "stripe", "~> 12.0"
 gem "taxjar-ruby", "~> 3.0", require: "taxjar"
-gem "temporalio", "~> 1.13"
+# Temporal has no gem for Ruby 4.1 yet: https://github.com/temporalio/sdk-ruby/issues/741
+# Restoring this line turns app/temporal, its specs and its worker back on.
+# gem "temporalio", "~> 1.13"
 gem "typhoeus", "~> 1.4"
 gem "valvat", "~> 1.2"
 gem "warden", "~> 1.2"
