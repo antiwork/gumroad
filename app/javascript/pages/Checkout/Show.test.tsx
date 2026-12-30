@@ -994,6 +994,100 @@ it("resumes an armed Pay only after the totals reflect the codes a save quoted",
   expect(events).toEqual(["quote", "order"]);
 });
 
+it.each([
+  { answer: "the same codes", discountCodes: [], prices: [1000, 1000] },
+  {
+    answer: "requoted codes",
+    discountCodes: [
+      {
+        code: "SHOP5",
+        fromUrl: true,
+        products: {
+          "offered-first": {
+            type: "fixed" as const,
+            cents: 500,
+            product_ids: null,
+            expires_at: null,
+            minimum_quantity: null,
+            duration_in_billing_cycles: null,
+            minimum_amount_cents: null,
+          },
+        },
+      },
+    ],
+    prices: [1000, 500],
+  },
+])("finishes Pay when a save answers with $answer while another offer is open", async ({ discountCodes, prices }) => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  const original = cast<CartItem>(cart.items[0]);
+  const crossSell = (id: string) => ({
+    id,
+    replace_selected_products: false,
+    text: id,
+    description: "",
+    offered_product: {
+      ...original,
+      product: { ...original.product, id: `offered-${id}`, permalink: `offered-${id}`, cross_sells: [] },
+    },
+    discount: null,
+    ratings: null,
+  });
+  mocks.props.cart = {
+    ...cart,
+    items: [{ ...original, product: { ...original.product, cross_sells: [crossSell("first"), crossSell("second")] } }],
+  };
+  mocks.surcharges.mockImplementation(({ products }: GetSurchargesRequest) => {
+    const total = products.reduce((sum, { price }) => sum + price, 0);
+    const result = quote("2999-01-01T00:00:00Z", total);
+    if (result.buyer_currency_quote)
+      result.buyer_currency_quote.line_allocations = products.map(({ permalink, price }) => ({
+        permalink,
+        price_cents: price,
+        tip_cents: 0,
+        tax_cents: 0,
+        shipping_cents: 0,
+        total_cents: price,
+      }));
+    return Promise.resolve(result);
+  });
+  const answerLastSave = () => {
+    const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+    act(() => {
+      save.onStart?.();
+      save.onSuccess({ props: { checkout_payment: config(false), cart: { discountCodes } } });
+      save.onFinish({});
+    });
+  };
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+
+  fireEvent.click(screen.getByRole("button", { name: "Offer" }));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Accept cross-sell" }));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  answerLastSave();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+
+  const savesBeforeDecline = mocks.saveVisits.length;
+  fireEvent.click(screen.getByRole("button", { name: "Decline cross-sell" }));
+  expect(screen.getByLabelText("payment stale").textContent).toBe("true");
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(mocks.order).not.toHaveBeenCalled();
+  expect(mocks.saveVisits).toHaveLength(savesBeforeDecline + 1);
+  answerLastSave();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+
+  expect(mocks.order).toHaveBeenCalledOnce();
+  expect(mocks.order.mock.lastCall?.[0]).toMatchObject({
+    buyerCurrencyQuote: `quote-${prices.reduce((sum, price) => sum + price, 0)}`,
+    lineItems: [
+      { permalink: "test-product", perceivedPriceCents: prices[0] },
+      { permalink: "offered-first", perceivedPriceCents: prices[1] },
+    ],
+  });
+});
+
 it("does not let a queued save's answer lift the hold for a cart it did not send", async () => {
   mocks.props.checkout_payment = config(false);
   mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
