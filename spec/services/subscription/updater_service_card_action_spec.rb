@@ -243,6 +243,16 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(change_plan).to include(success: false, error_message: Subscription::UpdaterService::BANK_STILL_ASKING_MESSAGE)
     end
 
+    it "keeps a processing payment when the seller holds the funds and Stripe has no charge ID yet",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
+      allow_any_instance_of(StripeChargeIntent).to receive(:requires_action?).and_return(false)
+      allow_any_instance_of(StripeChargeIntent).to receive(:processing?).and_return(true)
+
+      expect(change_plan).to include(success: true)
+      expect(pending_purchase).to be_pending_processor_settlement
+    end
+
     it "announces a confirmed change only once while settlement is pending",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       counts = -> { [@original_tier, @new_tier].map { _1.reload.sales_count_for_inventory_cache } }
@@ -431,7 +441,12 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(result[:requires_card_action]).to eq(true)
       expect(plan_change_notifications).to be_empty
 
+      UnsubscribeAndFailWorker.new.perform(@subscription.id)
+      expect(@subscription.reload).to be_alive
+      expect(UnsubscribeAndFailWorker).to have_enqueued_sidekiq_job(@subscription.id)
+
       approve_in_browser
+      expect(@subscription.reload).to be_alive
 
       expect(plan_change_notifications.size).to eq(1)
       expect(plan_change_notifications.first.last).to include("type" => "downgrade")

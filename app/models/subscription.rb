@@ -1388,7 +1388,7 @@ class Subscription < ApplicationRecord
     Feature.active?(:membership_renewal_reminders, seller)
   end
 
-  def unsubscribe_and_fail!(preserve_access_for_mandate_failure: true)
+  def unsubscribe_and_fail!(preserve_access_for_mandate_failure: true, only_if_overdue: false)
     if preserve_access_for_mandate_failure && india_card_mandate_reliability_enabled? && !renewal_disabled_due_to_indian_card_mandate?
       card_id = credit_card_to_charge&.id
       current_period_started_at = end_time_of_last_paid_period || created_at
@@ -1418,6 +1418,11 @@ class Subscription < ApplicationRecord
     end
 
     with_lock do
+      # An update can commit while the cancellation job waits for this lock.
+      if only_if_overdue
+        return unless alive?(include_pending_cancellation: false) && overdue_for_charge?
+        return :payment_pending if purchases.in_progress.any?(&:membership_card_action)
+      end
       return if failed_at.present?
       if preserve_access_for_mandate_failure && india_card_mandate_reliability_enabled?
         return if renewal_disabled_due_to_indian_card_mandate?
