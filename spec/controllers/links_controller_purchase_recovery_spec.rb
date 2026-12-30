@@ -34,4 +34,11 @@ describe LinksController, type: :controller do
 
     expect(response).to be_successful
   end
+
+  it "does not record a purchase event from a client-supplied event name" do
+    expect { post :track_user_action, params: { id: product.unique_permalink, event_name: "purchase" }, as: :json }
+      .not_to change(Event, :count)
+    expect(response).to be_successful
+    expect(response.parsed_body).to eq({ "success" => true })
+  end
 end

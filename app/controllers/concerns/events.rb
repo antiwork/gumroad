@@ -74,6 +74,11 @@ module Events
 
       return if event_class == Event && Event::PERMITTED_NAMES.exclude?(args[:event_name]) && args[:user_id].nil?
 
+      # A purchase event is recorded only from the purchase itself (create_purchase_event), which
+      # passes its purchase_id. A client-supplied "purchase" event name carries no purchase, and
+      # the model requires purchase_id and link_id for it, so skip it instead of raising.
+      return if event_class == Event && args[:event_name] == Event::NAME_PURCHASE && args[:purchase_id].nil?
+
       geo = GeoIp.lookup(request.remote_ip)
       referrer = args[:referrer] || scalar_referrer_param || request.referrer
       referrer = referrer.encode(Encoding.find("ASCII"), invalid: :replace, undef: :replace, replace: "") if referrer.present?
