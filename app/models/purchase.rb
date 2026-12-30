@@ -1794,6 +1794,9 @@ class Purchase < ApplicationRecord
   # arrived yet; a finalization job completes the purchase once it does.
   # Client-confirm deferral can persist the PaymentIntent without a Charge id yet.
   def pending_processor_settlement?
+    # A plan change saves the intent before the buyer approves. Only a successful charge can await settlement.
+    return false if previous_original_purchase_id.present? && stripe_transaction_id.blank?
+
     in_progress? && processor_settlement_deferrable? && flow_of_funds.blank? && charged_at_processor?
   end
 

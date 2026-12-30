@@ -82,6 +82,30 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
     end
 
+    it "asks for approval and blocks a second change when the seller holds the funds",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
+
+      expect(change_plan).to include(requires_card_action: true, client_secret: a_string_starting_with("pi_"))
+      expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
+      expect(plan_change_notifications).to be_empty
+      expect(change_plan).to include(success: false, error_message: Subscription::UpdaterService::BANK_STILL_ASKING_MESSAGE)
+    end
+
+    it "announces a confirmed change only once while settlement is pending",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      retry_purchase = pending_purchase
+      allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
+      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!) { |purchase| purchase.update!(stripe_transaction_id: "ch_awaiting_settlement") }
+
+      expect(confirm).to be_nil
+      expect(plan_change_notifications.size).to eq(1)
+      expect(Purchase::ConfirmService.new(purchase: retry_purchase, params: {}).perform).to be_nil
+      expect(plan_change_notifications.size).to eq(1)
+      expect(pending_purchase).to eq(retry_purchase)
+    end
+
     it "puts the member and the license back on the old plan when the bank refuses" do
       license = @original_purchase.reload.license
       comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
@@ -139,10 +163,14 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     it "takes back an overdue change to a lower tier that the bank refuses" do
       travel_to(@originally_subscribed_at + 4.months)
 
+      counts = -> { [@original_tier, @lower_tier].map { _1.reload.sales_count_for_inventory_cache } }
+      original_counts = counts.call
       result = change_plan(tier: @lower_tier, tier_price: @lower_tier_quarterly_price, upgrade_price: @lower_tier_quarterly_price.price_cents)
       expect(result[:requires_card_action]).to eq(true)
       expect(pending_purchase).not_to be_is_upgrade_purchase
+      expect(counts.call).not_to eq(original_counts)
       refuse_in_browser
+      expect(counts.call).to eq(original_counts)
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(plan_change_notifications).to be_empty

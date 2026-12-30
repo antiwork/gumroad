@@ -47,6 +47,9 @@ class Purchase::ConfirmService < Purchase::BaseService
       # Example 2: user has purchased the same product in another tab and we canceled this purchase as potential duplicate.
       return "There is a temporary problem, please try again (your card was not charged)." unless purchase.in_progress?
 
+      # The first confirmation already announced this change. The settlement job finishes the purchase.
+      return if purchase.previous_original_purchase_id.present? && purchase.pending_processor_settlement?
+
       error_message = check_for_card_handling_error
       return error_message if error_message.present?
 
@@ -182,7 +185,8 @@ class Purchase::ConfirmService < Purchase::BaseService
     end
 
     def reload_if_state_changed
-      purchase.reload if stored_purchase_state != purchase.purchase_state
+      # A concurrent confirmation can save the charge ID without changing the purchase state.
+      purchase.reload if purchase.previous_original_purchase_id.present? || stored_purchase_state != purchase.purchase_state
     end
 
     # Only a completed state replaces this copy, which can carry charge data that is not saved yet.

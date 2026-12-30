@@ -126,12 +126,17 @@ class Purchase::BaseService
       new_original_purchase = subscription.original_purchase
       return if previous_original_purchase.nil? || previous_original_purchase == new_original_purchase
 
-      new_original_purchase.license&.update!(purchase_id: previous_original_purchase.id)
-      new_original_purchase.email_infos.each { |email_info| email_info.update!(purchase_id: previous_original_purchase.id) }
-      Comment.where(purchase: new_original_purchase).update_all(purchase_id: previous_original_purchase.id)
-      new_original_purchase.update_flag!(:is_archived_original_subscription_purchase, true, true)
-      previous_original_purchase.update_flag!(:is_archived_original_subscription_purchase, false, true)
-      subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
+      Purchase.transaction do
+        # Both saves must run the inventory callbacks to return the seat to the paid tier.
+        new_original_purchase.is_archived_original_subscription_purchase = true
+        new_original_purchase.save!(validate: false)
+        previous_original_purchase.is_archived_original_subscription_purchase = false
+        previous_original_purchase.save!(validate: false)
+        new_original_purchase.license&.update!(purchase_id: previous_original_purchase.id)
+        new_original_purchase.email_infos.each { |email_info| email_info.update!(purchase_id: previous_original_purchase.id) }
+        Comment.where(purchase: new_original_purchase).update_all(purchase_id: previous_original_purchase.id)
+        subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
+      end
     end
 
     def mark_preorder_authorized
