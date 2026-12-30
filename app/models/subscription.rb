@@ -483,13 +483,14 @@ class Subscription < ApplicationRecord
   end
 
   # Keep the paid plan current for every reader until the bank confirms the change.
-  def hold_plan_access!(charge, plan, paid_plan)
+  def hold_plan_access!(charge, plan, paid_plan, paid_price:)
     charge.update!(pending_membership_purchase_id: plan.id)
-    plan.update!(is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: true)
+    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: true)
     plan.url_redirect&.destroy!
+    paid_plan.price ||= paid_price
     paid_plan.is_archived_original_subscription_purchase = false
     paid_plan.save!(validate: false)
-    last_payment_option.update!(price: paid_plan.price) if paid_plan.price.present?
+    last_payment_option.update!(price: paid_price)
     move_membership_records(plan, paid_plan)
     reload_original_purchase
   end
@@ -521,7 +522,7 @@ class Subscription < ApplicationRecord
       plan.is_access_revoked = false
       plan.is_pending_replacement = false
       plan.save!(validate: false)
-      last_payment_option.update!(price: plan.price) if plan.price.present?
+      last_payment_option.update!(price: plan.price)
       reload_original_purchase
       plan.create_url_redirect!
       move_membership_records(paid_plan, plan)

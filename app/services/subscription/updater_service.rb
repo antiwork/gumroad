@@ -54,6 +54,11 @@ class Subscription::UpdaterService
       return { success: false, error_message: "Sorry, something went wrong. Please try again." } unless token
     end
 
+    # The pending charge only becomes visible after the transaction commits.
+    update_lock = SuoSemaphore.subscription_update(subscription.id)
+    update_token = update_lock.lock
+    return { success: false, error_message: "Your membership is still updating. Please try again shortly." } unless update_token
+
     error_message = validate_params
     return { success: false, error_message: } if error_message.present?
     return { success: false, error_message: BANK_STILL_ASKING_MESSAGE } if bank_still_asking?
@@ -323,6 +328,7 @@ class Subscription::UpdaterService
 
     result
   ensure
+    update_lock.unlock(update_token) if update_token
     inventory.unlock(token) if token
   end
 
@@ -800,7 +806,7 @@ class Subscription::UpdaterService
           success_message:,
         }
       elsif upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?
-        subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase) if new_purchase
+        subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase, paid_price: original_price) if new_purchase
         {
           success: true,
           requires_card_action: true,

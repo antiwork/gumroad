@@ -109,6 +109,13 @@ class Purchase::ConfirmService < Purchase::BaseService
       end
 
       if purchase.errors.present?
+        # A failed lookup can follow a successful charge. Let status sync resolve the payment.
+        if purchase.previous_original_purchase_id.present? && purchase.processor_payment_intent_id.present? &&
+           (purchase.error_code.in?([PurchaseErrorCode::STRIPE_UNAVAILABLE, PurchaseErrorCode::PROCESSOR_INVALID_REQUEST]) ||
+             purchase.charge_intent&.succeeded? || purchase.charge_intent&.processing?)
+          return "We are still checking your payment. Please wait before trying again."
+        end
+
         error_message = purchase.errors.full_messages[0]
         handle_purchase_failure
         return error_message

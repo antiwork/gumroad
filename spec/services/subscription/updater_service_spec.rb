@@ -769,7 +769,8 @@ describe Subscription::UpdaterService, :vcr do
             expect(result[:success]).to eq true
             expect(result[:requires_card_action]).to be true
 
-            updated_purchase = @subscription.reload.original_purchase
+            expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+            updated_purchase = @subscription.purchases.is_pending_replacement.sole
             expect(updated_purchase.id).not_to eq @original_purchase.id
             expect(updated_purchase.variant_attributes).to eq [@new_tier]
             expect(updated_purchase.price_cents).to eq @new_tier_quarterly_price.price_cents
@@ -1109,11 +1110,12 @@ describe Subscription::UpdaterService, :vcr do
               expect(@subscription.reload.purchases.in_progress.not_is_original_subscription_purchase.count).to eq(1)
               expect(@subscription.credit_card.last_four_digits).to eq("0123")
 
-              updated_purchase = @subscription.reload.original_purchase
+              expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+              updated_purchase = @subscription.purchases.is_pending_replacement.sole
               expect(updated_purchase.id).not_to eq @original_purchase.id
               expect(updated_purchase.displayed_price_cents).to eq 7_99
               expect(updated_purchase.purchase_state).to eq "not_charged"
-              expect(@original_purchase.reload.is_archived_original_subscription_purchase).to eq true
+              expect(updated_purchase).to be_is_archived_original_subscription_purchase
 
               upgrade_purchase = @subscription.purchases.last
               expect(upgrade_purchase.id).not_to eq @original_purchase.id
@@ -1157,7 +1159,8 @@ describe Subscription::UpdaterService, :vcr do
               ).perform
 
               expect(response).to include(success: true, requires_card_action: true)
-              expect(@subscription.reload.original_purchase).not_to eq(@original_purchase)
+              expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+              expect(@subscription.purchases.is_pending_replacement).to exist
               expect(@subscription).to be_renewal_disabled_due_to_indian_card_mandate
               expect(@subscription).to be_indian_card_mandate_requires_reauthorization
               expect(@subscription.purchases.is_upgrade_purchase.in_progress).to exist

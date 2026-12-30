@@ -20,12 +20,12 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
   end
 
-  def change_plan(tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
+  def change_plan(product_price: @quarterly_product_price, tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
     Subscription::UpdaterService.new(
       subscription: Subscription.find(@subscription.id),
       gumroad_guid: "abc123",
       params: {
-        price_id: @quarterly_product_price.external_id,
+        price_id: product_price.external_id,
         variants: [tier.external_id],
         quantity: 1,
         use_existing_card: true,
@@ -73,6 +73,41 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
   context "when the feature is on" do
     before { Feature.activate_user(:membership_card_action, @product.user) }
+
+    it "keeps quarterly billing until the buyer approves yearly billing",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      result = change_plan(product_price: @yearly_product_price, tier: @original_tier, tier_price: @original_tier_yearly_price, upgrade_price: @original_tier_yearly_upgrade_cost_after_one_month)
+      expect(result).to include(requires_card_action: true)
+      expect(@subscription.reload.price).to eq(@quarterly_product_price)
+      approve_in_browser
+      expect(@subscription.reload.price).to eq(@yearly_product_price)
+    end
+
+    it "waits for an update already in progress before starting another payment",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      lock = SuoSemaphore.subscription_update(@subscription.id)
+      token = lock.lock
+      expect(token).to be_present
+      expect(change_plan).to include(success: false)
+      expect(pending_purchase).to be_nil
+    ensure
+      lock.unlock(token) if token
+    end
+
+    it "keeps the reservation when Stripe cannot report whether the payment succeeded",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      allow(ChargeProcessor).to receive(:confirm_payment_intent!).and_raise(ChargeProcessorUnavailableError)
+      expect(confirm).to include("still checking")
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@subscription.purchases.is_pending_replacement).to exist
+      expect(change_plan).to include(success: false)
+      charge = pending_purchase
+      allow(charge).to receive(:update_balance_and_mark_successful!) { charge.update_column(:purchase_state, "successful") }
+      charge.subscription.handle_purchase_success(charge)
+      expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
+      expect(plan_change_notifications.size).to eq(1)
+    end
 
     it "hands the bank's question to the browser" do
       expect(CustomerLowPriorityMailer).not_to receive(:subscription_card_declined)

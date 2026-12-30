@@ -256,7 +256,8 @@ describe Purchase::ConfirmService, :vcr do
         @subscription.update_flag!(:renewal_disabled_due_to_indian_card_mandate, true, true)
         @subscription.update_flag!(:indian_card_mandate_requires_reauthorization, true, true)
         expect(@membership_upgrade_purchase.purchase_state).to eq("in_progress")
-        expect(@subscription.original_purchase.variant_attributes).to eq [@new_tier]
+        expect(@subscription.original_purchase.variant_attributes).to eq [@original_tier]
+        expect(@subscription.purchases.is_pending_replacement.sole.variant_attributes).to eq [@new_tier]
         expect_any_instance_of(Purchase::BaseService).to receive(:mark_items_failed).and_call_original
 
         params = {
@@ -472,10 +473,12 @@ describe Purchase::ConfirmService, :vcr do
 
       it "marks the purchase as successful and updates integrations" do
         expect(@membership_upgrade_purchase.purchase_state).to eq("in_progress")
-        expect(@subscription.original_purchase.variant_attributes).to eq [@new_tier]
+        expect(@subscription.original_purchase.variant_attributes).to eq [@original_tier]
+        expect(@subscription.purchases.is_pending_replacement.sole.variant_attributes).to eq [@new_tier]
         allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return true
         expect(@subscription).not_to receive(:send_restart_notifications!)
-        expect(@subscription).to receive(:handle_purchase_success)
+        allow(@membership_upgrade_purchase).to receive(:update_balance_and_mark_successful!) { @membership_upgrade_purchase.update_column(:purchase_state, "successful") }
+        expect(@subscription).to receive(:handle_purchase_success).and_call_original
 
         error_message = Purchase::ConfirmService.new(purchase: @membership_upgrade_purchase, params: {}).perform
 
