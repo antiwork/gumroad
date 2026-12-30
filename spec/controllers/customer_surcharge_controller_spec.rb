@@ -1311,8 +1311,8 @@ describe CustomerSurchargeController, :vcr do
     create(:lulu_edition, :passed, base_variant: paperback)
     @product.shipping_destinations << create(:shipping_destination, country_code: "US")
 
-    [["98039", 3, "lower the quantity to 2"], ["00901", 1, "ZIP code"]].each do |postal_code, quantity, reason|
-      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: }], postal_code:, country: "US" }, as: :json
+    [["US", "98039", 3, "lower the quantity to 2"], ["US", "00901", 1, "ZIP code"], ["DE", "10115", 1, "country"], ["CA", "V6B 1A1", 1, "country"]].each do |country, postal_code, quantity, reason|
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: }], postal_code:, country: }, as: :json
 
       expect(response).to have_http_status(422)
       expect(response.parsed_body.fetch("shipping_error")).to include(reason)

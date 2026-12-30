@@ -72,6 +72,16 @@ describe Lulu::ShippingRates do
       expect(described_class.new(edition).quote(allow_empty: true)["shipping_cents_by_destination"]).to be_empty
     end
 
+    it "does not turn an unrelated bad request into a parcel limit" do
+      allow(api).to receive(:cost_calculation) do |line_items:, **|
+        raise Lulu::Api::InvalidRequest, "Invalid request body" if line_items.first[:quantity] == 2
+
+        calculation(shipping: "5.69", tax: "0.60")
+      end
+
+      expect { described_class.new(edition).quote(allow_empty: true) }.to raise_error(Lulu::Api::InvalidRequest, "Invalid request body")
+    end
+
     it "raises when Lulu is down, instead of saving fewer quantities" do
       answers = [calculation(shipping: "5.69", tax: "0.60")]
       allow(api).to receive(:cost_calculation) { answers.shift || raise(Lulu::Api::TemporaryError) }

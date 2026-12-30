@@ -39,13 +39,7 @@ class Lulu::ShippingRates
 
   # A new edition needs one route. A refresh may have to remove the last one.
   def quote(allow_empty: false)
-    quotes = ADDRESSES.transform_values do |address|
-      quotes_to(address)
-    rescue Lulu::Api::InvalidRequest => e
-      raise unless e.message.include?("No shipping option found")
-
-      nil
-    end.compact
+    quotes = ADDRESSES.transform_values { quotes_to(_1).presence }.compact
     # Buyers can select the US only when a mainland rate exists.
     quotes.delete("US_REMOTE") unless quotes.key?("US")
     raise Lulu::Api::InvalidRequest, "No shipping option found" if quotes.empty? && !allow_empty
@@ -63,8 +57,8 @@ class Lulu::ShippingRates
     def quotes_to(address)
       (1..MOST_COPIES).each_with_object([]) do |quantity, quotes|
         quotes << Lulu::CostQuoteService.new(product:, pod_package_id: edition.pod_package_id, page_count:, quantity:, api:, **address).perform
-      rescue Lulu::Api::InvalidRequest
-        raise if quotes.empty?
+      rescue Lulu::Api::InvalidRequest => e
+        raise unless e.message.include?("No shipping option found")
 
         break quotes
       end
