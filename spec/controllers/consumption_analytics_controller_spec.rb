@@ -82,6 +82,25 @@ describe ConsumptionAnalyticsController do
       expect(event.consumed_at).to eq(Time.current.to_json) # to_json so it only has second precision
     end
 
+    it "rejects an unparseable or out-of-range consumed_at without raising" do
+      base_params = {
+        event_type: "read",
+        product_file_id: @product_file.external_id,
+        url_redirect_id: @url_redirect.external_id,
+        purchase_id: @purchase.external_id,
+        platform: "web"
+      }
+
+      ["not-a-time-zzz", "2026-13-45", ["a"], { "a" => "b" }].each do |consumed_at|
+        post(:create, params: base_params.merge(consumed_at:))
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be(false)
+      end
+
+      expect(ConsumptionEvent.count).to eq(0)
+    end
+
     it "returns failed response if event_type is invalid" do
       params = {
         event_type: "location_watch",
