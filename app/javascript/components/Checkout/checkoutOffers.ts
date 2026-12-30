@@ -25,10 +25,14 @@ const strandsAcceptedAddOn = (crossSell: CrossSell, cart: CartState) =>
       ),
   );
 
+const isInCartBundle = (cart: CartState, productId: string) =>
+  cart.items.some(({ product }) => product.bundle_products.some(({ product_id }) => product_id === productId));
+
 export const offerApplies = (offer: CheckoutOffer, cart: CartState) =>
   offer.type === "cross-sell"
     ? cart.items.some((item) => isSource(offer, item)) &&
       !findCartItem(cart, offer.offered_product.product.permalink, offer.offered_product.option_id) &&
+      !isInCartBundle(cart, offer.offered_product.product.id) &&
       !strandsAcceptedAddOn(offer, cart)
     : cart.items.includes(offer.item) && !findCartItem(cart, offer.item.product.permalink, offer.offeredOption.id);
 

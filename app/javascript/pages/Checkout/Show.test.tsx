@@ -511,7 +511,12 @@ it.each([true, false])("copies the URL parameters to a cross-sell of the same se
 });
 
 describe("queued offers", () => {
-  const setUp = async ({ acceptedAddOn = false, versionUpsell = false, sameOfferedProduct = false } = {}) => {
+  const setUp = async ({
+    acceptedAddOn = false,
+    versionUpsell = false,
+    sameOfferedProduct = false,
+    bundledAddOn = false,
+  } = {}) => {
     mocks.props.checkout_payment = config(false);
     const cart = cast<CartState>(mocks.props.cart);
     const starter = cast<CartItem>(cart.items[0]);
@@ -524,7 +529,28 @@ describe("queued offers", () => {
       replace_selected_products: replace,
       text: id,
       description: "",
-      offered_product: { ...offered(product), accepted_offer: null },
+      offered_product: {
+        ...offered(product),
+        product: {
+          ...offered(product).product,
+          bundle_products:
+            bundledAddOn && replace
+              ? [
+                  {
+                    product_id: "add-on",
+                    name: "",
+                    thumbnail_url: null,
+                    native_type: "digital",
+                    url: "",
+                    quantity: 1,
+                    variant: null,
+                    custom_fields: [],
+                  },
+                ]
+              : [],
+        },
+        accepted_offer: null,
+      },
       discount: null,
       ratings: null,
     });
@@ -550,6 +576,14 @@ describe("queued offers", () => {
       ...cart,
       items: [
         item,
+        ...(bundledAddOn
+          ? [
+              {
+                ...offered("second"),
+                product: { ...offered("second").product, cross_sells: [crossSell("add-on-offer", "add-on", false)] },
+              },
+            ]
+          : []),
         ...(acceptedAddOn
           ? [
               {
@@ -609,6 +643,14 @@ describe("queued offers", () => {
     await click("Accept cross-sell");
     expect(currentOffer()).toBeUndefined();
     expect(savedPermalinks()).toEqual(["complete"]);
+  });
+
+  it("does not offer an add-on that the accepted bundle already contains", async () => {
+    await setUp({ bundledAddOn: true });
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["second", "complete"]);
   });
 
   it("does not offer a replacement that would strand an add-on already in the cart", async () => {
