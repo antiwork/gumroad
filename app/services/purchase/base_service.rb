@@ -140,12 +140,7 @@ class Purchase::BaseService
       end
       if purchase.pending_membership_purchase_id.present?
         # The paid plan stayed current. Only the reservation needs to be released.
-        plan = subscription.purchases.is_pending_replacement.find_by(id: purchase.pending_membership_purchase_id)
-        if plan
-          plan.is_pending_replacement = false
-          plan.pending_inventory_overlap = nil
-          plan.save!(validate: false)
-        end
+        subscription.release_pending_plan!(purchase)
         return
       end
 

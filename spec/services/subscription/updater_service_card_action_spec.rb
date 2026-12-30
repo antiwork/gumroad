@@ -123,6 +123,28 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(plan_change_notifications).to be_empty
     end
 
+    it "requests one refund if approval reaches Stripe before cancellation",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_raise(ChargeProcessorError)
+      @subscription.reload.cancel_effective_immediately!(by_buyer: true)
+      expect(ReconcileMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
+      allow(ChargeProcessor).to receive(:get_charge_intent).and_return(instance_double(StripeChargeIntent, succeeded?: true))
+      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
+      allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
+
+      2.times { ReconcileMembershipPaymentJob.new.perform(charge.id) }
+
+      expect(RefundPurchaseWorker.jobs.size).to eq(1)
+      expect(RefundPurchaseWorker.jobs.first.fetch("args").first(2)).to eq([charge.id, GUMROAD_ADMIN_ID])
+      expect(Purchase::ConfirmService.new(purchase: charge, params: {}).perform).to include("membership ended")
+      expect(@subscription.reload).not_to be_alive
+      expect(@subscription.original_purchase).to eq(@original_purchase)
+      expect(@product.reload.sales_count_for_inventory_cache).to eq(0)
+      expect(plan_change_notifications).to be_empty
+    end
+
     it "does not charge an overdue member again if renewal finishes before the lock",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       travel_to(@originally_subscribed_at + 4.months)

@@ -536,11 +536,36 @@ class Subscription < ApplicationRecord
     end
   end
 
+  def release_pending_plan!(charge)
+    plan = purchases.is_pending_replacement.lock.find_by(id: charge.pending_membership_purchase_id)
+    return unless plan
+
+    plan.is_pending_replacement = false
+    plan.pending_inventory_overlap = nil
+    plan.save!(validate: false)
+  end
+
   def complete_pending_plan_change!(charge)
     return unless charge.previous_original_purchase_id.present?
-    return complete_pending_restart!(charge) unless charge.pending_membership_purchase_id
+    return if charge.approved_membership_purchase_id || charge.membership_ended_before_approval
 
     transaction do
+      if charge.membership_card_action
+        lock!
+        # A cancellation can reach Stripe after the bank has already taken the payment.
+        if !alive? && !is_resubscription_pending_confirmation?
+          release_pending_plan!(charge)
+          charge.update!(membership_ended_before_approval: true, pending_membership_purchase_id: nil)
+          next
+        end
+      end
+
+      unless charge.pending_membership_purchase_id
+        complete_pending_restart!(charge)
+        charge.update!(approved_membership_purchase_id: original_purchase.id) if charge.membership_card_action
+        next
+      end
+
       plan = purchases.is_pending_replacement.or(purchases.is_archived_original_subscription_purchase).lock.find_by(id: charge.pending_membership_purchase_id)
       return unless plan
 
@@ -580,6 +605,12 @@ class Subscription < ApplicationRecord
     end
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
     finished_elsewhere = purchase.update_balance_and_mark_successful! == false
+    if purchase.membership_ended_before_approval
+      unless finished_elsewhere
+        after_commit { RefundPurchaseWorker.perform_async(purchase.id, GUMROAD_ADMIN_ID, "The membership ended before the bank approved the plan change.") }
+      end
+      return
+    end
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?
     self.stripe_mandate_id = nil if credit_card_id != purchase.credit_card_id
     self.credit_card_id = purchase.credit_card_id
