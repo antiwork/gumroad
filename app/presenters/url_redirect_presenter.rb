@@ -51,6 +51,7 @@ class UrlRedirectPresenter
       product_has_third_party_analytics: product_with_seller&.has_third_party_analytics?("receipt"),
       seller_analytics: seller_analytics_props,
       video_casting_enabled: url_redirect.video_casting_enabled?,
+      custom_styles: extra_props[:is_mobile_app_web_view] ? nil : store_theme_styles,
     }.merge(download_page_layout_props).merge(extra_props)
   end
 
@@ -101,6 +102,19 @@ class UrlRedirectPresenter
 
     def seller_analytics_props
       PurchaseSellerAnalyticsPresenter.new(purchase).props
+    end
+
+    # A prop and not a meta tag: the page polls, and every partial Inertia response replaces the
+    # page's meta tags with the defaults, which would drop the theme a few seconds after load.
+    #
+    # A seller who never chose a look sends nothing, so their buyers keep the page's own look,
+    # which follows the reader's light or dark mode.
+    def store_theme_styles
+      seller = url_redirect.with_product_files&.user
+      return if seller.nil? || !Feature.active?(:download_page_store_theme, seller)
+
+      profile = seller.seller_profile
+      profile.custom_styles_with_visible_indicator.presence unless profile.default_theme?
     end
 
     def product_with_seller

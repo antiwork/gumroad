@@ -388,6 +388,38 @@ describe SellerProfile do
     end
   end
 
+  describe "#default_theme?" do
+    it "is true until the seller changes any part of the look" do
+      expect(build(:seller_profile).default_theme?).to eq(true)
+      expect(build(:seller_profile, highlight_color: "#FF90E8").default_theme?).to eq(true)
+
+      { font: "Inter", background_color: "#000000", highlight_color: "#009a49", border_radius: "none", button_hover: "none" }.each do |attribute, value|
+        expect(build(:seller_profile, attribute => value).default_theme?).to eq(false)
+      end
+    end
+  end
+
+  describe "#custom_styles_with_visible_indicator" do
+    it "keeps the saved highlight as the indicator where it shows on the background" do
+      profile = build(:seller_profile, highlight_color: "#009a49", background_color: "#ffffff")
+
+      expect(profile.custom_styles_with_visible_indicator).to eq("#{profile.custom_styles}\n:root { --indicator: 0 154 73; }")
+    end
+
+    it "moves the indicator away from a background the highlight vanishes into" do
+      [["#ffffe0", "#ffffff"], ["#0a0a0a", "#101418"]].each do |highlight_color, background_color|
+        styles = build(:seller_profile, highlight_color:, background_color:).custom_styles_with_visible_indicator
+        rgb = styles[/--indicator: ([\d ]+);/, 1].split.map(&:to_i)
+
+        expect(ContrastColor.ratio_between(format("#%02x%02x%02x", *rgb), background_color)).to be >= 3
+      end
+    end
+
+    it "is empty when the theme cannot be rendered safely" do
+      expect(build(:seller_profile, highlight_color: "red;}").custom_styles_with_visible_indicator).to eq("")
+    end
+  end
+
   describe "danger colour helpers" do
     it "keeps the standard red when it contrasts with the background" do
       subject = build(:seller_profile, background_color: "#ffffff")
