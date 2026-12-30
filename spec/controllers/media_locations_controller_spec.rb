@@ -175,6 +175,23 @@ describe MediaLocationsController do
       expect(MediaLocation.count).to eq(0)
     end
 
+    it "rejects an undecryptable url_redirect_id without raising" do
+      params = {
+        product_file_id: @product_file.external_id,
+        url_redirect_id: "bogusid",
+        purchase_id: @purchase.external_id,
+        platform: "web",
+        consumed_at: "2026-12-30T22:40:00Z",
+        location: 2,
+      }
+
+      post(:create, params:)
+
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).to be(false)
+      expect(MediaLocation.count).to eq(0)
+    end
+
     context "avoid creating new media_location if valid existing media_location is present" do
       it "updates existing media_location instead of creating a new one if it exists" do
         MediaLocation.create!(product_file_id: @product_file.id, product_id: @product.id, url_redirect_id: @url_redirect.id,
