@@ -134,6 +134,7 @@ class Subscription < ApplicationRecord
       created_at:,
       user_requested_cancellation_at:,
       charge_occurrence_count:,
+      quantity: original_purchase&.quantity,
       recurrence:,
       cancelled_at:,
       ended_at:,

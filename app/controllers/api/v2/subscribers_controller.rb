@@ -53,7 +53,7 @@ class Api::V2::SubscribersController < Api::V2::BaseController
   def show
     subscription = seller_subscription
     if subscription
-      success_with_subscription(subscription)
+      success_with_object(:subscriber, subscription.as_json.merge(scheduled_change: scheduled_change(subscription)))
     else
       error_with_subscription
     end
@@ -82,8 +82,19 @@ class Api::V2::SubscribersController < Api::V2::BaseController
       subscription if subscription&.link&.user == current_resource_owner
     end
 
-    def success_with_subscription(subscription = nil)
-      success_with_object(:subscriber, subscription)
+    # The list leaves it out, because it would cost one more query for each subscriber.
+    def scheduled_change(subscription)
+      plan_change = subscription.scheduled_plan_change
+      return unless plan_change && subscription.alive?(include_pending_cancellation: false)
+
+      tier = plan_change.tier
+      {
+        effective_as_of: subscription.end_time_of_last_paid_period,
+        tier: (tier && { id: tier.external_id, name: tier.name }),
+        recurrence: plan_change.recurrence,
+        price_cents: plan_change.perceived_price_cents,
+        quantity: plan_change.quantity,
+      }
     end
 
     def error_with_subscription(subscription = nil)

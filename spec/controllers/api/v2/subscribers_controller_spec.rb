@@ -200,8 +200,29 @@ describe Api::V2::SubscribersController do
         get @action, params: @params
         expect(response.parsed_body).to eq({
           success: true,
-          subscriber: @subscription.as_json
+          subscriber: @subscription.as_json.merge(scheduled_change: nil)
         }.as_json(api_scopes: ["edit_products"]))
+      end
+
+      it "returns the quantity and the change that the subscriber scheduled for the next charge" do
+        membership = create(:membership_purchase, link: create(:membership_product, user: @seller), quantity: 5).subscription
+        create(:subscription_plan_change, subscription: membership, tier: membership.tier, recurrence: "yearly", quantity: 3, perceived_price_cents: 30_00)
+        create(:subscription_plan_change, subscription: membership, tier: membership.tier, for_product_price_change: true, effective_on: 1.month.from_now)
+        subscriber = -> { get(@action, params: @params.merge(id: membership.external_id)).parsed_body["subscriber"] }
+
+        expect(subscriber.call).to include(
+          "quantity" => 5,
+          "scheduled_change" => {
+            "effective_as_of" => membership.end_time_of_last_paid_period.as_json,
+            "tier" => { "id" => membership.tier.external_id, "name" => membership.tier.name },
+            "recurrence" => "yearly",
+            "price_cents" => 30_00,
+            "quantity" => 3
+          }
+        )
+
+        membership.update!(cancelled_at: 1.week.from_now)
+        expect(subscriber.call).to include("quantity" => 5, "scheduled_change" => nil)
       end
 
       it "does not return a subscriber that does not belong to the seller's product" do
