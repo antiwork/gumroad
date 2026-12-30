@@ -60,10 +60,12 @@ import {
   getTotalPrice,
   getUnshippableProducts,
   hasShipping,
+  holdsPaymentElementWhileStale,
   isCardReadyToPay,
   isAbovePayPalMaximum,
   isProcessing,
   isSubmitDisabled,
+  mayOfferOtherSellersProduct,
   PaymentMethodType,
   Product as CheckoutProduct,
   type State,
@@ -819,7 +821,8 @@ export const CreditCardContent = ({
   const heldWalletPaymentRef = React.useRef<HeldWalletPayment<PurchasePaymentMethod> | null>(null);
   const useStripePaymentElement = canUseStripePaymentElement(state);
   const useStripePaymentElementClientConfirm = canUseStripePaymentElementClientConfirm(state);
-  const usesPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
+  const fitsPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
+  const usesPaymentElement = fitsPaymentElement || holdsPaymentElementWhileStale(state);
   const stripePaymentElementConfig = usesPaymentElement ? state.checkoutPayment.elements_options : null;
   // CardElement renders Link's inline "save my information" signup under the card fields; a seller
   // can switch that off in checkout settings. Lanes with no card_element config (the element lane
@@ -870,7 +873,7 @@ export const CreditCardContent = ({
   // lane (stripePaymentElementAmount then carries the quote's local-currency total), canonical
   // USD otherwise, or null while an in-flight surcharge refresh makes it unknowable so the
   // input keeps its current mount instead of remounting and wiping entered card details.
-  const stripePaymentElementMountCurrency = getStripePaymentElementMountCurrency(state);
+  const stripePaymentElementMountCurrency = fitsPaymentElement ? getStripePaymentElementMountCurrency(state) : null;
   const handlePaymentElementReady = React.useCallback((controller: PaymentElementController | null) => {
     paymentElementRef.current = controller;
     // A fresh (re)mounted element always starts on the card form, but the ref outlives element
@@ -1267,6 +1270,7 @@ export const CreditCardContent = ({
             amount={stripePaymentElementAmount}
             mountCurrency={stripePaymentElementMountCurrency}
             elementsOptions={stripePaymentElementConfig}
+            mayChangeLane={mayOfferOtherSellersProduct(state)}
             setupFutureUsage={
               state.checkoutPayment.integration === "payment_element_client_confirm" &&
               state.checkoutPayment.recurring_upi_registration
@@ -2117,7 +2121,10 @@ const PaymentMethodsSection = ({
   const showPayPal = isPayPalAvailable || (!!state.savedPayPal && !abovePayPalMaximum);
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
-  const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);
+  const usesPaymentElement =
+    canUseStripePaymentElement(state) ||
+    canUseStripePaymentElementClientConfirm(state) ||
+    holdsPaymentElementWhileStale(state);
   // The element can't mount before a first quote, so after a failed one Pay must not wait for it.
   const cardPayDisabled = usesPaymentElement && !paymentElementReady && state.surcharges.type !== "error";
 

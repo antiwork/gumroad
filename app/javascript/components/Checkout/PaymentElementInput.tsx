@@ -34,8 +34,8 @@ import { Fieldset } from "$app/components/ui/Fieldset";
 
 export type PaymentElementController = { stripe: Stripe; elements: StripeElements; mountCurrency: string };
 
-// Server-confirm and client-confirm integrations share the Payment Element; only
-// server-confirm sets payment_method_creation: "manual".
+// Server-confirm and client-confirm integrations share the Payment Element. Only server-confirm's
+// configuration sets payment_method_creation: "manual"; see mayChangeLane for the exception.
 type CheckoutPaymentElementOptions = PaymentElementConfig | PaymentElementClientConfirmConfig;
 
 type PaymentElementWallets = NonNullable<StripePaymentElementOptions["wallets"]> & { link?: "auto" | "never" };
@@ -70,6 +70,7 @@ const AccountPaymentElementInput = ({
   amount,
   mountCurrency,
   elementsOptions,
+  mayChangeLane = false,
   setupFutureUsage,
   walletsEnabled,
   flatLayout,
@@ -97,6 +98,10 @@ const AccountPaymentElementInput = ({
   // while a surcharge refresh is merely in flight.
   mountCurrency?: string | null | undefined;
   elementsOptions: CheckoutPaymentElementOptions;
+  // Accepting another seller's product in this cart moves it from client-confirm to server-confirm
+  // after the buyer has typed a card. With this set, the element is created so that both lanes can
+  // use it, and the move reaches it as an update instead of a remount that wipes the card.
+  mayChangeLane?: boolean | undefined;
   // Stripe requires the confirmation token to carry the same future-use contract as the deferred PaymentIntent.
   setupFutureUsage?: "off_session" | undefined;
   // Per-seller rollout flag (payment_element_wallets): show Apple Pay/Google Pay inside the
@@ -196,6 +201,7 @@ const AccountPaymentElementInput = ({
           amount={mountedAmount}
           currencyOverride={mountedCurrency}
           elementsOptions={elementsOptions}
+          mayChangeLane={mayChangeLane}
           setupFutureUsage={setupFutureUsage}
           flatLayout={flatLayout}
         >
@@ -414,6 +420,7 @@ const StripePaymentElementProvider = ({
   amount,
   currencyOverride,
   elementsOptions,
+  mayChangeLane,
   setupFutureUsage,
   flatLayout,
   children,
@@ -421,6 +428,7 @@ const StripePaymentElementProvider = ({
   amount: number | null;
   currencyOverride?: string | null | undefined;
   elementsOptions: CheckoutPaymentElementOptions;
+  mayChangeLane: boolean;
   setupFutureUsage?: "off_session" | undefined;
   flatLayout: boolean;
   children: React.ReactNode;
@@ -445,6 +453,36 @@ const StripePaymentElementProvider = ({
     setCreation({ currency, capDroppedKey, amount });
   }
   const initialAmount = creation.amount;
+  const serverConfirm = "payment_method_creation" in elementsOptions;
+  const wantsManualCreation = serverConfirm || mayChangeLane;
+  // Stripe takes a new currency and method list on a live element, and keeps the typed card, but it
+  // lets only an element created with manual payment method creation make a payment method. So a new
+  // currency or a dropped method remounts, except on a manual element that an accepted offer moves to
+  // the other lane, and later in the card-only lane it moved to.
+  const remountKey = `${currency}-${capDroppedKey}`;
+  const [mounted, setMounted] = React.useState({
+    key: remountKey,
+    manualCreation: wantsManualCreation,
+    remountKey,
+    serverConfirm,
+    changedLane: false,
+  });
+  // A manual element serves both lanes, so it is kept when the cart stops needing one.
+  const needsManualCreation = wantsManualCreation && !mounted.manualCreation;
+  if (mounted.remountKey !== remountKey || mounted.serverConfirm !== serverConfirm || needsManualCreation) {
+    const changedLane = mounted.serverConfirm !== serverConfirm || (serverConfirm && mounted.changedLane);
+    const movedByOffer = mayChangeLane && mounted.manualCreation && changedLane;
+    const remounts = needsManualCreation || (mounted.remountKey !== remountKey && !movedByOffer);
+    setMounted({
+      key: remounts ? remountKey : mounted.key,
+      manualCreation: remounts ? wantsManualCreation : mounted.manualCreation,
+      remountKey,
+      serverConfirm,
+      // An offer can also replace the product that made it, so this holds for every element that stays.
+      changedLane: changedLane && !remounts,
+    });
+  }
+  const { manualCreation, changedLane: keptAcrossLanes } = mounted;
   const font = useFont();
   const checkoutTheme = useCheckoutTheme();
   const givenAppearance = useCheckoutAppearance()?.stripe ?? null;
@@ -473,11 +511,13 @@ const StripePaymentElementProvider = ({
       // session does not list.
       ...(paymentMethodTypes.includes(ACH_PAYMENT_METHOD_TYPE)
         ? { paymentMethodOptions: { us_bank_account: { verification_method: "instant" as const } } }
-        : {}),
-      // Stripe rejects createConfirmationToken({ elements }) when payment_method_creation is manual.
-      ...("payment_method_creation" in elementsOptions
-        ? { paymentMethodCreation: elementsOptions.payment_method_creation }
-        : {}),
+        : // elements.update() keeps an option that is left out, so an element kept across lanes clears it.
+          keptAcrossLanes
+          ? { paymentMethodOptions: {} }
+          : {}),
+      // Only an element created with "manual" can make the payment method server-confirm needs. It can
+      // also make a confirmation token, so a cart that may change lanes starts with it.
+      ...(manualCreation ? { paymentMethodCreation: "manual" as const } : {}),
       // Stripe's skeleton is taller than the fields, so a frame that follows our height would grow and shrink again.
       ...(isFramed ? { loader: "never" as const } : {}),
       fonts: stripeFonts,
@@ -561,6 +601,8 @@ const StripePaymentElementProvider = ({
       givenAppearance,
       initialAmount,
       isFramed,
+      keptAcrossLanes,
+      manualCreation,
       paymentMethodTypes,
       setupFutureUsage,
       stripeFonts,
@@ -575,7 +617,7 @@ const StripePaymentElementProvider = ({
     <Elements
       stripe={stripePromise}
       options={options}
-      key={`${elementsOptions.stripe_elements_mode}-${currency}-${setupFutureUsage ?? "none"}-${capDroppedKey}`}
+      key={`${elementsOptions.stripe_elements_mode}-${mounted.key}-${setupFutureUsage ?? "none"}-${manualCreation ? "manual" : "automatic"}`}
     >
       {children}
     </Elements>

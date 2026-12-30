@@ -1090,6 +1090,48 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(paymentElementInputRender.setupFutureUsage).toBe("off_session");
   });
 
+  it.each([true, false])(
+    "after taking a second seller's product, keeps the card form while the server recomputes it: %s",
+    (offersOtherSellersProduct) => {
+      const checkoutState = state();
+      const [product] = checkoutState.products;
+      if (product === undefined) throw new Error("Expected a checkout product");
+      paymentElementInputRender.walletsEnabled = undefined;
+
+      renderPaymentForm({
+        ...checkoutState,
+        products: [
+          { ...product, price: 1_000, requirePayment: true, offersOtherSellersProduct },
+          { ...product, permalink: "product-b", creator: { ...product.creator, id: "seller-b" }, price: 1_000 },
+        ],
+        checkoutPaymentStale: true,
+        checkoutPayment: {
+          integration: "payment_element_client_confirm",
+          fallback_reason: null,
+          recurring_upi_registration: false,
+          save_card_available: false,
+          disable_wallets: false,
+          request_apple_pay_merchant_tokens: false,
+          payment_element_wallets: true,
+          flat_payment_methods: true,
+          elements_options: {
+            stripe_elements_mode: "payment",
+            currency: "usd",
+            buyer_currency_presentment: false,
+            presentment_amount_cents: null,
+            listed_currency_display: null,
+            payment_method_types: ["card"],
+            payment_method_list_token: null,
+            stripe_link_enabled: false,
+            stripe_connect_account_id: null,
+          },
+        },
+      });
+
+      expect(paymentElementInputRender.walletsEnabled !== undefined).toBe(offersOtherSellersProduct);
+    },
+  );
+
   it("suppresses element wallets when a client-confirm checkout acquires a buyer-currency quote", () => {
     type ClientConfirmPayment = Extract<CheckoutPaymentConfig, { integration: "payment_element_client_confirm" }>;
     const checkoutPayment: ClientConfirmPayment = {

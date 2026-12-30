@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 
 import { type SurchargesResponse } from "$app/data/customer_surcharge";
 import { PaymentConfirmedError, startClientConfirmOrderCreation, startOrderCreation } from "$app/data/order";
+import { isCardPaymentElementType } from "$app/data/payment_element_methods";
 import { type CartPurchaseResult } from "$app/data/purchase";
 import { getPlugins, trackUserActionEvent, trackUserProductAction } from "$app/data/user_action_event";
 import { type SavedCreditCard } from "$app/parsers/card";
@@ -51,7 +52,13 @@ import {
   type ProductToAdd,
   type Result,
 } from "$app/components/Checkout/cartState";
-import { type CheckoutOffer, isReplacedBy, offerApplies, offersForCart } from "$app/components/Checkout/checkoutOffers";
+import {
+  type CheckoutOffer,
+  isOtherSellersOffer,
+  isReplacedBy,
+  offerApplies,
+  offersForCart,
+} from "$app/components/Checkout/checkoutOffers";
 import {
   buildCartSaveRefreshCallbacks,
   createLaneInvalidationSuppressor,
@@ -435,6 +442,18 @@ const CheckoutIndexPage = () => {
   };
   const declineOffer = () => completeOffer(cartForm.data.cart);
   const acceptOffer = () => {
+    // Sellers can test their own checkout without paying, but another seller's product in the same
+    // order is a real sale, which this test has no payment for.
+    if (user && currentOffer?.type === "cross-sell" && isOtherSellersOffer(currentOffer, cartForm.data.cart)) {
+      const testsOwnProduct = cartForm.data.cart.items.some(({ product }) => product.creator.id === user.id);
+      if (testsOwnProduct) {
+        showAlert(
+          `"${currentOffer.offered_product.product.name}" wasn't added because this is a test purchase. Your customers can add it here.`,
+          "info",
+        );
+        return declineOffer();
+      }
+    }
     const newCart = getCartIfAccepted();
     flushSync(() => cartForm.setData({ cart: newCart }));
     // Synchronously, not via the passive effect below: completeOffer can dispatch "validate" in
@@ -473,7 +492,13 @@ const CheckoutIndexPage = () => {
   // synchronous layout effect.
   useOnChangeSync(() => {
     if (state.status.type !== "offering") return;
-    const newOffers = offersForCart(cartForm.data.cart, completedOfferIds);
+    const cart = cartForm.data.cart;
+    // A cart with two sellers takes cards only, so accepting would throw away a local payment method.
+    const paysWithLocalMethod =
+      state.paymentMethod === "card" && !state.usingSavedCard && !isCardPaymentElementType(state.paymentElementType);
+    const newOffers = offersForCart(cart, completedOfferIds).filter(
+      (offer) => !(paysWithLocalMethod && isOtherSellersOffer(offer, cart)),
+    );
     if (newOffers.length === 0) dispatch({ type: "validate" });
     setOffers(newOffers);
   }, [state.status.type]);
@@ -534,6 +559,9 @@ const CheckoutIndexPage = () => {
         // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
         withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),
         canGift: item.product.can_gift,
+        offersOtherSellersProduct: item.product.cross_sells.some(
+          ({ offered_product }) => offered_product.product.creator.id !== item.product.creator.id,
+        ),
       };
     });
   }
