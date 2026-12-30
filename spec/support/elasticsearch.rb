@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 unless ENV["LOG_ES"] == "true"
-  EsClient.transport.logger = Logger.new(File::NULL)
+  [EsClient, EsClient.try(:opensearch)].compact.each { _1.transport.logger = Logger.new(File::NULL) }
 end
 
 module Elasticsearch::API::Actions
@@ -90,7 +90,7 @@ class ElasticsearchSetup
       remote_mappings = all_mappings_and_settings[model.index_name]["mappings"].deep_transform_values(&:to_s)
       normalized_local_settings = model.settings.to_hash.deep_stringify_keys.deep_transform_values(&:to_s)
       normalized_local_settings.merge!(normalized_local_settings.delete("index") || {}).deep_transform_values(&:to_s)
-      remote_settings = all_mappings_and_settings[model.index_name]["settings"]["index"].except("provided_name", "uuid", "creation_date", "version")
+      remote_settings = all_mappings_and_settings[model.index_name]["settings"]["index"].except("provided_name", "uuid", "creation_date", "version", "replication")
 
       # If the settings or mappings are different, recreate the index
       if normalized_local_mappings != remote_mappings || normalized_local_settings != remote_settings

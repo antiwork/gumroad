@@ -27,6 +27,13 @@ class SellerProfile < ApplicationRecord
   end
 
   DEFAULT_BACKGROUND_COLOR = "#ffffff"
+  DEFAULT_THEME = {
+    font: "ABC Favorit",
+    background_color: DEFAULT_BACKGROUND_COLOR,
+    highlight_color: "#ff90e8",
+    border_radius: "small",
+    button_hover: "lift",
+  }.freeze
 
   belongs_to :seller, class_name: "User"
 
@@ -59,11 +66,7 @@ class SellerProfile < ApplicationRecord
   after_commit :clear_custom_style_cache, if: -> { %w[highlight_color background_color font border_radius button_hover].any? { |prop| send(:"saved_change_to_#{prop}?") } }
 
   after_initialize do
-    self.font ||= "ABC Favorit"
-    self.background_color ||= DEFAULT_BACKGROUND_COLOR
-    self.highlight_color ||= "#ff90e8"
-    self.border_radius ||= "small"
-    self.button_hover ||= "lift"
+    DEFAULT_THEME.each { |attribute, default| self[attribute] ||= default }
     self.profile_layout ||= "classic"
   end
 
@@ -124,6 +127,20 @@ class SellerProfile < ApplicationRecord
         style: :compressed,
         ).render
     end
+  end
+
+  # Whether the seller still has the look every store starts with, so has chosen none.
+  def default_theme?
+    DEFAULT_THEME.all? { |attribute, default| self[attribute].to_s.casecmp?(default) }
+  end
+
+  # custom_styles for a page that marks its selected controls and focus with --indicator. The saved
+  # highlight can vanish into the background, so the ring gets the nearest shade that shows.
+  def custom_styles_with_visible_indicator
+    styles = custom_styles
+    return "" if styles.blank?
+
+    "#{styles}\n:root { --indicator: #{accent_color_for_indicators.delete("#").scan(/../).map(&:hex).join(" ")}; }"
   end
 
   # The accent colour to actually fill text-bearing accent areas with (pay button, offer banner

@@ -67,6 +67,11 @@ export const IsMobileAppViewProvider = IsMobileAppViewContext.Provider;
 export const useIsMobileAppView = () =>
   assertDefined(React.useContext(IsMobileAppViewContext), "IsMobileAppViewProvider is missing");
 
+// Whether the page wears the seller's store theme (flag `download_page_store_theme`, per seller).
+const HasStoreThemeContext = React.createContext(false);
+export const HasStoreThemeProvider = HasStoreThemeContext.Provider;
+export const useHasStoreTheme = () => React.useContext(HasStoreThemeContext);
+
 const PurchaseInfoContext = React.createContext<{
   purchaseId: string | null;
   redirectId: string;
@@ -121,6 +126,7 @@ export const WithContent = ({
   audio_durations,
   latest_media_locations,
   video_casting_enabled,
+  has_store_theme = false,
   ...props
 }: LayoutProps & {
   content: ContentProps;
@@ -129,6 +135,7 @@ export const WithContent = ({
   audio_durations?: Record<string, FileItem["duration"]> | undefined;
   latest_media_locations?: Record<string, FileItem["latest_media_location"]> | undefined;
   video_casting_enabled?: boolean | undefined;
+  has_store_theme?: boolean;
 }) => {
   const url = new URL(useOriginalLocation());
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
@@ -342,64 +349,66 @@ export const WithContent = ({
     >
       <PurchaseInfoProvider value={purchaseInfo}>
         <MediaUrlsProvider value={mediaUrlsValue}>
-          <IsMobileAppViewProvider value={props.is_mobile_app_web_view}>
-            {content.bundle_products.length > 0 ? (
-              <div className="flex flex-col gap-4">
-                {content.bundle_products.map((bundleProduct) => (
-                  <Card key={bundleProduct.id}>
-                    <CardContent>
-                      <div className="flex items-center gap-4">
-                        {bundleProduct.thumbnail_url ? (
-                          <img src={bundleProduct.thumbnail_url} alt="" className="size-16 rounded object-cover" />
-                        ) : null}
-                        <h3>{bundleProduct.name}</h3>
-                      </div>
-                      <NavigationButton href={bundleProduct.url} color="accent">
-                        View content
-                      </NavigationButton>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ) : null}
-            {content.rich_content_pages !== null &&
-            activePage?.page_id !== COMMISSION_DOWNLOADS_PAGE_ID &&
-            (content.commission_deliverables?.length ?? 0) > 0 ? (
-              <section aria-label="Downloads" className="mb-4 flex flex-col gap-2">
-                <h3>Downloads</h3>
-                <DownloadFileList content_items={content.commission_deliverables ?? []} />
-              </section>
-            ) : null}
-            {content.rich_content_pages !== null ? (
-              activePage ? (
-                <ContentFilesProvider value={contentFiles}>
-                  <FilesAndFoldersDownloadInfoProvider value={downloadInfo}>
-                    <PostsProvider value={postsContext}>
-                      <PurchaseCustomFieldsProvider value={props.purchase?.purchase_custom_fields ?? []}>
-                        <RichContentView
-                          key={activePage.page_id}
-                          richContent={activePage.description}
-                          layout={activePage.layout}
-                          saleInfo={
-                            props.purchase
-                              ? {
-                                  sale_id: props.purchase.id,
-                                  product_id: props.purchase.product_id,
-                                  product_permalink: props.purchase.product_permalink,
-                                }
-                              : null
-                          }
-                          license={content.license}
-                        />
-                      </PurchaseCustomFieldsProvider>
-                    </PostsProvider>
-                  </FilesAndFoldersDownloadInfoProvider>
-                </ContentFilesProvider>
-              ) : null
-            ) : content.content_items.length > 0 ? (
-              <DownloadFileList content_items={content.content_items} />
-            ) : null}
-          </IsMobileAppViewProvider>
+          <HasStoreThemeProvider value={has_store_theme}>
+            <IsMobileAppViewProvider value={props.is_mobile_app_web_view}>
+              {content.bundle_products.length > 0 ? (
+                <div className="flex flex-col gap-4">
+                  {content.bundle_products.map((bundleProduct) => (
+                    <Card key={bundleProduct.id}>
+                      <CardContent>
+                        <div className="flex items-center gap-4">
+                          {bundleProduct.thumbnail_url ? (
+                            <img src={bundleProduct.thumbnail_url} alt="" className="size-16 rounded object-cover" />
+                          ) : null}
+                          <h3>{bundleProduct.name}</h3>
+                        </div>
+                        <NavigationButton href={bundleProduct.url} color="accent">
+                          View content
+                        </NavigationButton>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              ) : null}
+              {content.rich_content_pages !== null &&
+              activePage?.page_id !== COMMISSION_DOWNLOADS_PAGE_ID &&
+              (content.commission_deliverables?.length ?? 0) > 0 ? (
+                <section aria-label="Downloads" className="mb-4 flex flex-col gap-2">
+                  <h3>Downloads</h3>
+                  <DownloadFileList content_items={content.commission_deliverables ?? []} />
+                </section>
+              ) : null}
+              {content.rich_content_pages !== null ? (
+                activePage ? (
+                  <ContentFilesProvider value={contentFiles}>
+                    <FilesAndFoldersDownloadInfoProvider value={downloadInfo}>
+                      <PostsProvider value={postsContext}>
+                        <PurchaseCustomFieldsProvider value={props.purchase?.purchase_custom_fields ?? []}>
+                          <RichContentView
+                            key={activePage.page_id}
+                            richContent={activePage.description}
+                            layout={activePage.layout}
+                            saleInfo={
+                              props.purchase
+                                ? {
+                                    sale_id: props.purchase.id,
+                                    product_id: props.purchase.product_id,
+                                    product_permalink: props.purchase.product_permalink,
+                                  }
+                                : null
+                            }
+                            license={content.license}
+                          />
+                        </PurchaseCustomFieldsProvider>
+                      </PostsProvider>
+                    </FilesAndFoldersDownloadInfoProvider>
+                  </ContentFilesProvider>
+                ) : null
+              ) : content.content_items.length > 0 ? (
+                <DownloadFileList content_items={content.content_items} />
+              ) : null}
+            </IsMobileAppViewProvider>
+          </HasStoreThemeProvider>
         </MediaUrlsProvider>
       </PurchaseInfoProvider>
       <ZipDownloadTray floating={isDesktop} />

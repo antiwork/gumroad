@@ -193,5 +193,10 @@ class RedisKey
     def api_change_alert_events(user_id) = "api_change_alert:#{user_id}:events"
     def api_change_alert_scheduled(user_id) = "api_change_alert:#{user_id}:scheduled"
     def api_change_alert_last_sent(user_id) = "api_change_alert:#{user_id}:last_sent"
+    # HASH of "<source index uuid>/<target index uuid>/<shard>" => number of the last change copied.
+    def search_migration_checkpoints = "search_migration:checkpoints"
+    def search_migration_parallel_copies = "search_migration:parallel_copies"
+    def search_migration_writes_on = "search_migration:writes_on"
+    def search_migration_copies_from = "search_migration:copies_from"
   end
 end

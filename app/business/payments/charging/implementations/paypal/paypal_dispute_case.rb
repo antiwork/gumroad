@@ -84,6 +84,17 @@ class PaypalDisputeCase
     false
   end
 
+  # True when waiting for the end of the seller's window would risk PayPal's deadline.
+  def deadline_close?
+    return false unless Feature.active?(FEATURE_FLAG) && connected?
+
+    live = read_case!
+    return false if evidence_types(live).empty?
+
+    due_at = time(live, "seller_response_due_date")
+    due_at.present? && due_at <= DEADLINE_BUFFER.from_now
+  end
+
   def submit!(dispute_evidence)
     raise NotAcceptedError, "Responding to PayPal disputes is switched off." unless Feature.active?(FEATURE_FLAG)
     raise NotAcceptedError, "The PayPal account or dispute ID is missing." unless connected?

@@ -2116,11 +2116,9 @@ function applyCheckoutAction(state: State, action: Action) {
       // wallet sheet the buyer has already approved. The same reasoning the total-affecting
       // "set-value" and "update-products" cases use to leave a started payment alone.
       //
-      // Dropping the update is safe because it cannot be the stale-making edit's own refresh: a
-      // cart edit resets the pipeline to "input" (see "update-products" above), so a response
-      // arriving past "input" belongs to a cart the buyer already committed to paying for. The
-      // stale flag is deliberately left as-is — if it was set, Pay stays blocked until a refresh
-      // lands in "input", which is the fail-closed direction.
+      // The stale flag is deliberately left as-is — if it was set, Pay stays blocked until a refresh
+      // lands in "input", which is the fail-closed direction. That happens when a save answers while
+      // another offer is still open; the checkout page saves the cart again once back in "input".
       if (state.status.type !== "input") return;
       state.checkoutPayment = action.checkoutPayment;
       state.checkoutPaymentStale = false;
