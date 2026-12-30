@@ -12,7 +12,7 @@ set -euo pipefail
 FILES_PER_SHARD=20
 BASE_SHA=${1:-}
 
-SPECS=$(git grep -lE 'EsClient|elasticsearch_wait_for_refresh|index_model_records|recreate_model_ind' -- 'spec/*_spec.rb' ':!spec/requests')
+SPECS=$(git grep -lE 'EsClient|elasticsearch_wait_for_refresh|index_model_records|recreate_model_ind|SearchMigration' -- 'spec/*_spec.rb' ':!spec/requests')
 if [ -n "$BASE_SHA" ]; then
   git fetch --no-tags --quiet origin "$BASE_SHA"
   # When branch-specs cannot trim the diff, run them all; Test Relevant asks for the label.

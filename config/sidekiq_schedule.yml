@@ -55,6 +55,10 @@ flush_blast_delivery_deltas:
   cron: "* * * * *" # Every minute
   class: FlushBlastDeliveryDeltasJob
   description: Folds Redis-buffered post blast delivery counters into one UPDATE per blast, instead of one per provider batch
+follow_search_migration:
+  cron: "* * * * *" # Every minute
+  class: SearchMigration::FollowJob
+  description: Copies search index changes to the OpenSearch cluster, while the search_migration flag is on
 
 # Hourly
 repair_order_charge_outcomes:
