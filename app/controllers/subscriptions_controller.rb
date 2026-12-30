@@ -3,6 +3,7 @@
 class SubscriptionsController < ApplicationController
   include PageMeta::Product
   include MobileAppWebView
+  include SubscriptionManageAccess
 
   enable_mobile_app_web_view only: :manage
 
@@ -28,9 +29,10 @@ class SubscriptionsController < ApplicationController
   def unsubscribe_by_user
     @subscription.cancel!(by_seller: false)
     subscription_entity = @subscription.is_installment_plan ? "installment plan" : "membership"
-    redirect_to manage_subscription_path(@subscription.external_id), notice: "Your #{subscription_entity} has been cancelled."
+    # The page in a frame says it itself: a toast would cover half of it.
+    redirect_to manage_page_path, notice: ("Your #{subscription_entity} has been cancelled." unless embedded?)
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to manage_subscription_path(@subscription.external_id), alert: e.message
+    redirect_to manage_page_path, alert: e.message
   end
 
   def manage
@@ -44,18 +46,26 @@ class SubscriptionsController < ApplicationController
               .subscription_manager_props(subscription: @subscription)
     return e404 if props.nil?
 
-    set_subscription_confirmed_redirect_cookie
+    manage_session = params[:manage_session] if @subscription.manage_session?(params[:manage_session])
+    if manage_session
+      # The page sends its session along with each request, because a cookie would outlive it. The
+      # address holds the session too, and the tags would send that to Google, Meta and TikTok.
+      disable_third_party_analytics!
+      set_analytics_meta_tags
+    else
+      set_subscription_confirmed_redirect_cookie
+    end
+    return render inertia: "Subscriptions/EmbeddedManage", props: { **props, manage_session:, scheduled_change: } if embedded?
 
-    render inertia: "Subscriptions/Manage", props: props
+    render inertia: "Subscriptions/Manage", props: { **props, manage_session: }
   end
 
   private
     def check_can_manage
       (@subscription = Subscription.find_by_external_id(params[:id])) || e404
-      e404 if @subscription.ended?
-      e404 if @subscription.is_installment_plan? && @subscription.charges_completed?
-      cookie = cookies.encrypted[@subscription.cookie_key]
-      return if cookie.present? && ActiveSupport::SecurityUtils.secure_compare(cookie, @subscription.external_id)
+      return check_can_manage_in_frame if embedded?
+      e404 unless @subscription.manageable?
+      return if manages_subscription?(@subscription)
       return if user_signed_in? && logged_in_user.is_team_member?
       return if user_signed_in? && logged_in_user == @subscription.user
       return if user_signed_in? && gifter_user.present? && logged_in_user == gifter_user
@@ -69,6 +79,40 @@ class SubscriptionsController < ApplicationController
         format.html { redirect_to new_subscription_magic_link_path(params[:id]) }
         format.json { render json: { success: false, redirect_to: new_subscription_magic_link_path(params[:id]) } }
       end
+    end
+
+    # A frame on the seller's own site. It opens with a session only, because the browser sends it no cookie.
+    def embedded?
+      seller = @subscription.link.user
+      params[:embed].to_s == "true" && # `true` in the JSON of a cancellation
+        Feature.active?(Subscription::MANAGE_SESSIONS_FEATURE, seller) &&
+        Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, seller)
+    end
+
+    def check_can_manage_in_frame
+      override_content_security_policy_directives(
+        preserve_schemes: true,
+        frame_ancestors: EmbeddedCheckoutSites.frame_ancestors([@subscription.link.user])
+      )
+      return if @subscription.manageable? && @subscription.manage_session?(params[:manage_session])
+
+      # The browser would refuse to show the page that emails a link inside a frame.
+      render inertia: "Subscriptions/EmbeddedManage", props: { expired: true }
+    end
+
+    def manage_page_path = manage_subscription_path(@subscription.external_id, params.permit(:manage_session, :embed))
+
+    def scheduled_change
+      plan_change = @subscription.scheduled_plan_change
+      return if plan_change.nil?
+
+      {
+        option_id: plan_change.tier&.external_id,
+        name: plan_change.tier&.name,
+        recurrence: plan_change.recurrence,
+        quantity: plan_change.quantity,
+        price: plan_change.perceived_price_cents,
+      }
     end
 
     def gifter_user

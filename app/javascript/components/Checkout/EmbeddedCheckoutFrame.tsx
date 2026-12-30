@@ -16,6 +16,15 @@ export const tellParentOfPurchase = (results: Result[]) => {
   if (sales.length > 0) tellParent({ type: "purchase", sales });
 };
 
+/** A frame scrolls by itself, or is as tall as the checkout: then the page around it has to scroll. */
+export const scrollToTopOfFrame = () => {
+  window.scrollTo(0, 0);
+  tellParent({ type: "scroll-into-view", top: 0, bottom: 0 });
+};
+
+/** The seller's app reads the new state from its own server, and can open an expired page again. */
+export const tellParentOfMembership = (type: "updated" | "cancelled" | "expired") => tellParent({ type });
+
 const LoadingPartsContext = React.createContext<React.Dispatch<React.SetStateAction<number>> | null>(null);
 
 export const useIsFramed = () => React.useContext(LoadingPartsContext) !== null;
@@ -31,7 +40,7 @@ export const useHoldsBackReady = (loading: boolean) => {
   }, [loading, setLoadingParts]);
 };
 
-// Stripe says that its fields are ready a moment before they take up their space.
+// How long the height has to stay the same before the form counts as complete.
 const SETTLED_AFTER_MS = 150;
 
 export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode }) => {
@@ -51,7 +60,11 @@ export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode 
   }, [loadingParts, height]);
   // The whole form is there in its last size, so the page around can show it in one step.
   React.useEffect(() => {
-    if (ready) tellParent({ type: "ready" });
+    if (!ready || !ref.current) return;
+    // Chrome can stop painting the frame while Stripe loads. The observer is then late with the last height.
+    const lastHeight = ref.current.clientHeight;
+    if (lastHeight !== height) tellParent({ type: "height", height: lastHeight });
+    tellParent({ type: "ready" });
   }, [ready]);
 
   return (

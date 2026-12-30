@@ -11,6 +11,7 @@ import { FileItem, FileList, FileRow, FolderItem } from "$app/components/Downloa
 import {
   IsMobileAppViewProvider,
   MediaUrlsProvider,
+  HasStoreThemeProvider,
   PurchaseInfoProvider,
 } from "$app/components/DownloadPage/WithContent";
 
@@ -130,6 +131,45 @@ describe("FileList", () => {
 
     fireEvent.click(screen.getByRole("heading", { name: "GOYOW" }));
     expect(screen.getByRole("treeitem", { name: /GOYOW/u }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  describe("main button color", () => {
+    const audioFile = (overrides: Partial<FileItem> = {}) =>
+      videoFile({ extension: "MP3", stream_url: null, ...overrides });
+    const row = (file: FileItem, hasStoreTheme: boolean) => (
+      <PurchaseInfoProvider value={{ purchaseId: "purchase-1", redirectId: "redirect-1", token: "token-1" }}>
+        <MediaUrlsProvider value={[{}, () => undefined]}>
+          <IsMobileAppViewProvider value={false}>
+            <HasStoreThemeProvider value={hasStoreTheme}>
+              <FileRow file={file} playingAudioForId={null} setPlayingAudioForId={() => undefined} />
+            </HasStoreThemeProvider>
+          </IsMobileAppViewProvider>
+        </MediaUrlsProvider>
+      </PurchaseInfoProvider>
+    );
+    const cases = [
+      { name: "Play Button", role: "button", file: audioFile() },
+      { name: "Watch", role: "link", file: videoFile() },
+      { name: "Open", role: "link", file: videoFile({ stream_url: null, external_link_url: "https://example.test" }) },
+      { name: "Read", role: "link", file: videoFile({ extension: "PDF", stream_url: null, read_url: "/read" }) },
+    ];
+
+    it.each(cases)("uses the store's highlight color for $name on a page with the store theme", (testCase) => {
+      render(row(testCase.file, true));
+
+      const { classList } = screen.getByRole(testCase.role, { name: testCase.name });
+      expect(classList.contains("bg-accent-with-text")).toBe(true);
+      expect(classList.contains("text-accent-foreground")).toBe(true);
+      expect(classList.contains("bg-primary")).toBe(false);
+    });
+
+    it.each(cases)("keeps the usual color for $name without the store theme", (testCase) => {
+      render(row(testCase.file, false));
+
+      const { classList } = screen.getByRole(testCase.role, { name: testCase.name });
+      expect(classList.contains("bg-primary")).toBe(true);
+      expect(classList.contains("bg-accent-with-text")).toBe(false);
+    });
   });
 
   describe("videoFrameStyle", () => {

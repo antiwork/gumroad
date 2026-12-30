@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cast } from "$app/utils/cast";
+
 import { parseAppearance } from "$app/components/Checkout/appearance";
 import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import {
@@ -481,6 +483,19 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.instances[0]).toBe(field);
     expect(document.activeElement).toBe(field);
+  });
+
+  it("tells the page around a frame where the first errored field is, with its label", () => {
+    const postMessage = vi.fn();
+    const parent = vi.spyOn(window, "parent", "get").mockReturnValue(cast<Window>({ postMessage }));
+    const place = vi
+      .spyOn(HTMLFieldSetElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 542, 440, 78));
+    renderPaymentForm(failedState(1));
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: "scroll-into-view", top: 542, bottom: 620 }, "*");
+    parent.mockRestore();
+    place.mockRestore();
   });
 
   it("re-scrolls when another submit is refused, but not on unrelated re-renders", () => {

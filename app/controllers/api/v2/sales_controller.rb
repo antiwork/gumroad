@@ -55,7 +55,15 @@ class Api::V2::SalesController < Api::V2::BaseController
     :refunds,
     { purchase_presentment: :charge_presentment },
     { order: { cart: { sent_abandoned_cart_emails: :installment } } },
+    # checkout_id: a product inside a bundle takes the order of the bundle's own purchase.
+    { bundle_purchase: :order },
   ].freeze
+  SALE_JSON_OPTIONS = {
+    version: 2,
+    include_buyer_presentment: true,
+    include_url_params: true,
+    include_checkout_id: true,
+  }.freeze
 
   def index
     before = string_param(:before)
@@ -108,8 +116,16 @@ class Api::V2::SalesController < Api::V2::BaseController
       purchase_id = ObfuscateIds.decrypt_numeric(order_id.to_i)
     end
 
+    unless params[:checkout_id].nil?
+      # Unlike the other filters, a blank value is an error: sales without a checkout omit the
+      # field, and passing that blank back must not return every sale as if it were one checkout.
+      checkout_id = string_param(:checkout_id).presence
+      checkout_order_id = Order.from_external_id(checkout_id) if checkout_id
+      return error_400("Invalid checkout ID.") if checkout_order_id.nil?
+    end
+
     if params[:page] # DEPRECATED
-      filtered_sales = filter_sales(start_date:, end_date:, email:, product_id:, purchase_id:, name:, license_key:, root_scope: current_resource_owner.sales)
+      filtered_sales = filter_sales(start_date:, end_date:, email:, product_id:, purchase_id:, name:, license_key:, checkout_order_id:, root_scope: current_resource_owner.sales)
       begin
         timeout_s = sales_query_timeout_seconds(RedisKey.api_v2_sales_deprecated_pagination_query_timeout)
         WithMaxExecutionTime.timeout_queries(seconds: timeout_s) do
@@ -148,7 +164,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     begin
       timeout_s = sales_query_timeout_seconds(RedisKey.api_v2_sales_page_key_query_timeout)
       WithMaxExecutionTime.timeout_queries(seconds: timeout_s) do
-        paginated_sales = filter_sales(start_date:, end_date:, email:, product_id:, purchase_id:, name:, license_key:)
+        paginated_sales = filter_sales(start_date:, end_date:, email:, product_id:, purchase_id:, name:, license_key:, checkout_order_id:)
         subquery_filters = ->(query) {
           query.where(seller_id: current_resource_owner.id).where(where_page_data).order(created_at: :desc, id: :desc).limit(RESULTS_PER_PAGE + 1)
         }
@@ -167,7 +183,7 @@ class Api::V2::SalesController < Api::V2::BaseController
 
   def show
     purchase = current_resource_owner.sales.find_by_external_id(params[:id])
-    purchase ? success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true)) : error_with_sale
+    purchase ? success_with_sale(purchase.as_json(SALE_JSON_OPTIONS)) : error_with_sale
   end
 
   def export
@@ -208,7 +224,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     return error_with_sale(shipment) unless shipment.save
 
     shipment.mark_shipped
-    success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
+    success_with_sale(purchase.as_json(SALE_JSON_OPTIONS))
   end
 
   def refund
@@ -233,7 +249,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     if purchase.refund!(refunding_user_id: current_resource_owner.id, amount:)
-      success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
+      success_with_sale(purchase.as_json(SALE_JSON_OPTIONS))
     else
       error_with_sale(purchase)
     end
@@ -260,7 +276,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     purchase.revoke_access!
-    success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
+    success_with_sale(purchase.as_json(SALE_JSON_OPTIONS))
   end
 
   def undo_revoke_access
@@ -273,7 +289,7 @@ class Api::V2::SalesController < Api::V2::BaseController
     end
 
     purchase.restore_access!
-    success_with_sale(purchase.as_json(version: 2, include_buyer_presentment: true, include_url_params: true))
+    success_with_sale(purchase.as_json(SALE_JSON_OPTIONS))
   end
 
   private
@@ -320,9 +336,7 @@ class Api::V2::SalesController < Api::V2::BaseController
 
       sales.map do |sale|
         sale.as_json(
-          version: 2,
-          include_buyer_presentment: true,
-          include_url_params: true,
+          **SALE_JSON_OPTIONS,
           is_following: following_emails.include?(sale.email.to_s.downcase)
         )
       end
@@ -339,7 +353,7 @@ class Api::V2::SalesController < Api::V2::BaseController
       error_with_object(:sale, sale)
     end
 
-    def filter_sales(start_date:, end_date:, email:, product_id:, purchase_id:, name: nil, license_key: nil, root_scope: Purchase)
+    def filter_sales(start_date:, end_date:, email:, product_id:, purchase_id:, name: nil, license_key: nil, checkout_order_id: nil, root_scope: Purchase)
       sales = root_scope
       sales = sales.where("created_at >= ?", start_date) if start_date
       sales = sales.where("created_at < ?", end_date) if end_date
@@ -348,7 +362,15 @@ class Api::V2::SalesController < Api::V2::BaseController
       sales = sales.where(id: purchase_id) if purchase_id.present?
       sales = sales.where("full_name LIKE ?", "%#{Purchase.sanitize_sql_like(name)}%") if name.present?
       sales = sales.where(id: sale_ids_for_license_key(license_key)) if license_key.present?
+      sales = sales.where(id: purchase_ids_for_checkout(checkout_order_id)) if checkout_order_id
       sales.order(created_at: :desc, id: :desc)
+    end
+
+    # Only a bundle's own purchase is linked to the order, so its product purchases are added here.
+    # The order can hold other sellers' sales; the callers scope the result to the current seller.
+    def purchase_ids_for_checkout(order_id)
+      purchase_ids = OrderPurchase.where(order_id:).pluck(:purchase_id)
+      purchase_ids + BundleProductPurchase.where(bundle_purchase_id: purchase_ids).pluck(:product_purchase_id)
     end
 
     # Licenses for gifted products live on the giftee purchase, which

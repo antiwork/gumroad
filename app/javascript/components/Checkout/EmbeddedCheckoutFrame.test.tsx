@@ -72,7 +72,10 @@ describe("a checkout in a frame on the seller's site", () => {
       </EmbeddedCheckoutFrame>
     );
     const sent = () => messages.mock.calls.map(([message]) => cast<{ type: string }>(message).type);
-    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    const wait = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
 
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
@@ -112,6 +115,21 @@ describe("a checkout in a frame on the seller's site", () => {
 
       wait(100);
       expect(sent()).toEqual(["loaded", "height", "height", "ready"]);
+    });
+
+    it("brings the last height along when the browser has not painted it yet", () => {
+      const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(438);
+      const { rerender } = render(checkout(true));
+      height.mockReturnValue(554);
+      rerender(checkout(false));
+      wait(1_000);
+
+      expect(messages.mock.calls.map(([message]) => cast<unknown>(message))).toEqual([
+        { type: "loaded" },
+        { type: "height", height: 438 },
+        { type: "height", height: 554 },
+        { type: "ready" },
+      ]);
     });
 
     it("means nothing on our own page", () => {

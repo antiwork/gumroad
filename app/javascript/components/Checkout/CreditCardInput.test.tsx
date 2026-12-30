@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
 import { type CheckoutTheme, CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { CreditCardInput } from "$app/components/Checkout/CreditCardInput";
 
@@ -96,6 +97,20 @@ describe("CreditCardInput", () => {
       color: "rgb(0,0,0)",
       iconColor: "rgb(0,0,0, 0.5)",
       "::placeholder": { color: "rgb(0,0,0, 0.5)" },
+    });
+
+    const appearance = parseAppearance({ variables: { fontSizeBase: "17px", colorTextPlaceholder: "#62626a" } });
+    rerender(
+      <CheckoutThemeProvider value={{ theme, stripe_fonts_css_source: stripeFontsCssSource, appearance }}>
+        <CreditCardInput savedCreditCard={null} onReady={vi.fn()} useSavedCard={false} setUseSavedCard={vi.fn()} />
+      </CheckoutThemeProvider>,
+    );
+    expect(stripeRender.cardOptions?.style?.base).toEqual({
+      fontFamily: theme.font_family,
+      fontSize: "17px",
+      color: "rgb(0,0,0)",
+      iconColor: "#62626a",
+      "::placeholder": { color: "#62626a" },
     });
 
     rerender(

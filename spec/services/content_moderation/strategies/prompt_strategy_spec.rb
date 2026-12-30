@@ -490,6 +490,85 @@ RSpec.describe ContentModeration::Strategies::PromptStrategy, :vcr do
     end
   end
 
+  # A retired model fails every request, whatever the content. Neither a pass (the
+  # checks would be off with nobody told) nor a server error is right for the seller.
+  context "when the model is unavailable or rejects our parameters" do
+    let(:unavailable_reason) { ContentModeration::Strategies::ClassifierStrategy::UNAVAILABLE_REASON }
+    let(:retired_model_error) { openai_error(Faraday::ResourceNotFound, status: 404, code: "model_not_found") }
+
+    before { allow(ErrorNotifier).to receive(:notify) }
+
+    def openai_error(klass, status:, code:, param: nil, message: "The request failed.")
+      klass.new("openai error", { status:, body: { "error" => { "message" => message, "param" => param, "code" => code } } })
+    end
+
+    def expect_held(result, stage:)
+      expect(result.status).to eq("flagged")
+      expect(result.reasoning).to eq([unavailable_reason])
+      expect(ErrorNotifier).to have_received(:notify).once.with(
+        "ContentModeration::PromptStrategy model unavailable, publishes are being held",
+        hash_including(stage:, model: described_class::MODEL)
+      )
+    end
+
+    it "holds the publish and reports when the model is gone (404)" do
+      allow(client).to receive(:chat).and_raise(retired_model_error)
+
+      expect_held(described_class.new(text: "moderate me").perform, stage: "preset:adult_content")
+      expect(client).to have_received(:chat).once
+    end
+
+    [
+      { code: "unsupported_value", param: "temperature" },
+      { code: "unsupported_parameter", param: "max_tokens" },
+      { code: "invalid_value", param: "model" },
+    ].each do |error|
+      it "holds the publish on a 400 with code #{error[:code]} for #{error[:param]}" do
+        allow(client).to receive(:chat).and_raise(openai_error(Faraday::BadRequestError, status: 400, **error))
+
+        expect_held(described_class.new(text: "moderate me").perform, stage: "preset:adult_content")
+      end
+
+      it "holds the publish when the uncertainty check gets a 400 with code #{error[:code]} for #{error[:param]}" do
+        responses = [json_chat_response(flagged: true, reasoning: "looks explicit")]
+        allow(client).to receive(:chat) do
+          responses.shift || raise(openai_error(Faraday::BadRequestError, status: 400, **error))
+        end
+
+        expect_held(described_class.new(text: "moderate me").perform, stage: "uncertainty_check")
+      end
+    end
+
+    it "holds the publish when the model is gone for the uncertainty check" do
+      responses = [json_chat_response(flagged: true, reasoning: "looks explicit")]
+      allow(client).to receive(:chat) { responses.shift || raise(retired_model_error) }
+
+      expect_held(described_class.new(text: "moderate me").perform, stage: "uncertainty_check")
+    end
+
+    it "gives the seller the try-again message, not a policy violation" do
+      expect(ContentModeration::ModerateRecordService.seller_message([unavailable_reason], "product"))
+        .to include("temporary issue on our end")
+    end
+  end
+
+  # The model answers 400 to a custom temperature unless reasoning is off, so the
+  # two must travel together on both calls.
+  it "sends a low temperature with reasoning off on both calls" do
+    allow(client).to receive(:chat).and_return(
+      json_chat_response(flagged: true, reasoning: "clear adult content"),
+      json_chat_response(uncertain: false),
+      json_chat_response(flagged: false, reasoning: "")
+    )
+
+    described_class.new(text: "moderate me").perform
+
+    expect(client).to have_received(:chat)
+      .with(parameters: hash_including(model: "gpt-6-luna", reasoning_effort: "none", temperature: 0.1)).twice
+    expect(client).to have_received(:chat)
+      .with(parameters: hash_including(model: "gpt-6-luna", reasoning_effort: "none", temperature: 0.0)).once
+  end
+
   context "when image URLs have unsupported formats" do
     it "filters out unsupported image formats before sending to OpenAI" do
       allow(client).to receive(:chat).and_return(

@@ -43,6 +43,7 @@ import {
   recurrenceLabels,
   RecurrenceId,
 } from "$app/utils/recurringPricing";
+import { scrollIntoView } from "$app/utils/scrollIntoView";
 
 import { Breaklines } from "$app/components/Breaklines";
 import { Button } from "$app/components/Button";
@@ -928,12 +929,7 @@ export const ConfigurationSelector = React.forwardRef<
       const root = rootRef.current;
       const target = root?.querySelector("[data-option-picker]") ?? root?.firstElementChild;
       if (!target) return;
-      target.scrollIntoView(arg ?? { block: "nearest" });
-      // Safari doesn't scroll a host page from a cross-origin frame, so the widget scripts do it.
-      if (window.parent !== window) {
-        const { top, bottom } = target.getBoundingClientRect();
-        window.parent.postMessage({ type: "scroll-into-view", top, bottom }, "*");
-      }
+      scrollIntoView(target, arg ?? { block: "nearest" });
     },
   }));
   // Fetched now, the calendar is ready when the buyer picks a duration.

@@ -3,6 +3,7 @@
 class PurchasesController < ApplicationController
   include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
+  include SubscriptionManageAccess
   include OptOutRetry
   include SendsTempfile
   SEARCH_RESULTS_PER_PAGE = 100
@@ -163,11 +164,13 @@ class PurchasesController < ApplicationController
 
     card_data_handling_mode = CardParamsHelper.get_card_data_handling_mode(params)
     card_data_handling_error = CardParamsHelper.check_for_errors(params)
-    unless card_data_handling_error
+    card_saved = false
+    unless card_data_handling_error || use_existing_card?
       chargeable = CardParamsHelper.build_chargeable(params)
       if chargeable
         card = CreditCard.create(chargeable, card_data_handling_mode, nil)
-        @preorder.credit_card = card if card.errors.empty?
+        card_saved = card.errors.empty?
+        @preorder.credit_card = card if card_saved
         @preorder.save
       end
     end
@@ -178,7 +181,9 @@ class PurchasesController < ApplicationController
     }
 
     purchase = @preorder.charge!(ip_address: request.remote_ip, browser_guid: cookies[:_gumroad_guid], purchase_params:)
-    if purchase&.successful? || purchase&.pending_buyer_presentment_settlement?
+    success = purchase&.successful? || purchase&.pending_buyer_presentment_settlement? || false
+    log_new_card_outcome(card_saved:, success:)
+    if success
       @preorder.mark_charge_successful! if purchase.successful?
       return render json: { success: true, next: @preorder.link.long_url }
     end
@@ -187,6 +192,7 @@ class PurchasesController < ApplicationController
   end
 
   def update_subscription
+    previous_card_id = @subscription.credit_card_id
     result =
       Subscription::UpdaterService.new(subscription: @subscription,
                                        gumroad_guid: cookies[:_gumroad_guid],
@@ -194,6 +200,12 @@ class PurchasesController < ApplicationController
                                        logged_in_user:,
                                        remote_ip: request.remote_ip,
                                        manage_cookie_verified: true).perform
+
+    unless use_existing_card?
+      # Read from the database: a failed update rolls the card back, but a pending mandate keeps it.
+      card_saved = Subscription.where(id: @subscription.id).pick(:credit_card_id) != previous_card_id
+      log_new_card_outcome(card_saved:, success: result[:success])
+    end
 
     render json: result
   end
@@ -471,9 +483,28 @@ class PurchasesController < ApplicationController
       return render_error("Cookies are not enabled on your browser. Please enable cookies and refresh this page before continuing.") if contains_paid_purchase && browser_guid.blank?
 
       # Verify reCAPTCHA response
-      unless skip_recaptcha?
-        render_error(recaptcha_failure_message) unless valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))
+      if skip_recaptcha?
+        @recaptcha_outcome = "skipped"
+      elsif valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))
+        @recaptcha_outcome = "accepted"
+      else
+        @recaptcha_outcome = "refused"
+        log_new_card_outcome(card_saved: false, success: false)
+        render_error(recaptcha_failure_message)
       end
+    end
+
+    # The [recaptcha_score] line does not say which action or record the CAPTCHA was for.
+    # "accepted" includes failing open when Google errors. "skipped" means a wallet payment, or no site key
+    # outside production.
+    def log_new_card_outcome(card_saved:, success:)
+      return if use_existing_card?
+
+      record = @subscription || @preorder
+      Rails.logger.info(
+        "[new_card_recaptcha] action=#{action_name} id=#{record.external_id} " \
+        "recaptcha=#{@recaptcha_outcome} card_saved=#{card_saved} success=#{success}"
+      )
     end
 
     def render_create_success(purchase)
@@ -514,7 +545,7 @@ class PurchasesController < ApplicationController
       params.except("g-recaptcha-response").permit(:id, :price_id, :card_data_handling_mode, :card_country, :card_country_source,
                                                    :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id, :paymentToken, :billing_agreement_id, :visual,
                                                    :braintree_device_data, :braintree_transient_customer_store_key, :use_existing_card,
-                                                   :price_range, :perceived_price_cents, :perceived_upgrade_price_cents, :quantity,
+                                                   :price_range, :perceived_price_cents, :perceived_upgrade_price_cents, :quantity, :keep_current_plan,
                                                    :declined, stripe_error: {}, variants: [], contact_info: [:email, :full_name,
                                                                                                              :street_address, :city, :state, :zip_code, :country]).to_h
     end
@@ -526,7 +557,7 @@ class PurchasesController < ApplicationController
 
     def authenticate_subscription!
       @subscription = Subscription.find_by_external_id!(params[:id])
-      e404 unless cookies.encrypted[@subscription.cookie_key] == @subscription.external_id
+      e404 unless manages_subscription?(@subscription)
     end
 
     def authenticate_preorder!
@@ -552,12 +583,21 @@ class PurchasesController < ApplicationController
       value if value.is_a?(String) || value.is_a?(Integer)
     end
 
+    # Read and cast the way Subscription::UpdaterService sees it, so the CAPTCHA is never skipped for a card
+    # that gets saved. `permit` drops a nested value, which would otherwise cast to true.
+    def use_existing_card?
+      ActiveModel::Type::Boolean.new.cast(params.slice(:use_existing_card).permit(:use_existing_card)[:use_existing_card])
+    end
+
     def skip_recaptcha?
       site_key = GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY")
 
       return true if (Rails.env.development? || Rails.env.test?) && site_key.blank?
-      return true if action_name == "update_subscription" && params[:perceived_upgrade_price_cents].to_s == "0"
-      return true if action_name.in?(["update_subscription", "charge_preorder"]) && params[:use_existing_card]
+      # A seller's API key can open a session, so a script must not change what a saved card pays.
+      return false if params[:manage_session].present?
+      # Saving a new card needs the CAPTCHA even when nothing is due today: the card is checked with its
+      # issuer either way.
+      return true if use_existing_card?
       return true if valid_wallet_payment?
 
       false

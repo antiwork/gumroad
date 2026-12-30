@@ -255,6 +255,7 @@ describe UrlRedirectPresenter do
         product_has_third_party_analytics: false,
         seller_analytics: nil,
         video_casting_enabled: false,
+        custom_styles: nil,
         purchase: {
           id: @purchase.external_id,
           receipt_purchase_id: @purchase.bundle_purchase.external_id,
@@ -298,6 +299,49 @@ describe UrlRedirectPresenter do
         )
       }]
       expect(instance.download_page_with_content_props).to eq(@props)
+    end
+
+    describe "custom_styles" do
+      let(:presenter) { described_class.new(url_redirect: @url_redirect, logged_in_user: nil) }
+
+      before { create(:seller_profile, seller: @user, highlight_color: "#009a49", background_color: "#000000") }
+
+      it "is nil while the flag is off for the seller" do
+        Feature.activate_user(:download_page_store_theme, create(:user))
+
+        expect(presenter.download_page_with_content_props[:custom_styles]).to be_nil
+      end
+
+      it "is the seller's store theme once the flag is on for the seller" do
+        Feature.activate_user(:download_page_store_theme, @user)
+
+        styles = presenter.download_page_with_content_props[:custom_styles]
+        expect(styles).to eq(@user.reload.seller_profile.custom_styles_with_visible_indicator)
+        expect(styles).to include("--accent: 0 154 73", "--filled: 0 0 0")
+      end
+
+      it "is nil for a seller who never changed the default look, so the page keeps following dark mode" do
+        Feature.activate_user(:download_page_store_theme, @user)
+        @user.seller_profile.update!(SellerProfile::DEFAULT_THEME)
+
+        expect(presenter.download_page_with_content_props[:custom_styles]).to be_nil
+      end
+
+      it "is nil inside the mobile app, which keeps its own look" do
+        Feature.activate_user(:download_page_store_theme, @user)
+
+        expect(presenter.download_page_with_content_props(is_mobile_app_web_view: true)[:custom_styles]).to be_nil
+      end
+
+      it "uses the theme of the post's seller for a post that belongs to no product" do
+        Feature.activate_user(:download_page_store_theme, @user)
+        post = create(:audience_installment, seller: @user)
+        create(:product_file, link: nil, installment: post)
+        url_redirect = create(:installment_url_redirect, installment: post, purchase: nil, link: nil)
+
+        styles = described_class.new(url_redirect:).download_page_with_content_props[:custom_styles]
+        expect(styles).to eq(@user.reload.seller_profile.custom_styles_with_visible_indicator)
+      end
     end
 
     # The download page shows its "Generate invoice" link off this flag, and the whole point of

@@ -283,7 +283,7 @@ export const Layout = ({
               href={Routes.library_url()}
               title="Back to Library"
               aria-label="Back to Library"
-              className="flex shrink-0 items-center justify-center border-r border-border px-6 no-underline transition-colors hover:bg-active-bg"
+              className="flex shrink-0 items-center justify-center border-r border-border px-4 no-underline transition-colors hover:bg-active-bg sm:px-6"
             >
               <X className="size-6" />
             </a>
