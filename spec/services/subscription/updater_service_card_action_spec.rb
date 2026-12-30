@@ -176,6 +176,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       change_plan
       charge = pending_purchase
+      charge.update_column(:card_country, "IN")
+      travel 26.hours
       event = {
         id: "evt_membership_approval", type: "payment_intent.succeeded", created: Time.current.to_i,
         data: { object: { object: "payment_intent", id: charge.processor_payment_intent_id, latest_charge: "ch_approved", metadata: { purchase: charge.external_id } } }
@@ -191,6 +193,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       2.times { StripeEventHandler.new(event).handle_stripe_event }
 
       expect(charge.reload).to be_successful
+      expect(charge.succeeded_at).to eq(charge.created_at)
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
       expect(plan_change_notifications.size).to eq(1)
     end
@@ -231,6 +234,37 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(pending_purchase.previous_original_purchase_id).to eq(@original_purchase.id)
       expect(pending_purchase.displayed_price_cents).to eq(@new_tier_quarterly_upgrade_cost_after_one_month)
       expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
+    end
+
+    it "keeps the payment ID for recovery if Stripe loses the confirmation response",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      intent_id = nil
+      allow(Stripe::PaymentIntent).to receive(:confirm) do |id, *_|
+        intent_id = id
+        raise Stripe::APIConnectionError, "Lost response"
+      end
+
+      expect(change_plan).to eq(success: false, error_message: Purchase::ConfirmService::PAYMENT_PENDING_MESSAGE)
+      expect(intent_id).to be_present
+      expect(pending_purchase.processor_payment_intent_id).to eq(intent_id)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(change_plan).to include(success: false)
+      expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
+      approve_in_browser
+      expect(@subscription.reload.original_purchase.tier).to eq(@new_tier)
+    end
+
+    it "counts the same seat only once while changing the billing interval",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      seats = @original_tier.reload.sales_count_for_inventory_cache
+      result = change_plan(product_price: @yearly_product_price, tier: @original_tier, tier_price: @original_tier_yearly_price,
+                           upgrade_price: @original_tier_yearly_upgrade_cost_after_one_month)
+      expect(result).to include(requires_card_action: true)
+      expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
+      expect(@subscription.reload.recurrence).to eq(BasePrice::Recurrence::QUARTERLY)
+      approve_in_browser
+      expect(@subscription.reload.recurrence).to eq(BasePrice::Recurrence::YEARLY)
+      expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
     end
 
     it "asks for approval and blocks a second change when the seller holds the funds",

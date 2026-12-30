@@ -1457,6 +1457,19 @@ describe StripeChargeProcessor, :vcr do
         expect(charge(account:, ask_buyer_when_bank_requires: true).requires_action?).to eq(true)
       end
 
+      it "keeps the intent when Stripe confirms but the charge lookup fails" do
+        stub_refusal("authentication_required")
+        intent = Stripe::PaymentIntent.construct_from(id: "pi_1", status: "succeeded", latest_charge: "ch_1")
+        allow(Stripe::PaymentIntent).to receive(:confirm).and_return(intent)
+        allow_any_instance_of(StripeChargeProcessor).to receive(:get_charge).and_raise(ChargeProcessorUnavailableError)
+
+        result = charge(ask_buyer_when_bank_requires: true)
+
+        expect(result.id).to eq("pi_1")
+        expect(result).to be_a(StripeChargeIntent::Unconfirmed)
+        expect(result).not_to be_succeeded
+      end
+
       it "keeps the refusal when the buyer cannot be asked" do
         stub_refusal("authentication_required")
         expect(Stripe::PaymentIntent).not_to receive(:confirm)

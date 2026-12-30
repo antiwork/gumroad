@@ -1805,7 +1805,7 @@ class Purchase < ApplicationRecord
   def pending_processor_settlement?
     # The intent exists before approval. After reload, the saved marker replaces the in-memory intent.
     if previous_original_purchase_id.present? && stripe_transaction_id.blank?
-      return false if membership_card_action || charge_intent&.requires_action?
+      return false if membership_card_action || waiting_for_card_confirmation?
     end
 
     in_progress? && processor_settlement_deferrable? && flow_of_funds.blank? && charged_at_processor?
@@ -2851,9 +2851,13 @@ class Purchase < ApplicationRecord
       end
     end
 
-    unless charge_intent.succeeded? || charge_intent.requires_action? || (charge_intent.is_a?(StripeChargeIntent) && charge_intent.processing?)
+    unless charge_intent.succeeded? || waiting_for_card_confirmation? || (charge_intent.is_a?(StripeChargeIntent) && charge_intent.processing?)
       errors.add :base, "Sorry, something went wrong."
     end
+  end
+
+  def waiting_for_card_confirmation?
+    charge_intent&.requires_action? || charge_intent.is_a?(StripeChargeIntent::Unconfirmed)
   end
 
   def processor_payment_intent_id = processor_payment_intent&.intent_id

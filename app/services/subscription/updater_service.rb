@@ -9,7 +9,7 @@ class Subscription::UpdaterService
   MANDATE_PENDING_SAVED_CARD_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Your membership stays active, and automatic renewals resume once your bank confirms."
   MANDATE_PENDING_SAVED_CARD_RETRY_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Please try again once your bank confirms."
   HELD_MANDATE_ENDED_MESSAGE = "We could not verify this card for recurring payments. Please use a different payment method."
-  BANK_STILL_ASKING_MESSAGE = "Your bank is still waiting for you to approve the first payment. Finish that payment or wait for it to expire before trying again."
+  BANK_STILL_ASKING_MESSAGE = "Your last payment is still pending. If your bank asks for approval, complete that step before trying again."
   PRICE_TOO_LARGE_MESSAGE = "Sorry, the price entered is too large."
   # Buyer-submitted amounts, coerced to Integer in #initialize, that can end up on the new purchase's price_cents.
   PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
@@ -350,6 +350,9 @@ class Subscription::UpdaterService
     # A restart that still needs card approval is logged by Purchase::ConfirmService once the buyer approves.
     subscription.log_indian_card_mandate_restart if is_resubscribing && result[:success] && !result[:requires_card_action]
 
+    if result[:requires_card_action] && upgrade_purchase.charge_intent.is_a?(StripeChargeIntent::Unconfirmed)
+      return { success: false, error_message: Purchase::ConfirmService::PAYMENT_PENDING_MESSAGE }
+    end
     result
   ensure
     update_lock.unlock(update_token) if update_token
@@ -827,7 +830,7 @@ class Subscription::UpdaterService
           success: true,
           success_message:,
         }
-      elsif upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?
+      elsif upgrade_purchase.in_progress? && upgrade_purchase.waiting_for_card_confirmation?
         if new_purchase
           subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase, paid_price: original_price)
         elsif is_resubscribing && subscription.deactivated?

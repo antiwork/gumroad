@@ -462,7 +462,7 @@ class Subscription < ApplicationRecord
       elsif purchase.pending_buyer_presentment_settlement?
         # FinalizeBuyerPresentmentPurchaseJob completes the renewal once Stripe settles it.
         nil
-      elsif purchase.in_progress? && purchase.charge_intent.is_a?(StripeChargeIntent) && (purchase.charge_intent&.processing? || purchase.charge_intent.requires_action?)
+      elsif purchase.in_progress? && purchase.pending_stripe_intent?
         # For recurring charges on Indian cards, the charge goes into processing state for 26 hours.
         # We'll receive a webhook once the charge succeeds/fails, and we'll transition the purchase
         # to terminal (successful/failed) state when we receive that webhook.
@@ -485,7 +485,8 @@ class Subscription < ApplicationRecord
   # Keep the paid plan current for every reader until the bank confirms the change.
   def hold_plan_access!(charge, plan, paid_plan, paid_price:)
     charge.update!(pending_membership_purchase_id: plan.id)
-    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: true)
+    reserve = deactivated? || plan.tier != paid_plan.tier || plan.quantity > paid_plan.quantity
+    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: reserve)
     plan.url_redirect&.destroy!
     paid_plan.price ||= paid_price
     paid_plan.is_archived_original_subscription_purchase = false
@@ -529,7 +530,7 @@ class Subscription < ApplicationRecord
     return complete_pending_restart!(charge) unless charge.pending_membership_purchase_id
 
     transaction do
-      plan = purchases.is_pending_replacement.lock.find_by(id: charge.pending_membership_purchase_id)
+      plan = purchases.is_pending_replacement.or(purchases.is_archived_original_subscription_purchase).lock.find_by(id: charge.pending_membership_purchase_id)
       return unless plan
 
       paid_plan = purchases.find(charge.previous_original_purchase_id)
@@ -562,6 +563,9 @@ class Subscription < ApplicationRecord
 
   def handle_purchase_success(purchase, succeeded_at: nil)
     complete_pending_plan_change!(purchase)
+    if purchase.membership_card_action && purchase.is_an_async_off_session_charge_in_india? && Time.current > purchase.created_at + 1.hour
+      succeeded_at ||= purchase.created_at
+    end
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
     finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?

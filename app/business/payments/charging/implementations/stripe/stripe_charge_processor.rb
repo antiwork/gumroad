@@ -529,7 +529,6 @@ class StripeChargeProcessor
         StripeIntentChargeRouting.validate_seller_proceeds!(merchant_account:, amount_cents: charge_amount_cents, amount_for_gumroad_cents: charge_gumroad_amount_cents, currency: charge_currency, reference:)
         params[:application_fee_amount] = charge_gumroad_amount_cents
         stripe_options[:stripe_account] = merchant_account.charge_processor_merchant_id
-        payment_intent = create_payment_intent!(params, stripe_options, ask_buyer_when_bank_requires:)
       elsif merchant_account.user
         if merchant_account.charge_processor_merchant_id.blank?
           raise "Merchant Account #{merchant_account.external_id} assigned to user #{merchant_account.user.external_id} "\
@@ -546,14 +545,19 @@ class StripeChargeProcessor
           destination: merchant_account.charge_processor_merchant_id,
           amount: seller_transfer_amount_cents
         }
-        payment_intent = create_payment_intent!(params, stripe_options, ask_buyer_when_bank_requires:)
-      else
-        payment_intent = create_payment_intent!(params, stripe_options, ask_buyer_when_bank_requires:)
       end
 
-      payment_intent.confirm if payment_intent.status == StripeIntentStatus::REQUIRES_CONFIRMATION
+      payment_intent = create_payment_intent!(params, stripe_options, ask_buyer_when_bank_requires:)
+      next payment_intent if payment_intent.is_a?(StripeChargeIntent::Unconfirmed)
 
-      StripeChargeIntent.new(payment_intent:, merchant_account:)
+      begin
+        payment_intent.confirm if payment_intent.status == StripeIntentStatus::REQUIRES_CONFIRMATION
+        StripeChargeIntent.new(payment_intent:, merchant_account:)
+      rescue ChargeProcessorUnavailableError, Stripe::APIConnectionError, Stripe::APIError
+        raise unless ask_buyer_when_bank_requires && payment_intent.id.present?
+
+        StripeChargeIntent::Unconfirmed.new(payment_intent.id)
+      end
     end
   end
 
@@ -2158,9 +2162,14 @@ class StripeChargeProcessor
       payment_method_id = params[:payment_method] || e.json_body.dig(:error, :payment_method, :id)
       raise if payment_intent_id.blank? || payment_method_id.blank?
 
-      Stripe::PaymentIntent.confirm(payment_intent_id,
-                                    { payment_method: payment_method_id, off_session: false },
-                                    stripe_options.except(:idempotency_key))
+      begin
+        Stripe::PaymentIntent.confirm(payment_intent_id,
+                                      { payment_method: payment_method_id, off_session: false },
+                                      stripe_options.except(:idempotency_key))
+      rescue Stripe::APIConnectionError, Stripe::APIError
+        # Stripe may already have charged the card. Keep the intent for the webhook and status sync.
+        StripeChargeIntent::Unconfirmed.new(payment_intent_id)
+      end
     end
 
     # Request params are user-controlled: a nested or repeated param (`stripe_token[]=x`,
