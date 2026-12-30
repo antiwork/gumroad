@@ -3052,6 +3052,14 @@ describe OrdersController, :vcr do
             end
           end
 
+          it "leaves out Gumroad's own parameters" do
+            multiple_purchase_params[:referrer] = short_link_url(product_2.custom_permalink, test: 1234, wanted: true, email: "buyer@example.com", code: "sale", host: UrlService.domain_with_protocol)
+
+            post :create, params: multiple_purchase_params
+
+            expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, { "test" => "1234" })
+          end
+
           context "when query string param contains multiple values" do
             it "sets url_parameters from referrer with values in an array" do
               multiple_purchase_params[:referrer] = short_link_url(product_2.custom_permalink, host: UrlService.domain_with_protocol) + "?test=1234&test=5678"
