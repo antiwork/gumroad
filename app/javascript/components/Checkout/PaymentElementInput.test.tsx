@@ -1008,6 +1008,27 @@ describe("PaymentElementInput", () => {
       expect(elementsRender.options).toMatchObject({ paymentMethodCreation: "manual", paymentMethodTypes: ["card"] });
     });
 
+    it("clears the ACH option, which the element would otherwise keep after ACH leaves the list", () => {
+      const achOptions = { ...platformOptions, payment_method_types: ["card", "us_bank_account"] };
+      const { rerender } = render(
+        <PaymentElementInput
+          {...props}
+          mayChangeLane
+          elementsOptions={achOptions}
+          amount={1_000}
+          mountCurrency="usd"
+        />,
+      );
+      expect(elementsRender.options?.paymentMethodOptions).toEqual({
+        us_bank_account: { verification_method: "instant" },
+      });
+
+      rerender(<PaymentElementInput {...props} mayChangeLane amount={2_000} mountCurrency="usd" />);
+
+      expect(elementsMounts.unmounts).toBe(0);
+      expect(elementsRender.options?.paymentMethodOptions).toEqual({});
+    });
+
     it("remounts when the element was not created for it", () => {
       const { rerender } = render(
         <PaymentElementInput {...props} elementsOptions={platformOptions} amount={1_000} mountCurrency="usd" />,

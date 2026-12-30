@@ -483,7 +483,7 @@ const StripePaymentElementProvider = ({
       movedLane,
     });
   }
-  const { manualCreation } = mounted;
+  const { manualCreation, movedLane: keptAcrossLanes } = mounted;
   const font = useFont();
   const checkoutTheme = useCheckoutTheme();
   const givenAppearance = useCheckoutAppearance()?.stripe ?? null;
@@ -512,7 +512,10 @@ const StripePaymentElementProvider = ({
       // session does not list.
       ...(paymentMethodTypes.includes(ACH_PAYMENT_METHOD_TYPE)
         ? { paymentMethodOptions: { us_bank_account: { verification_method: "instant" as const } } }
-        : {}),
+        : // elements.update() keeps an option that is left out, so an element kept across lanes clears it.
+          keptAcrossLanes
+          ? { paymentMethodOptions: {} }
+          : {}),
       // Only an element created with "manual" can make the payment method server-confirm needs. It can
       // also make a confirmation token, so a cart that may change lanes starts with it.
       ...(manualCreation ? { paymentMethodCreation: "manual" as const } : {}),
@@ -599,6 +602,7 @@ const StripePaymentElementProvider = ({
       givenAppearance,
       initialAmount,
       isFramed,
+      keptAcrossLanes,
       manualCreation,
       paymentMethodTypes,
       setupFutureUsage,
