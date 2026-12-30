@@ -16,7 +16,7 @@ describe("OpenInAppButton", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Open in app" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gumroad app" }));
 
     const appStore = await screen.findByRole("link", { name: "App Store" });
     expect(appStore.className).toContain("bg-black");

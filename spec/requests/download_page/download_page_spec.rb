@@ -15,8 +15,8 @@ describe("Download Page", type: :system, js: true) do
       url_redirect = purchase.url_redirect
 
       visit("/d/#{url_redirect.token}")
-      select_disclosure "Open in app" do
-        expect(page).to have_text("Get the app")
+      select_disclosure "Gumroad app" do
+        expect(page).to have_text("Get the Gumroad app")
       end
 
       vcr_turned_on do
@@ -55,8 +55,8 @@ describe("Download Page", type: :system, js: true) do
 
       visit("/d/#{url_redirect.token}")
 
-      select_disclosure "Open in app" do
-        expect(page).to have_text("Get the app")
+      select_disclosure "Gumroad app" do
+        expect(page).to have_text("Get the Gumroad app")
         expect(page).to(have_link("App Store"))
         expect(page).to(have_link("Play Store"))
       end

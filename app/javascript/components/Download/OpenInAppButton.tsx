@@ -10,13 +10,13 @@ export const OpenInAppButton = ({ iosAppUrl, androidAppUrl }: Props) => (
   <Popover>
     <PopoverAnchor>
       <PopoverTrigger asChild>
-        <Button>Open in app</Button>
+        <Button>Gumroad app</Button>
       </PopoverTrigger>
     </PopoverAnchor>
     <PopoverContent sideOffset={4}>
       <div className="mx-auto grid w-72 gap-4 text-center">
-        <h3>Gumroad Library</h3>
-        <div>Get the app</div>
+        <h3>Get the Gumroad app</h3>
+        <div>See your Gumroad purchases on your phone.</div>
         <div className="grid grid-flow-col justify-between gap-4">
           <Button asChild color="apple">
             <a href={iosAppUrl} target="_blank" rel="noreferrer">
