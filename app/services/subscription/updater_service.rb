@@ -139,8 +139,13 @@ class Subscription::UpdaterService
     begin
       ActiveRecord::Base.transaction do
         # A slow processor call can outlast the Redis lock. Check again under the database lock.
-        Subscription.lock.find(subscription.id)
+        subscription.lock!
         raise Subscription::UpdateFailed, BANK_STILL_ASKING_MESSAGE if bank_still_asking?(lock: true)
+        if subscription.original_purchase != original_purchase || subscription.price != original_price ||
+           is_resubscribing != !subscription.alive?(include_pending_cancellation: false)
+          raise Subscription::UpdateFailed, "Your membership has changed. Refresh the page and try again."
+        end
+        self.original_purchase = subscription.original_purchase
 
         # Update subscription contact info
         if params[:contact_info].present?
@@ -242,8 +247,11 @@ class Subscription::UpdaterService
           next
         end
 
-        # delete pending plan changes
-        subscription.subscription_plan_changes.alive.update_all(deleted_at: Time.current) if !same_plan_and_price? || overdue_for_charge
+        if !same_plan_and_price? || overdue_for_charge
+          changes = subscription.subscription_plan_changes.alive
+          replaced_change_ids = changes.not_applied.ids if should_charge_user?
+          changes.update_all(deleted_at: Time.current)
+        end
         drop_scheduled_plan_change! if ActiveModel::Type::Boolean.new.cast(params[:keep_current_plan]) && same_plan_and_price?
 
         if !apply_plan_change_immediately?
@@ -297,6 +305,9 @@ class Subscription::UpdaterService
           # Charge user if necessary
           if should_charge_user?
             result = charge_user!
+            if result[:requires_card_action] && replaced_change_ids.present?
+              upgrade_purchase.update!(replaced_plan_change_ids: replaced_change_ids)
+            end
             if is_resubscribing && result[:success]
               if result[:requires_card_action]
                 subscription.update_flag!(:is_resubscription_pending_confirmation, true, true)
@@ -754,6 +765,7 @@ class Subscription::UpdaterService
         # The manage page shows dollars. Checkout can show the buyer's currency.
         charge_shown_in: params[:charge_shown_in] || :usd,
         previous_original_purchase_id: original_purchase.id,
+        is_membership_restart: is_resubscribing,
       }
 
       unless use_existing_card?

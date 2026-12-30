@@ -119,6 +119,9 @@ class Purchase::BaseService
 
     # Puts the member back on the plan from before a change that was not paid.
     def restore_previous_original_purchase(subscription)
+      if purchase.replaced_plan_change_ids.present?
+        subscription.subscription_plan_changes.not_applied.where(id: purchase.replaced_plan_change_ids).update_all(deleted_at: nil)
+      end
       if purchase.pending_membership_purchase_id.present?
         # The paid plan stayed current. Only the reservation needs to be released.
         plan = subscription.purchases.is_pending_replacement.find_by(id: purchase.pending_membership_purchase_id)

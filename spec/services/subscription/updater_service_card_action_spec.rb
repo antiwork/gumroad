@@ -190,6 +190,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     it "puts the member and the license back on the old plan when the bank refuses" do
       license = @original_purchase.reload.license
       comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
+      scheduled_change = create(:subscription_plan_change, subscription: @subscription, tier: @lower_tier)
       change_plan
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       unpaid_plan = @subscription.purchases.is_pending_replacement.sole
@@ -208,6 +209,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(license.reload.purchase).to eq(@original_purchase)
       expect(comment.reload.purchase).to eq(@original_purchase)
+      expect(@subscription.scheduled_plan_change).to eq(scheduled_change)
       expect(unpaid_plan.reload.url_redirect).to be_nil
       expect(unpaid_plan).to be_is_access_revoked
       expect(@subscription.price).to eq(@quarterly_product_price)
@@ -244,6 +246,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
     it "finishes the change after the bank approves" do
       license = @original_purchase.reload.license
+      create(:subscription_plan_change, subscription: @subscription, tier: @lower_tier)
       posts = [@original_tier, @new_tier].map do |tier|
         create(:variant_installment, link: @product, base_variant: tier, shown_on_profile: true, send_emails: false, published_at: 1.day.ago)
       end
@@ -262,6 +265,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
       expect(@subscription.updates_mobile_json_data.pluck(:external_id)).to eq([posts.last.external_id])
+      expect(@subscription.scheduled_plan_change).to be_nil
       expect(counts.call).to eq([original_counts.first - @original_purchase.quantity, original_counts.last + 1])
       expect(@subscription.original_purchase.url_redirect).to be_present
       expect(@subscription.original_purchase).not_to be_is_access_revoked

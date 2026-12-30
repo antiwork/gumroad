@@ -137,6 +137,7 @@ class Purchase < ApplicationRecord
   # fails later can put the member back on it.
   attr_json_data_accessor :previous_original_purchase_id
   attr_json_data_accessor :pending_membership_purchase_id
+  attr_json_data_accessor :replaced_plan_change_ids
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -747,7 +748,7 @@ class Purchase < ApplicationRecord
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
                 :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country,
-                :tax_inclusive_pricing_at_restart, :ask_buyer_when_bank_requires
+                :tax_inclusive_pricing_at_restart, :ask_buyer_when_bank_requires, :is_membership_restart
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -6659,6 +6660,8 @@ class Purchase < ApplicationRecord
     def validate_subscription
       return unless is_recurring_subscription_charge
       return if subscription.alive?
+      # Only the buyer's restart charge can run before the membership becomes active.
+      return if is_membership_restart && previous_original_purchase_id.present?
 
       self.error_code = PurchaseErrorCode::SUBSCRIPTION_INACTIVE
       errors.add :base, "This subscription has been canceled."
