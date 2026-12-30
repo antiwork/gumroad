@@ -227,6 +227,8 @@ const AccountPaymentElementInput = ({
   );
 };
 
+const LINK_SHOWS_AFTER_MS = 1_000;
+
 const PaymentElementControllerInput = ({
   amount,
   mountCurrency,
@@ -276,7 +278,14 @@ const PaymentElementControllerInput = ({
   // next option change (e.g. the debounced name prefill), which throws and blanks checkout.
   // Resets with the rest of this state when the provider's key remounts Elements.
   const [loadFailed, setLoadFailed] = React.useState(false);
-  useHoldsBackReady(!ready && !loadFailed);
+  // Stripe says that the element is ready before Link's part is there, which is as tall as the card fields.
+  const [waitsForLink, setWaitsForLink] = React.useState(useIsFramed() && stripeLinkEnabled);
+  React.useEffect(() => {
+    if (!ready || !waitsForLink) return;
+    const timer = setTimeout(() => setWaitsForLink(false), LINK_SHOWS_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [ready, waitsForLink]);
+  useHoldsBackReady((!ready || waitsForLink) && !loadFailed);
   // Which payment-method row the buyer currently has selected inside the element ("card",
   // "apple_pay", "google_pay", ...), reported by the element's change event. State (not a ref)
   // because it drives the fields option below, which must reach the mounted element via

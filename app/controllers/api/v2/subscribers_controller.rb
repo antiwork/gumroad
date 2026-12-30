@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
 class Api::V2::SubscribersController < Api::V2::BaseController
-  before_action -> { doorkeeper_authorize!(:view_sales) }
+  before_action -> { doorkeeper_authorize!(:view_sales) }, only: %i[index show]
+  before_action -> { doorkeeper_authorize!(:edit_sales) }, only: :manage_session
+  # `doorkeeper_authorize!` also lets the legacy `account` scope through. A page that can change
+  # what a saved card pays needs the seller's explicit `edit_sales` grant.
+  before_action(only: :manage_session) { require_oauth_scope! :edit_sales }
   before_action :fetch_product, only: :index
 
   RESULTS_PER_PAGE = 100
@@ -47,17 +51,50 @@ class Api::V2::SubscribersController < Api::V2::BaseController
   end
 
   def show
-    subscription = Subscription.find_by_external_id(params[:id])
-    if subscription && subscription.link.user == current_resource_owner
-      success_with_subscription(subscription)
+    subscription = seller_subscription
+    if subscription
+      success_with_object(:subscriber, subscription.as_json.merge(scheduled_change: scheduled_change(subscription)))
     else
       error_with_subscription
     end
   end
 
+  # A link that opens the manage page for a buyer who is signed in on the seller's own site.
+  def manage_session
+    return head :not_found unless Feature.active?(Subscription::MANAGE_SESSIONS_FEATURE, current_resource_owner)
+
+    subscription = seller_subscription
+    return error_with_subscription unless subscription
+    return render_response(false, message: "This membership has ended.") unless subscription.manageable?
+
+    expires_at = Subscription::MANAGE_SESSION_VALIDITY.from_now
+    url = Rails.application.routes.url_helpers.manage_subscription_url(
+      subscription.external_id,
+      host: UrlService.domain_with_protocol,
+      manage_session: subscription.manage_session(expires_at:)
+    )
+    success_with_object(:manage_session, { url:, expires_at: })
+  end
+
   private
-    def success_with_subscription(subscription = nil)
-      success_with_object(:subscriber, subscription)
+    def seller_subscription
+      subscription = Subscription.find_by_external_id(params[:id])
+      subscription if subscription&.link&.user == current_resource_owner
+    end
+
+    # The list leaves it out, because it would cost one more query for each subscriber.
+    def scheduled_change(subscription)
+      plan_change = subscription.scheduled_plan_change
+      return unless plan_change && subscription.alive?(include_pending_cancellation: false)
+
+      tier = plan_change.tier
+      {
+        effective_as_of: subscription.end_time_of_last_paid_period,
+        tier: (tier && { id: tier.external_id, name: tier.name }),
+        recurrence: plan_change.recurrence,
+        price_cents: plan_change.perceived_price_cents,
+        quantity: plan_change.quantity,
+      }
     end
 
     def error_with_subscription(subscription = nil)

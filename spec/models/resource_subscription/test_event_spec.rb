@@ -26,6 +26,14 @@ describe ResourceSubscription::TestEvent do
       expect(test_event_for("dispute_won").payload).to include(disputed: true, dispute_won: true)
     end
 
+    it "includes a sample checkout_id only when the seller's real pings carry one" do
+      expect(test_event_for("sale").payload).not_to have_key(:checkout_id)
+
+      Feature.activate_user(:sale_checkout_id, seller)
+
+      expect(test_event_for("sale").payload).to include(checkout_id: "sample-checkout-id")
+    end
+
     it "includes the documented subscription_updated fields in the sample" do
       expect(test_event_for("subscription_updated").payload.keys).to include(:type, :effective_as_of, :old_plan, :new_plan)
     end

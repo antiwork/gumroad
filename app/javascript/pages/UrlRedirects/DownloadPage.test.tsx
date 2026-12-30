@@ -17,11 +17,16 @@ import { dispatchMediaPlaybackState } from "$app/utils/media_playback";
 const mocks = vi.hoisted(() => ({
   usePage: vi.fn(),
   usePoll: vi.fn(),
+  WithContent: vi.fn((_props: { has_store_theme?: boolean }) => null),
 }));
 
-vi.mock("@inertiajs/react", () => ({ usePage: mocks.usePage, usePoll: mocks.usePoll }));
+vi.mock("@inertiajs/react", () => ({
+  Head: ({ children }: { children: React.ReactNode }) => <div data-testid="head">{children}</div>,
+  usePage: mocks.usePage,
+  usePoll: mocks.usePoll,
+}));
 vi.mock("$app/hooks/useDropbox", () => ({ useDropbox: () => undefined }));
-vi.mock("$app/components/DownloadPage/WithContent", () => ({ WithContent: () => <div /> }));
+vi.mock("$app/components/DownloadPage/WithContent", () => ({ WithContent: mocks.WithContent }));
 
 // A fixture with the page's prop shape, kept small: one video file inside a rich-content page.
 const pageProps = () => ({
@@ -217,5 +222,34 @@ describe("DownloadPage media position polling", () => {
       dispatchMediaPlaybackState("video-player-file-1", false);
     });
     expect(mediaLocationsPoll()?.start).toHaveBeenCalled();
+  });
+});
+
+describe("DownloadPage store theme", () => {
+  beforeEach(() => {
+    mocks.usePoll.mockReturnValue({ start: vi.fn(), stop: vi.fn() });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  const hasStoreTheme = () => mocks.WithContent.mock.lastCall?.[0].has_store_theme;
+
+  it("adds the store's styles to the page and tells the content it is themed", () => {
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), custom_styles: ":root{--accent:0 154 73}" } });
+    render(<DownloadPage />);
+
+    expect(document.querySelector("style")?.textContent).toBe(":root{--accent:0 154 73}");
+    expect(hasStoreTheme()).toBe(true);
+  });
+
+  it("adds no styles when the server sends none", () => {
+    mocks.usePage.mockReturnValue({ props: { ...pageProps(), custom_styles: null } });
+    render(<DownloadPage />);
+
+    expect(document.querySelector("style")).toBeNull();
+    expect(hasStoreTheme()).toBe(false);
   });
 });

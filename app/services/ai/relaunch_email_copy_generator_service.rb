@@ -12,7 +12,7 @@
 # No key, a refused call or an answer that does not parse all fall back to the caller's own copy: a
 # Relaunch draft is never lost because a model was unreachable.
 class Ai::RelaunchEmailCopyGeneratorService
-  MODEL = "gpt-4o-mini"
+  MODEL = "gpt-6-luna"
   REQUEST_TIMEOUT_IN_SECONDS = 10
   MAX_PRODUCTS = 3
   MAX_PAST_POSTS = 3
@@ -69,6 +69,7 @@ class Ai::RelaunchEmailCopyGeneratorService
       response = OpenAI::Client.new(request_timeout: REQUEST_TIMEOUT_IN_SECONDS).chat(
         parameters: {
           model: MODEL,
+          reasoning_effort: "none",
           messages: [
             { role: "system", content: SYSTEM_PROMPT },
             { role: "user", content: user_message },

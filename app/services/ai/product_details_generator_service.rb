@@ -41,7 +41,8 @@ class Ai::ProductDetailsGeneratorService
     result, duration = with_retries(operation: "Generate product details", context: prompt) do
       response = openai_client(PRODUCT_DETAILS_GENERATION_TIMEOUT_IN_SECONDS).chat(
         parameters: {
-          model: "gpt-4o-mini",
+          model: "gpt-6-luna",
+          reasoning_effort: "none",
           messages: [
             {
               role: "system",
@@ -98,7 +99,7 @@ class Ai::ProductDetailsGeneratorService
       response = openai_client(COVER_IMAGE_GENERATION_TIMEOUT_IN_SECONDS).images.generate(
         parameters: {
           prompt: image_prompt,
-          model: "gpt-image-1",
+          model: "gpt-image-2.6-flare",
           size: "1024x1024",
           quality: "medium",
           output_format: "jpeg"
@@ -131,7 +132,8 @@ class Ai::ProductDetailsGeneratorService
     pages, duration = with_retries(operation: "Generate rich content pages", context: product_info[:name]) do
       response = openai_client(RICH_CONTENT_PAGES_GENERATION_TIMEOUT_IN_SECONDS).chat(
         parameters: {
-          model: "gpt-4o-mini",
+          model: "gpt-6-luna",
+          reasoning_effort: "none",
           messages: [
             {
               role: "system",

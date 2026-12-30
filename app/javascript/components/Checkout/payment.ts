@@ -254,6 +254,7 @@ export type Product = {
   withdrawalConsent?: WithdrawalConsentTerms | null;
   recurrence: RecurrenceId | null;
   subscription_id?: string;
+  manage_session?: string | null;
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
@@ -2098,11 +2099,9 @@ function applyCheckoutAction(state: State, action: Action) {
       // wallet sheet the buyer has already approved. The same reasoning the total-affecting
       // "set-value" and "update-products" cases use to leave a started payment alone.
       //
-      // Dropping the update is safe because it cannot be the stale-making edit's own refresh: a
-      // cart edit resets the pipeline to "input" (see "update-products" above), so a response
-      // arriving past "input" belongs to a cart the buyer already committed to paying for. The
-      // stale flag is deliberately left as-is — if it was set, Pay stays blocked until a refresh
-      // lands in "input", which is the fail-closed direction.
+      // The stale flag is deliberately left as-is — if it was set, Pay stays blocked until a refresh
+      // lands in "input", which is the fail-closed direction. That happens when a save answers while
+      // another offer is still open; the checkout page saves the cart again once back in "input".
       if (state.status.type !== "input") return;
       state.checkoutPayment = action.checkoutPayment;
       state.checkoutPaymentStale = false;
@@ -2301,7 +2300,10 @@ export function createReducer(initial: {
   useRunOnce(() => {
     const url = new URL(window.location.href);
     if (url.pathname.startsWith(Routes.checkout_path())) return;
-    const searchParams = new URLSearchParams([...url.searchParams].filter(([key]) => key === "_gl"));
+    // The manage page needs its session to open again, after a change or a reload, and in a frame it is another page.
+    const searchParams = new URLSearchParams(
+      [...url.searchParams].filter(([key]) => ["_gl", "manage_session", "embed"].includes(key)),
+    );
     url.search = searchParams.toString();
     // TODO (sm17p) Replace with Inertia's router.replace once subscription manager page is migrated to Inertia
     // then remove the checkout-path early return above so this runs on checkout too.

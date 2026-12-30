@@ -198,7 +198,9 @@ Rails.application.routes.draw do
           get :upcoming
         end
       end
-      resources :subscribers, only: [:show]
+      resources :subscribers, only: [:show] do
+        post :manage_session, on: :member
+      end
 
       put "/resource_subscriptions", to: "resource_subscriptions#create"
       delete "/resource_subscriptions/:id", to: "resource_subscriptions#destroy"

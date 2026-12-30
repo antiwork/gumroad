@@ -701,7 +701,7 @@ describe("Download Page – Rich Text Editor Content", type: :system, js: true) 
         expect(page).to have_embed(name: @audio_file.display_name)
         expect(page).to have_embed(name: @pdf_file.display_name)
         expect(page).to have_text("Product-level content")
-        expect(page).to have_disclosure_button("Open in app")
+        expect(page).to have_disclosure_button("Get Gumroad app")
       end
     end
 

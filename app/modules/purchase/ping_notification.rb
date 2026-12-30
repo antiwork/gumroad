@@ -35,6 +35,10 @@ module Purchase::PingNotification
     payload[:tax_included_in_price] = tax_included_in_price unless tax_included_in_price.nil?
     payload[:order_number] = external_id_numeric
     payload[:sale_id] = ObfuscateIds.encrypt(id)
+    # Pings only: the public license verification response also uses this payload, without a resource_name.
+    # Set before the custom fields so a seller's own `checkout_id` custom field keeps its value.
+    checkout_id = checkout_id_for_seller if resource_name.present?
+    payload[:checkout_id] = checkout_id if checkout_id
     payload[:sale_timestamp] = created_at.as_json
     payload[:full_name] = full_name if full_name.present?
     payload[:purchaser_id] = purchaser.external_id if purchaser

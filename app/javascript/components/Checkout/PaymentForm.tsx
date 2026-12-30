@@ -37,6 +37,7 @@ import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
 import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { asyncVoid } from "$app/utils/promise";
+import { scrollIntoView } from "$app/utils/scrollIntoView";
 
 import { Button } from "$app/components/Button";
 import { persistAcknowledgedEmail } from "$app/components/Checkout/acknowledgedEmails";
@@ -296,7 +297,7 @@ const ZipCodeInput = () => {
 
 // `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
 // requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
-const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
   const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
@@ -576,14 +577,8 @@ const useFail = () => {
   };
 };
 
-const CustomerDetails = ({ className }: { className?: string }) => {
-  const isLoggedIn = !!useLoggedInUser();
+export const useStartPayment = () => {
   const [state, dispatch] = useState();
-  const uid = React.useId();
-  const errors = getErrors(state);
-  const fullNameError = useFieldError("fullName", "Enter your full name.");
-  const addressError = useFieldError("address", "Enter your street address.");
-  const cityError = useFieldError("city", "Enter your city.");
 
   React.useEffect(() => {
     // Shipping addresses used to be checked against a third-party address-verification service
@@ -592,6 +587,17 @@ const CustomerDetails = ({ className }: { className?: string }) => {
     if (state.status.type !== "validating") return;
     dispatch({ type: "start-payment" });
   }, [state.status.type]);
+};
+
+const CustomerDetails = ({ className }: { className?: string }) => {
+  const isLoggedIn = !!useLoggedInUser();
+  const [state, dispatch] = useState();
+  const uid = React.useId();
+  const errors = getErrors(state);
+  const fullNameError = useFieldError("fullName", "Enter your full name.");
+  const addressError = useFieldError("address", "Enter your street address.");
+  const cityError = useFieldError("city", "Enter your city.");
+  useStartPayment();
 
   return (
     <>
@@ -741,11 +747,12 @@ const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) 
 
 const productsForApplePayAgreement = (state: State) => (state.gift ? [] : state.products);
 
-const CreditCardContent = ({
+export const CreditCardContent = ({
   onPaymentElementReadyChange,
   walletClickSubmitRef,
   flatPaymentMethodsList = false,
   paymentMethodsAppendix,
+  savedCardAsRow = false,
 }: {
   onPaymentElementReadyChange?: ((ready: boolean) => void) | undefined;
   // Set by this component to a function the card Pay button calls SYNCHRONOUSLY in its click
@@ -764,6 +771,7 @@ const CreditCardContent = ({
   // Rendered directly below the Payment Element in the flat layout — the PayPal row, styled to
   // read as one more accordion item so Card / Apple Pay / PayPal form a single flat list.
   paymentMethodsAppendix?: React.ReactNode;
+  savedCardAsRow?: boolean;
 }) => {
   const [state, dispatch] = useState();
   const fail = useFail();
@@ -1309,6 +1317,7 @@ const CreditCardContent = ({
           setUseSavedCard={setUseSavedCard}
           onChange={(evt) => setCardError(!!evt.error)}
           enableLink={cardElementLinkEnabled}
+          savedCardAsRow={savedCardAsRow}
         />
       )}
       {paymentMethodsAppendix}
@@ -2230,30 +2239,36 @@ const isFocusable = (input: HTMLInputElement | HTMLSelectElement) =>
     ? input.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })
     : true);
 
-export const PaymentForm = ({
-  className,
-  notice,
-  showCustomFields = true,
-  borderless = false,
-  shareUrl = null,
-  refusal = null,
-}: React.HTMLAttributes<HTMLDivElement> & {
-  notice?: string | null;
-  showCustomFields?: boolean;
-  borderless?: boolean;
-  shareUrl?: string | null;
-  // HTML from the server, like the message of a refused line on the receipt.
-  refusal?: string | null;
-}) => {
-  const [state, dispatch] = useState();
-  const loggedInUser = useLoggedInUser();
-  const compact = useCheckoutAppearance()?.compact ?? false;
-  const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
-  const isFreePurchase = isTestPurchase || !requiresPayment(state);
-  // Without a quote the total reads as unknown, so a free cart would show the card form and then
-  // collapse to the free one when the quote lands (and again on every re-quote).
-  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
+export const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>) => {
+  const [state] = useState();
 
+  // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
+  // State field's comment in payment.ts).
+  React.useEffect(() => {
+    if (state.status.type !== "input") return;
+    const root = formRef.current;
+    if (!root) return;
+    // Widen past this form to the checkout root so tip and gift errors — which render above it —
+    // are reachable, but no further: an unrelated invalid control elsewhere on the page would
+    // otherwise win document order and steal the buyer's focus. The preview dashboard renders
+    // PaymentForm with no checkout ancestor, hence the fallback.
+    const scope = root.closest("[data-checkout-scope]") ?? root;
+    // Stripe nests the input inside aria-invalid, hence the descendant query selector. Selects
+    // matter too: the US/CA State field is a native select, invisible to an input-only scan.
+    const selector = "input[aria-invalid=true], select[aria-invalid=true], [aria-invalid=true] input";
+    const invalidInput = [...scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(selector)].find(isFocusable);
+    if (!invalidInput) return;
+    scrollIntoView(invalidInput, { behavior: "smooth", block: "center" });
+    invalidInput.focus({ preventScroll: true });
+  }, [state.status.type, state.validationFailedCount]);
+};
+
+/** The steps at both ends of every payment method: none is needed for a free purchase, and the security check comes last. */
+export const useSecurityCheck = (
+  isFreePurchase: boolean,
+  notify: (message: string, status: "error" | "warning") => void = showAlert,
+) => {
+  const [state, dispatch] = useState();
   const recaptcha = useRecaptcha({
     siteKey: state.recaptchaKey,
     scoreBased: state.recaptchaScoreBased,
@@ -2267,44 +2282,6 @@ export const PaymentForm = ({
     siteKey: state.recaptchaScoreBased ? state.recaptchaChallengeKey : null,
     action: "checkout",
   });
-
-  const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
-
-  // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
-  // State field's comment in payment.ts).
-  React.useEffect(() => {
-    if (state.status.type !== "input") return;
-    const root = paymentFormRef.current;
-    if (!root) return;
-    // Widen past this form to the checkout root so tip and gift errors — which render above it —
-    // are reachable, but no further: an unrelated invalid control elsewhere on the page would
-    // otherwise win document order and steal the buyer's focus. The preview dashboard renders
-    // PaymentForm with no checkout ancestor, hence the fallback.
-    const scope = root.closest("[data-checkout-scope]") ?? root;
-    // Stripe nests the input inside aria-invalid, hence the descendant query selector. Selects
-    // matter too: the US/CA State field is a native select, invisible to an input-only scan.
-    const selector = "input[aria-invalid=true], select[aria-invalid=true], [aria-invalid=true] input";
-    const invalidInput = [...scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(selector)].find(isFocusable);
-    if (!invalidInput) return;
-    invalidInput.scrollIntoView({ behavior: "smooth", block: "center" });
-    invalidInput.focus({ preventScroll: true });
-  }, [state.status.type, state.validationFailedCount]);
-
-  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
-  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
-  }, [state.paymentFailedCount]);
-
-  const refusalRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
-  }, [refusal]);
-  const refusalAlert = refusal ? (
-    <Alert ref={refusalRef} variant="danger">
-      <div dangerouslySetInnerHTML={{ __html: refusal }} />
-    </Alert>
-  ) : null;
 
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
@@ -2323,21 +2300,75 @@ export const PaymentForm = ({
             // network) is fixable by the buyer, but only if we say so — a silent reset here
             // strands them with no way to complete checkout (see gumroad-private#927).
             if (e instanceof RecaptchaUnavailableError) {
-              showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
+              notify(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
             } else if (e instanceof RecaptchaCancelledError) {
               // The buyer closed the image challenge. By now a new card may already be saved
               // (the setup step runs before the check), so a silent reset looks like the payment
               // went through or was declined, when nothing was sent (gumroad-private#5742).
-              showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+              notify(RECAPTCHA_CANCELLED_MESSAGE, "warning");
             } else {
               // A provider exception must not strand checkout after the wallet sheet closes.
-              showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
+              notify("We couldn't complete the security check. Please try again to finish your purchase.", "error");
             }
             dispatch({ type: "cancel" });
           });
       }
     }
   }, [state.status.type]);
+
+  return (
+    <>
+      {recaptcha.container}
+      {challengeRecaptcha.container}
+    </>
+  );
+};
+
+export const PaymentForm = ({
+  className,
+  notice,
+  showCustomFields = true,
+  borderless = false,
+  shareUrl = null,
+  refusal = null,
+}: React.HTMLAttributes<HTMLDivElement> & {
+  notice?: string | null;
+  showCustomFields?: boolean;
+  borderless?: boolean;
+  shareUrl?: string | null;
+  // HTML from the server, like the message of a refused line on the receipt.
+  refusal?: string | null;
+}) => {
+  const [state] = useState();
+  const loggedInUser = useLoggedInUser();
+  const compact = useCheckoutAppearance()?.compact ?? false;
+  const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
+  const isFreePurchase = isTestPurchase || !requiresPayment(state);
+  // Without a quote the total reads as unknown, so a free cart would show the card form and then
+  // collapse to the free one when the quote lands (and again on every re-quote).
+  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
+
+  const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
+  useFocusOnInvalidField(paymentFormRef);
+
+  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
+  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (state.paymentFailedCount > 0 && inAppBrowserNoticeRef.current)
+      scrollIntoView(inAppBrowserNoticeRef.current, { block: "center" });
+  }, [state.paymentFailedCount]);
+
+  const refusalRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (refusal && refusalRef.current) scrollIntoView(refusalRef.current, { block: "nearest" });
+  }, [refusal]);
+  const refusalAlert = refusal ? (
+    <Alert ref={refusalRef} variant="danger">
+      <div dangerouslySetInnerHTML={{ __html: refusal }} />
+    </Alert>
+  ) : null;
+
+  const securityCheck = useSecurityCheck(!!isFreePurchase);
 
   return (
     <div
@@ -2394,8 +2425,7 @@ export const PaymentForm = ({
           </CardContent>
         </Card>
       )}
-      {recaptcha.container}
-      {challengeRecaptcha.container}
+      {securityCheck}
       {state.recaptchaKey != null ? <RecaptchaDisclosure className={classNames(compact && "text-center")} /> : null}
     </div>
   );

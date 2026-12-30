@@ -11,6 +11,7 @@ class Subscription < ApplicationRecord
 
   has_paper_trail
   include ExternalId
+  include SecureExternalId
   include CurrencyHelper
   include FlagShihTzu
   include Subscription::PingNotification
@@ -31,6 +32,8 @@ class Subscription < ApplicationRecord
   FREE_TRIAL_EXPIRING_REMINDER_EMAIL = 2.days
   # time to access membership manage page after requesting magic link
   TOKEN_VALIDITY = 24.hours
+  MANAGE_SESSIONS_FEATURE = :membership_manage_sessions
+  MANAGE_SESSION_VALIDITY = 1.hour
   ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
@@ -131,6 +134,7 @@ class Subscription < ApplicationRecord
       created_at:,
       user_requested_cancellation_at:,
       charge_occurrence_count:,
+      quantity: original_purchase&.quantity,
       recurrence:,
       cancelled_at:,
       ended_at:,
@@ -2068,6 +2072,11 @@ class Subscription < ApplicationRecord
     !ended? && !cancelled_by_seller?
   end
 
+  def manageable? = !ended? && !(is_installment_plan? && charges_completed?)
+
+  # What the buyer chose for the next renewal. A new price that the seller set is not theirs to take back.
+  def scheduled_plan_change = subscription_plan_changes.alive.not_applied.not_for_product_price_change.last
+
   def discount_applies_to_next_charge?(charges_before: 0)
     return true if is_installment_plan
 
@@ -2094,6 +2103,15 @@ class Subscription < ApplicationRecord
     is_transferred? ? "#{key}_#{user&.external_id}" : key
   end
 
+  # Lets one page manage this subscription. The seller's server asks for it, for a buyer who is
+  # signed in on the seller's own site, so nobody waits for an emailed link.
+  def manage_session(expires_at:) = secure_external_id(scope: manage_session_scope, expires_at:)
+
+  def manage_session?(token)
+    Feature.active?(MANAGE_SESSIONS_FEATURE, link.user) &&
+      self.class.find_by_secure_external_id(token, scope: manage_session_scope) == self
+  end
+
   def refresh_token
     update!(token: SecureRandom.hex(24), token_expires_at: TOKEN_VALIDITY.from_now)
     token
@@ -2115,6 +2133,9 @@ class Subscription < ApplicationRecord
   end
 
   private
+    # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
+    def manage_session_scope = "manage_#{cookie_key}"
+
     def purchases_for_sales_api_ids
       # Cold-cache path: use the canonical `Purchase.for_sales_api` scope so
       # any future change to its definition propagates automatically.

@@ -27,7 +27,15 @@
     <li><code>https://gumroad.com/checkout?product=product1&amp;product=product2&amp;product=product3</code></li>
   </ul>
   <p>Each <code>product=</code> takes a product's ID: the short code in its default Gumroad link, like <code>qwerty</code> in <code>https://username.gumroad.com/l/qwerty</code>. If the link also includes <code>username=yourusername</code>, you can use each product's custom URL instead of its ID. A link can add up to 50 products. When the customer pays, each product becomes its own sale.</p>
-  <p>Each product is added in its default version, with a quantity of one. A link with several products ignores parameters for quantity, price, version, variant, payment frequency, and rental. Your customer can change an item's quantity or version at checkout with the Edit button.</p>
+  <% if Feature.active?(CheckoutPresenter::PRODUCT_LIST_LINES_FEATURE) %>
+    <p>Each product is added in its default version, with a quantity of one. To choose a quantity or version for each product, repeat <code>quantity=</code> or <code>variant=</code> once for every product, in the same order. Leave the value empty to keep the default. For example, this link adds two copies of the first product and the "Pro" version of the second:</p>
+    <ul>
+      <li><code>https://gumroad.com/checkout?product=product1&amp;quantity=2&amp;variant=&amp;product=product2&amp;quantity=&amp;variant=Pro</code></li>
+    </ul>
+    <p>A link with several products ignores parameters for price, payment frequency, and rental. Your customer can change an item's quantity or version at checkout with the Edit button.</p>
+  <% else %>
+    <p>Each product is added in its default version, with a quantity of one. A link with several products ignores parameters for quantity, price, version, variant, payment frequency, and rental. Your customer can change an item's quantity or version at checkout with the Edit button.</p>
+  <% end %>
   <% if Feature.active?(CheckoutPresenter::CLEAR_CART_LINK_FEATURE) %>
     <p>To start the customer from an empty cart, add <code>clear_cart=true</code> to the link, as described in <a href="#Start-with-an-empty-cart" target="_self">Start with an empty cart</a> below.</p>
   <% end %>
