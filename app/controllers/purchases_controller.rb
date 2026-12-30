@@ -3,6 +3,7 @@
 class PurchasesController < ApplicationController
   include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
+  include SubscriptionManageAccess
   include OptOutRetry
   include SendsTempfile
   SEARCH_RESULTS_PER_PAGE = 100
@@ -526,7 +527,7 @@ class PurchasesController < ApplicationController
 
     def authenticate_subscription!
       @subscription = Subscription.find_by_external_id!(params[:id])
-      e404 unless cookies.encrypted[@subscription.cookie_key] == @subscription.external_id
+      e404 unless manages_subscription?(@subscription)
     end
 
     def authenticate_preorder!
@@ -556,6 +557,8 @@ class PurchasesController < ApplicationController
       site_key = GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY")
 
       return true if (Rails.env.development? || Rails.env.test?) && site_key.blank?
+      # A seller's API key can open a session, so a script must not change what a saved card pays.
+      return false if params[:manage_session].present?
       return true if action_name == "update_subscription" && params[:perceived_upgrade_price_cents].to_s == "0"
       return true if action_name.in?(["update_subscription", "charge_preorder"]) && params[:use_existing_card]
       return true if valid_wallet_payment?

@@ -6,6 +6,10 @@ class CheckoutPresenter
   SEVERAL_LINK_CODES_FEATURE = :checkout_link_several_codes
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
+  # What a link that lists several products can set for each one. `variant` is a version's name, as on
+  # a product link; `option` is its ID.
+  LIST_LINE_PARAMS = %i[option variant quantity].freeze
 
   include Rails.application.routes.url_helpers
   include ActionView::Helpers::SanitizeHelper
@@ -109,9 +113,8 @@ class CheckoutPresenter
   # link to the product page: "pick another option" is a dead end on a single-tier membership, and
   # the /checkout link carries no way back on its own.
   def sold_out_arrival_notice(params:)
-    line_params = url_line_params(params)
     # The notice holds one product, so a list names its first unavailable one.
-    product = url_products(params).find { no_selectable_tier?(_1, _1.cart_item(line_params)) }
+    product, line_params = url_lines(params).find { |product, line_params| no_selectable_tier?(product, product.cart_item(line_params)) }
     return if product.blank?
 
     tiers = product.tiers.alive.to_a
@@ -483,22 +486,22 @@ class CheckoutPresenter
     end
 
     def add_url_products_props(params:, user:)
-      line_params = url_line_params(params)
       {
-        add_products: url_products(params, user:).filter_map do |product|
+        add_products: url_lines(params, user:).filter_map do |product, line_params|
           cart_item = product.cart_item(line_params)
           # No selectable tier (closed or sold out): arriving would add a zero-quantity, $0 line.
           next if no_selectable_tier?(product, cart_item)
 
           checkout_product(product, cart_item, line_params, arrival: true)
-        end
+        end.uniq { cart_line_key(_1) }
       }
     end
 
-    # `option`, `price`, `quantity` and the other line params describe one line, so they only
-    # apply when the URL names one product. A list adds each product at its defaults.
-    def url_line_params(params)
-      url_permalinks(params).many? ? params.except(*URL_LINE_PARAMS) : params
+    # What makes two arriving products the same cart line; the page uses the same rule (`lineKey` in
+    # initialCheckout.ts). A cart holds one tier of a membership, but several versions of a product.
+    def cart_line_key(add_product)
+      product = add_product[:product]
+      [product[:permalink], product[:recurrences].nil? ? add_product[:option_id] : nil]
     end
 
     # Preserve cart_item's fallback from a closed tier to an open tier.
@@ -556,18 +559,36 @@ class CheckoutPresenter
       params[:username] && User.find_by_username(params[:username])
     end
 
-    def url_sellers(params) = url_products(params).map(&:user).uniq
+    def url_sellers(params) = url_lines(params).map { |product, _| product.user }.uniq
 
-    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown and
-    # deleted permalinks are skipped, and the list stops at what a cart can hold.
-    def url_products(params, user: checkout_user(params))
-      url_permalinks(params).filter_map do |permalink|
-        user ? Link.fetch_leniently(permalink, user:) : Link.fetch(permalink)
-      end.uniq
+    # Each product the URL names, with the params of its line. `product` is one permalink, or a list
+    # of them (one link that fills the cart). Unknown and deleted permalinks are skipped, and the list
+    # stops at what a cart can hold.
+    #
+    # A single `option`, `price`, `quantity` or other line param describes one line, so it only applies
+    # when the URL names one product. A list of them pairs with the products by position. A list of
+    # another length is ignored, because its values could land on the wrong products.
+    def url_lines(params, user: checkout_user(params))
+      permalinks = Array.wrap(params[:product])
+      lists = LIST_LINE_PARAMS.select { params[_1].is_a?(Array) }
+      paired = lists.select { params[_1].length == permalinks.length }
+
+      lines = permalinks.each_with_index.filter_map do |permalink, index|
+        [permalink, paired.index_with { params[_1][index].presence }] if permalink.is_a?(String) && permalink.present?
+      end.uniq.first(Cart::MAX_ALLOWED_CART_PRODUCTS)
+
+      shared_params = params.except(*lists, *(lines.many? ? URL_LINE_PARAMS : []))
+      lines.filter_map do |permalink, values|
+        product = user ? Link.fetch_leniently(permalink, user:) : Link.fetch(permalink)
+        [product, shared_params.merge(listed_line_params(product, values))] if product
+      end
     end
 
-    def url_permalinks(params)
-      Array.wrap(params[:product]).select { _1.is_a?(String) && _1.present? }.uniq.first(Cart::MAX_ALLOWED_CART_PRODUCTS)
+    def listed_line_params(product, values)
+      option = values[:option]
+      option ||= product.options.find { _1[:name] == values[:variant] }&.fetch(:id) if values[:variant]
+      quantity = values[:quantity] if values[:quantity].to_i.positive?
+      { option:, quantity: }.compact
     end
 
     def checkout_wishlist_with_products(params)

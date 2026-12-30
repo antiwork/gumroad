@@ -254,6 +254,7 @@ export type Product = {
   withdrawalConsent?: WithdrawalConsentTerms | null;
   recurrence: RecurrenceId | null;
   subscription_id?: string;
+  manage_session?: string | null;
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
@@ -2301,7 +2302,10 @@ export function createReducer(initial: {
   useRunOnce(() => {
     const url = new URL(window.location.href);
     if (url.pathname.startsWith(Routes.checkout_path())) return;
-    const searchParams = new URLSearchParams([...url.searchParams].filter(([key]) => key === "_gl"));
+    // The manage page needs its session to open again, after a change or a reload.
+    const searchParams = new URLSearchParams(
+      [...url.searchParams].filter(([key]) => key === "_gl" || key === "manage_session"),
+    );
     url.search = searchParams.toString();
     // TODO (sm17p) Replace with Inertia's router.replace once subscription manager page is migrated to Inertia
     // then remove the checkout-path early return above so this runs on checkout too.

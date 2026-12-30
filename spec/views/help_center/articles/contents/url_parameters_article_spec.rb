@@ -14,6 +14,17 @@ describe "help center article about URL parameters", type: :view do
     expect(rendered).to include("Start with an empty cart", "clear_cart=true")
   end
 
+  it "explains a quantity and version per product only once the feature is on for everyone" do
+    render(partial:)
+    expect(rendered).to include("ignores parameters for quantity")
+    expect(rendered).not_to include("quantity=2")
+
+    Feature.activate(CheckoutPresenter::PRODUCT_LIST_LINES_FEATURE)
+    render(partial:)
+    expect(rendered).to include("quantity=2&amp;variant=&amp;product=product2&amp;quantity=&amp;variant=Pro")
+    expect(rendered).not_to include("ignores parameters for quantity")
+  end
+
   it "explains several discount codes only once the feature is on for everyone" do
     render(partial:)
     expect(rendered).not_to include("code=CODE2")

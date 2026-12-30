@@ -1086,6 +1086,7 @@ class Purchase < ApplicationRecord
   #                   - `custom_fields` is no longer an array containing strings `"field: value"` and instead is now a proper hash.
   #                   - `variants` is no longer an string containing the list of variants `variant: selection, variant2: selection2` and instead is now a proper hash.
   #                   - `url_params` carries the buyer's custom URL parameters when the caller opts in (Sales API).
+  #                   - `checkout_id` is shared by every sale of one checkout when the caller opts in (Sales API).
   #           default - version 1
   #                   - changes made for later versions that do not change fields in previous versions may be included
   #
@@ -1185,7 +1186,9 @@ class Purchase < ApplicationRecord
       **(version == 2 && options[:include_buyer_presentment] ? { buyer_presentment: buyer_presentment_api_fields } : {}),
       # Opt-in for the same reason: url_parameters is a per-purchase association read, and the
       # Ping already ships the same dictionary under this key.
-      **(version == 2 && options[:include_url_params] ? { url_params: url_parameters.presence } : {})
+      **(version == 2 && options[:include_url_params] ? { url_params: url_parameters.presence } : {}),
+      # Opt-in for the same reason: it reads the purchase's order.
+      **(version == 2 && options[:include_checkout_id] ? { checkout_id: checkout_id_for_seller } : {})
     ).delete_if { |_, v| v.nil? }
 
     json[:card] = {
@@ -4078,6 +4081,26 @@ class Purchase < ApplicationRecord
 
   def sync_status_with_charge_processor(mark_as_failed: false)
     Purchase::SyncStatusWithChargeProcessorService.new(self, mark_as_failed:).perform
+  end
+
+  # Shared by every sale of one checkout, for the seller's Ping and Sales API. Nil for sales that did
+  # not come from a checkout, like membership renewals.
+  def checkout_id_for_seller
+    return unless Feature.active?(:sale_checkout_id, seller)
+
+    checkout_order&.external_id
+  end
+
+  # Checkout links the order only to the purchase the buyer paid for. A giftee's purchase and the
+  # products inside a bundle reach it through that purchase.
+  def checkout_order
+    if is_bundle_product_purchase?
+      bundle_purchase&.checkout_order
+    elsif is_gift_receiver_purchase?
+      gift_received&.gifter_purchase&.order
+    else
+      order
+    end
   end
 
   # Custom query params the buyer had on the product URL at checkout (e.g. ?discord_id=x),

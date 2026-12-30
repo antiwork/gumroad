@@ -483,6 +483,12 @@ export const SALE_FIELDS: FieldDefinition[] = [
   { name: "has_custom_fields", type: "boolean", description: "Whether custom fields were provided" },
   { name: "custom_fields", type: "object", description: "Key-value map of custom field names to values" },
   { name: "order_id", type: "number", description: "Numeric order identifier" },
+  {
+    name: "checkout_id",
+    type: "string",
+    description: "Identifier shared by every sale from the same checkout",
+    condition: "omitted when the sale did not come from a checkout, such as a membership renewal",
+  },
   { name: "is_product_physical", type: "boolean", description: "Whether the product requires shipping" },
   { name: "purchaser_id", type: "string", description: "Unique identifier of the purchaser" },
   { name: "is_recurring_billing", type: "boolean", description: "Whether this is a recurring subscription charge" },
