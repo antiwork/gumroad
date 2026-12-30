@@ -87,6 +87,12 @@ A scheduled run also picks up old `pending` rows, so a lost background job does 
 
 `production_delay` is the only time in which a refund costs us nothing, so it should be long: one day is the proposal. A full refund or a dispute cancels the job at once. When the row is still `submitting`, it sets `cancel_requested_at`, and the worker cancels as soon as it has `lulu_id`. When Lulu answers that it is too late, the buyer still gets the refund and the cost of the copy is lost.
 
+## Existing editions
+
+An edition that passed its file checks before shipping quotes may lack rates. Checkout cannot sell it until Lulu returns a quote.
+When enabling Lulu for a seller with existing editions, run `RefreshLuluShippingRatesJob.perform_async` once.
+Check that each printed edition has rates before sending buyers to checkout. The weekly job keeps them current.
+
 ## Price
 
 Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So a printed edition needs a lowest price that covers the print and our fee, and checkout has to refuse a discount that goes below it.

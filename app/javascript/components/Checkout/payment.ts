@@ -2,7 +2,7 @@ import { enableMapSet, produce } from "immer";
 import { groupBy } from "lodash-es";
 import * as React from "react";
 
-import { getSurcharges, SurchargesResponse } from "$app/data/customer_surcharge";
+import { getSurcharges, ShippingUnavailableError, SurchargesResponse } from "$app/data/customer_surcharge";
 import { paymentElementRequiresBillingName } from "$app/data/payment_element_methods";
 import { PurchasePaymentMethod } from "$app/data/purchase";
 import { SavedCreditCard, SavedPayPal } from "$app/parsers/card";
@@ -436,6 +436,7 @@ export type State = {
   customFieldValues: Record<string, string>;
   surcharges:
     | { type: "error" | "pending" }
+    | { type: "shipping-unavailable"; message: string }
     // requestId identifies which fetch this loading state belongs to. A response may only
     // publish its result through the reducer when the state is still "loading" with the same
     // requestId — see the "surcharges-fetch-succeeded"/"surcharges-fetch-failed" cases. That
@@ -608,7 +609,7 @@ type Action =
   // carry the requestId of the fetch that produced them so the reducer can drop responses
   // from a request that is no longer the current one (see the reducer cases).
   | { type: "surcharges-fetch-succeeded"; requestId: number; result: SurchargesResponse }
-  | { type: "surcharges-fetch-failed"; requestId: number };
+  | { type: "surcharges-fetch-failed"; requestId: number; shippingError?: string | undefined };
 
 // Display-ready recap of what the buyer is about to pay, supplied by the checkout summary (which owns
 // currency formatting). A null `amount` means no amount is settled yet, so the button keeps its plain label;
@@ -2203,7 +2204,12 @@ function applyCheckoutAction(state: State, action: Action) {
       if (state.buyerCurrencyRemint && !state.buyerCurrencyRemint.surfaceSwitch) {
         state.buyerCurrency = state.buyerCurrencyRemint.previousCurrency;
       }
-      state.surcharges = { type: "error" };
+      if (action.shippingError) {
+        state.buyerCurrencyRemint = null;
+        state.surcharges = { type: "shipping-unavailable", message: action.shippingError };
+      } else {
+        state.surcharges = { type: "error" };
+      }
       // The buyer is asked to try again, so the retry must not also resume an earlier submit.
       state.resumeSubmitAfterCheckoutPayment = false;
       break;
@@ -2334,7 +2340,11 @@ export function createReducer(initial: {
       } catch (e) {
         if (e instanceof AbortError) return;
         assertResponseError(e);
-        dispatch({ type: "surcharges-fetch-failed", requestId });
+        dispatch({
+          type: "surcharges-fetch-failed",
+          requestId,
+          shippingError: e instanceof ShippingUnavailableError ? e.message : undefined,
+        });
       }
     }),
     300,

@@ -41,8 +41,11 @@ class LuluEdition < ApplicationRecord
 
   # USD cents that Lulu charges to mail this many copies in one parcel. nil when it can't, or when the files did not pass.
   def shipping_cents_to(country_code, quantity:, zip_code: nil)
-    rates = shipping_cents_by_destination&.dig(Lulu::ShippingRates.destination(country_code, zip_code:))
-    rates[quantity - 1] if rates && quantity.positive?
+    rates_to(country_code, zip_code:)[quantity - 1] if quantity.positive?
+  end
+
+  def shipping_limit_to(country_code, zip_code:)
+    rates_to(country_code, zip_code:).size
   end
 
   # Where this many copies can go in one parcel.
@@ -55,6 +58,10 @@ class LuluEdition < ApplicationRecord
   def check_took_too_long? = checking? && check_started_at < CHECK_TIME_LIMIT.ago
 
   private
+    def rates_to(country_code, zip_code:)
+      shipping_cents_by_destination&.dig(Lulu::ShippingRates.destination(country_code, zip_code:)) || []
+    end
+
     def format_is_offered
       errors.add(:base, "Lulu does not print this format.") unless book_format.valid?
     end

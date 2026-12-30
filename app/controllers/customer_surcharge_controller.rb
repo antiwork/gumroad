@@ -48,6 +48,8 @@ class CustomerSurchargeController < ApplicationController
         all_lines_quotable = false
         next
       end
+      return render json: surcharges, status: :unprocessable_content if surcharges[:shipping_error]
+
       rates_by_listed_currency[listed_currency] = surcharges[:rate]
       tax_result = surcharges[:sales_tax_result]
       vat_id_valid = tax_result.business_vat_status == :valid
@@ -518,7 +520,12 @@ class CustomerSurchargeController < ApplicationController
       # refresh and disagree with an earlier one even within a single request.
       rate = get_rate(product.price_currency_type) if rate == :unset
       rate = nil if product.price_currency_type.to_s.downcase == Currency::USD
-      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:, versions:, zip_code: params[:postal_code]) || 0
+      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:, versions:, zip_code: params[:postal_code])
+      if shipping_rate.nil? && printed_edition && !subscription && params[:country].present?
+        error = product.lulu_shipping_error(params[:country], versions:, quantity:, zip_code: params[:postal_code])
+        return { shipping_error: error.last } if error
+      end
+      shipping_rate ||= 0
 
       sales_tax_result = SalesTaxCalculator.new(product:,
                                                 price_cents: price,

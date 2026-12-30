@@ -1398,6 +1398,26 @@ class Link < ApplicationRecord
     destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
+  # Check the parcel limit without pricing shipping again. A bundle has to fit every book's limit.
+  def lulu_shipping_error(country_code, versions:, quantity:, zip_code:)
+    limits = if is_bundle?
+      printed_bundle_products.filter_map do |copy|
+        edition = copy.variant.current_lulu_edition
+        edition.shipping_limit_to(country_code, zip_code:) / copy.quantity if edition
+      end
+    else
+      versions.filter_map { _1.current_lulu_edition&.shipping_limit_to(country_code, zip_code:) }
+    end
+    limit = limits.min
+    return if limit.nil? || quantity.to_i <= limit
+
+    if limit.zero?
+      [PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED, "The creator cannot ship the product to this ZIP code."]
+    else
+      [PurchaseErrorCode::INVALID_QUANTITY, "This many printed copies can't ship in one order. Please lower the quantity to #{limit}."]
+    end
+  end
+
   # quantity - the copies in one item: a bundle can hold more than one copy of a book.
   # new_sale - Lulu's limits are for new sales only. A sale already made keeps shipping where it was sold.
   def ships_to?(country_code, printed_edition: false, versions: [], quantity: 1, new_sale: true)

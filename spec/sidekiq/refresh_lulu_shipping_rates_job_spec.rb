@@ -22,6 +22,14 @@ describe RefreshLuluShippingRatesJob do
     expect(described_class.jobs.map { _1["args"] }).to eq([[edition.id]])
   end
 
+  it "fills in missing rates for an edition that passed before shipping quotes" do
+    edition.update!(shipping_cents_by_destination: nil)
+
+    described_class.new.perform(edition.id)
+
+    expect(edition.reload.shipping_cents_to("US", quantity: 1)).to eq(700)
+  end
+
   it "saves the new rates and starts no new check" do
     expect { described_class.new.perform(edition.id) }.not_to change { edition.reload.revision }
 

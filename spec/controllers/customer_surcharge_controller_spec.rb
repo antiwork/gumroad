@@ -1302,6 +1302,25 @@ describe CustomerSurchargeController, :vcr do
     end
   end
 
+  it "refuses an unavailable Lulu shipment before quoting a total" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    %i[printed_editions lulu_printing].each { Feature.activate_user(_1, @user) }
+    paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
+    create(:lulu_edition, :passed, base_variant: paperback)
+    @product.shipping_destinations << create(:shipping_destination, country_code: "US")
+
+    [["98039", 3, "lower the quantity to 2"], ["00901", 1, "ZIP code"]].each do |postal_code, quantity, reason|
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: }], postal_code:, country: "US" }, as: :json
+
+      expect(response).to have_http_status(422)
+      expect(response.parsed_body.fetch("shipping_error")).to include(reason)
+      expect(response.parsed_body).not_to have_key("shipping_rate_cents")
+      expect(response.parsed_body).not_to have_key("buyer_currency_quote")
+    end
+  end
+
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do
     allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
       "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}

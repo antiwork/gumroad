@@ -6427,12 +6427,8 @@ class Purchase < ApplicationRecord
       elsif is_preorder_charge?
         preorder.authorization_purchase.shipping_cents
       else
-        shipping_cents_for_new_sale(rate: locked_rate)
+        link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate: locked_rate, versions: variant_attributes, zip_code:)
       end
-    end
-
-    def shipping_cents_for_new_sale(quantity: self.quantity, rate: nil)
-      link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate:, versions: variant_attributes, zip_code:)
     end
 
     # Each renewal of a physical subscription ships again. An installment plan pays for one copy, so its
@@ -6465,15 +6461,11 @@ class Purchase < ApplicationRecord
       elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: variant_attributes, new_sale:)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
-      elsif new_sale && quantity.positive? && shipping_cents_for_new_sale.nil?
-        most_copies = (1...quantity).take_while { shipping_cents_for_new_sale(quantity: _1) }.last
-        if most_copies
-          # Lulu mails a limited number of copies in one parcel.
-          self.error_code = PurchaseErrorCode::INVALID_QUANTITY
-          errors.add :base, "This many printed copies can't ship in one order. Please lower the quantity to #{most_copies}."
-        else
-          self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
-          errors.add :base, "The creator cannot ship the product to this ZIP code."
+      elsif new_sale && printed_edition?
+        error = link.lulu_shipping_error(country_code, versions: variant_attributes, quantity:, zip_code:)
+        if error
+          self.error_code, message = error
+          errors.add :base, message
         end
       end
     end

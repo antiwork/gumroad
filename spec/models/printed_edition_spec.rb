@@ -26,6 +26,17 @@ describe "Printed editions of a digital product" do
     expect(purchase_of(ebook)).to be_valid
   end
 
+  it "validates shipping without looking up a second exchange rate" do
+    purchase = purchase_of(paperback, **address)
+    product.update_columns(price_currency_type: "eur")
+    purchase.send(:calculate_shipping, locked_rate: "0.5")
+    expect_any_instance_of(ShippingDestination).not_to receive(:calculate_shipping_rate)
+
+    purchase.send(:validate_shipping)
+
+    expect(purchase.errors).to be_empty
+  end
+
   it "tells checkout which option ships" do
     expect(paperback.to_option[:requires_shipping]).to eq(true)
     expect(ebook.to_option).to_not have_key(:requires_shipping)

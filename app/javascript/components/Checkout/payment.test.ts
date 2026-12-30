@@ -340,6 +340,29 @@ describe("a physical product that ships nowhere", () => {
     shippableCountryCodes: [],
   });
 
+  it("blocks Pay until the buyer corrects an unavailable shipment", () => {
+    const loading = state({
+      products: [shippable],
+      country: "US",
+      surcharges: { type: "loading", requestId: 2, abort: vi.fn() },
+    });
+    const message = "Cannot ship to this ZIP code.";
+    const failed = reduceCheckoutState(loading, {
+      type: "surcharges-fetch-failed",
+      requestId: 2,
+      shippingError: message,
+    });
+    expect(failed.surcharges).toEqual({ type: "shipping-unavailable", message });
+    expect(isSubmitDisabled(failed)).toBe(true);
+    expect(reduceCheckoutState(failed, { type: "set-value", zipCode: "98101" }).surcharges.type).toBe("pending");
+    expect(reduceCheckoutState(failed, { type: "update-products", products: [digital] }).surcharges.type).toBe(
+      "pending",
+    );
+    expect(
+      reduceCheckoutState(loading, { type: "surcharges-fetch-failed", requestId: 1, shippingError: message }),
+    ).toEqual(loading);
+  });
+
   it.each([
     ["on its own", [unshippable]],
     ["next to a shippable physical product", [shippable, unshippable]],
