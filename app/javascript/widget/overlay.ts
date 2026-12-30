@@ -1,5 +1,6 @@
 import { hasType } from "../utils/guards";
 
+import { defineCheckoutElement } from "./checkout";
 import {
   isHeightMessage,
   isScrollIntoViewMessage,
@@ -116,3 +117,5 @@ window.addEventListener("message", (evt) => {
     overlayCloseButton.ariaLabel = evt.data.translations.close || "";
   }
 });
+
+defineCheckoutElement(customDomain);

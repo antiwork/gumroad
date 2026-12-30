@@ -65,7 +65,11 @@ import {
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
-import { EmbeddedCheckoutFrame, tellParentOfPurchase } from "$app/components/Checkout/EmbeddedCheckoutFrame";
+import {
+  EmbeddedCheckoutFrame,
+  scrollToTopOfFrame,
+  tellParentOfPurchase,
+} from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
 import { rememberNewSubscriptions, restoreNewSubscriptions } from "$app/components/Checkout/newSubscriptionStore";
 import {
@@ -1277,7 +1281,7 @@ const CheckoutIndexPage = () => {
   const Frame = embedded ? EmbeddedCheckoutFrame : React.Fragment;
   // The receipt is shorter than the form, so a buyer who paid at the end of the form would miss its top.
   React.useLayoutEffect(() => {
-    if (embedded && results) window.scrollTo(0, 0);
+    if (embedded && results) scrollToTopOfFrame();
   }, [results]);
 
   return (

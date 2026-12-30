@@ -37,6 +37,7 @@ import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
 import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { asyncVoid } from "$app/utils/promise";
+import { scrollIntoView } from "$app/utils/scrollIntoView";
 
 import { Button } from "$app/components/Button";
 import { persistAcknowledgedEmail } from "$app/components/Checkout/acknowledgedEmails";
@@ -2257,7 +2258,7 @@ export const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>)
     const selector = "input[aria-invalid=true], select[aria-invalid=true], [aria-invalid=true] input";
     const invalidInput = [...scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(selector)].find(isFocusable);
     if (!invalidInput) return;
-    invalidInput.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollIntoView(invalidInput, { behavior: "smooth", block: "center" });
     invalidInput.focus({ preventScroll: true });
   }, [state.status.type, state.validationFailedCount]);
 };
@@ -2353,12 +2354,13 @@ export const PaymentForm = ({
   // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
   const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
-    if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
+    if (state.paymentFailedCount > 0 && inAppBrowserNoticeRef.current)
+      scrollIntoView(inAppBrowserNoticeRef.current, { block: "center" });
   }, [state.paymentFailedCount]);
 
   const refusalRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
-    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
+    if (refusal && refusalRef.current) scrollIntoView(refusalRef.current, { block: "nearest" });
   }, [refusal]);
   const refusalAlert = refusal ? (
     <Alert ref={refusalRef} variant="danger">
