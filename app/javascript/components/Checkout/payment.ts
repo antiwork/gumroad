@@ -1701,7 +1701,7 @@ export const BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE =
   "The local-currency price changed or expired. Please review the updated total and try again.";
 
 export const PAYMENT_FORM_CHANGED_MESSAGE =
-  "Your cart changed, so you haven't been charged yet. Enter your payment details again, check the total, then press Pay.";
+  "Your cart changed, so you haven't been charged yet. Make sure your payment details are filled in, check the total, then press Pay.";
 
 const isReviewWarning = (warning: State["warning"]) =>
   warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE || warning === PAYMENT_FORM_CHANGED_MESSAGE;
