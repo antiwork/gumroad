@@ -17,6 +17,13 @@ describe Api::V2::EmailsController do
     create(:product_installment, { link: create(:product, user: @user), seller: nil }.merge(attributes))
   end
 
+  # Audience counts are served from Elasticsearch, and indexing jobs stay in the fake Sidekiq queue.
+  def index_audience_members
+    recreate_model_index(AudienceMember)
+    AudienceMember.find_each { ElasticsearchIndexerWorker.new.perform("index", { "record_id" => _1.id, "class_name" => "AudienceMember" }) }
+    AudienceMember.__elasticsearch__.refresh_index!
+  end
+
   describe "GET 'index'" do
     before do
       @action = :index
@@ -174,6 +181,17 @@ describe Api::V2::EmailsController do
           success: true,
           email: @installment.as_json(api_scopes: ["edit_emails"])
         }.as_json)
+      end
+
+      it "computes the audience count only when asked" do
+        create(:audience_member, seller: @user, follower: {})
+        index_audience_members
+
+        get @action, params: @params
+        expect(response.parsed_body["email"]).to include("audience_count" => nil, "filters" => {})
+
+        get @action, params: @params.merge(include_audience_count: "true")
+        expect(response.parsed_body["email"]).to include("audience_count" => 1)
       end
 
       it "returns an installment owned through one of the seller's products" do
@@ -370,6 +388,144 @@ describe Api::V2::EmailsController do
         installment = @user.installments.alive.sole
         expect(installment.installment_type).to eq(Installment::PRODUCT_TYPE)
         expect(installment.link).to eq(product)
+      end
+    end
+
+    describe "audience filters and channels" do
+      before { @params.merge!(access_token: create_access_token("edit_emails").token) }
+
+      it "refuses filters and channels, and saves nothing, while the feature is off" do
+        product = create(:product, user: @user)
+
+        post @action, params: @params.merge(not_bought_products: [product.external_id])
+        expect(response.parsed_body).to eq("success" => false, "message" => "Audience filters are not available for your account yet.")
+
+        [{ send_emails: "false" }, { shown_on_profile: "true" }].each do |channel|
+          post @action, params: @params.merge(channel)
+          expect(response.parsed_body).to eq("success" => false, "message" => "Your account cannot use send_emails=false or shown_on_profile=true yet.")
+        end
+        expect(@user.installments.count).to eq(0)
+      end
+
+      it "accepts the default channels while the feature is off" do
+        post @action, params: @params.merge(send_emails: "true", shown_on_profile: "false")
+
+        expect(response.parsed_body["email"]).to include("send_emails" => true, "shown_on_profile" => false)
+      end
+
+      context "when the feature is on" do
+        before { Feature.activate_user(:emails_api_audience_filters, @user) }
+
+        it "saves an exclusion for the whole audience and returns it by product id" do
+          product = create(:product, user: @user)
+          other_product = create(:product, user: @user)
+
+          post @action, params: @params.merge(
+            audience: "all",
+            not_bought_products: [product.external_id, other_product.unique_permalink],
+            created_after: "2026-01-02",
+            not_purchased_since: "2026-03-04"
+          )
+
+          expect(@user.installments.alive.sole.not_bought_products).to eq([product.unique_permalink, other_product.unique_permalink])
+          expect(response.parsed_body["email"]["filters"]).to eq(
+            "not_bought_products" => [product.external_id, other_product.external_id],
+            "created_after" => "2026-01-02",
+            "not_purchased_since" => "2026-03-04"
+          )
+        end
+
+        it "saves customer filters" do
+          product = create(:product, user: @user)
+
+          post @action, params: @params.merge(
+            audience: "customers",
+            bought_products: product.external_id,
+            paid_more_than_cents: "500",
+            paid_less_than_cents: "1000",
+            bought_from: "Canada",
+            active_customers_only: "true",
+            minimum_license_uses: "2"
+          )
+
+          expect(response.parsed_body["email"]["filters"]).to eq(
+            "bought_products" => [product.external_id],
+            "paid_more_than_cents" => 500,
+            "paid_less_than_cents" => 1000,
+            "bought_from" => "Canada",
+            "active_customers_only" => true,
+            "minimum_license_uses" => 2
+          )
+        end
+
+        it "keeps a product audience on its product next to an exclusion" do
+          product = create(:product, user: @user)
+          other_product = create(:product, user: @user)
+
+          post @action, params: @params.merge(audience: "product", product_id: product.external_id, not_bought_products: [other_product.external_id])
+
+          installment = @user.installments.alive.sole
+          expect(installment.bought_products).to eq([product.unique_permalink])
+          expect(installment.not_bought_products).to eq([other_product.unique_permalink])
+          expect(response.parsed_body["email"]["filters"]).to eq("not_bought_products" => [other_product.external_id])
+        end
+
+        it "saves nothing when a product belongs to another seller" do
+          product = create(:product)
+
+          post @action, params: @params.merge(not_bought_products: [product.external_id])
+
+          expect(response.parsed_body).to eq("success" => false, "message" => "not_bought_products: product #{product.external_id} was not found.")
+          expect(@user.installments.count).to eq(0)
+        end
+
+        it "rejects contradictory price filters" do
+          post @action, params: @params.merge(audience: "customers", paid_more_than_cents: 1000, paid_less_than_cents: 500)
+
+          expect(response.parsed_body["message"]).to eq("Please enter valid paid more than and paid less than values.")
+          expect(@user.installments.count).to eq(0)
+        end
+
+        it "leaves excluded buyers out of the audience count" do
+          product = create(:product, user: @user)
+          other_product = create(:product, user: @user)
+          create(:audience_member, seller: @user, purchases: [{ product_id: product.id }])
+          create(:audience_member, seller: @user, purchases: [{ product_id: other_product.id }])
+          index_audience_members
+
+          post @action, params: @params.merge(audience: "customers", include_audience_count: "true")
+          expect(response.parsed_body["email"]["audience_count"]).to eq(2)
+
+          post @action, params: @params.merge(audience: "customers", not_bought_products: [product.external_id], include_audience_count: "true")
+          expect(response.parsed_body["email"]["audience_count"]).to eq(1)
+        end
+
+        it "publishes a profile-only post without emailing anyone" do
+          section = create(:seller_profile_posts_section, seller: @user, add_new_posts: true)
+          create(:seller_profile_posts_section, seller: @user, add_new_posts: false)
+
+          expect do
+            post @action, params: @params.merge(send_emails: "false", shown_on_profile: "true", publish: "true")
+          end.not_to change(PostEmailBlast, :count)
+
+          installment = @user.installments.alive.sole
+          expect(installment).to be_published
+          expect(response.parsed_body["email"]).to include("send_emails" => false, "shown_on_profile" => true, "state" => "published")
+          expect(@user.seller_profile_posts_sections.select { _1.shown_posts.include?(installment.id) }).to eq([section])
+        end
+
+        it "rejects channels that cannot work" do
+          post @action, params: @params.merge(send_emails: "false")
+          expect(response.parsed_body["message"]).to eq("Please set at least one channel for your update.")
+
+          post @action, params: @params.merge(audience: "customers", shown_on_profile: "true")
+          expect(response.parsed_body["message"]).to eq("shown_on_profile is only available for audience: all.")
+
+          post @action, params: @params.merge(send_emails: "no")
+          expect(response.parsed_body["message"]).to eq("send_emails must be true or false.")
+
+          expect(@user.installments.count).to eq(0)
+        end
       end
     end
 
@@ -778,6 +934,27 @@ describe Api::V2::EmailsController do
         expect(@installment.reload.ready_to_publish?).to be(true)
         expect(@installment.opened_post_id).to eq("post-1")
         expect(@installment.not_clicked_post_id).to eq("post-2")
+      end
+
+      it "keeps saved filters when scheduling and sending" do
+        product = create(:product, user: @user)
+        @installment.update!(not_bought_products: [product.unique_permalink], created_after: Time.utc(2026, 1, 2), created_before: Time.utc(2026, 2, 3).end_of_day)
+        filters = { "not_bought_products" => [product.external_id], "created_after" => "2026-01-02", "created_before" => "2026-02-03" }
+
+        post @action, params: @params
+        expect(response.parsed_body["email"]["filters"]).to eq(filters)
+
+        post :unschedule, params: @params
+        post :send_email, params: @params
+        expect(response.parsed_body["email"]).to include("state" => "published", "filters" => filters)
+      end
+
+      it "keeps a profile-only draft profile-only" do
+        @installment.update!(shown_on_profile: true, send_emails: false)
+
+        post @action, params: @params
+
+        expect(response.parsed_body["email"]).to include("state" => "scheduled", "send_emails" => false, "shown_on_profile" => true)
       end
 
       it "schedules an email owned through one of the seller's products" do

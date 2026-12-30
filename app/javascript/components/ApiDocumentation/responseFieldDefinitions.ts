@@ -825,6 +825,28 @@ export const USER_FIELDS: FieldDefinition[] = [
   },
 ];
 
+const INSTALLMENT_FILTER_FIELDS: FieldDefinition[] = [
+  { name: "bought_products", type: "array", description: "Product IDs; recipients bought at least one" },
+  { name: "not_bought_products", type: "array", description: "Product IDs; recipients bought none of them" },
+  { name: "bought_variants", type: "array", description: "Variant IDs; recipients bought at least one" },
+  { name: "not_bought_variants", type: "array", description: "Variant IDs; recipients bought none of them" },
+  { name: "waitlisted_products", type: "array", description: "Product IDs; recipients joined at least one waitlist" },
+  { name: "paid_more_than_cents", type: "number", description: "Minimum purchase price in US dollar cents" },
+  { name: "paid_less_than_cents", type: "number", description: "Maximum purchase price in US dollar cents" },
+  { name: "created_after", type: "string", description: "Earliest purchase or signup date (YYYY-MM-DD)" },
+  { name: "created_before", type: "string", description: "Latest purchase or signup date (YYYY-MM-DD)" },
+  {
+    name: "not_purchased_since",
+    type: "string",
+    description: "Date (YYYY-MM-DD); recipients bought nothing on or after it",
+  },
+  { name: "bought_from", type: "string", description: "Purchase country" },
+  { name: "active_customers_only", type: "boolean", description: "Whether canceled subscribers are excluded" },
+  { name: "minimum_license_uses", type: "number", description: "Minimum number of license uses" },
+  { name: "opened_post_id", type: "string", description: "ID of an email that recipients opened" },
+  { name: "not_clicked_post_id", type: "string", description: "ID of an email that recipients did not click" },
+];
+
 export const INSTALLMENT_FIELDS: FieldDefinition[] = [
   { name: "id", type: "string", description: "Unique identifier for the email" },
   { name: "subject", type: "string | null", description: "Subject line" },
@@ -845,9 +867,16 @@ export const INSTALLMENT_FIELDS: FieldDefinition[] = [
   { name: "send_emails", type: "boolean", description: "Whether this post sends emails to its audience" },
   { name: "shown_on_profile", type: "boolean", description: "Whether this post is shown on the seller profile" },
   {
+    name: "filters",
+    type: "object",
+    description: "Active audience filters; omitted filters do not restrict the audience",
+    children: INSTALLMENT_FILTER_FIELDS,
+  },
+  {
     name: "audience_count",
     type: "number | null",
-    description: "Estimated audience size when available, null when not computed",
+    description:
+      "Estimated audience size. Pass include_audience_count=true to get it. Null if you do not ask for it or no estimate is available",
   },
   {
     name: "recipients_count",
