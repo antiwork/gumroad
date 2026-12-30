@@ -137,7 +137,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
       expect(charge.reload).to be_failed
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
-      expect(@original_purchase.reload.has_pending_replacement?).to be(false)
+      expect(@subscription.purchases.is_pending_replacement).to be_empty
       expect(plan_change_notifications).to be_empty
     end
 
@@ -156,7 +156,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       license = @original_purchase.reload.license
       comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
       change_plan
-      unpaid_plan = @subscription.reload.original_purchase
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      unpaid_plan = @subscription.purchases.is_pending_replacement.sole
       expect(unpaid_plan).not_to eq(@original_purchase)
       expect(@subscription.purchases.for_library).to contain_exactly(@original_purchase)
       expect(@subscription.purchases.for_mobile_listing).to contain_exactly(@original_purchase)
@@ -208,8 +209,15 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
     it "finishes the change after the bank approves" do
       license = @original_purchase.reload.license
+      posts = [@original_tier, @new_tier].map do |tier|
+        create(:variant_installment, link: @product, base_variant: tier, shown_on_profile: true, send_emails: false, published_at: 1.day.ago)
+      end
+      counts = -> { [@original_tier, @new_tier].map { _1.reload.sales_count_for_inventory_cache } }
+      original_counts = counts.call
       change_plan
-      expect(@subscription.reload.original_purchase.url_redirect).to be_nil
+      expect(@subscription.reload.updates_mobile_json_data.pluck(:external_id)).to eq([posts.first.external_id])
+      expect(@subscription.subscription_mobile_json_data[:purchase_id]).to eq(@original_purchase.external_id)
+      expect(counts.call).to eq([original_counts.first, original_counts.last + 1])
       expect_any_instance_of(Subscription).to receive(:send_updated_notifification_webhook).once.with(
         hash_including(plan_change_type: "upgrade", old_tier: @original_tier, new_tier: @new_tier,
                        old_price: @original_tier_quarterly_price.price_cents, new_price: @new_tier_quarterly_price.price_cents)
@@ -218,6 +226,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       approve_in_browser
 
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
+      expect(@subscription.updates_mobile_json_data.pluck(:external_id)).to eq([posts.last.external_id])
+      expect(counts.call).to eq([original_counts.first - @original_purchase.quantity, original_counts.last + 1])
       expect(@subscription.original_purchase.url_redirect).to be_present
       expect(@subscription.original_purchase).not_to be_is_access_revoked
       expect(license.reload.purchase).to eq(@subscription.original_purchase)
@@ -237,7 +247,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       result = change_plan(tier: @lower_tier, tier_price: @lower_tier_quarterly_price, upgrade_price: @lower_tier_quarterly_price.price_cents)
       expect(result[:requires_card_action]).to eq(true)
       expect(pending_purchase).not_to be_is_upgrade_purchase
-      expect(counts.call).not_to eq(original_counts)
+      expect(counts.call).to eq([original_counts.first, original_counts.last + 1])
+      expect(@subscription.purchases.counts_towards_inventory.size).to eq(2)
       Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
       @subscription.reload.update!(renewal_disabled_due_to_indian_card_mandate: true, indian_card_mandate_requires_reauthorization: true)
       refuse_in_browser

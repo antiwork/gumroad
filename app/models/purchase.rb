@@ -520,7 +520,7 @@ class Purchase < ApplicationRecord
     archived_original_bit = flag_mapping["flags"][:is_archived_original_subscription_purchase]
 
     return false if raw_flags & additional_contribution_bit != 0
-    return false if raw_flags & archived_original_bit != 0
+    return false if raw_flags & archived_original_bit != 0 && raw_flags & flag_mapping["flags"][:is_pending_replacement] == 0
 
     if subscription_id.present?
       is_original = raw_flags & original_sub_bit != 0
@@ -730,9 +730,8 @@ class Purchase < ApplicationRecord
             # The buyer of a fixed-length membership chose to keep renewing past its length, so
             # its subscription is created without a charge limit.
             40 => :renews_after_duration,
-            # The paid plan still grants access while its replacement awaits bank approval.
-            41 => :has_pending_replacement,
-            42 => :is_pending_replacement,
+            # Reserve inventory for the requested tier without granting its content.
+            41 => :is_pending_replacement,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -979,7 +978,7 @@ class Purchase < ApplicationRecord
       .left_joins(:subscription)
       .not_subscription_or_original_purchase
       .not_additional_contribution
-      .not_is_archived_original_subscription_purchase
+      .merge(not_is_archived_original_subscription_purchase.or(is_pending_replacement))
       .where(subscription: { deactivated_at: nil })
   }
   scope :offer_code_statistics, lambda {
@@ -1011,7 +1010,6 @@ class Purchase < ApplicationRecord
         time_now - UrlRedirect::TIME_TO_WATCH_RENTED_PRODUCT_AFTER_FIRST_PLAY
       )
   }
-  scope :with_current_plan_access, -> { not_is_archived_original_subscription_purchase.not_is_pending_replacement.or(has_pending_replacement) }
   scope :for_mobile_listing, -> {
     all_success_states
     .not_is_deleted_by_buyer
@@ -1020,7 +1018,7 @@ class Purchase < ApplicationRecord
     .not_is_gift_sender_purchase
     .not_refunded_except_subscriptions
     .not_chargedback_or_chargedback_reversed
-    .with_current_plan_access
+    .not_is_archived_original_subscription_purchase
     .not_rental_expired
     .order(id: :desc)
     .includes(:preorder, :purchaser, :seller, :subscription, :url_redirect, link: [:user, :thumbnail_alive, { display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } } }])
@@ -1033,7 +1031,7 @@ class Purchase < ApplicationRecord
       .not_recurring_charge
       .not_refunded_except_subscriptions
       .not_chargedback_or_chargedback_reversed
-      .with_current_plan_access
+      .not_is_archived_original_subscription_purchase
       .not_is_access_revoked
   }
   # A bundle purchase whose buyer paid for the product's original content, before it held other products.
@@ -3398,10 +3396,6 @@ class Purchase < ApplicationRecord
       variant_attributes.not_is_default_sku
     end
     variants_and_quantity_displayable(variants, quantity)
-  end
-
-  def current_membership_plan?
-    is_original_subscription_purchase? && (has_pending_replacement? || (!is_archived_original_subscription_purchase? && !is_pending_replacement?))
   end
 
   def is_recurring_subscription_charge

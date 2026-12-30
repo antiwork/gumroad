@@ -23,7 +23,8 @@ module Purchase::AudienceMember
       result &= !stripe_refunded?
       result &= chargeback_date.blank? || chargeback_reversed?
     else
-      result &= current_membership_plan?
+      result &= is_original_subscription_purchase?
+      result &= !is_archived_original_subscription_purchase?
       result &= subscription.deactivated_at.nil?
       result &= !subscription.is_test_subscription?
     end

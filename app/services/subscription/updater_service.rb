@@ -800,7 +800,7 @@ class Subscription::UpdaterService
           success_message:,
         }
       elsif upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?
-        subscription.hold_plan_access!(upgrade_purchase, new_purchase) if new_purchase
+        subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase) if new_purchase
         {
           success: true,
           requires_card_action: true,

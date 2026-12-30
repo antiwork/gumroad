@@ -482,17 +482,16 @@ class Subscription < ApplicationRecord
     end
   end
 
-  # Keep the seat reserved, but withhold the new files and leave the license on the paid tier.
-  def hold_plan_access!(charge, plan)
-    return if plan.is_access_revoked?
-
-    paid_plan = purchases.find(charge.previous_original_purchase_id)
-    paid_plan.has_pending_replacement = true
-    paid_plan.save!(validate: false)
+  # Keep the paid plan current for every reader until the bank confirms the change.
+  def hold_plan_access!(charge, plan, paid_plan)
     charge.update!(pending_membership_purchase_id: plan.id)
-    plan.update!(is_access_revoked: true, is_pending_replacement: true)
+    plan.update!(is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: true)
     plan.url_redirect&.destroy!
-    plan.license&.update!(purchase_id: charge.previous_original_purchase_id)
+    paid_plan.is_archived_original_subscription_purchase = false
+    paid_plan.save!(validate: false)
+    last_payment_option.update!(price: paid_plan.price) if paid_plan.price.present?
+    move_membership_records(plan, paid_plan)
+    reload_original_purchase
   end
 
   def complete_pending_restart!
@@ -508,22 +507,27 @@ class Subscription < ApplicationRecord
   end
 
   def complete_pending_plan_change!(charge)
-    complete_pending_restart! if charge.previous_original_purchase_id.present?
-    return unless charge.pending_membership_purchase_id
+    return unless charge.previous_original_purchase_id.present?
+    return complete_pending_restart! unless charge.pending_membership_purchase_id
 
     transaction do
-      plan = purchases.is_original_subscription_purchase.not_is_archived_original_subscription_purchase.lock.find_by(id: charge.pending_membership_purchase_id)
-      return unless plan&.is_pending_replacement?
+      plan = purchases.is_pending_replacement.lock.find_by(id: charge.pending_membership_purchase_id)
+      return unless plan
 
-      plan.update!(is_access_revoked: false, is_pending_replacement: false)
-      plan.create_url_redirect!
       paid_plan = purchases.find(charge.previous_original_purchase_id)
-      paid_plan.has_pending_replacement = false
+      paid_plan.is_archived_original_subscription_purchase = true
       paid_plan.save!(validate: false)
-      paid_plan.license&.update!(purchase_id: plan.id)
+      plan.is_archived_original_subscription_purchase = false
+      plan.is_access_revoked = false
+      plan.is_pending_replacement = false
+      plan.save!(validate: false)
+      last_payment_option.update!(price: plan.price) if plan.price.present?
+      reload_original_purchase
+      plan.create_url_redirect!
+      move_membership_records(paid_plan, plan)
       charge.pending_membership_purchase_id = nil
       charge.save!(validate: false)
-      reload_original_purchase
+      complete_pending_restart!
       announce_membership_plan_change(charge, paid_plan, plan)
       UpdateIntegrationsOnTierChangeWorker.perform_async(id)
     end
@@ -1624,14 +1628,7 @@ class Subscription < ApplicationRecord
       new_purchase.prepare_for_charge!
       raise Subscription::UpdateFailed, new_purchase.errors.full_messages.first if new_purchase.errors.present?
 
-      # update email infos once new_purchase is successfully saved
-      email_infos = original_purchase.email_infos
-      email_infos.each { |email| email.update!(purchase_id: new_purchase.id) }
-
-      original_purchase.license&.update!(purchase_id: new_purchase.id)
-
-      # update the purchase associated with comments
-      Comment.where(purchase: original_purchase).update_all(purchase_id: new_purchase.id)
+      move_membership_records(original_purchase, new_purchase)
 
       # new original subscription purchase will never be charged and should not
       # be treated as a 'successful' purchase in most instances
@@ -2181,6 +2178,12 @@ class Subscription < ApplicationRecord
   end
 
   private
+    def move_membership_records(from, to)
+      from.license&.update!(purchase_id: to.id)
+      from.email_infos.each { |email_info| email_info.update!(purchase_id: to.id) }
+      Comment.where(purchase: from).update_all(purchase_id: to.id)
+    end
+
     def announce_membership_plan_change(purchase, old_plan, new_plan)
       new_plan.schedule_workflows_for_variants(excluded_variants: old_plan.variant_attributes)
 
@@ -2482,7 +2485,7 @@ class Subscription < ApplicationRecord
         p.subscription_id = #{id.to_i}
         AND p.purchase_state IN (#{counting_states_sql})
         AND (p.flags IS NULL OR p.flags & #{flag[:is_additional_contribution]} = 0)
-        AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0)
+        AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0 OR p.flags & #{flag[:is_pending_replacement]} != 0)
         AND (p.flags & #{flag[:is_original_subscription_purchase]} != 0 OR p.flags & #{flag[:is_gift_receiver_purchase]} != 0)
         #{pending_clause}
       SQL

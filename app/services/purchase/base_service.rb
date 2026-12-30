@@ -119,6 +119,16 @@ class Purchase::BaseService
 
     # Puts the member back on the plan from before a change that was not paid.
     def restore_previous_original_purchase(subscription)
+      if purchase.pending_membership_purchase_id.present?
+        # The paid plan stayed current. Only the reservation needs to be released.
+        plan = subscription.purchases.is_pending_replacement.find_by(id: purchase.pending_membership_purchase_id)
+        if plan
+          plan.is_pending_replacement = false
+          plan.save!(validate: false)
+        end
+        return
+      end
+
       previous_original_purchase = if purchase.previous_original_purchase_id.present?
         subscription.purchases.find(purchase.previous_original_purchase_id)
       elsif purchase.is_upgrade_purchase?
@@ -130,10 +140,8 @@ class Purchase::BaseService
 
       Purchase.transaction do
         # Both saves must run the inventory callbacks to return the seat to the paid tier.
-        new_original_purchase.is_pending_replacement = false
         new_original_purchase.is_archived_original_subscription_purchase = true
         new_original_purchase.save!(validate: false)
-        previous_original_purchase.has_pending_replacement = false
         previous_original_purchase.is_archived_original_subscription_purchase = false
         previous_original_purchase.save!(validate: false)
         new_original_purchase.license&.update!(purchase_id: previous_original_purchase.id)
