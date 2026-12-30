@@ -104,19 +104,26 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(Purchase::ConfirmService.new(purchase: retry_purchase, params: {}).perform).to be_nil
       expect(plan_change_notifications.size).to eq(1)
       expect(pending_purchase).to eq(retry_purchase)
+      expect(@subscription.reload.original_purchase.url_redirect).to be_present
     end
 
     it "puts the member and the license back on the old plan when the bank refuses" do
       license = @original_purchase.reload.license
       comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
       change_plan
-      expect(license.reload.purchase).not_to eq(@original_purchase)
+      unpaid_plan = @subscription.reload.original_purchase
+      expect(unpaid_plan).not_to eq(@original_purchase)
+      expect(Purchase.for_library).not_to include(unpaid_plan)
+      expect(unpaid_plan.url_redirect).to be_nil
+      expect(license.reload.purchase).to eq(@original_purchase)
 
       expect(refuse_in_browser).to eq(bank_did_not_approve)
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(license.reload.purchase).to eq(@original_purchase)
       expect(comment.reload.purchase).to eq(@original_purchase)
+      expect(unpaid_plan.reload.url_redirect).to be_nil
+      expect(unpaid_plan).to be_is_access_revoked
       expect(@subscription.price).to eq(@quarterly_product_price)
     end
 
@@ -138,7 +145,9 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(retry_change.call).to eq(refusal)
 
       Feature.deactivate_user(:membership_card_action, @product.user)
-      expect(retry_change.call).to eq(refusal)
+      travel 2.hours do
+        expect(retry_change.call).to eq(refusal)
+      end
       expect(@subscription.reload.subscription_plan_changes.alive).to be_empty
       expect(@subscription.purchases.in_progress.count).to eq(1)
 
@@ -148,7 +157,9 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     end
 
     it "finishes the change after the bank approves" do
+      license = @original_purchase.reload.license
       change_plan
+      expect(@subscription.reload.original_purchase.url_redirect).to be_nil
       expect_any_instance_of(Subscription).to receive(:send_updated_notifification_webhook).once.with(
         hash_including(plan_change_type: "upgrade", old_tier: @original_tier, new_tier: @new_tier,
                        old_price: @original_tier_quarterly_price.price_cents, new_price: @new_tier_quarterly_price.price_cents)
@@ -157,6 +168,9 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       approve_in_browser
 
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
+      expect(@subscription.original_purchase.url_redirect).to be_present
+      expect(@subscription.original_purchase).not_to be_is_access_revoked
+      expect(license.reload.purchase).to eq(@subscription.original_purchase)
       expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
     end
 

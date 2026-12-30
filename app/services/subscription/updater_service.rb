@@ -9,9 +9,7 @@ class Subscription::UpdaterService
   MANDATE_PENDING_SAVED_CARD_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Your membership stays active, and automatic renewals resume once your bank confirms."
   MANDATE_PENDING_SAVED_CARD_RETRY_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Please try again once your bank confirms."
   HELD_MANDATE_ENDED_MESSAGE = "We could not verify this card for recurring payments. Please use a different payment method."
-  BANK_STILL_ASKING_MESSAGE = "Your bank is still waiting for you to approve the first payment for this update. If you can no longer approve it, you will not be charged, and you can try again in 15 minutes."
-  # Longer than ChargeProcessor::TIME_TO_COMPLETE_SCA, for a FailAbandonedPurchaseWorker that runs late.
-  BANK_STILL_ASKING_WINDOW = 1.hour
+  BANK_STILL_ASKING_MESSAGE = "Your bank is still waiting for you to approve the first payment. Finish that payment or wait for it to expire before trying again."
   PRICE_TOO_LARGE_MESSAGE = "Sorry, the price entered is too large."
   # Buyer-submitted amounts, coerced to Integer in #initialize, that can end up on the new purchase's price_cents.
   PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
@@ -802,6 +800,7 @@ class Subscription::UpdaterService
           success_message:,
         }
       elsif upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?
+        subscription.hold_plan_access!(upgrade_purchase, new_purchase) if new_purchase
         {
           success: true,
           requires_card_action: true,
@@ -919,7 +918,7 @@ class Subscription::UpdaterService
 
     # The pending plan is unpaid even if the seller turns off the feature while the bank waits.
     def bank_still_asking?
-      subscription.purchases.in_progress.where(created_at: BANK_STILL_ASKING_WINDOW.ago..).any? do |purchase|
+      subscription.purchases.in_progress.any? do |purchase|
         purchase.previous_original_purchase_id.present? && !purchase.pending_buyer_presentment_settlement?
       end
     end

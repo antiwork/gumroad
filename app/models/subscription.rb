@@ -482,7 +482,34 @@ class Subscription < ApplicationRecord
     end
   end
 
+  # Keep the seat reserved, but withhold the new files and leave the license on the paid tier.
+  def hold_plan_access!(charge, plan)
+    return if plan.is_access_revoked?
+
+    charge.update!(pending_membership_purchase_id: plan.id)
+    plan.update!(is_access_revoked: true)
+    plan.url_redirect&.destroy!
+    plan.license&.update!(purchase_id: charge.previous_original_purchase_id)
+  end
+
+  def release_plan_access!(charge)
+    return unless charge.pending_membership_purchase_id
+
+    transaction do
+      plan = purchases.is_original_subscription_purchase.not_is_archived_original_subscription_purchase.lock.find_by(id: charge.pending_membership_purchase_id)
+      return unless plan&.is_access_revoked?
+
+      plan.update!(is_access_revoked: false)
+      plan.create_url_redirect!
+      purchases.find(charge.previous_original_purchase_id).license&.update!(purchase_id: plan.id)
+      charge.pending_membership_purchase_id = nil
+      charge.save!(validate: false)
+      reload_original_purchase
+    end
+  end
+
   def handle_purchase_success(purchase, succeeded_at: nil)
+    release_plan_access!(purchase)
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
     finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?

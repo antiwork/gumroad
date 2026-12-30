@@ -136,6 +136,7 @@ class Purchase < ApplicationRecord
   # Membership change charges only: the original purchase from before the change, so a payment that
   # fails later can put the member back on it.
   attr_json_data_accessor :previous_original_purchase_id
+  attr_json_data_accessor :pending_membership_purchase_id
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"

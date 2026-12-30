@@ -115,6 +115,7 @@ class Purchase::ConfirmService < Purchase::BaseService
       end
 
       if purchase.pending_buyer_presentment_settlement?
+        purchase.subscription.release_plan_access!(purchase) if purchase.pending_membership_purchase_id
         # The card was charged but Stripe settlement data is not available yet; leave the
         # purchase in_progress and let the finalization job book balances and send the
         # receipt once real settlement data exists. Standalone confirms (subscription
