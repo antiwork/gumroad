@@ -123,6 +123,32 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.purchases.for_library).to contain_exactly(@subscription.reload.original_purchase)
     end
 
+    it "restores the paid plan when background sync finds a canceled payment",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      allow(ChargeProcessor).to receive(:get_or_search_charge).with(charge).and_return(nil)
+      allow(ChargeProcessor).to receive(:get_charge_intent).and_return(instance_double(StripeChargeIntent, canceled?: true))
+
+      expect(charge.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+
+      expect(charge.reload).to be_failed
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@original_purchase.reload.has_pending_replacement?).to be(false)
+      expect(plan_change_notifications).to be_empty
+    end
+
+    it "keeps the change pending when status sync cannot establish the payment outcome",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      allow(ChargeProcessor).to receive(:get_or_search_charge).with(charge).and_raise(ChargeProcessorError)
+
+      expect(charge.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+      expect(charge.reload).to be_in_progress
+      expect(change_plan).to include(success: false, error_message: Subscription::UpdaterService::BANK_STILL_ASKING_MESSAGE)
+    end
+
     it "puts the member and the license back on the old plan when the bank refuses" do
       license = @original_purchase.reload.license
       comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
@@ -131,6 +157,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(unpaid_plan).not_to eq(@original_purchase)
       expect(@subscription.purchases.for_library).to contain_exactly(@original_purchase)
       expect(@subscription.purchases.for_mobile_listing).to contain_exactly(@original_purchase)
+      expect(@original_purchase.reload.should_be_audience_member?).to be(true)
+      expect(unpaid_plan.should_be_audience_member?).to be(false)
       expect(unpaid_plan.url_redirect).to be_nil
       expect(license.reload.purchase).to eq(@original_purchase)
 
@@ -188,6 +216,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.original_purchase.url_redirect).to be_present
       expect(@subscription.original_purchase).not_to be_is_access_revoked
       expect(license.reload.purchase).to eq(@subscription.original_purchase)
+      expect(@original_purchase.reload.should_be_audience_member?).to be(false)
+      expect(@subscription.original_purchase.should_be_audience_member?).to be(true)
       expect(@subscription.purchases.for_library).to contain_exactly(@subscription.original_purchase)
       expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
     end
