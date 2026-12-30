@@ -10,15 +10,15 @@ import { useWebViewSession } from "@/lib/use-webview-session";
 import {
   buildAuthenticatedWebViewUrl,
   gumroadPathname,
+  isBrowserPageUrl,
   isSignedInPageUrl,
-  isStorefrontUrl,
   nativeScreenForWebViewUrl,
   purchaseTokenFromUrl,
 } from "@/lib/webview-url";
 import * as Sentry from "@sentry/react-native";
 import { type NavigationAction, Stack, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Platform, View } from "react-native";
 import { WebView as BaseWebView, WebViewMessageEvent } from "react-native-webview";
 import type {
   FileDownloadEvent,
@@ -46,7 +46,7 @@ const isPaymentProviderUrl = (url: string) => {
 };
 
 const isAllowedInWebView = (url: string) =>
-  isPaymentProviderUrl(url) || (gumroadPathname(url) !== null && !isStorefrontUrl(url));
+  isPaymentProviderUrl(url) || (gumroadPathname(url) !== null && !isBrowserPageUrl(url));
 
 /** Fetches a file inside the page and posts its name and its content, or null when that fails. */
 const fetchFileScript = (url: string) => `(async () => {
@@ -213,7 +213,8 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
   const handleError = useCallback(
     (event: WebViewErrorEvent) => {
       handleSessionLoadError({ token: accessToken });
-      if (event.nativeEvent.url !== mainUrlRef.current) return;
+      // iOS only reports errors of the page itself, with the address of the page before it.
+      if (Platform.OS !== "ios" && event.nativeEvent.url !== mainUrlRef.current) return;
       setCanSave(false);
       setHasError(true);
       Sentry.captureException(new Error(`${title} WebView load error: ${event.nativeEvent.description}`));

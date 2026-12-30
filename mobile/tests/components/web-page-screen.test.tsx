@@ -1,6 +1,6 @@
 import { WebPageScreen } from "@/components/web-page-screen";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 
 const mockSafeOpenURL = jest.fn();
 const mockPush = jest.fn();
@@ -69,6 +69,7 @@ describe("WebPageScreen", () => {
     for (const url of [
       "https://example.com/l/brushes",
       "https://example.com/discover",
+      "https://example.com/settings/social_connections",
       "https://example.com/checkout",
       "https://example.com/subscriptions/abc/manage",
     ]) {
@@ -166,5 +167,17 @@ describe("WebPageScreen", () => {
 
     fireEvent.press(screen.getByText("Try again"));
     expect(screen.queryByText("This page didn't load")).toBeNull();
+  });
+
+  it("offers a retry on iOS, which reports the address of the page before", () => {
+    act(() => webView().props.onError({ nativeEvent: { url: "", description: "offline" } }));
+    expect(screen.getByText("This page didn't load")).toBeTruthy();
+  });
+
+  it("ignores an error of another address on Android", () => {
+    const platform = jest.replaceProperty(Platform, "OS", "android");
+    act(() => webView().props.onError({ nativeEvent: { url: "https://example.com/frame", description: "offline" } }));
+    expect(screen.queryByText("This page didn't load")).toBeNull();
+    platform.restore();
   });
 });

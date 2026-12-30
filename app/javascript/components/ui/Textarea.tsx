@@ -12,8 +12,10 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
       readOnly={readOnly}
       className={classNames(
         baseInputStyles,
-        "resize-y mobile-app:border-transparent",
-        readOnly && "cursor-default bg-body focus:outline-none",
+        "resize-y",
+        readOnly
+          ? "cursor-default bg-body focus:outline-none mobile-app:bg-transparent"
+          : "mobile-app:border-transparent",
         className,
       )}
       {...props}

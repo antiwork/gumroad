@@ -1,5 +1,6 @@
 import type { LineIconName } from "@/components/icon";
 import { env } from "@/lib/env";
+import { SOCIAL_ACCOUNTS_PATH } from "@/lib/webview-url";
 
 interface WebPage {
   title: string;
@@ -153,12 +154,6 @@ export const WEB_PAGES = {
     path: "/settings/password",
     keywords: "two-factor authentication authenticator passkey",
   }),
-  "social-accounts": page({
-    title: "Social accounts",
-    icon: "plug-connect",
-    path: "/settings/social_connections",
-    keywords: "twitter x connections",
-  }),
   billing: page({
     title: "Billing details",
     icon: "receipt",
@@ -236,3 +231,6 @@ export const isPurchasePageId = (id: string): id is PurchasePageId => Object.has
 /** Opens in the browser and not in the app, because a buyer can pay for another plan there. */
 export const membershipUrl = (id: string) =>
   new URL(`/subscriptions/${encodeURIComponent(id)}/manage`, env.EXPO_PUBLIC_GUMROAD_URL).toString();
+
+/** Opens in the browser and not in the app, because the other sites do not let people sign in inside an app. */
+export const socialAccountsUrl = new URL(SOCIAL_ACCOUNTS_PATH, env.EXPO_PUBLIC_GUMROAD_URL).toString();

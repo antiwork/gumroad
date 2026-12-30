@@ -13,6 +13,7 @@ import { type SearchResult, useSearchResults } from "@/components/search/use-sea
 import { SectionHeader } from "@/components/section-header";
 import { Tabs } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth-context";
+import { safeOpenURL } from "@/lib/open-url";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { SectionList } from "react-native";
@@ -63,6 +64,11 @@ export const SearchResults = ({
     ...sections,
   ];
 
+  const openPage = (page: AppPage) => {
+    if ("browserUrl" in page) void safeOpenURL(page.browserUrl);
+    else router.push(page.href);
+  };
+
   const renderResult = (result: ListedResult) => {
     if (result.kind === "page")
       return (
@@ -70,7 +76,7 @@ export const SearchResults = ({
           icon={result.page.icon}
           title={result.page.title}
           accessibilityLabel={result.page.title}
-          onPress={() => router.push(result.page.href)}
+          onPress={() => openPage(result.page)}
         />
       );
     if (result.kind === "product")

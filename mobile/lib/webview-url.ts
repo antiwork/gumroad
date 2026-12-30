@@ -28,6 +28,14 @@ const storefrontPath =
 
 export const isStorefrontUrl = (url: string) => storefrontPath.test(gumroadPathname(url) ?? "");
 
+export const SOCIAL_ACCOUNTS_PATH = "/settings/social_connections";
+
+/**
+ * Pages that open in the browser: the pages that sell, and the social accounts. Google does not allow its sign-in in a
+ * web view, and a sign-in that starts in the web view cannot finish in the browser.
+ */
+export const isBrowserPageUrl = (url: string) => isStorefrontUrl(url) || gumroadPathname(url) === SOCIAL_ACCOUNTS_PATH;
+
 const signedInPath =
   /^\/(dashboard|settings|products|bundles|emails|posts|workflows|followers|affiliates|collaborators|communities|customers|library|pages|payouts|wishlists|reviews|purchases|oauth\/applications|checkout\/(discounts|upsells|form|flash_sale))(\/|$)/;
 

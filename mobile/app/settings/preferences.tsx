@@ -3,7 +3,8 @@ import { SettingsScrollView } from "@/components/settings/settings-scroll-view";
 import { WebPageRow } from "@/components/settings/web-page-row";
 import { Group } from "@/components/ui/group";
 import { useAuth } from "@/lib/auth-context";
-import { isWebPageShown } from "@/lib/web-pages";
+import { safeOpenURL } from "@/lib/open-url";
+import { isWebPageShown, socialAccountsUrl } from "@/lib/web-pages";
 import { useRouter } from "expo-router";
 
 export default function Preferences() {
@@ -25,7 +26,12 @@ export default function Preferences() {
 
       <Group leading="icon">
         <WebPageRow id="password" />
-        <WebPageRow id="social-accounts" />
+        <SettingsRow
+          icon="plug-connect"
+          label="Social accounts"
+          opens="browser"
+          onPress={() => safeOpenURL(socialAccountsUrl)}
+        />
         <WebPageRow id="applications" />
       </Group>
 
@@ -43,11 +49,11 @@ export default function Preferences() {
 
       <Group
         title="Danger zone"
-        footnote="Deleting your account will delete all of your products and product files, as well as any credit card and payout information."
+        footnote="This also deletes your products, their files, and your card and payout details."
       >
         <SettingsRow
           icon="trash"
-          label="Go to account deletion page"
+          label="Delete your account"
           opens="screen"
           destructive
           onPress={() => router.push({ pathname: "/web/[page]", params: { page: "advanced" } })}

@@ -5,10 +5,11 @@ import {
   isWebPageShown,
   membershipUrl,
   PURCHASE_PAGES,
+  socialAccountsUrl,
   WEB_PAGES,
   type WebPageId,
 } from "@/lib/web-pages";
-import { isSignedInPageUrl, isStorefrontUrl } from "@/lib/webview-url";
+import { isBrowserPageUrl, isSignedInPageUrl } from "@/lib/webview-url";
 
 const pageIds = Object.keys(WEB_PAGES) as WebPageId[];
 
@@ -16,7 +17,12 @@ describe("web pages", () => {
   it.each(pageIds)("keeps %s inside the app, signed in", (id) => {
     const url = `https://example.com${WEB_PAGES[id].path}`;
     expect(isSignedInPageUrl(url)).toBe(true);
-    expect(isStorefrontUrl(url)).toBe(false);
+    expect(isBrowserPageUrl(url)).toBe(false);
+  });
+
+  it("sends the social accounts to the browser, from a row and from a link in a page", () => {
+    expect(socialAccountsUrl).toBe("https://example.com/settings/social_connections");
+    expect(isBrowserPageUrl(socialAccountsUrl)).toBe(true);
   });
 
   it("lists each page once in the account screen", () => {
