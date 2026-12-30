@@ -116,7 +116,8 @@ class CommunityChatRecapGeneratorService
       with_retries("daily summary") do
         response = OpenAI::Client.new.chat(
           parameters: {
-            model: "gpt-4o-mini",
+            model: "gpt-6-luna",
+            reasoning_effort: "none",
             messages: [
               { role: "system", content: DAILY_SUMMARY_SYSTEM_PROMPT },
               { role: "user", content: "Here are today's chat messages in the community:\n\n#{formatted_messages}" }
@@ -145,7 +146,8 @@ class CommunityChatRecapGeneratorService
       with_retries("weekly summary") do
         response = OpenAI::Client.new(request_timeout: OPENAI_REQUEST_TIMEOUT_IN_SECONDS).chat(
           parameters: {
-            model: "gpt-4o-mini",
+            model: "gpt-6-luna",
+            reasoning_effort: "none",
             messages: [
               { role: "system", content: WEEKLY_SUMMARY_SYSTEM_PROMPT },
               { role: "user", content: "Here are the daily summaries:\n\n#{formatted_summaries}" }
