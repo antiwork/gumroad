@@ -131,6 +131,11 @@ module StripePaymentMethodHelper
     build(token: "tok_threeDSecure2Required")
   end
 
+  # The bank asks the buyer at every payment, even after the card was saved (4000000000003063).
+  def success_with_sca_at_every_payment
+    build(payment_method_id: "pm_card_threeDSecureRequired")
+  end
+
   def success_future_usage_set_up
     build(payment_method_id: "pm_card_authenticationRequiredSetupForOffSession")
   end

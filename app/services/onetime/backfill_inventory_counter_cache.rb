@@ -38,13 +38,23 @@ module Onetime
         <<~SQL.squish
           p.purchase_state IN (#{states_sql})
           AND (p.flags IS NULL OR p.flags & #{flag[:is_additional_contribution]} = 0)
-          AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0)
+          AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0 OR p.flags & #{flag[:is_pending_replacement]} != 0)
           AND (
             p.subscription_id IS NULL
             OR p.flags & #{flag[:is_original_subscription_purchase]} != 0
             OR p.flags & #{flag[:is_gift_receiver_purchase]} != 0
           )
-          AND (p.subscription_id IS NULL OR s.deactivated_at IS NULL)
+          AND (p.subscription_id IS NULL OR s.deactivated_at IS NULL OR p.flags & #{flag[:is_pending_replacement]} != 0)
+        SQL
+      end
+
+      def reserved_seats(variant: false)
+        pending = Purchase.flag_mapping["flags"][:is_pending_replacement]
+        shared = "AND JSON_CONTAINS(p.json_data, CAST(bvp.base_variant_id AS CHAR), '$.pending_inventory_overlap.variants')" if variant
+        <<~SQL.squish
+          CASE WHEN p.flags & #{pending} != 0 #{shared}
+            THEN p.quantity - COALESCE(JSON_EXTRACT(p.json_data, '$.pending_inventory_overlap.seats'), 0)
+            ELSE p.quantity END
         SQL
       end
 
@@ -61,7 +71,7 @@ module Onetime
           ActiveRecord::Base.connection.execute(<<~SQL.squish)
             UPDATE base_variants bv
             LEFT JOIN (
-              SELECT bvp.base_variant_id AS bv_id, SUM(p.quantity) AS total
+              SELECT bvp.base_variant_id AS bv_id, SUM(#{reserved_seats(variant: true)}) AS total
               FROM base_variants_purchases bvp
               INNER JOIN purchases p ON p.id = bvp.purchase_id
               LEFT JOIN subscriptions s ON s.id = p.subscription_id
@@ -83,7 +93,7 @@ module Onetime
           ActiveRecord::Base.connection.execute(<<~SQL.squish)
             UPDATE links l
             LEFT JOIN (
-              SELECT p.link_id AS l_id, SUM(p.quantity) AS total
+              SELECT p.link_id AS l_id, SUM(#{reserved_seats}) AS total
               FROM purchases p
               LEFT JOIN subscriptions s ON s.id = p.subscription_id
               WHERE p.link_id BETWEEN #{min_id.to_i} AND #{max_id.to_i}

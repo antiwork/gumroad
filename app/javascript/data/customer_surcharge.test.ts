@@ -10,6 +10,12 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("keeps the shipping error when the server cannot quote an order", async () => {
+  const message = "Please lower the quantity to 2.";
+  request.mockResolvedValue(new Response(JSON.stringify({ shipping_error: message }), { status: 422 }));
+  await expect(getSurcharges({ products: [], country: "US" })).rejects.toThrow(message);
+});
+
 describe("quote expiry clock", () => {
   it.each([-3600000, 3600000])("uses the server Date when the buyer clock is offset by %s ms", async (skew) => {
     vi.useFakeTimers();

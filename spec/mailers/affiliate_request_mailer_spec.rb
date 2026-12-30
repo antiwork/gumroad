@@ -136,7 +136,7 @@ describe AffiliateRequestMailer do
       body = mail.body.encoded.squish
       expect(body).to include("<th>Name</th> <td><a href=\"#{requester.profile_url}\">John Doe</a></td>")
       expect(body).to include("<th>Product</th>", product.long_url, "<th>Requested commission</th> <td>30%</td>")
-      expect(body).to include("earn the commission below on each sale from their checkout or affiliate link")
+      expect(body).to include("earn the commission below when someone buys it at their checkout or through their affiliate link")
       expect(body).to include(approve_affiliate_request_url(affiliate_request), ignore_affiliate_request_url(affiliate_request), "Decline")
       expect(body).not_to include("<blockquote>")
     end

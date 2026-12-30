@@ -182,12 +182,24 @@ class BaseVariant < ApplicationRecord
       is_pwyw: !!customizable_price,
       duration_in_minutes:,
       **(ships_as_printed_edition? ? { requires_shipping: true } : {}),
+      **(current_lulu_edition ? { shippable_country_codes: } : {}),
     }
   end
 
   # A printed copy sold as one version of a digital product, so only its buyers give an address.
   def ships_as_printed_edition?
     is_printed_edition? && self.class.printed_editions_allowed?(owning_product)
+  end
+
+  # The Lulu setup of a version that Lulu prints now.
+  def current_lulu_edition
+    lulu_edition if ships_as_printed_edition? && Lulu.enabled_for?(owning_product)
+  end
+
+  # Where a new buyer of this printed copy can live: where the seller ships and, when Lulu prints it, where Lulu mails it.
+  def shippable_country_codes(quantity: 1)
+    codes = owning_product.shippable_country_codes
+    current_lulu_edition ? codes & current_lulu_edition.shippable_country_codes(quantity:) : codes
   end
 
   def self.printed_editions_allowed?(product)

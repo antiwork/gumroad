@@ -384,8 +384,8 @@ export const itemRequiresShipping = (item: CartItem) => item.product.require_shi
 export const getShippableCountryCodes = (item: CartItem) =>
   item.product.options.some((option) => option.requires_shipping) && !isPrintedEditionItem(item)
     ? []
-    : item.product.shippable_country_codes;
+    : (item.product.options.find((option) => option.id === item.option_id)?.shippable_country_codes ??
+      item.product.shippable_country_codes);
 
 export const itemShipsNowhere = (item: CartItem) =>
-  item.product.ships_nowhere === true ||
-  (isPrintedEditionItem(item) && item.product.shippable_country_codes.length === 0);
+  item.product.ships_nowhere === true || (isPrintedEditionItem(item) && getShippableCountryCodes(item).length === 0);

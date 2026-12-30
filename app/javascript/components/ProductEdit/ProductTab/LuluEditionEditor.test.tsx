@@ -66,6 +66,7 @@ const respond = (edition: Partial<LuluEdition> | null): LuluEditionResponse => (
     interior: null,
     cover: null,
     cover_size: null,
+    shipping_cents: null,
     lowest_price_cents: null,
     currency_type: "usd",
     ...edition,
@@ -75,6 +76,7 @@ const PASSED = {
   page_count: 212,
   interior: pdf("pages.pdf", "passed"),
   cover_size: { width: 12.736, height: 9.25 },
+  shipping_cents: { US: 629, US_REMOTE: 823, CA: 1302, GB: 522 },
   lowest_price_cents: 1234,
 };
 
@@ -425,6 +427,26 @@ describe("LuluEditionEditor", () => {
   it("warns when no price can cover fees and printing", async () => {
     await renderEditor({ ...PASSED, lowest_price_cents: null });
     expect(screen.getByText("Your fees leave no money for printing at any price.")).toBeDefined();
+  });
+
+  it("shows what buyers pay for shipping once Lulu gave its rates", async () => {
+    const view = await renderEditor({ interior: pdf("pages.pdf", "checking") });
+    expect(screen.queryByRole("region", { name: "Shipping" })).toBeNull();
+    view.unmount();
+
+    await renderEditor(PASSED);
+    const rates = screen.getByRole("region", { name: "Shipping" });
+    expect(rates.textContent).toContain("United States$6.29");
+    expect(rates.textContent).toContain("Alaska, Hawaii and US military addresses$8.23");
+    expect(rates.textContent).toContain("Canada$13.02");
+    expect(rates.textContent).toContain("United Kingdom$5.22");
+  });
+
+  it("marks a destination as unavailable when Lulu withdraws its rate", async () => {
+    await renderEditor({ ...PASSED, shipping_cents: { US: 629, US_REMOTE: 823, GB: 522 } });
+    const rates = screen.getByRole("region", { name: "Shipping" });
+    expect(rates.textContent).toContain("CanadaUnavailable");
+    expect(rates.textContent).toContain("United States$6.29");
   });
 
   it("warns only when the price of the version is below the lowest price", async () => {

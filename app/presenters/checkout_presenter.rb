@@ -4,6 +4,7 @@ class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
   CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
   SEVERAL_LINK_CODES_FEATURE = :checkout_link_several_codes
+  BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
   PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
@@ -31,7 +32,10 @@ class CheckoutPresenter
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
     geo = GeoIp.lookup(@ip)
     detected_country = geo.try(:country_name)
-    country = logged_in_user&.country || detected_country
+    prefill_enabled = Feature.active?(BUYER_PREFILL_LINK_FEATURE)
+    # Without a saved country, the street and region may not belong to the country we infer.
+    address_owner = logged_in_user unless prefill_enabled && logged_in_user&.country.blank?
+    country = address_owner&.country || detected_country
     detected_state = geo.try(:region_name) if [Compliance::Countries::USA, Compliance::Countries::CAN].any? { |country| country.common_name == detected_country }
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
@@ -46,11 +50,11 @@ class CheckoutPresenter
       # can't be given it later, since by then the order request has already been refused.
       recaptcha_challenge_key: CheckoutRecaptcha.challenge_site_key,
       country: Compliance::Countries.find_by_name(country)&.alpha2,
-      state: logged_in_user&.state || detected_state,
-      address: logged_in_user ? {
-        street: logged_in_user.street_address,
-        zip: logged_in_user.zip_code,
-        city: logged_in_user.city,
+      state: address_owner&.state || detected_state,
+      address: address_owner ? {
+        street: address_owner.street_address,
+        zip: address_owner.zip_code,
+        city: address_owner.city,
       } : nil,
       saved_credit_card:,
       gift: nil,
@@ -61,7 +65,7 @@ class CheckoutPresenter
       default_tip_option: TipOptionsService.get_default_tip_option,
     }
 
-    props
+    prefill_enabled ? props.merge(link_buyer_props(params, props)) : props
   end
 
   # Which Stripe checkout surface this cart gets (CardElement, server-confirm Payment Element,
@@ -622,6 +626,18 @@ class CheckoutPresenter
       wishlist_product
     end
 
+    # The link can replace a location guess, but a saved country belongs to the buyer's address.
+    def link_buyer_props(params, props)
+      full_name = params[:full_name].to_s.strip.presence
+      country = params[:country].to_s.strip.upcase
+      link_props = { full_name: }.compact
+      return link_props if logged_in_user&.country.present? || country == props[:country] || !props[:countries].key?(country)
+
+      # The rest of the address belongs to the country it replaces. Canada starts on its first
+      # province, as when the buyer picks it from the list.
+      link_props.merge(country:, state: (props[:ca_provinces].first if country == Compliance::Countries::CAN.alpha2), address: nil)
+    end
+
     def checkout_common
       {
         discover_url: discover_url(protocol: PROTOCOL, host: DISCOVER_DOMAIN),
@@ -636,7 +652,7 @@ class CheckoutPresenter
     def product_common(product, recommended_by:, restrict_shipping_countries: true)
       paypal_account = product.user.merchant_account(PaypalChargeProcessor.charge_processor_id)
       buyer_currency_display = buyer_currency_display_props(product:, price_cents: product.price_cents, ip:)
-      shippable_country_codes = product.shippable_country_codes(restrict_to_supported_countries: restrict_shipping_countries)
+      shippable_country_codes = restrict_shipping_countries ? product.buyer_country_codes : product.shippable_country_codes(restrict_to_supported_countries: false)
 
       {
         permalink: product.unique_permalink,

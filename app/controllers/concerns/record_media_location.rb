@@ -9,6 +9,9 @@ module RecordMediaLocation
       return false unless Platform.all.include?(params[:platform])
 
       url_redirect_id = ObfuscateIds.decrypt(params[:url_redirect_id])
+      # A malformed ciphertext decrypts to nil, which reached update! and raised on the
+      # presence validation instead of returning { success: false }.
+      return false if url_redirect_id.blank?
       purchase_id = params[:purchase_id].present? ? ObfuscateIds.decrypt(params[:purchase_id]) : UrlRedirect.find(url_redirect_id).try(:purchase).try(:id)
       product_id = Purchase.find_by(id: purchase_id).try(:link).try(:id)
       return false if product_id.blank? || purchase_id.blank?

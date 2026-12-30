@@ -15,7 +15,7 @@ describe UpdateIntegrationsOnTierChangeWorker do
     )
 
     [Integrations::CircleIntegrationService, Integrations::DiscordIntegrationService].each do |integration_service|
-      expect_any_instance_of(integration_service).to receive(:update_on_tier_change).with(subscription)
+      expect_any_instance_of(integration_service).to receive(:update_on_tier_change).with(subscription, previous_purchase: nil)
     end
 
     described_class.new.perform(subscription.id)

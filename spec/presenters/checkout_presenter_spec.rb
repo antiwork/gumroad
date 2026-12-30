@@ -292,6 +292,58 @@ describe CheckoutPresenter do
       end
     end
 
+    context "when the link names the buyer" do
+      let(:buyer) { create(:user, name: "Account Name", country: "United States", state: "CA", street_address: "1 Main St", city: "San Francisco", zip_code: "94107") }
+      let(:signed_in) { described_class.new(logged_in_user: buyer, ip: "104.193.168.19") }
+      let(:signed_out) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
+
+      before { Feature.activate(:checkout_link_buyer_prefill) }
+
+      it "prefills the name and country" do
+        expect(signed_out.checkout_props(params: { full_name: " Jane Doe ", country: "de" }, browser_guid:)).to include(full_name: "Jane Doe", country: "DE", state: nil, address: nil)
+      end
+
+      it "keeps the saved country and address when the link names another country" do
+        expect(signed_in.checkout_props(params: { full_name: "Jane Doe", country: "DE" }, browser_guid:)).to include(
+          full_name: "Jane Doe", country: "US", state: "CA", address: { street: "1 Main St", zip: "94107", city: "San Francisco" }
+        )
+      end
+
+      it "uses the link before geolocation when the buyer has no saved country" do
+        buyer.update!(country: nil)
+
+        expect(signed_in.checkout_props(params: { country: "DE" }, browser_guid:)).to include(country: "DE", state: nil, address: nil)
+        expect(signed_in.checkout_props(params: { country: "CA" }, browser_guid:)).to include(country: "CA", state: "AB", address: nil)
+      end
+
+      it "does not attach an address with a blank country to the detected country" do
+        buyer.update!(country: "")
+        allow(GeoIp).to receive(:lookup).and_return(double(country_name: "Germany"))
+
+        [{ country: "DE" }, { full_name: "Jane Doe" }, {}].each do |params|
+          expect(signed_in.checkout_props(params:, browser_guid:)).to include(country: "DE", state: nil, address: nil)
+        end
+      end
+
+      it "keeps the saved address when the link names the same country" do
+        expect(signed_in.checkout_props(params: { country: "US" }, browser_guid:)).to include(country: "US", state: "CA", address: { street: "1 Main St", zip: "94107", city: "San Francisco" })
+      end
+
+      it "keeps the defaults when a value is blank or not a country checkout offers" do
+        defaults = signed_out.checkout_props(params: {}, browser_guid:)
+
+        ["", "XX", "KP", "Germany"].each do |country|
+          expect(signed_out.checkout_props(params: { full_name: " ", country: }, browser_guid:)).to eq(defaults)
+        end
+      end
+
+      it "keeps the defaults while the feature is off" do
+        Feature.deactivate(:checkout_link_buyer_prefill)
+
+        expect(signed_in.checkout_props(params: { full_name: "Jane Doe", country: "DE" }, browser_guid:)).to eq(signed_in.checkout_props(params: {}, browser_guid:))
+      end
+    end
+
     it "does not show paused upsells" do
       product = create(:product_with_digital_versions, user: create(:named_user))
       upsell = create(:upsell, seller: product.user, product:)

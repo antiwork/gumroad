@@ -18,7 +18,8 @@ FactoryBot.define do
       cover_validation_id { "2" }
       cover_width_points { 919 }
       cover_height_points { 666 }
-      cost_cents_by_country { { "US" => 855, "GB" => 774 } }
+      cost_cents_by_country { { "US" => 855, "US_REMOTE" => 828, "CA" => 813, "GB" => 774 } }
+      shipping_cents_by_destination { { "US" => [629, 767], "US_REMOTE" => [823, 983], "CA" => [1302, 1535], "GB" => [522, 641] } }
       check_started_at { Time.current }
     end
   end

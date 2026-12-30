@@ -896,8 +896,6 @@ Rails.application.routes.draw do
       end
 
       get :export, on: :collection
-      # TODO: Remove when `:react_customers_page` is enabled
-      post :export, on: :collection
       resources :pings, controller: "purchases/pings", only: [:create]
       resource :product, controller: "purchases/product", only: [:show]
       resources :variants, controller: "purchases/variants", param: :variant_id, only: [:update]

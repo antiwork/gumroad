@@ -944,7 +944,11 @@ export const Checkout = ({
                   data-checkout-price-rows="true"
                   aria-busy={isRequoting || awaitingFirstQuote}
                 >
-                  {awaitingBuyerAction ? (
+                  {state.surcharges.type === "shipping-unavailable" ? (
+                    <p role="alert" className="text-sm sm:text-base">
+                      {state.surcharges.message}
+                    </p>
+                  ) : awaitingBuyerAction ? (
                     <p className="text-sm sm:text-base">
                       {unshippableProductCount > 0
                         ? `Remove ${unshippableProductCount === 1 ? "the item" : "the items"} that can't be shipped to see your total.`

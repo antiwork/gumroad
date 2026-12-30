@@ -373,8 +373,6 @@ export const Layout = ({
           </Alert>
         </div>
       ) : null}
-      {/* TODO: remove this legacy uploader stuff */}
-      <form className="hidden" data-id={uniquePermalink} id="edit-link-basic-form" />
       <EditorHeader
         headerRef={headerRef}
         versionPicker={versionPicker}

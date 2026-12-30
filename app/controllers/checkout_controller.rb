@@ -204,6 +204,12 @@ class CheckoutController < ApplicationController
         sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
         owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
         cart: -> { cart_presenter.cart_props },
+        # The share URL changes on each save. A reload needs a stable key that cannot open the cart.
+        buyer_prefill: lambda {
+          if !embedded && Feature.active?(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE)
+            { cart_id: (ObfuscateIds.encrypt(cart_presenter.cart.id) if cart_presenter.cart&.persisted?) }
+          end
+        },
         # The in-app browser notice's "Copy link" copies this. The page strips its own query string
         # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
         # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
@@ -414,7 +420,7 @@ class CheckoutController < ApplicationController
         :username, :product, :wishlist, :gift_wishlist_product,
         :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
         :option, :rent, :recurrence, :pay_in_installments, :renews_after_duration, :price, :quantity,
-        :call_start_time, :force_new_subscription, :clear_cart,
+        :call_start_time, :force_new_subscription, :clear_cart, :full_name, :country,
         product: []
       )
       # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.

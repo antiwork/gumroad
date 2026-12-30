@@ -503,7 +503,7 @@ describe Subscription::UpdaterService, :vcr do
               ).perform
 
               expect(@subscription.reload.purchases.in_progress.not_is_original_subscription_purchase.count).to eq(1)
-              expect(@subscription.alive?).to be true
+              expect(@subscription.alive?).to be false
               expect(@subscription.is_resubscription_pending_confirmation?).to be true
               expect(@subscription.credit_card.last_four_digits).to eq("0123")
 
@@ -755,7 +755,10 @@ describe Subscription::UpdaterService, :vcr do
           it "allows upgrading tier immediately when card on record requires an e-mandate" do
             indian_cc = create(:credit_card, user: @user, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_indian_card_mandate))
             @subscription.credit_card = indian_cc
-            @subscription.save!
+            @subscription.update!(stripe_mandate_id: "mandate_old_terms")
+            Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
+            mandate = Stripe::Mandate.construct_from(id: "mandate_old_terms", status: "active", payment_method: indian_cc.processor_payment_method_id)
+            allow(ChargeProcessor).to receive(:get_mandate).and_return(mandate)
 
             params = upgrade_tier_params.merge(perceived_upgrade_price_cents: upgrade_tier_params[:perceived_price_cents])
             result = Subscription::UpdaterService.new(
@@ -769,10 +772,20 @@ describe Subscription::UpdaterService, :vcr do
             expect(result[:success]).to eq true
             expect(result[:requires_card_action]).to be true
 
-            updated_purchase = @subscription.reload.original_purchase
+            expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+            updated_purchase = @subscription.purchases.is_pending_replacement.sole
             expect(updated_purchase.id).not_to eq @original_purchase.id
             expect(updated_purchase.variant_attributes).to eq [@new_tier]
             expect(updated_purchase.price_cents).to eq @new_tier_quarterly_price.price_cents
+
+            charge = @subscription.purchases.in_progress.sole
+            allow(charge).to receive(:update_balance_and_mark_successful!) { charge.update_column(:purchase_state, "successful") }
+            charge.subscription.handle_purchase_success(charge)
+            expect(@subscription.reload).to be_alive
+            expect(@subscription).to be_indian_card_mandate_requires_reauthorization
+            expect(@subscription).to be_renewal_disabled_due_to_indian_card_mandate
+          ensure
+            Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
           end
         end
 
@@ -1109,13 +1122,15 @@ describe Subscription::UpdaterService, :vcr do
               expect(@subscription.reload.purchases.in_progress.not_is_original_subscription_purchase.count).to eq(1)
               expect(@subscription.credit_card.last_four_digits).to eq("0123")
 
-              updated_purchase = @subscription.reload.original_purchase
+              expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+              upgrade_purchase = @subscription.purchases.in_progress.sole
+              updated_purchase = @subscription.purchases.find(upgrade_purchase.pending_membership_purchase_id)
+              expect(updated_purchase).not_to be_counts_towards_inventory
               expect(updated_purchase.id).not_to eq @original_purchase.id
               expect(updated_purchase.displayed_price_cents).to eq 7_99
               expect(updated_purchase.purchase_state).to eq "not_charged"
-              expect(@original_purchase.reload.is_archived_original_subscription_purchase).to eq true
+              expect(updated_purchase).to be_is_archived_original_subscription_purchase
 
-              upgrade_purchase = @subscription.purchases.last
               expect(upgrade_purchase.id).not_to eq @original_purchase.id
               expect(upgrade_purchase.is_upgrade_purchase).to eq true
               expect(upgrade_purchase.total_transaction_cents).to eq 3_38
@@ -1157,7 +1172,9 @@ describe Subscription::UpdaterService, :vcr do
               ).perform
 
               expect(response).to include(success: true, requires_card_action: true)
-              expect(@subscription.reload.original_purchase).not_to eq(@original_purchase)
+              expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+              pending_id = @subscription.purchases.in_progress.sole.pending_membership_purchase_id
+              expect(@subscription.purchases.find(pending_id)).not_to be_counts_towards_inventory
               expect(@subscription).to be_renewal_disabled_due_to_indian_card_mandate
               expect(@subscription).to be_indian_card_mandate_requires_reauthorization
               expect(@subscription.purchases.is_upgrade_purchase.in_progress).to exist
@@ -2869,6 +2886,7 @@ describe Subscription::UpdaterService, :vcr do
 
       describe "enqueueing update integrations worker" do
         it "enqueues worker if new tier is different" do
+          paid_plan = @subscription.original_purchase
           result = Subscription::UpdaterService.new(
             subscription: @subscription,
             gumroad_guid: @gumroad_guid,
@@ -2878,7 +2896,7 @@ describe Subscription::UpdaterService, :vcr do
           ).perform
 
           expect(result[:success]).to eq true
-          expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+          expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id, paid_plan.id)
         end
 
         it "does not enqueue worker if tier did not change" do
@@ -3204,9 +3222,13 @@ describe Subscription::UpdaterService, :vcr do
         it "does not log the restart while the charge still needs card approval" do
           restart_with_replacement_card
           @mandate_status = "active"
-          allow_any_instance_of(described_class).to receive(:charge_user!).and_return(success: true, requires_card_action: true)
+          allow_any_instance_of(described_class).to receive(:charge_user!) do |service|
+            service.upgrade_purchase = create(:recurring_membership_purchase, subscription: @subscription, purchase_state: "in_progress")
+            { success: true, requires_card_action: true }
+          end
 
           restart_with_saved_card
+          expect(@subscription.purchases.in_progress.sole.membership_card_action).to be(true)
 
           expect(Rails.logger).not_to have_received(:info).with(a_string_including("indian_card_mandate.pending_restart.restarted"))
         end
@@ -3686,6 +3708,43 @@ describe Subscription::UpdaterService, :vcr do
         travel_back
       end
 
+      [1, 2].each do |quantity|
+        it "counts the new and shared versions once for quantity #{quantity}",
+           vcr: { cassette_name: "Subscription_UpdaterService/_perform/non-tiered_membership_subscription/changing_plans/upgrading_recurrence/makes_the_change_and_charges_the_user" } do
+          old_version, new_version = @product.variants.first(2)
+          language = create(:variant, variant_category: create(:variant_category, link: @product, title: "Language"))
+          @original_purchase.variant_attributes << language
+          language.update_column(:sales_count_for_inventory_cache, 1)
+          paid_price = @subscription.price
+          charge = nil
+          Subscription.transaction do
+            paid_plan = @subscription.reload.original_purchase
+            plan = @subscription.update_current_plan!(new_variants: [new_version], new_price: @yearly_price, new_quantity: quantity,
+                                                      perceived_price_cents: @yearly_price.price_cents * quantity, is_applying_plan_change: true)
+            charge = create(:purchase, link: @product, subscription: @subscription, quantity:, purchase_state: "in_progress",
+                                       previous_original_purchase_id: @original_purchase.id, variant_attributes: plan.variant_attributes)
+            @subscription.hold_plan_access!(charge, plan, paid_plan, paid_price:)
+          end
+
+          expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(old_version, language)
+          expect(new_version.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(language.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(@product.reload.sales_count_for_inventory_cache).to eq(quantity)
+
+          Onetime::BackfillInventoryCounterCache.process(start_base_variant_id: language.id, end_base_variant_id: language.id,
+                                                         start_link_id: @product.id, end_link_id: @product.id)
+          expect(language.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(@product.reload.sales_count_for_inventory_cache).to eq(quantity)
+
+          @subscription.complete_pending_plan_change!(charge.reload)
+          expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(new_version, language)
+          expect(language.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(@product.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(old_version.reload.sales_count_for_inventory_cache).to eq(0)
+          expect(new_version.reload.sales_count_for_inventory_cache).to eq(quantity)
+        end
+      end
+
       context "updating payment method" do
         before :each do
           # update the card while the current billing period is active
@@ -3940,6 +3999,8 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:send_subscription_updated_api_notification)
         allow(service).to receive(:same_variants?).and_return(true)
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
+        service.original_purchase = build_stubbed(:purchase, price_cents: 5_99)
+        allow(subscription).to receive(:link).and_return(service.original_purchase.link)
         allow(subscription).to receive(:credit_card_to_charge).and_return(nil)
         expect(subscription).to receive(:charge!).with(
           override_params: hash_including(perceived_price_cents: 12_34, is_upgrade_purchase: true, charge_shown_in: :usd),
@@ -3968,6 +4029,8 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:send_subscription_updated_api_notification)
         allow(service).to receive(:same_variants?).and_return(true)
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
+        service.original_purchase = build_stubbed(:purchase, price_cents: 5_99)
+        allow(subscription).to receive(:link).and_return(service.original_purchase.link)
         allow(subscription).to receive(:credit_card_to_charge).and_return(saved_upi)
         expect(subscription).to receive(:charge!).with(
           override_params: hash_including(perceived_price_cents: 12_34, is_upgrade_purchase: true),
@@ -4011,6 +4074,8 @@ describe Subscription::UpdaterService, :vcr do
         allow(service).to receive(:send_subscription_updated_api_notification)
         allow(service).to receive(:same_variants?).and_return(true)
         allow(service).to receive(:success_message).and_return("Your membership has been updated.")
+        service.original_purchase = build_stubbed(:purchase, price_cents: 5_99)
+        allow(subscription).to receive(:link).and_return(service.original_purchase.link)
         allow(subscription).to receive(:credit_card_to_charge).and_return(nil)
         allow(subscription).to receive(:charge!).and_return(pending_purchase)
       end

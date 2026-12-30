@@ -361,6 +361,7 @@ export const LuluEditionEditor = () => {
             }
             {...fileProps("cover")}
           />
+          {edition?.shipping_cents ? <ShippingRates cents={edition.shipping_cents} /> : null}
           {edition ? <LowestPrice version={version} edition={edition} /> : null}
         </>
       ) : null}
@@ -490,6 +491,38 @@ const PdfField = ({
   );
 };
 
+const ShippingRates = ({ cents }: { cents: NonNullable<LuluEdition["shipping_cents"]> }) => {
+  const uid = React.useId();
+  const rates = [
+    ["United States", cents.US],
+    ["Alaska, Hawaii and US military addresses", cents.US_REMOTE],
+    ["Canada", cents.CA],
+    ["United Kingdom", cents.GB],
+  ] as const;
+
+  return (
+    <section aria-labelledby={uid} className="grid gap-2">
+      <h4 id={uid} className="font-bold">
+        Shipping
+      </h4>
+      <p>Buyers pay these rates, set by Lulu. In your shipping destinations, add each country you want to ship to.</p>
+      <dl className="grid gap-1">
+        {rates.map(([place, amount]) => (
+          <div key={place} className="flex justify-between gap-4">
+            <dt>{place}</dt>
+            <dd className="shrink-0 tabular-nums">
+              {amount === undefined
+                ? "Unavailable"
+                : formatPriceCentsWithCurrencySymbol("usd", amount, { symbolFormat: "long" })}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-muted">These rates are for one copy. Each extra copy in the same order costs less to ship.</p>
+    </section>
+  );
+};
+
 const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdition }) => {
   const { product, currencyType } = useProductEditContext();
   const cents = edition.lowest_price_cents;
@@ -509,8 +542,7 @@ const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdit
   return (
     <div className="grid gap-2">
       <p>
-        The lowest price that covers printing and fees is <strong>{formatPrice(cents)}</strong>. Buyers pay shipping
-        separately.
+        The lowest price that covers printing and all fees is <strong>{formatPrice(cents)}</strong>.
       </p>
       {priceCents < cents ? (
         <Alert variant="warning" role="status">

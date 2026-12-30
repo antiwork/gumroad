@@ -1870,6 +1870,16 @@ describe("Checkout layout while content loads", () => {
 });
 
 describe("Checkout summary when an item ships nowhere", () => {
+  it("shows how to correct a shipment without showing a total", () => {
+    const message = "Please lower the quantity to 2.";
+    const view = renderCheckout(buildState({ surcharges: { type: "shipping-unavailable", message } }), {
+      items: [cartItem()],
+      discountCodes: [],
+    });
+    expect(view.getByText(message)).toBeTruthy();
+    expect(view.queryByText("Total")).toBeNull();
+  });
+
   it("asks for the unshippable item to be removed while the country is still set", () => {
     const cart: CartState = {
       items: [cartItem(), cartItem({ product: cartProduct({ id: "lantern", permalink: "lantern", name: "Lantern" }) })],

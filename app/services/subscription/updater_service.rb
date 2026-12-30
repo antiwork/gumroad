@@ -9,6 +9,7 @@ class Subscription::UpdaterService
   MANDATE_PENDING_SAVED_CARD_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Your membership stays active, and automatic renewals resume once your bank confirms."
   MANDATE_PENDING_SAVED_CARD_RETRY_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Please try again once your bank confirms."
   HELD_MANDATE_ENDED_MESSAGE = "We could not verify this card for recurring payments. Please use a different payment method."
+  BANK_STILL_ASKING_MESSAGE = "Your last payment is still pending. If your bank asks for approval, complete that step before trying again."
   PRICE_TOO_LARGE_MESSAGE = "Sorry, the price entered is too large."
   # Buyer-submitted amounts, coerced to Integer in #initialize, that can end up on the new purchase's price_cents.
   PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
@@ -53,7 +54,14 @@ class Subscription::UpdaterService
       return { success: false, error_message: "Sorry, something went wrong. Please try again." } unless token
     end
 
+    # The pending charge only becomes visible after the transaction commits.
+    update_lock = SuoSemaphore.subscription_update(subscription.id)
+    update_token = update_lock.lock
+    return { success: false, error_message: "Your membership is still updating. Please try again shortly." } unless update_token
+
     error_message = validate_params
+    return { success: false, error_message: } if error_message.present?
+    error_message = pending_change_message
     return { success: false, error_message: } if error_message.present?
 
     # Store existing, pre-updated values
@@ -131,6 +139,18 @@ class Subscription::UpdaterService
 
     begin
       ActiveRecord::Base.transaction do
+        # A slow processor call can outlast the Redis lock. Check again under the database lock.
+        current = Subscription.lock.find(subscription.id)
+        # Recovery locks the purchase first. Read its last committed state without waiting on that lock.
+        Subscription.uncached do
+          pending_message = pending_change_message
+          raise Subscription::UpdateFailed, pending_message if pending_message
+          if current.original_purchase != original_purchase || current.price != original_price ||
+             current.overdue_for_charge? != overdue_for_charge || is_resubscribing != !current.alive?(include_pending_cancellation: false)
+            raise Subscription::UpdateFailed, "Your membership has changed. Refresh the page and try again."
+          end
+        end
+
         # Update subscription contact info
         if params[:contact_info].present?
           params[:contact_info][:country] = ISO3166::Country[params[:contact_info][:country]]&.common_name if params[:contact_info].key?(:country)
@@ -231,8 +251,11 @@ class Subscription::UpdaterService
           next
         end
 
-        # delete pending plan changes
-        subscription.subscription_plan_changes.alive.update_all(deleted_at: Time.current) if !same_plan_and_price? || overdue_for_charge
+        if !same_plan_and_price? || overdue_for_charge
+          changes = subscription.subscription_plan_changes.alive
+          replaced_change_ids = changes.not_applied.ids if should_charge_user?
+          changes.update_all(deleted_at: Time.current)
+        end
         drop_scheduled_plan_change! if ActiveModel::Type::Boolean.new.cast(params[:keep_current_plan]) && same_plan_and_price?
 
         if !apply_plan_change_immediately?
@@ -260,7 +283,7 @@ class Subscription::UpdaterService
         if is_resubscribing
           check_restart_inventory! if subscription.deactivated? && product.is_legacy_subscription?
           raise Subscription::UpdateFailed, "Your call time has been booked by someone else, so this plan can't be restarted." if original_call&.resold?
-          subscription.resubscribe!
+          subscription.resubscribe! unless should_charge_user?
         end
 
         if saved_card_mandate_terms_changed && !should_charge_user?
@@ -275,8 +298,8 @@ class Subscription::UpdaterService
           # these or charge the user.
           result = { success: true, success_message: }
         else
-          if downgrade?
-            if !apply_plan_change_immediately?
+          if downgrade? && !should_charge_user?
+            unless apply_plan_change_immediately?
               plan_change = record_plan_change!
               ContactingCreatorMailer.subscription_downgraded(subscription.id, plan_change.id).deliver_later(queue: "critical")
             end
@@ -286,8 +309,27 @@ class Subscription::UpdaterService
           # Charge user if necessary
           if should_charge_user?
             result = charge_user!
+            if upgrade_purchase&.in_progress?
+              upgrade_purchase.replaced_plan_change_ids = replaced_change_ids if replaced_change_ids.present?
+              if result[:requires_card_action]
+                upgrade_purchase.membership_card_action = true
+                upgrade_purchase.reauthorize_mandate_on_restart = true if is_resubscribing && saved_card_mandate_terms_changed
+              else
+                # The plan is already active, but a reversal before settlement can still undo it.
+                upgrade_purchase.approved_membership_purchase_id = subscription.original_purchase.id
+                subscription.record_restart_state(upgrade_purchase) if is_resubscribing
+              end
+              upgrade_purchase.save!
+            end
+            if is_resubscribing && result[:success]
+              if result[:requires_card_action]
+                subscription.update!(is_resubscription_pending_confirmation: true)
+              else
+                subscription.resubscribe!
+              end
+            end
             record_mandate_presentment_after_charge! if result[:success]
-            if saved_card_mandate_terms_changed && result[:success]
+            if saved_card_mandate_terms_changed && result[:success] && !(is_resubscribing && result[:requires_card_action])
               subscription.require_indian_card_mandate_reauthorization!(notify_buyer: false)
             end
           else
@@ -308,10 +350,8 @@ class Subscription::UpdaterService
       RecurringChargeWorker.perform_async(subscription.id)
     end
 
-    subscription.update_flag!(:is_resubscription_pending_confirmation, true, true) if is_resubscribing && result[:requires_card_action]
-
     if apply_plan_change_immediately? && !same_variants? && result[:success] && !result[:requires_card_action]
-      UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id)
+      UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id, original_purchase.id)
     end
 
     subscription.send_restart_notifications! if is_resubscribing && result[:success] && !result[:requires_card_action] && terminated_or_scheduled_for_termination
@@ -319,8 +359,14 @@ class Subscription::UpdaterService
     # A restart that still needs card approval is logged by Purchase::ConfirmService once the buyer approves.
     subscription.log_indian_card_mandate_restart if is_resubscribing && result[:success] && !result[:requires_card_action]
 
+    if result[:requires_card_action] && upgrade_purchase.charge_intent.is_a?(StripeChargeIntent::Unconfirmed)
+      # A success webhook can arrive before the purchase transaction commits.
+      AfterCommitEverywhere.after_commit { ReconcileMembershipPaymentJob.perform_in(10.seconds, upgrade_purchase.id) }
+      return { success: false, error_message: Purchase::ConfirmService::PAYMENT_PENDING_MESSAGE }
+    end
     result
   ensure
+    update_lock.unlock(update_token) if update_token
     inventory.unlock(token) if token
   end
 
@@ -735,7 +781,9 @@ class Subscription::UpdaterService
         prorated_discount_price_cents:,
         is_upgrade_purchase: upgrade?,
         # The manage page shows dollars. Checkout can show the buyer's currency.
-        charge_shown_in: params[:charge_shown_in] || :usd
+        charge_shown_in: params[:charge_shown_in] || :usd,
+        previous_original_purchase_id: original_purchase.id,
+        is_membership_restart: is_resubscribing,
       }
 
       unless use_existing_card?
@@ -760,6 +808,11 @@ class Subscription::UpdaterService
       # full-period INR fixing in place of the prorated amount currently shown.
       off_session = setup_intent_authenticated || (!saved_payment_method&.requires_mandate? && !saved_payment_method&.recurring_upi?)
 
+      # The first try stays off-session, so a card whose bank asks nothing pays in one step.
+      if off_session && !setup_intent_authenticated && card_action_enabled?
+        purchase_params[:ask_buyer_when_bank_requires] = true
+      end
+
       self.upgrade_purchase = subscription.charge!(
         override_params: purchase_params,
         from_failed_charge_email: ActiveModel::Type::Boolean.new.cast(params[:declined]),
@@ -767,9 +820,6 @@ class Subscription::UpdaterService
         authenticated_offer_code_buyer: logged_in_user,
       )
 
-      subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if is_resubscribing && !(upgrade_purchase.successful? ||
-          upgrade_purchase.pending_buyer_presentment_settlement? ||
-          (upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?))
       error_message = upgrade_purchase.errors.full_messages.first || upgrade_purchase.error_code
 
       if error_message.nil? && (upgrade_purchase.successful? || upgrade_purchase.test_successful?)
@@ -791,7 +841,14 @@ class Subscription::UpdaterService
           success: true,
           success_message:,
         }
-      elsif upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?
+      elsif upgrade_purchase.in_progress? && upgrade_purchase.waiting_for_card_confirmation?
+        if new_purchase
+          subscription.hold_plan_access!(upgrade_purchase, new_purchase, original_purchase, paid_price: original_price)
+        elsif is_resubscribing && subscription.deactivated?
+          upgrade_purchase.update!(pending_membership_purchase_id: original_purchase.id)
+          original_purchase.is_pending_replacement = true
+          original_purchase.save!(validate: false)
+        end
         {
           success: true,
           requires_card_action: true,
@@ -803,6 +860,7 @@ class Subscription::UpdaterService
         }
       else
         logger.info("SubscriptionUpdater: Error charging user for subscription #{subscription.external_id}: #{error_message}")
+        error_message = PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE if upgrade_purchase.stripe_error_code.in?(PurchaseErrorCode::BANK_DID_NOT_APPROVE_ERROR_CODES)
         raise Subscription::UpdateFailed, error_message
       end
     end
@@ -900,6 +958,19 @@ class Subscription::UpdaterService
 
     def original_recurrence
       original_price.recurrence
+    end
+
+    def card_action_enabled?
+      Feature.active?(:membership_card_action, product.user)
+    end
+
+    # A reversal can still restore the old plan until settlement finishes.
+    def pending_change_message
+      purchase = subscription.purchases.in_progress.find { _1.previous_original_purchase_id.present? }
+      return unless purchase
+      return BANK_STILL_ASKING_MESSAGE unless purchase.pending_processor_settlement?
+
+      "Your last payment is still processing. Wait for it to finish before changing your membership again."
     end
 
     def should_charge_user?
