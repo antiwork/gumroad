@@ -1,4 +1,4 @@
-import { usePoll, usePage } from "@inertiajs/react";
+import { Head, usePoll, usePage } from "@inertiajs/react";
 import * as React from "react";
 
 import { useDropbox } from "$app/hooks/useDropbox";
@@ -17,11 +17,12 @@ type PageProps = LayoutProps & {
   audio_durations?: Record<string, FileItem["duration"]>;
   latest_media_locations?: Record<string, FileItem["latest_media_location"]>;
   dropbox_api_key: string | null;
+  custom_styles?: string | null;
 };
 
 function DownloadPage() {
   const props = cast<PageProps>(usePage().props);
-  const { content, dropbox_api_key, audio_durations, latest_media_locations } = props;
+  const { content, dropbox_api_key, audio_durations, latest_media_locations, custom_styles, ...rest } = props;
 
   useDropbox(dropbox_api_key);
 
@@ -91,7 +92,18 @@ function DownloadPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <WithContent {...props} audio_durations={audio_durations} latest_media_locations={latest_media_locations} />
+      {custom_styles ? (
+        <Head>
+          <style>{custom_styles}</style>
+        </Head>
+      ) : null}
+      <WithContent
+        {...rest}
+        content={content}
+        audio_durations={audio_durations}
+        latest_media_locations={latest_media_locations}
+        has_store_theme={!!custom_styles}
+      />
     </div>
   );
 }
