@@ -3219,9 +3219,13 @@ describe Subscription::UpdaterService, :vcr do
         it "does not log the restart while the charge still needs card approval" do
           restart_with_replacement_card
           @mandate_status = "active"
-          allow_any_instance_of(described_class).to receive(:charge_user!).and_return(success: true, requires_card_action: true)
+          allow_any_instance_of(described_class).to receive(:charge_user!) do |service|
+            service.upgrade_purchase = create(:recurring_membership_purchase, subscription: @subscription, purchase_state: "in_progress")
+            { success: true, requires_card_action: true }
+          end
 
           restart_with_saved_card
+          expect(@subscription.purchases.in_progress.sole.membership_card_action).to be(true)
 
           expect(Rails.logger).not_to have_received(:info).with(a_string_including("indian_card_mandate.pending_restart.restarted"))
         end

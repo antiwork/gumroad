@@ -128,13 +128,19 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       change_plan
       charge = pending_purchase
-      event = build(:charge_event, type: ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED, charge_reference: charge.external_id,
-                                   processor_payment_intent_id: charge.processor_payment_intent_id)
+      event = {
+        id: "evt_membership_approval", type: "payment_intent.succeeded", created: Time.current.to_i,
+        data: { object: { object: "payment_intent", id: charge.processor_payment_intent_id, latest_charge: "ch_approved", metadata: { purchase: charge.external_id } } }
+      }
       allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
       allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) do |purchase|
         purchase.update!(purchase_state: "successful", stripe_transaction_id: "ch_approved", stripe_fingerprint: "fp_approved")
       end
-      2.times { Purchase.handle_charge_event(event) }
+      unrelated = event.deep_dup
+      unrelated[:data][:object][:id] = "pi_another_payment"
+      StripeEventHandler.new(unrelated).handle_stripe_event
+      expect(charge.reload).to be_in_progress
+      2.times { StripeEventHandler.new(event).handle_stripe_event }
 
       expect(charge.reload).to be_successful
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
@@ -148,16 +154,19 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       change_plan
       charge = pending_purchase
       charge.update_column(:card_country, "IN")
-      event = build(:charge_event_payment_failed, charge_reference: charge.external_id, processor_payment_intent_id: charge.processor_payment_intent_id)
+      event = {
+        id: "evt_membership_refusal", type: "payment_intent.payment_failed", created: Time.current.to_i,
+        data: { object: { object: "payment_intent", id: charge.processor_payment_intent_id, metadata: { purchase: charge.external_id } } }
+      }
       waiting = Stripe::PaymentIntent.construct_from(status: "requires_action", next_action: { type: "use_stripe_sdk" })
       declined = Stripe::PaymentIntent.construct_from(status: "requires_payment_method")
       allow(ChargeProcessor).to receive(:get_charge_intent).and_return(StripeChargeIntent.new(payment_intent: waiting), StripeChargeIntent.new(payment_intent: declined))
 
-      Purchase.handle_charge_event(event)
+      StripeEventHandler.new(event).handle_stripe_event
       expect(charge.reload).to be_in_progress
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats + 1)
 
-      Purchase.handle_charge_event(event)
+      StripeEventHandler.new(event).handle_stripe_event
       expect(charge.reload).to be_failed
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
       expect(@subscription.reload.scheduled_plan_change).to eq(scheduled_change)

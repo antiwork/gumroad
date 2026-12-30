@@ -63,10 +63,8 @@ class StripeEventHandler
     end
 
     def handle_event_for_connected_account(stripe_connect_account_id:)
-      # payment_intent.processing/succeeded mirror the platform branch: a direct-charge (connected
-      # account) client-confirm PaymentIntent delivers its lifecycle events on the connect endpoint.
-      # StripeChargeProcessor scopes them to client-confirmed charges and ignores every other
-      # connected-account intent (sellers' non-Gumroad sales) by resolving the charge reference first.
+      # Connected sellers also have payments outside Gumroad. Resolve the charge or
+      # membership approval before handling a payment intent from this endpoint.
       if stripe_event["type"].start_with?("charge.", "radar.", *StripeChargeProcessor::HANDLED_REFUND_EVENTS,
                                           "payment_intent.payment_failed",
                                           "payment_intent.processing", "payment_intent.succeeded")

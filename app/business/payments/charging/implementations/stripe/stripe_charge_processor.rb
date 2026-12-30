@@ -1726,7 +1726,10 @@ class StripeChargeProcessor
       event.type = stripe_event["type"] == "payment_intent.succeeded" ? ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED : ChargeEvent::TYPE_PAYMENT_INTENT_PROCESSING
 
       chargeable = Charge::Chargeable.find_by_stripe_event(event)
-      return unless chargeable.is_a?(Charge) && chargeable.client_confirmed?
+      membership_approval = event.type == ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED &&
+        chargeable.is_a?(Purchase) && chargeable.in_progress? && chargeable.membership_card_action &&
+        event.processor_payment_intent_id.present? && event.processor_payment_intent_id == chargeable.processor_payment_intent_id
+      return unless membership_approval || (chargeable.is_a?(Charge) && chargeable.client_confirmed?)
       return if ProcessedStripeEvent.processed?(stripe_event["id"])
     end
 
