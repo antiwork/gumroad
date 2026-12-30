@@ -18,6 +18,11 @@ const PING_PARAMETERS: PingParameter[] = [
   { name: "sale_id", description: "The id of the sale" },
   { name: "sale_timestamp", description: "The timestamp of the sale" },
   { name: "order_number", description: "Numeric version of sale_id" },
+  {
+    name: "checkout_id",
+    description:
+      "Shared by every sale from the same checkout, so you can group the products a buyer bought together. Not sent for sales without a checkout, such as membership renewals",
+  },
   { name: "seller_id", description: "-" },
   { name: "product_id", description: "-" },
   { name: "product_permalink", description: "-" },
