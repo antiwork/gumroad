@@ -216,6 +216,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
       StripeEventHandler.new(event).handle_stripe_event
       expect(charge.reload).to be_failed
+      params = { stripe_error: { code: "payment_intent_authentication_failure", message: "Authentication failed" } }
+      expect(Purchase::ConfirmService.new(purchase: charge, params:).perform).to eq(bank_did_not_approve)
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
       expect(@subscription.reload.scheduled_plan_change).to eq(scheduled_change)
     end
@@ -243,6 +245,8 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
     it "announces a confirmed change only once while settlement is pending",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      counts = -> { [@original_tier, @new_tier].map { _1.reload.sales_count_for_inventory_cache } }
+      before_change = counts.call
       change_plan
       retry_purchase = pending_purchase
       allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
@@ -253,7 +257,16 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(Purchase::ConfirmService.new(purchase: retry_purchase, params: {}).perform).to be_nil
       expect(plan_change_notifications.size).to eq(1)
       expect(pending_purchase).to eq(retry_purchase)
-      expect(@subscription.reload.original_purchase.url_redirect).to be_present
+      plan = @subscription.reload.original_purchase
+      expect(plan.url_redirect).to be_present
+      UpdateIntegrationsOnTierChangeWorker.clear
+      allow(ChargeProcessor).to receive(:get_or_search_charge).and_return(double(status: "succeeded", refunded: true))
+      expect(pending_purchase.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(plan.reload).to be_is_access_revoked
+      expect(plan.url_redirect).to be_nil
+      expect(counts.call).to eq(before_change)
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
     end
 
     it "completes the change once when status sync finishes before the browser",

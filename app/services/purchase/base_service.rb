@@ -119,6 +119,16 @@ class Purchase::BaseService
 
     # Puts the member back on the plan from before a change that was not paid.
     def restore_previous_original_purchase(subscription)
+      if purchase.approved_membership_purchase_id.present?
+        approved = subscription.purchases.find(purchase.approved_membership_purchase_id)
+        if approved.id != purchase.previous_original_purchase_id
+          approved.is_access_revoked = true
+          approved.save!(validate: false)
+          approved.url_redirect&.destroy!
+        end
+        # A later payment may already have replaced this plan.
+        return unless approved == subscription.reload_original_purchase
+      end
       if purchase.replaced_plan_change_ids.present?
         subscription.subscription_plan_changes.not_applied.where(id: purchase.replaced_plan_change_ids).update_all(deleted_at: nil)
       end
@@ -138,7 +148,7 @@ class Purchase::BaseService
         # Charges from before the id was recorded.
         subscription.purchases.is_archived_original_subscription_purchase.last
       end
-      new_original_purchase = subscription.original_purchase
+      new_original_purchase = approved || subscription.original_purchase
       return if previous_original_purchase.nil? || previous_original_purchase == new_original_purchase
 
       Purchase.transaction do
@@ -151,6 +161,7 @@ class Purchase::BaseService
         new_original_purchase.email_infos.each { |email_info| email_info.update!(purchase_id: previous_original_purchase.id) }
         Comment.where(purchase: new_original_purchase).update_all(purchase_id: previous_original_purchase.id)
         subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
+        after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id) } if purchase.approved_membership_purchase_id.present?
       end
     end
 

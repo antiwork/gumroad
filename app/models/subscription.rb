@@ -534,6 +534,7 @@ class Subscription < ApplicationRecord
       complete_pending_restart!(charge)
       plan.is_pending_replacement = false
       plan.save!(validate: false)
+      charge.approved_membership_purchase_id = plan.id
       charge.pending_membership_purchase_id = nil
       charge.save!(validate: false)
       announce_membership_plan_change(charge, paid_plan, plan) if plan != paid_plan

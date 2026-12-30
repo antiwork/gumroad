@@ -43,7 +43,13 @@ class Purchase::ConfirmService < Purchase::BaseService
         return
       end
 
-      # In the purchase has changed its state and is no longer in_progress, we can't confirm it.
+      # The failure webhook can finish before the browser reports the bank's refusal.
+      if purchase.failed? && purchase.membership_card_action
+        codes = [purchase.stripe_error_code, CardParamsHelper.check_for_errors(params)&.card_error_code]
+        return PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE if codes.intersect?(PurchaseErrorCode::BANK_DID_NOT_APPROVE_ERROR_CODES)
+      end
+
+      # If the purchase has changed its state and is no longer in_progress, we can't confirm it.
       # Example 1: the time to complete SCA has expired and we have marked this purchase as failed in the background.
       # Example 2: user has purchased the same product in another tab and we canceled this purchase as potential duplicate.
       return "There is a temporary problem, please try again (your card was not charged)." unless purchase.in_progress?
