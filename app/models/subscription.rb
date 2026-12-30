@@ -486,13 +486,14 @@ class Subscription < ApplicationRecord
   def hold_plan_access!(charge, plan)
     return if plan.is_access_revoked?
 
+    purchases.find(charge.previous_original_purchase_id).update_flag!(:has_pending_replacement, true, true)
     charge.update!(pending_membership_purchase_id: plan.id)
     plan.update!(is_access_revoked: true)
     plan.url_redirect&.destroy!
     plan.license&.update!(purchase_id: charge.previous_original_purchase_id)
   end
 
-  def release_plan_access!(charge)
+  def complete_pending_plan_change!(charge)
     return unless charge.pending_membership_purchase_id
 
     transaction do
@@ -501,15 +502,19 @@ class Subscription < ApplicationRecord
 
       plan.update!(is_access_revoked: false)
       plan.create_url_redirect!
-      purchases.find(charge.previous_original_purchase_id).license&.update!(purchase_id: plan.id)
+      paid_plan = purchases.find(charge.previous_original_purchase_id)
+      paid_plan.update_flag!(:has_pending_replacement, false, true)
+      paid_plan.license&.update!(purchase_id: plan.id)
       charge.pending_membership_purchase_id = nil
       charge.save!(validate: false)
       reload_original_purchase
+      announce_membership_plan_change(charge, paid_plan, plan)
+      UpdateIntegrationsOnTierChangeWorker.perform_async(id)
     end
   end
 
   def handle_purchase_success(purchase, succeeded_at: nil)
-    release_plan_access!(purchase)
+    complete_pending_plan_change!(purchase)
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
     finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?
@@ -2160,6 +2165,32 @@ class Subscription < ApplicationRecord
   end
 
   private
+    def announce_membership_plan_change(purchase, old_plan, new_plan)
+      new_plan.schedule_workflows_for_variants(excluded_variants: old_plan.variant_attributes)
+
+      return unless link.is_tiered_membership?
+      default_tier = link.default_tier
+      old_tier = old_plan.tier || default_tier
+      new_tier = new_plan.tier || default_tier
+      new_recurrence = new_plan.price&.recurrence || recurrence
+      old_recurrence = old_plan.price&.recurrence || new_recurrence
+      price_chosen_by_buyer_changed = new_tier.customizable_price? && old_plan.displayed_price_cents != new_plan.displayed_price_cents
+      return if old_tier == new_tier && old_recurrence == new_recurrence && old_plan.quantity == new_plan.quantity && !price_chosen_by_buyer_changed
+
+      send_updated_notifification_webhook(
+        plan_change_type: purchase.is_upgrade_purchase? ? "upgrade" : "downgrade",
+        effective_as_of: new_plan.created_at,
+        old_recurrence:,
+        new_recurrence:,
+        old_tier:,
+        new_tier:,
+        old_price: old_plan.displayed_price_cents,
+        new_price: new_plan.displayed_price_cents,
+        old_quantity: old_plan.quantity,
+        new_quantity: new_plan.quantity,
+      )
+    end
+
     # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
     def manage_session_scope = "manage_#{cookie_key}"
 

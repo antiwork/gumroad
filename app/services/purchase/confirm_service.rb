@@ -115,7 +115,7 @@ class Purchase::ConfirmService < Purchase::BaseService
       end
 
       if purchase.pending_buyer_presentment_settlement?
-        purchase.subscription.release_plan_access!(purchase) if purchase.pending_membership_purchase_id
+        purchase.subscription.complete_pending_plan_change!(purchase) if purchase.pending_membership_purchase_id
         # The card was charged but Stripe settlement data is not available yet; leave the
         # purchase in_progress and let the finalization job book balances and send the
         # receipt once real settlement data exists. Standalone confirms (subscription
@@ -125,19 +125,18 @@ class Purchase::ConfirmService < Purchase::BaseService
         else
           FinalizeBuyerPresentmentPurchaseJob.perform_in(FinalizeBuyerPresentmentPurchaseJob::INITIAL_DELAY, purchase.id)
         end
-        announce_membership_plan_change
         return
       end
 
       if membership_change_charge?
+        pending_plan_change = purchase.pending_membership_purchase_id.present?
         purchase.subscription.handle_purchase_success(purchase)
         if purchase.subscription.is_resubscription_pending_confirmation?
           purchase.subscription.send_restart_notifications!
           purchase.subscription.log_indian_card_mandate_restart
           purchase.subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
         end
-        UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id)
-        announce_membership_plan_change
+        UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id) unless pending_plan_change
       else
         handle_purchase_success
       end
@@ -151,43 +150,12 @@ class Purchase::ConfirmService < Purchase::BaseService
         purchase.subscription&.is_resubscription_pending_confirmation?
     end
 
-    # Subscription::UpdaterService does this itself when the bank asks nothing.
-    def announce_membership_plan_change
-      return if purchase.previous_original_purchase_id.blank?
-
-      subscription = purchase.subscription
-      old_plan = subscription.purchases.find(purchase.previous_original_purchase_id)
-      new_plan = subscription.original_purchase
-      return if old_plan == new_plan
-
-      new_plan.schedule_workflows_for_variants(excluded_variants: old_plan.variant_attributes)
-
-      return unless subscription.link.is_tiered_membership?
-      default_tier = subscription.link.default_tier
-      old_tier = old_plan.tier || default_tier
-      new_tier = new_plan.tier || default_tier
-      new_recurrence = new_plan.price&.recurrence || subscription.recurrence
-      old_recurrence = old_plan.price&.recurrence || new_recurrence
-      price_chosen_by_buyer_changed = new_tier.customizable_price? && old_plan.displayed_price_cents != new_plan.displayed_price_cents
-      return if old_tier == new_tier && old_recurrence == new_recurrence && old_plan.quantity == new_plan.quantity && !price_chosen_by_buyer_changed
-
-      subscription.send_updated_notifification_webhook(
-        plan_change_type: purchase.is_upgrade_purchase? ? "upgrade" : "downgrade",
-        effective_as_of: new_plan.created_at,
-        old_recurrence:,
-        new_recurrence:,
-        old_tier:,
-        new_tier:,
-        old_price: old_plan.displayed_price_cents,
-        new_price: new_plan.displayed_price_cents,
-        old_quantity: old_plan.quantity,
-        new_quantity: new_plan.quantity,
-      )
-    end
-
     def reload_if_state_changed
       # A concurrent confirmation can save the charge ID without changing the purchase state.
-      purchase.reload if purchase.previous_original_purchase_id.present? || stored_purchase_state != purchase.purchase_state
+      state, charge_id = ApplicationRecord.connected_to(role: :writing) do
+        Purchase.where(id: purchase.id).pick(:purchase_state, :stripe_transaction_id)
+      end
+      purchase.reload if state != purchase.purchase_state || (purchase.previous_original_purchase_id.present? && charge_id != purchase.stripe_transaction_id)
     end
 
     # Only a completed state replaces this copy, which can carry charge data that is not saved yet.

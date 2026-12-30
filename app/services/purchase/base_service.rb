@@ -130,6 +130,7 @@ class Purchase::BaseService
         # Both saves must run the inventory callbacks to return the seat to the paid tier.
         new_original_purchase.is_archived_original_subscription_purchase = true
         new_original_purchase.save!(validate: false)
+        previous_original_purchase.has_pending_replacement = false
         previous_original_purchase.is_archived_original_subscription_purchase = false
         previous_original_purchase.save!(validate: false)
         new_original_purchase.license&.update!(purchase_id: previous_original_purchase.id)

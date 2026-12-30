@@ -107,13 +107,30 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase.url_redirect).to be_present
     end
 
+    it "completes the change once when status sync finishes before the browser",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      stale = Purchase.find(charge.id)
+      allow(charge).to receive(:update_balance_and_mark_successful!) { charge.update_column(:purchase_state, "successful") }
+      expect_any_instance_of(Purchase).to receive(:schedule_workflows_for_variants).once.with(excluded_variants: [@original_tier])
+
+      charge.subscription.handle_purchase_success(charge)
+      expect(Purchase::ConfirmService.new(purchase: stale, params: {}).perform).to be_nil
+
+      expect(plan_change_notifications.size).to eq(1)
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+      expect(@subscription.purchases.for_library).to contain_exactly(@subscription.reload.original_purchase)
+    end
+
     it "puts the member and the license back on the old plan when the bank refuses" do
       license = @original_purchase.reload.license
       comment = create(:comment, purchase: @original_purchase, commentable: @original_purchase)
       change_plan
       unpaid_plan = @subscription.reload.original_purchase
       expect(unpaid_plan).not_to eq(@original_purchase)
-      expect(Purchase.for_library).not_to include(unpaid_plan)
+      expect(@subscription.purchases.for_library).to contain_exactly(@original_purchase)
+      expect(@subscription.purchases.for_mobile_listing).to contain_exactly(@original_purchase)
       expect(unpaid_plan.url_redirect).to be_nil
       expect(license.reload.purchase).to eq(@original_purchase)
 
@@ -171,6 +188,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.original_purchase.url_redirect).to be_present
       expect(@subscription.original_purchase).not_to be_is_access_revoked
       expect(license.reload.purchase).to eq(@subscription.original_purchase)
+      expect(@subscription.purchases.for_library).to contain_exactly(@subscription.original_purchase)
       expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
     end
 
