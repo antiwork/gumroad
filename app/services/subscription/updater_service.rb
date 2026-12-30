@@ -354,6 +354,8 @@ class Subscription::UpdaterService
     subscription.log_indian_card_mandate_restart if is_resubscribing && result[:success] && !result[:requires_card_action]
 
     if result[:requires_card_action] && upgrade_purchase.charge_intent.is_a?(StripeChargeIntent::Unconfirmed)
+      # A success webhook can arrive before the purchase transaction commits.
+      AfterCommitEverywhere.after_commit { ReconcileMembershipPaymentJob.perform_in(10.seconds, upgrade_purchase.id) }
       return { success: false, error_message: Purchase::ConfirmService::PAYMENT_PENDING_MESSAGE }
     end
     result

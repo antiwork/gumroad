@@ -3708,6 +3708,21 @@ describe Subscription::UpdaterService, :vcr do
         travel_back
       end
 
+      it "reserves the new version while the buyer keeps the paid version",
+         vcr: { cassette_name: "Subscription_UpdaterService/_perform/non-tiered_membership_subscription/changing_plans/upgrading_recurrence/makes_the_change_and_charges_the_user" } do
+        old_version, new_version = @product.variants.first(2)
+        before_change = new_version.reload.sales_count_for_inventory_cache
+        paid_price = @subscription.price
+        plan = @subscription.update_current_plan!(new_variants: [new_version], new_price: @yearly_price,
+                                                  perceived_price_cents: @yearly_price.price_cents, is_applying_plan_change: true)
+        charge = create(:purchase, link: @product, subscription: @subscription, purchase_state: "in_progress")
+
+        @subscription.hold_plan_access!(charge, plan, @original_purchase.reload, paid_price:)
+
+        expect(@subscription.reload.original_purchase.variant_attributes).to eq([old_version])
+        expect(new_version.reload.sales_count_for_inventory_cache).to eq(before_change + 1)
+      end
+
       context "updating payment method" do
         before :each do
           # update the card while the current billing period is active

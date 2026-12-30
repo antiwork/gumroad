@@ -302,7 +302,18 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(change_plan).to include(success: false)
       expect(FailAbandonedPurchaseWorker).to have_enqueued_sidekiq_job(pending_purchase.id)
-      approve_in_browser
+      charge = pending_purchase
+      expect(ReconcileMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
+      allow(ChargeProcessor).to receive(:get_charge_intent).with(charge.merchant_account, intent_id).and_return(
+        instance_double(StripeChargeIntent, succeeded?: false), instance_double(StripeChargeIntent, succeeded?: true)
+      )
+      ReconcileMembershipPaymentJob.new.perform(charge.id)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+
+      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
+      allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
+      2.times { ReconcileMembershipPaymentJob.new.perform(charge.id) }
+      expect(plan_change_notifications.size).to eq(1)
       expect(@subscription.reload.original_purchase.tier).to eq(@new_tier)
     end
 

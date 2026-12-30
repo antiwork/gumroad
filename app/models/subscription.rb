@@ -486,7 +486,8 @@ class Subscription < ApplicationRecord
   def hold_plan_access!(charge, plan, paid_plan, paid_price:)
     charge.update!(pending_membership_purchase_id: plan.id)
     # The charge holds the full quantity. The archived plan reserves only seats the member does not hold.
-    seats = deactivated? || plan.tier != paid_plan.tier ? plan.quantity : plan.quantity - paid_plan.quantity
+    same_variants = plan.variant_attribute_ids.sort == paid_plan.variant_attribute_ids.sort
+    seats = same_variants && !deactivated? ? plan.quantity - paid_plan.quantity : plan.quantity
     plan.quantity = seats if seats.positive?
     plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: seats.positive?)
     plan.url_redirect&.destroy!
