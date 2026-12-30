@@ -248,7 +248,7 @@ const TierEditor = ({
       </RowActions>
       {isOpen ? (
         <RowDetails asChild>
-          <Drawer className="grid gap-6">
+          <Drawer className="grid gap-6 mobile-app:gap-4">
             <Fieldset>
               <Label htmlFor={`${uid}-name`}>Name</Label>
               <InputGroup>
@@ -287,6 +287,7 @@ const TierEditor = ({
               />
             ) : null}
             <Fieldset
+              className="mobile-app:gap-y-4!"
               style={{
                 display: "grid",
                 gap: "var(--spacer-3)",
@@ -340,6 +341,7 @@ const TierEditor = ({
               </DetailsToggle>
               <Dropdown>
                 <div
+                  className="mobile-app:gap-y-4!"
                   style={{
                     display: "grid",
                     gap: "var(--spacer-3)",
@@ -384,7 +386,7 @@ const TierEditor = ({
             </Details>
             <PriceChangeSettings tier={tier} updateTier={updateTier} />
             {integrations.length > 0 ? (
-              <Fieldset>
+              <Fieldset className="mobile-app:gap-4">
                 <FieldsetTitle>Integrations</FieldsetTitle>
                 {integrations.map((integration) => (
                   <Switch
@@ -480,7 +482,7 @@ You can modify or cancel your membership at any time.`;
         />
       </DetailsToggle>
       <Dropdown>
-        <div className="grid gap-6">
+        <div className="grid gap-6 mobile-app:gap-4">
           {initialEffectiveDate ? (
             <Alert variant="warning">
               You have scheduled a pricing update for existing customers on {format(initialEffectiveDate, "MMMM d, y")}

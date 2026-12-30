@@ -1,13 +1,18 @@
 import { LineIcon, SolidIcon } from "@/components/icon";
+import { Button } from "@/components/ui/button";
+import { Floating, FloatingButton } from "@/components/ui/floating";
+import { IconButton } from "@/components/ui/icon-button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Text } from "@/components/ui/text";
 import { useKeyboardVisible } from "@/components/use-keyboard-visible";
 import type { ReadAloudProblem, ReadAloudStatus } from "@/components/use-read-aloud";
 import { useEffect, useState } from "react";
-import { TouchableOpacity, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const READING_PAGE_DELAY_MS = 600;
+const EDGE_MARGIN = 16;
+const BOTTOM_MARGIN = 8;
 
 const PROBLEM_MESSAGES: Record<ReadAloudProblem, string> = {
   "no-text": "These pages can't be read aloud. They look like scanned images, with no text to read.",
@@ -25,16 +30,15 @@ const ReadingPageButton = ({ label, onPress }: { label: string; onPress: () => v
   if (!isVisible) return null;
 
   return (
-    <TouchableOpacity
-      accessibilityRole="button"
+    <FloatingButton
       accessibilityLabel={label}
       accessibilityHint="Goes to that page"
       onPress={onPress}
-      className="h-11 flex-row items-center gap-1 rounded-full border border-border bg-background pr-4 pl-3"
+      className="gap-1 pr-4 pl-3"
     >
       <LineIcon name="headphone" size={16} className="text-foreground" />
-      <Text className="text-sm font-bold text-foreground">{label}</Text>
-    </TouchableOpacity>
+      <Text className="text-sm font-bold">{label}</Text>
+    </FloatingButton>
   );
 };
 
@@ -72,89 +76,67 @@ export const ReadAloudControls = ({
   if (isKeyboardVisible) return null;
 
   const problemMessage = problem ? (
-    <View
+    <Floating
+      shape="surface"
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      className="flex-row items-center self-stretch rounded border border-border bg-background pl-4"
+      className="flex-row items-center self-stretch pl-4"
     >
-      <Text className="flex-1 py-3 text-sm text-foreground">{PROBLEM_MESSAGES[problem]}</Text>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss message"
-        onPress={onDismissProblem}
-        className="size-11 items-center justify-center"
-      >
+      <Text className="flex-1 py-4 text-sm">{PROBLEM_MESSAGES[problem]}</Text>
+      <IconButton accessibilityLabel="Dismiss message" onPress={onDismissProblem}>
         <LineIcon name="x" size={24} className="text-foreground" />
-      </TouchableOpacity>
-    </View>
+      </IconButton>
+    </Floating>
   ) : null;
 
-  const buttons = (
-    <View className="flex-row items-center rounded-full border border-border bg-background">
-      {status === "idle" ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Read aloud"
-          onPress={onPlay}
-          className="size-11 items-center justify-center"
+  const buttons =
+    status === "idle" ? (
+      <IconButton accessibilityLabel="Read aloud" onPress={onPlay}>
+        <LineIcon name="headphone" size={24} className="text-foreground" />
+      </IconButton>
+    ) : (
+      <>
+        <IconButton
+          accessibilityLabel={status === "paused" ? "Resume reading" : "Pause reading"}
+          accessibilityState={{ busy: status === "loading", disabled: status === "loading" }}
+          disabled={status === "loading"}
+          onPress={status === "paused" ? onPlay : onPause}
+          className="disabled:opacity-100"
         >
-          <LineIcon name="headphone" size={24} className="text-foreground" />
-        </TouchableOpacity>
-      ) : (
-        <>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={status === "paused" ? "Resume reading" : "Pause reading"}
-            accessibilityState={{ busy: status === "loading", disabled: status === "loading" }}
-            disabled={status === "loading"}
-            onPress={status === "paused" ? onPlay : onPause}
-            className="size-11 items-center justify-center"
-          >
-            {status === "loading" ? (
-              <LoadingSpinner size="small" />
-            ) : (
-              <View className="size-9 items-center justify-center rounded-full bg-primary">
-                <SolidIcon
-                  name={status === "paused" ? "play" : "pause"}
-                  size={24}
-                  className="text-primary-foreground"
-                />
-              </View>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Reading speed"
-            accessibilityValue={{ text: `${speed}x` }}
-            onPress={onChangeSpeed}
-            className="h-11 min-w-14 items-center justify-center"
-          >
-            <Text className="text-sm font-bold text-foreground">{speed}x</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Stop reading"
-            onPress={onStop}
-            className="size-11 items-center justify-center"
-          >
-            <SolidIcon name="stop" size={24} className="text-foreground" />
-          </TouchableOpacity>
-        </>
-      )}
-    </View>
-  );
+          {status === "loading" ? (
+            <LoadingSpinner size="small" />
+          ) : (
+            <SolidIcon name={status === "paused" ? "play" : "pause"} size={24} className="text-foreground" />
+          )}
+        </IconButton>
+        <Button
+          variant="plain"
+          size="sm"
+          hitSlop={0}
+          accessibilityLabel="Reading speed"
+          accessibilityValue={{ text: `${speed}x` }}
+          onPress={onChangeSpeed}
+          className="min-h-11 min-w-14 px-2"
+        >
+          <Text>{speed}x</Text>
+        </Button>
+        <IconButton accessibilityLabel="Stop reading" onPress={onStop}>
+          <SolidIcon name="stop" size={24} className="text-foreground" />
+        </IconButton>
+      </>
+    );
 
   if (variant === "bar") {
     return (
       <View>
         <View
-          className="h-14 flex-row items-center justify-end border-t border-border bg-body-bg"
-          style={{ paddingLeft: left + 12, paddingRight: right + 12 }}
+          className="min-h-14 flex-row items-center justify-end border-t border-separator bg-body-bg"
+          style={{ paddingLeft: left + EDGE_MARGIN, paddingRight: right + EDGE_MARGIN }}
         >
-          {buttons}
+          <View className="flex-row items-center rounded-full bg-secondary">{buttons}</View>
         </View>
         {problemMessage ? (
-          <View className="absolute bottom-full mb-2" style={{ left: left + 12, right: right + 12 }}>
+          <View className="absolute bottom-full mb-4" style={{ left: left + EDGE_MARGIN, right: right + EDGE_MARGIN }}>
             {problemMessage}
           </View>
         ) : null}
@@ -165,8 +147,8 @@ export const ReadAloudControls = ({
   return (
     <View
       pointerEvents="box-none"
-      className="absolute items-end gap-2"
-      style={{ left: left + 12, right: right + 12, bottom: bottom + 8 }}
+      className="absolute items-end gap-4"
+      style={{ left: left + EDGE_MARGIN, right: right + EDGE_MARGIN, bottom: bottom + BOTTOM_MARGIN }}
     >
       {problemMessage}
 
@@ -177,7 +159,7 @@ export const ReadAloudControls = ({
         />
       ) : null}
 
-      {buttons}
+      <Floating className="flex-row items-center">{buttons}</Floating>
     </View>
   );
 };

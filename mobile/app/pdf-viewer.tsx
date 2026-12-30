@@ -1,11 +1,10 @@
-import { LineIcon, SolidIcon } from "@/components/icon";
+import { ListMessage } from "@/components/list-message";
 import { PageIndicator } from "@/components/page-indicator";
 import { PdfNavigationSheet } from "@/components/pdf-navigation-sheet";
+import { PdfToolbar, type PdfViewMode } from "@/components/pdf-toolbar";
 import { ReadAloudControls } from "@/components/read-aloud-controls";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Screen } from "@/components/ui/screen";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Text } from "@/components/ui/text";
 import { useReadAloud } from "@/components/use-read-aloud";
 import { useRefToLatest } from "@/components/use-ref-to-latest";
 import { fetchPurchaseDetail } from "@/components/library/use-purchases";
@@ -19,11 +18,10 @@ import { shareFile } from "@/lib/share";
 import { useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import Pdf, { PdfRef, TableContent } from "react-native-pdf";
-import { cn } from "@/lib/utils";
+import { useCSSVariable } from "uniwind";
 import { safeOpenURL } from "@/lib/open-url";
-import { Button } from "@/components/ui/button";
 
 const STALE_BLOB_ERROR = "Unable to resolve data for blob:";
 const DEFAULT_PDF_FILE_NAME = "document.pdf";
@@ -41,15 +39,15 @@ export default function PdfViewerScreen() {
   const { accessToken } = useAuth();
   const queryClient = useQueryClient();
   const pdfRef = useRef<PdfRef>(null);
+  const backgroundColor = useCSSVariable("--color-body-bg") as string;
   const cancelDownloadRef = useRef<(() => void) | null>(null);
   const [currentPage, setCurrentPage] = useState(initialPage ? Number(initialPage) : 1);
   const currentPageRef = useRefToLatest(currentPage);
   const [totalPages, setTotalPages] = useState(0);
-  const [viewMode, setViewMode] = useState<"single" | "continuous">("single");
+  const [viewMode, setViewMode] = useState<PdfViewMode>("single");
   const [startPage, setStartPage] = useState(currentPage);
   const [tableOfContents, setTableOfContents] = useState<TableContent[]>([]);
   const [showTocModal, setShowTocModal] = useState(false);
-  const [showViewModeModal, setShowViewModeModal] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [pdfError, setPdfError] = useState(false);
   const [pdfKey, setPdfKey] = useState(0);
@@ -127,7 +125,7 @@ export default function PdfViewerScreen() {
     };
   }, [downloadPdf]);
 
-  const switchViewMode = (mode: "single" | "continuous") => {
+  const switchViewMode = (mode: PdfViewMode) => {
     setStartPage(currentPage);
     setViewMode(mode);
   };
@@ -168,86 +166,51 @@ export default function PdfViewerScreen() {
     pdfRef.current?.setPage(page);
   };
 
+  const sharePdf = async () => {
+    setIsSharing(true);
+    try {
+      const isAvailable = await Sharing.isAvailableAsync();
+      if (!isAvailable) return;
+      const sharedUri = cachedUri ?? (await downloadPdfFile()).uri;
+      await shareFile(sharedUri);
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
   return (
     <Screen>
-      <Stack.Screen
-        options={{
-          title: title ?? "PDF",
-          headerRight: () => (
-            <View className="flex-row items-center gap-1">
-              <TouchableOpacity
-                testID="share-pdf-button"
-                accessibilityRole="button"
-                accessibilityLabel="Share PDF"
-                disabled={isSharing}
-                onPress={async () => {
-                  setIsSharing(true);
-                  try {
-                    const isAvailable = await Sharing.isAvailableAsync();
-                    if (!isAvailable) return;
-                    const sharedUri = cachedUri ?? (await downloadPdfFile()).uri;
-                    await shareFile(sharedUri);
-                  } finally {
-                    setIsSharing(false);
-                  }
-                }}
-                className={cn("p-2", isSharing && "opacity-50")}
-              >
-                <LineIcon
-                  name={Platform.OS === "ios" ? "arrow-out-right-square-half" : "share"}
-                  size={24}
-                  className={cn("text-foreground", Platform.OS === "ios" && "-rotate-90")}
-                />
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="Page navigation"
-                onPress={() => setShowTocModal(true)}
-                className="p-2"
-              >
-                <SolidIcon name="book-content" size={24} className="text-foreground" />
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel="View mode"
-                onPress={() => setShowViewModeModal(true)}
-                className="p-2"
-              >
-                {viewMode === "continuous" ? (
-                  <LineIcon name="move-vertical" size={24} className="text-foreground" />
-                ) : (
-                  <SolidIcon name="gallery-horizontal" size={24} className="text-foreground" />
-                )}
-              </TouchableOpacity>
-            </View>
-          ),
-        }}
+      <Stack.Screen options={{ title: title ?? "PDF" }} />
+      <PdfToolbar
+        viewMode={viewMode}
+        isSharing={isSharing}
+        onShare={() => void sharePdf()}
+        onOpenNavigation={() => setShowTocModal(true)}
+        onChangeViewMode={switchViewMode}
       />
       {downloadError && fileUnavailable ? (
-        <View className="flex-1 items-center justify-center gap-4 px-8">
-          <Text className="text-center text-lg text-foreground">
-            This PDF isn&apos;t available in the app. Open the product on gumroad.com, or contact the seller if it
-            doesn&apos;t open there.
-          </Text>
-        </View>
+        <ListMessage
+          className="flex-1 justify-center"
+          title="This PDF isn't available in the app"
+          description="Open the product on gumroad.com, or contact the seller if it doesn't open there."
+        />
       ) : pdfError || downloadError ? (
-        <View className="flex-1 items-center justify-center gap-4 px-8">
-          <Text className="text-center text-lg text-foreground">
-            Unable to load this PDF. The file may be temporarily unavailable.
-          </Text>
-          <Button
-            onPress={() => {
+        <ListMessage
+          className="flex-1 justify-center"
+          title="This PDF didn't load"
+          description="Check your connection and try again."
+          action={{
+            label: "Try again",
+            onPress: () => {
               setPdfError(false);
               setPdfKey((k) => k + 1);
               if (downloadError) {
                 cancelDownloadRef.current?.();
                 cancelDownloadRef.current = downloadPdf();
               }
-            }}
-          >
-            <Text className="text-base font-semibold text-white">Try Again</Text>
-          </Button>
-        </View>
+            },
+          }}
+        />
       ) : !cachedUri || isDownloading ? (
         <View className="flex-1 items-center justify-center">
           <LoadingSpinner testID="loading-spinner" />
@@ -257,7 +220,8 @@ export default function PdfViewerScreen() {
           key={`${viewMode}-${pdfKey}`}
           ref={pdfRef}
           source={{ uri: cachedUri }}
-          style={styles.pdf}
+          // The viewer is light gray by default, and Android paints white behind the page when this is transparent.
+          style={[styles.pdf, { backgroundColor }]}
           trustAllCerts={false}
           fitPolicy={0}
           enablePaging={viewMode === "single"}
@@ -290,40 +254,6 @@ export default function PdfViewerScreen() {
         currentPage={currentPage}
         onPageSelect={handlePageSelect}
       />
-
-      <Sheet open={showViewModeModal} onOpenChange={setShowViewModeModal}>
-        <SheetHeader onClose={() => setShowViewModeModal(false)}>
-          <SheetTitle>View Mode</SheetTitle>
-        </SheetHeader>
-        <SheetContent className="p-4">
-          <TouchableOpacity
-            onPress={() => {
-              switchViewMode("single");
-              setShowViewModeModal(false);
-            }}
-            className="flex-row items-center justify-between border-b border-border py-4"
-          >
-            <View className="flex-row items-center gap-3">
-              <SolidIcon name="gallery-horizontal" size={24} className="text-foreground" />
-              <Text className="text-base text-foreground">Single Page</Text>
-            </View>
-            {viewMode === "single" && <LineIcon name="check" size={24} className="text-foreground" />}
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => {
-              switchViewMode("continuous");
-              setShowViewModeModal(false);
-            }}
-            className="flex-row items-center justify-between border-b border-border py-4"
-          >
-            <View className="flex-row items-center gap-3">
-              <LineIcon name="move-vertical" size={24} className="text-foreground" />
-              <Text className="text-base text-foreground">Continuous</Text>
-            </View>
-            {viewMode === "continuous" && <LineIcon name="check" size={24} className="text-foreground" />}
-          </TouchableOpacity>
-        </SheetContent>
-      </Sheet>
 
       {totalPages > 0 && (
         <PageIndicator

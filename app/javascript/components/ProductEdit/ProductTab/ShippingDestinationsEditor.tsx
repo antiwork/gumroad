@@ -47,8 +47,8 @@ export const ShippingDestinationsEditor = ({
   const addExcludedCountry = () => onExcludedCountryCodesChange([...excludedCountryCodes, ""]);
 
   return (
-    <section className="grid gap-8 border-t border-border p-4 md:p-8">
-      <header>
+    <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+      <header className="mobile-app:has-[>h2:last-child]:-mb-2">
         <h2>Shipping destinations</h2>
         {printedEdition ? <p>Only buyers of your printed edition pay shipping.</p> : null}
       </header>

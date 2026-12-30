@@ -1,60 +1,16 @@
 import { TextClassContext } from "@/components/ui/text";
 import { cn } from "@/lib/utils";
-import * as Slot from "@rn-primitives/slot";
-import { cva, type VariantProps } from "class-variance-authority";
-import { Platform, View, ViewProps, type ViewInstance } from "react-native";
+import { View, type ViewProps } from "react-native";
 
-const badgeVariants = cva(
-  cn(
-    "border-border group shrink-0 flex-row items-center justify-center gap-1 overflow-hidden rounded border px-2 py-0.5",
-    Platform.select({
-      web: "focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive w-fit whitespace-nowrap transition-[color,box-shadow] focus-visible:ring-[3px] [&>svg]:pointer-events-none [&>svg]:size-3",
-    }),
-  ),
-  {
-    variants: {
-      variant: {
-        default: cn("bg-primary border-transparent", Platform.select({ web: "[a&]:hover:bg-primary/90" })),
-        secondary: cn("bg-secondary border-transparent", Platform.select({ web: "[a&]:hover:bg-secondary/90" })),
-        destructive: cn("bg-destructive border-transparent", Platform.select({ web: "[a&]:hover:bg-destructive/90" })),
-        outline: Platform.select({ web: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground" }),
-        muted: "bg-body-bg rounded-full border-transparent",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  },
+export const Badge = ({ destructive = false, className, ...props }: ViewProps & { destructive?: boolean }) => (
+  <TextClassContext.Provider value={destructive ? "text-xs text-destructive" : "text-xs"}>
+    <View
+      className={cn(
+        "shrink-0 flex-row items-center rounded-full px-2 py-0.5",
+        destructive ? "bg-destructive/15" : "bg-secondary",
+        className,
+      )}
+      {...props}
+    />
+  </TextClassContext.Provider>
 );
-
-const badgeTextVariants = cva("text-xs", {
-  variants: {
-    variant: {
-      default: "text-primary-foreground",
-      secondary: "text-secondary-foreground",
-      destructive: "text-white",
-      outline: "text-foreground",
-      muted: "text-muted",
-    },
-  },
-  defaultVariants: {
-    variant: "default",
-  },
-});
-
-type BadgeProps = ViewProps &
-  React.RefAttributes<ViewInstance> & {
-    asChild?: boolean;
-  } & VariantProps<typeof badgeVariants>;
-
-function Badge({ className, variant, asChild, ...props }: BadgeProps) {
-  const Component = asChild ? Slot.View : View;
-  return (
-    <TextClassContext.Provider value={badgeTextVariants({ variant })}>
-      <Component className={cn(badgeVariants({ variant }), className)} {...props} />
-    </TextClassContext.Provider>
-  );
-}
-
-export { Badge, badgeTextVariants, badgeVariants };
-export type { BadgeProps };

@@ -60,8 +60,8 @@ export const LayoutEditor = ({
   const uid = React.useId();
 
   return (
-    <section className="grid gap-8 border-t border-border p-4 md:p-8">
-      <h2>Layout</h2>
+    <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+      <h2 className="mobile-app:-mb-2">Layout</h2>
       <Fieldset>
         <LayoutPicker layouts={LAYOUTS} value={value} onChange={onChange} describedBy={`${uid}-help`} />
         <FieldsetDescription id={`${uid}-help`} aria-live="polite">

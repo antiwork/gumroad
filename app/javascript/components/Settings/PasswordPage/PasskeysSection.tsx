@@ -152,7 +152,7 @@ export const PasskeysSection = ({ passkeys: initialPasskeys }: { passkeys: Passk
             ) : (
               <Row key={passkey.id} role="listitem">
                 <RowContent>
-                  <div className="grid gap-1">
+                  <div className="grid gap-1 mobile-app:gap-0.5">
                     <div className="font-bold">{passkey.nickname}</div>
                     <FieldsetDescription>
                       Added {formatPasskeyDate(passkey.created_at)} ·{" "}

@@ -745,9 +745,9 @@ const BeneficialOwnersSection = ({
             return (
               <li
                 key={owner.id}
-                className="grid gap-3 rounded-md border border-border p-4 sm:flex sm:flex-wrap sm:items-center sm:gap-4"
+                className="grid gap-3 rounded-md border border-border p-4 sm:flex sm:flex-wrap sm:items-center sm:gap-4 mobile-app:gap-y-4"
               >
-                <div className="grid grow gap-1">
+                <div className="grid grow gap-1 mobile-app:gap-0.5">
                   <strong>
                     {fullName(owner)}
                     {isRep ? (
@@ -827,7 +827,7 @@ const BeneficialOwnersSection = ({
 
             {editState.mode === "edit" && editState.owner.relationship.representative ? null : (
               <>
-                <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                   <Fieldset>
                     <FieldsetTitle>
                       <Label htmlFor={`${uid}-first-name`}>First name</Label>
@@ -858,7 +858,7 @@ const BeneficialOwnersSection = ({
 
                 {defaultCountry === "JP" ? (
                   <>
-                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                       <Fieldset>
                         <FieldsetTitle>
                           <Label htmlFor={`${uid}-first-name-kanji`}>First name / 名 (Kanji)</Label>
@@ -888,7 +888,7 @@ const BeneficialOwnersSection = ({
                         />
                       </Fieldset>
                     </div>
-                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                       <Fieldset>
                         <FieldsetTitle>
                           <Label htmlFor={`${uid}-first-name-kana`}>First name / メイ (Kana)</Label>
@@ -921,7 +921,7 @@ const BeneficialOwnersSection = ({
                   </>
                 ) : null}
 
-                <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                   <Fieldset>
                     <FieldsetTitle>
                       <Label htmlFor={`${uid}-email`}>Email</Label>
@@ -955,7 +955,7 @@ const BeneficialOwnersSection = ({
                   <FieldsetTitle>
                     <Label>Date of birth</Label>
                   </FieldsetTitle>
-                  <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                  <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                     <Fieldset>
                       <Select
                         id={`${uid}-dob-month`}
@@ -1018,7 +1018,7 @@ const BeneficialOwnersSection = ({
 
                 {formState.address_country === "JP" ? (
                   <>
-                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col md:items-end">
+                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col md:items-end mobile-app:gap-y-4">
                       <Fieldset>
                         <FieldsetTitle>
                           <Label htmlFor={`${uid}-building-number`}>Block / Building number</Label>
@@ -1048,7 +1048,7 @@ const BeneficialOwnersSection = ({
                         />
                       </Fieldset>
                     </div>
-                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                       <Fieldset>
                         <FieldsetTitle>
                           <Label htmlFor={`${uid}-street-address-kanji`}>Town/Cho-me (Kanji)</Label>
@@ -1078,7 +1078,7 @@ const BeneficialOwnersSection = ({
                         />
                       </Fieldset>
                     </div>
-                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+                    <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                       <Fieldset>
                         <FieldsetTitle>
                           <Label htmlFor={`${uid}-address-city-kanji`}>City/Ward (Kanji)</Label>
@@ -1126,6 +1126,7 @@ const BeneficialOwnersSection = ({
                 )}
 
                 <div
+                  className="mobile-app:gap-y-4!"
                   style={{
                     display: "grid",
                     gap: "var(--spacer-5)",
@@ -1360,7 +1361,7 @@ const BeneficialOwnersSection = ({
               </>
             )}
 
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               <Fieldset>
                 <FieldsetTitle>
                   <Label htmlFor={`${uid}-title`}>Job title</Label>
@@ -1399,7 +1400,7 @@ const BeneficialOwnersSection = ({
               <FieldsetTitle>
                 <Label>Relationship</Label>
               </FieldsetTitle>
-              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+              <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                 <Label className="flex items-center gap-2">
                   <Checkbox
                     checked={formState.director}

@@ -129,7 +129,7 @@ export default function AuthorizedApplicationsPage() {
                         />
                       </div>
                       <div>
-                        <h3 style={{ marginBottom: "var(--spacer-1)" }}>
+                        <h3 className="mobile-app:mb-0.5!" style={{ marginBottom: "var(--spacer-1)" }}>
                           {application.name}
                           {application.is_own_app ? <span> (Your application)</span> : null}
                         </h3>

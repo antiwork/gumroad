@@ -1,9 +1,10 @@
 import { AccountButton } from "@/components/account-button";
+import { HeaderButton } from "@/components/header-button";
 import { LineIcon, type LineIconName } from "@/components/icon";
 import { headerOptions } from "@/lib/header-options";
 import { Stack } from "expo-router";
 import { ComponentProps } from "react";
-import { Platform, TouchableOpacity } from "react-native";
+import { Platform } from "react-native";
 import { useCSSVariable } from "uniwind";
 
 export interface HeaderAction {
@@ -38,14 +39,9 @@ export const TabStack = ({ title, action }: { title: string; action?: HeaderActi
         {action ? (
           <Stack.Toolbar placement="right" asChild={isAndroid}>
             {isAndroid ? (
-              <TouchableOpacity
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-                hitSlop={8}
-                onPress={action.onPress}
-              >
+              <HeaderButton edge="end" accessibilityLabel={action.label} onPress={action.onPress}>
                 <LineIcon name={action.icon} size={24} className="text-foreground" />
-              </TouchableOpacity>
+              </HeaderButton>
             ) : (
               <Stack.Toolbar.Button
                 icon={action.systemIcon}

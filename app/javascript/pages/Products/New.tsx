@@ -329,7 +329,7 @@ const NewProductPage = () => {
                         autoFocus
                       />
                     </Fieldset>
-                    <div className="mt-3 flex justify-end gap-2">
+                    <div className="mt-3 flex justify-end gap-2 mobile-app:mt-4">
                       <Button onClick={() => setAiPopoverOpen(false)} disabled={isGeneratingUsingAi}>
                         Cancel
                       </Button>

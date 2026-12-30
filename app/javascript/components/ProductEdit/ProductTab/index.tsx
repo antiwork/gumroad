@@ -103,7 +103,7 @@ export const ProductTab = () => {
     <Layout preview={<ProductPreview showRefundPolicyModal={showRefundPolicyPreview} />} isLoading={isUploading}>
       <div className="squished">
         <form>
-          <section className="grid gap-8 p-4! md:p-8!">
+          <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
             {showAiNotification ? (
               <Alert role="status" variant="accent">
                 <div className="flex items-center gap-4">
@@ -176,15 +176,15 @@ export const ProductTab = () => {
           </section>
           {isCoffee ? (
             <>
-              <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                <h2>Pricing</h2>
+              <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                <h2 className="mobile-app:-mb-2">Pricing</h2>
                 <SuggestedAmountsEditor
                   versions={product.variants}
                   onChange={(variants) => updateProduct({ variants })}
                 />
               </section>
-              <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                <h2>Settings</h2>
+              <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                <h2 className="mobile-app:-mb-2">Settings</h2>
                 <CustomButtonTextOptionInput
                   value={product.custom_button_text_option}
                   onChange={(value) => updateProduct({ custom_button_text_option: value })}
@@ -213,8 +213,8 @@ export const ProductTab = () => {
                   hasCovers={product.covers.length > 0}
                 />
               ) : null}
-              <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                <h2>Product info</h2>
+              <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                <h2 className="mobile-app:-mb-2">Product info</h2>
                 {product.native_type !== "membership" ? (
                   <CustomButtonTextOptionInput
                     value={product.custom_button_text_option}
@@ -240,9 +240,9 @@ export const ProductTab = () => {
                   </p>
                 ) : null}
               </section>
-              <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                <h2>Integrations</h2>
-                <Fieldset>
+              <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                <h2 className="mobile-app:-mb-2">Integrations</h2>
+                <Fieldset className="mobile-app:gap-4">
                   <ToggleSettingRow
                     label="Invite your customers to your Gumroad community chat"
                     value={product.community_chat_enabled}
@@ -290,8 +290,8 @@ export const ProductTab = () => {
                 </Fieldset>
               </section>
               {product.native_type === "membership" ? (
-                <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                  <h2>Tiers</h2>
+                <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                  <h2 className="mobile-app:-mb-2">Tiers</h2>
                   <TiersEditor tiers={product.variants} onChange={(variants) => updateProduct({ variants })} />
                   <DefaultDiscountCodeSelector
                     uniquePermalink={uniquePermalink}
@@ -306,9 +306,9 @@ export const ProductTab = () => {
                 </section>
               ) : (
                 <>
-                  <section className="flex flex-col gap-8 border-t border-border p-4 md:p-8 xl:flex-row xl:items-start">
+                  <section className="flex flex-col gap-8 border-t border-border p-4 md:p-8 xl:flex-row xl:items-start mobile-app:gap-y-4">
                     <div className="grid gap-4 xl:flex-1">
-                      <h2>Pricing</h2>
+                      <h2 className="mobile-app:-mb-2">Pricing</h2>
                       <PriceEditor
                         priceCents={product.price_cents}
                         suggestedPriceCents={product.suggested_price_cents}
@@ -364,8 +364,8 @@ export const ProductTab = () => {
                   </section>
                   {product.native_type === "call" ? (
                     <>
-                      <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                        <div style={{ display: "flex", justifyContent: "space-between" }}>
+                      <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                        <div className="mobile-app:-mb-2" style={{ display: "flex", justifyContent: "space-between" }}>
                           <h2>Durations</h2>
                           <a
                             href="https://gumroad.com/help/article/70-can-i-sell-services#call"
@@ -380,8 +380,8 @@ export const ProductTab = () => {
                           onChange={(variants) => updateProduct({ variants })}
                         />
                       </section>
-                      <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                        <h2>Available hours</h2>
+                      <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                        <h2 className="mobile-app:-mb-2">Available hours</h2>
                         <WeeklyAvailabilityEditor
                           rules={product.weekly_availability_rules ?? []}
                           closedDates={product.closed_weekly_dates ?? []}
@@ -395,8 +395,8 @@ export const ProductTab = () => {
                         />
                       </section>
                       {product.call_limitation_info ? (
-                        <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                          <h2>Call limitations</h2>
+                        <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                          <h2 className="mobile-app:-mb-2">Call limitations</h2>
                           <CallLimitationsEditor
                             callLimitations={product.call_limitation_info}
                             onChange={(call_limitation_info) => updateProduct({ call_limitation_info })}
@@ -405,8 +405,11 @@ export const ProductTab = () => {
                       ) : null}
                     </>
                   ) : (
-                    <section aria-label="Version editor" className="grid gap-8 border-t border-border p-4 md:p-8">
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <section
+                      aria-label="Version editor"
+                      className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4"
+                    >
+                      <div className="mobile-app:-mb-2" style={{ display: "flex", justifyContent: "space-between" }}>
                         <h2>{product.native_type === "physical" ? "Variants" : "Versions"}</h2>
                         <a
                           href="/help/article/126-setting-up-versions-on-a-digital-product"
@@ -436,9 +439,9 @@ export const ProductTab = () => {
                   }
                 />
               ) : null}
-              <section className="grid gap-8 border-t border-border p-4 md:p-8">
-                <h2>Settings</h2>
-                <Fieldset>
+              <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+                <h2 className="mobile-app:-mb-2">Settings</h2>
+                <Fieldset className="mobile-app:gap-4">
                   {product.native_type === "membership" ? (
                     <>
                       <FreeTrialSelector />

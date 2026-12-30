@@ -13,7 +13,7 @@ export const useInputGroup = () => React.useContext(InputGroupContext);
 
 const inputGroupVariants = cva(
   [
-    "inline-flex items-center w-full gap-2 relative py-0 px-4 min-h-12 border border-border rounded bg-background text-foreground focus-within:outline-2 focus-within:outline-indicator focus-within:outline-offset-0",
+    "inline-flex items-center w-full gap-2 relative py-0 px-4 min-h-12 border border-border rounded bg-background text-foreground mobile-app:bg-active-bg focus-within:outline-2 focus-within:outline-indicator focus-within:outline-offset-0",
     "[&>.icon]:text-muted",
   ],
   {
@@ -30,11 +30,13 @@ const inputGroupVariants = cva(
         // the tint disappears there and a disabled group would look identical to an editable one.
         // A dashed border survives forced colours, so the state stays visible without relying on
         // colour alone.
-        true: "cursor-not-allowed bg-active-bg forced-colors:border-dashed",
+        //
+        // The app fills its editable fields with that same tint, so there a disabled group loses the fill instead.
+        true: "cursor-not-allowed bg-active-bg forced-colors:border-dashed mobile-app:bg-transparent mobile-app:border-dashed",
         false: "",
       },
       readOnly: {
-        true: "bg-inherit border-none px-0",
+        true: "bg-inherit border-none px-0 mobile-app:bg-transparent",
         false: "",
       },
     },
@@ -60,7 +62,12 @@ export const InputGroup = React.forwardRef<
       <div
         ref={ref}
         data-slot="input-group"
-        className={classNames(inputGroupVariants({ disabled, readOnly }), stateBorderStyles[state], className)}
+        className={classNames(
+          inputGroupVariants({ disabled, readOnly }),
+          stateBorderStyles[state],
+          state === "default" && !disabled && "mobile-app:border-transparent",
+          className,
+        )}
         {...props}
       >
         {children}

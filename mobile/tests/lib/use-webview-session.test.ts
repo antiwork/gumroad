@@ -311,4 +311,26 @@ describe("useWebViewSession", () => {
     });
     expect(mockRefreshToken).not.toHaveBeenCalled();
   });
+
+  it("loads the page once the stored sign-in arrives, when a link started the app", async () => {
+    const auth: { isLoading: boolean; accessToken: string | null; refreshToken: jest.Mock; logout: jest.Mock } = {
+      isLoading: true,
+      accessToken: null,
+      refreshToken: mockRefreshToken,
+      logout: mockLogout,
+    };
+    mockUseAuth.mockImplementation(() => auth);
+    const { result, rerender } = renderHook(() => useWebViewSession(buildUrl, { syncExternalToken: false }));
+    expect(result.current.isLoading).toBe(true);
+
+    auth.isLoading = false;
+    auth.accessToken = "stored-token";
+    rerender({});
+
+    await waitFor(() => {
+      expect(result.current.url).toBe("https://example.com/settings/profile?access_token=stored-token");
+      expect(result.current.isLoading).toBe(false);
+    });
+    expect(mockRefreshToken).not.toHaveBeenCalled();
+  });
 });

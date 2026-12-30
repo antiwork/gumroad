@@ -175,7 +175,7 @@ describe("CreateProductScreen", () => {
         nativeEvent: { url: (webView.props.source as { uri: string }).uri, description: "offline" },
       });
     });
-    expect(screen.getByText("Something went wrong")).toBeTruthy();
+    expect(screen.getByText("The new product page didn't load")).toBeTruthy();
 
     (
       screen.getByTestId("create-product-webview").props.onShouldStartLoadWithRequest as (request: {
@@ -188,7 +188,7 @@ describe("CreateProductScreen", () => {
       mockFocusCallbacks.forEach((callback) => callback());
     });
 
-    expect(screen.queryByText("Something went wrong")).toBeNull();
+    expect(screen.queryByText("The new product page didn't load")).toBeNull();
     expect(mockWebViewReload).toHaveBeenCalledTimes(1);
   });
 

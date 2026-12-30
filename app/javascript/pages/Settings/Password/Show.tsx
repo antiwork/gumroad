@@ -161,7 +161,7 @@ export default function PasswordPage() {
           <Alert variant="info">Use an authenticator app to get verification codes without waiting for an email.</Alert>
         )}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="grid gap-2">
+          <div className="grid gap-2 mobile-app:gap-0.5">
             <div className="font-bold">Authenticator app</div>
             <FieldsetDescription>Get verification codes from an app on your device.</FieldsetDescription>
           </div>

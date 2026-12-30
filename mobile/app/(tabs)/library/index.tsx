@@ -12,6 +12,7 @@ import {
 } from "@/components/library/use-purchases";
 import { MAX_RECENT, useRecentPurchases } from "@/components/library/use-recent-products";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { ListSeparator } from "@/components/list-row";
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { SectionHeader } from "@/components/section-header";
 import { TabScreen } from "@/components/tab-screen";
@@ -35,12 +36,11 @@ import {
   View,
 } from "react-native";
 import ContextMenu from "react-native-context-menu-view";
-import { useCSSVariable } from "uniwind";
 
 const RecentPurchase = ({ purchase, onPress }: { purchase: Purchase; onPress: () => void }) => (
   <TouchableOpacity accessibilityRole="button" onPress={onPress} className="w-36 gap-2">
-    <Thumbnail url={purchase.thumbnail_url} className="size-36 rounded-2xl" />
-    <View>
+    <Thumbnail url={purchase.thumbnail_url} className="size-36" />
+    <View className="gap-0.5">
       <Text className="text-sm font-bold" numberOfLines={1}>
         {purchase.name}
       </Text>
@@ -54,7 +54,6 @@ const RecentPurchase = ({ purchase, onPress }: { purchase: Purchase; onPress: ()
 export default function Library() {
   const { isLoading: isAuthLoading } = useAuth();
   const openPurchase = useOpenPurchase();
-  const accentColor = useCSSVariable("--color-accent") as string;
 
   const hasBeenOpened = useHasBeenOpened();
   const filters = useLibraryFilters();
@@ -117,7 +116,7 @@ export default function Library() {
   }, [recentPurchases.purchases, purchases]);
 
   const refetch = () => Promise.all([query.refetch(), recentPurchases.refetch()]);
-  const { refreshing, onRefresh } = usePullToRefresh(refetch);
+  const { refreshing, refreshControlProps } = usePullToRefresh(refetch);
 
   // onEndReachedThreshold is unreliable because of the layouts FlatList is inside; just loading on scroll works better
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -139,7 +138,7 @@ export default function Library() {
         keyExtractor={(item, index) => item.purchase_id ?? index.toString()}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
+        refreshControl={<RefreshControl {...refreshControlProps} />}
         onScroll={onScroll}
         scrollEventThrottle={200}
         ListHeaderComponent={
@@ -163,7 +162,7 @@ export default function Library() {
                   </ScrollView>
                 </>
               )}
-              <SectionHeader title={totalCount === 1 ? "1 product" : `${totalCount} products`} />
+              <SectionHeader className="pb-0" title={totalCount === 1 ? "1 product" : `${totalCount} products`} />
             </>
           )
         }
@@ -189,6 +188,7 @@ export default function Library() {
             />
           </ContextMenu>
         )}
+        ItemSeparatorComponent={ListSeparator}
         ListEmptyComponent={
           !hasBeenOpened ? undefined : isEmailUnconfirmed ? (
             <EmailUnconfirmedState isRefreshing={query.isFetching} onRefresh={() => void refetch()} />
