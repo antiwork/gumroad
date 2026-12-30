@@ -50,6 +50,20 @@ describe UrlRedirectsController, inertia: true do
       expect(inertia.props[:product_has_third_party_analytics]).to be_nil
     end
 
+    it "sends the seller's store theme only when the flag is on for the seller" do
+      create(:seller_profile, seller: @product.user, highlight_color: "#009a49")
+
+      get :download_page, params: { id: @token }
+      expect(inertia.props[:custom_styles]).to be_nil
+
+      Feature.activate_user(:download_page_store_theme, @product.user)
+      get :download_page, params: { id: @token }
+      expect(inertia.props[:custom_styles]).to eq(@product.user.reload.seller_profile.custom_styles_with_visible_indicator)
+
+      get :download_page, params: { id: @token, display: "mobile_app" }
+      expect(inertia.props[:custom_styles]).to be_nil
+    end
+
     describe "expired stamped PDFs" do
       let(:stampable_file) { create(:pdf_product_file, link: @product, pdf_stamp_enabled: true) }
 

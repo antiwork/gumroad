@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "cgi"
+
 # S3 object keys are compared byte-for-byte, but the key we persisted and the key of the object
 # in the bucket can still be two different spellings of the same filename:
 #
@@ -9,6 +11,9 @@
 # * Percent-encoding: an older uploader stored part of the filename percent-encoded
 #   ("iGdP%202012%20Agosto%20(HD).mp4") while the object was written under the decoded name
 #   ("iGdP 2012 Agosto (HD).mp4").
+# * HTML entities: an older uploader stored the filename HTML-escaped
+#   ("Claude_Beginner&#39;s_Guide.pdf") while the object was written under the decoded name
+#   ("Claude_Beginner's_Guide.pdf").
 #
 # When the key we persisted in the database uses a different spelling than the actual object
 # key in S3, lookups raise Aws::S3::Errors::NotFound even though the file is really there — and
@@ -41,6 +46,10 @@ module S3KeyUnicodeNormalization
       candidates << decoded
       candidates.concat(normalization_forms(decoded))
     end
+    if (decoded = html_entity_decoded(s3_key))
+      candidates << decoded
+      candidates.concat(normalization_forms(decoded))
+    end
     candidates.uniq
   end
 
@@ -65,6 +74,22 @@ module S3KeyUnicodeNormalization
 
       decoded = URI::DEFAULT_PARSER.unescape(s3_key)
       return if decoded == s3_key || !decoded.valid_encoding?
+      return if decoded.split("/").any? { "." == _1 || ".." == _1 }
+
+      decoded
+    rescue ArgumentError, EncodingError
+      nil
+    end
+
+    # The key with every HTML entity decoded, or nil when there is nothing to decode or the
+    # result is not a valid string for a key. A decoded path separator, backslash or dot
+    # segment could climb into another uploader's folder, so such a key is never used.
+    def html_entity_decoded(s3_key)
+      return unless s3_key.match?(/&(#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]*);/)
+
+      decoded = CGI.unescapeHTML(s3_key)
+      return if decoded == s3_key || !decoded.valid_encoding?
+      return if decoded.count("/") != s3_key.count("/") || decoded.include?("\\")
       return if decoded.split("/").any? { "." == _1 || ".." == _1 }
 
       decoded

@@ -23,8 +23,9 @@ class FightDisputeJob
     # Exact comparison, not hours_left_to_submit_evidence or the rounded window: rounding closed
     # this gate up to 29 minutes before the real deadline. Nothing is forwarded before the window
     # closes even when the seller has already saved a statement: they keep the whole window to
-    # revise it, and Stripe accepts one submission.
-    return if DisputeEvidence.window_open?(dispute_evidence.seller_contacted_at)
+    # revise it, and Stripe accepts one submission. The exception is a PayPal case whose own deadline
+    # comes first: PayPal sets it only when it asks, after the seller's window has opened.
+    return if DisputeEvidence.window_open?(dispute_evidence.seller_contacted_at) && !paypal_deadline_close?(dispute)
 
     disputable = dispute.disputable
     # A seller who saved their own evidence is always forwarded; only our default response is skipped.
@@ -97,6 +98,10 @@ class FightDisputeJob
   end
 
   private
+    def paypal_deadline_close?(dispute)
+      dispute.charge_processor_id == PaypalChargeProcessor.charge_processor_id && PaypalDisputeCase.new(dispute).deadline_close?
+    end
+
     def rejected?(message)
       message.include?("This dispute is already closed")
     end

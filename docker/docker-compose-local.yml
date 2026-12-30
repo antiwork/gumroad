@@ -76,6 +76,19 @@ services:
     volumes:
       - elasticsearch7data:/data
 
+  # The engine search moves to, for trying the app or the specs on it (docs/testing.md).
+  # Starts only with COMPOSE_PROFILES=opensearch.
+  opensearch:
+    image: opensearchproject/opensearch:3.9.0
+    profiles: [ "opensearch" ]
+    ports:
+      - "9201:9200"
+    environment:
+      - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
+      - "discovery.type=single-node"
+      - "DISABLE_SECURITY_PLUGIN=true"
+      - "DISABLE_INSTALL_DEMO_CONFIG=true"
+
   minio:
     image: cgr.dev/chainguard/minio@sha256:bd014394a80898e68c149f2311fdf8d5a2c2f3bb2c33b9327ae6d02b4b065ae1
     # Root because volumes the old root-run image wrote are root-owned.

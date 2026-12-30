@@ -14,6 +14,9 @@ services:
   elasticsearch:
     ports:
       - "9200:9200"
+  opensearch:
+    ports:
+      - "9201:9200"
   minio:
     ports:
       - "9000:9000"

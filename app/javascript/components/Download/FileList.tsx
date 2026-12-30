@@ -28,7 +28,12 @@ import { createPlayer, type VideoPlayer } from "$app/utils/videoPlayer";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { AudioPlayerContainer } from "$app/components/DownloadPage/AudioPlayerContainer";
-import { useIsMobileAppView, useMediaUrls, usePurchaseInfo } from "$app/components/DownloadPage/WithContent";
+import {
+  useHasStoreTheme,
+  useIsMobileAppView,
+  useMediaUrls,
+  usePurchaseInfo,
+} from "$app/components/DownloadPage/WithContent";
 import { FileKindIcon, FileRowContent } from "$app/components/FileRowContent";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { Modal } from "$app/components/Modal";
@@ -195,6 +200,8 @@ export const FileRow = ({
   className?: string | undefined;
 }) => {
   const isMobileAppWebView = useIsMobileAppView();
+  // On a page with the store theme, the file's main button wears the store's highlight color.
+  const actionColor = useHasStoreTheme() ? "accent" : "primary";
   const purchaseInfo = usePurchaseInfo();
   const [allMediaUrls, setAllMediaUrls] = useMediaUrls();
   const [isFetchingMediaUrls, setIsFetchingMediaUrls] = React.useState(false);
@@ -297,7 +304,7 @@ export const FileRow = ({
           wrapped in TrackClick: in the mobile apps that hands the tap to native file handling. */}
       {canPlayWebBuild ? (
         <NavigationButton
-          color="primary"
+          color={actionColor}
           href={Routes.url_redirect_play_path(purchaseInfo.token)}
           target="_blank"
           onClick={() => void trackUserActionEvent("play_click")}
@@ -312,7 +319,7 @@ export const FileRow = ({
 
       {!isEmbed && streamUrl != null ? (
         <TrackClick eventName="stream_click" file={file} resumeAt={resumeLocation || 0} contentLength={file.duration}>
-          <NavigationButton color="primary" href={streamUrl} target="_blank">
+          <NavigationButton color={actionColor} href={streamUrl} target="_blank">
             {isFinishedMediaLocation(file.latest_media_location?.location, file.content_length ?? file.duration)
               ? "Watch again"
               : "Watch"}
@@ -321,14 +328,14 @@ export const FileRow = ({
       ) : null}
 
       {isEmbeddedVideo && isCollapsed ? (
-        <Button color="primary" onClick={() => setIsCollapsed(false)}>
+        <Button color={actionColor} onClick={() => setIsCollapsed(false)}>
           Play
         </Button>
       ) : null}
 
       {externalLinkUrl !== null ? (
         <TrackClick eventName="external_link_click" file={file}>
-          <NavigationButton color="primary" href={externalLinkUrl} target="_blank">
+          <NavigationButton color={actionColor} href={externalLinkUrl} target="_blank">
             Open
           </NavigationButton>
         </TrackClick>
@@ -337,7 +344,7 @@ export const FileRow = ({
       {FileUtils.isAudioExtension(file.extension) ? (
         <TrackClick eventName="play_click" file={file}>
           <Button
-            color={isShowingAudioDrawer ? undefined : "primary"}
+            color={isShowingAudioDrawer ? undefined : actionColor}
             aria-label="Play Button"
             disabled={isFetchingMediaUrls}
             onClick={asyncVoid(async () => {
@@ -376,7 +383,7 @@ export const FileRow = ({
           being prepared — which is the only action a stream_only PDF has. */}
       {file.read_url != null ? (
         <NativeAppLink file={file}>
-          <NavigationButton color="primary" href={file.read_url}>
+          <NavigationButton color={actionColor} href={file.read_url}>
             {file.latest_media_location != null && file.latest_media_location.location === file.content_length
               ? "Read again"
               : "Read"}
