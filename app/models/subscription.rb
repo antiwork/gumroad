@@ -502,17 +502,21 @@ class Subscription < ApplicationRecord
     reload_original_purchase
   end
 
+  def record_restart_state(charge)
+    if deactivated?
+      charge.reactivated_membership = true
+    elsif cancelled_at.present?
+      charge.replaced_membership_cancellation = slice(:cancelled_at, :user_requested_cancellation_at, :cancelled_by_buyer, :cancelled_by_admin)
+    end
+  end
+
   def complete_pending_restart!(charge)
     return unless is_resubscription_pending_confirmation?
 
     with_lock do
       next unless is_resubscription_pending_confirmation?
 
-      if deactivated?
-        charge.reactivated_membership = true
-      elsif cancelled_at.present?
-        charge.replaced_membership_cancellation = slice(:cancelled_at, :user_requested_cancellation_at, :cancelled_by_buyer, :cancelled_by_admin)
-      end
+      record_restart_state(charge)
       resubscribe! unless alive?(include_pending_cancellation: false)
       update!(is_resubscription_pending_confirmation: false)
       require_indian_card_mandate_reauthorization!(notify_buyer: false) if charge.reauthorize_mandate_on_restart

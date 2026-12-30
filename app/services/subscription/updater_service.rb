@@ -309,10 +309,16 @@ class Subscription::UpdaterService
           # Charge user if necessary
           if should_charge_user?
             result = charge_user!
-            if result[:requires_card_action]
-              upgrade_purchase.membership_card_action = true
+            if upgrade_purchase.in_progress?
               upgrade_purchase.replaced_plan_change_ids = replaced_change_ids if replaced_change_ids.present?
-              upgrade_purchase.reauthorize_mandate_on_restart = true if is_resubscribing && saved_card_mandate_terms_changed
+              if result[:requires_card_action]
+                upgrade_purchase.membership_card_action = true
+                upgrade_purchase.reauthorize_mandate_on_restart = true if is_resubscribing && saved_card_mandate_terms_changed
+              else
+                # The plan is already active, but a reversal before settlement can still undo it.
+                upgrade_purchase.approved_membership_purchase_id = subscription.original_purchase.id
+                subscription.record_restart_state(upgrade_purchase) if is_resubscribing
+              end
               upgrade_purchase.save!
             end
             if is_resubscribing && result[:success]

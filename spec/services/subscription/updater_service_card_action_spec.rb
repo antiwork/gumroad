@@ -365,8 +365,18 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       allow_any_instance_of(StripeChargeIntent).to receive(:requires_action?).and_return(false)
       allow_any_instance_of(StripeChargeIntent).to receive(:processing?).and_return(true)
 
+      scheduled_change = create(:subscription_plan_change, subscription: @subscription, tier: @lower_tier)
       expect(change_plan).to include(success: true)
       expect(pending_purchase).to be_pending_processor_settlement
+      plan = @subscription.reload.original_purchase
+      expect(@subscription.scheduled_plan_change).to be_nil
+
+      allow(ChargeProcessor).to receive(:get_or_search_charge).and_return(double(status: "succeeded", refunded: true))
+      expect(pending_purchase.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@subscription.scheduled_plan_change).to eq(scheduled_change)
+      expect(plan.reload.url_redirect).to be_nil
+      expect(plan).to be_is_access_revoked
     end
 
     it "announces a confirmed change only once while settlement is pending",
