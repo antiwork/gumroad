@@ -252,6 +252,23 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(plan_change_notifications.first.last).to include("type" => "downgrade")
     end
 
+    it "finishes an approved restart once when settlement is late",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/takes_back_the_plan_of_a_refused_restart_and_ends_the_membership_again" } do
+      @subscription.update!(cancelled_at: @originally_subscribed_at + 3.months, cancelled_by_buyer: true)
+      travel_to(@originally_subscribed_at + 4.months)
+      change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
+      expect(@subscription.reload).to be_is_resubscription_pending_confirmation
+      allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
+      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!) { |purchase| purchase.update!(stripe_transaction_id: "ch_late_restart") }
+      expect_any_instance_of(Subscription).to receive(:send_restart_notifications!).once
+      expect_any_instance_of(Subscription).to receive(:log_indian_card_mandate_restart).once
+
+      expect(confirm).to be_nil
+      expect(@subscription.reload).not_to be_is_resubscription_pending_confirmation
+      expect(confirm).to be_nil
+      expect(@subscription.reload).to be_alive
+    end
+
     it "takes back the plan of a refused restart and ends the membership again" do
       @subscription.update!(cancelled_at: @originally_subscribed_at + 3.months, cancelled_by_buyer: true)
       travel_to(@originally_subscribed_at + 4.months)

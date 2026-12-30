@@ -493,7 +493,20 @@ class Subscription < ApplicationRecord
     plan.license&.update!(purchase_id: charge.previous_original_purchase_id)
   end
 
+  def complete_pending_restart!
+    return unless is_resubscription_pending_confirmation?
+
+    with_lock do
+      next unless is_resubscription_pending_confirmation?
+
+      update_flag!(:is_resubscription_pending_confirmation, false, true)
+      send_restart_notifications!
+      log_indian_card_mandate_restart
+    end
+  end
+
   def complete_pending_plan_change!(charge)
+    complete_pending_restart! if charge.previous_original_purchase_id.present?
     return unless charge.pending_membership_purchase_id
 
     transaction do

@@ -115,7 +115,7 @@ class Purchase::ConfirmService < Purchase::BaseService
       end
 
       if purchase.pending_buyer_presentment_settlement?
-        purchase.subscription.complete_pending_plan_change!(purchase) if purchase.pending_membership_purchase_id
+        purchase.subscription.complete_pending_plan_change!(purchase) if purchase.previous_original_purchase_id.present?
         # The card was charged but Stripe settlement data is not available yet; leave the
         # purchase in_progress and let the finalization job book balances and send the
         # receipt once real settlement data exists. Standalone confirms (subscription
@@ -131,11 +131,7 @@ class Purchase::ConfirmService < Purchase::BaseService
       if membership_change_charge?
         pending_plan_change = purchase.pending_membership_purchase_id.present?
         purchase.subscription.handle_purchase_success(purchase)
-        if purchase.subscription.is_resubscription_pending_confirmation?
-          purchase.subscription.send_restart_notifications!
-          purchase.subscription.log_indian_card_mandate_restart
-          purchase.subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
-        end
+        purchase.subscription.complete_pending_restart!
         UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id) unless pending_plan_change
       else
         handle_purchase_success
