@@ -233,6 +233,7 @@ class Subscription::UpdaterService
 
         # delete pending plan changes
         subscription.subscription_plan_changes.alive.update_all(deleted_at: Time.current) if !same_plan_and_price? || overdue_for_charge
+        drop_scheduled_plan_change! if ActiveModel::Type::Boolean.new.cast(params[:keep_current_plan]) && same_plan_and_price?
 
         if !apply_plan_change_immediately?
           # If not an upgrade or changing plans during trial period, roll back changes
@@ -658,6 +659,28 @@ class Subscription::UpdaterService
         recurrence: price.recurrence,
         quantity: new_purchase.quantity,
         perceived_price_cents: new_price_cents,
+      )
+    end
+
+    # The seller was told of the change when the buyer scheduled it, so the seller hears that it is off, too.
+    def drop_scheduled_plan_change!
+      plan_change = subscription.scheduled_plan_change
+      return if plan_change.nil?
+
+      plan_change.mark_deleted!
+      return unless tiered_membership?
+
+      subscription.send_updated_notifification_webhook(
+        plan_change_type: "upgrade",
+        effective_as_of: subscription.end_time_of_last_paid_period,
+        old_recurrence: plan_change.recurrence,
+        new_recurrence: original_recurrence,
+        old_tier: plan_change.tier,
+        new_tier: original_purchase.tier || product.default_tier,
+        old_price: plan_change.perceived_price_cents,
+        new_price: original_purchase.displayed_price_cents,
+        old_quantity: plan_change.quantity,
+        new_quantity: original_purchase.quantity,
       )
     end
 

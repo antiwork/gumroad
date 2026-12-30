@@ -25,6 +25,7 @@ describe("updateSubscription", () => {
     await expect(updateSubscription(payload("signed"))).resolves.toEqual({
       type: "error",
       message: "This page has expired. Open it again to make changes.",
+      expired: true,
     });
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -2302,9 +2302,9 @@ export function createReducer(initial: {
   useRunOnce(() => {
     const url = new URL(window.location.href);
     if (url.pathname.startsWith(Routes.checkout_path())) return;
-    // The manage page needs its session to open again, after a change or a reload.
+    // The manage page needs its session to open again, after a change or a reload, and in a frame it is another page.
     const searchParams = new URLSearchParams(
-      [...url.searchParams].filter(([key]) => key === "_gl" || key === "manage_session"),
+      [...url.searchParams].filter(([key]) => ["_gl", "manage_session", "embed"].includes(key)),
     );
     url.search = searchParams.toString();
     // TODO (sm17p) Replace with Inertia's router.replace once subscription manager page is migrated to Inertia

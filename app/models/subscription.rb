@@ -2073,6 +2073,9 @@ class Subscription < ApplicationRecord
 
   def manageable? = !ended? && !(is_installment_plan? && charges_completed?)
 
+  # What the buyer chose for the next renewal. A new price that the seller set is not theirs to take back.
+  def scheduled_plan_change = subscription_plan_changes.alive.not_applied.not_for_product_price_change.last
+
   def discount_applies_to_next_charge?(charges_before: 0)
     return true if is_installment_plan
 
