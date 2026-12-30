@@ -337,99 +337,113 @@ describe("Covers", () => {
   // The frame keeps the full width of the column and the shape of the active cover, so a cover
   // with another shape leaves empty space on two sides.
   describe("the space around an image cover", () => {
-    const drawImage = vi.fn((_source: unknown, _x: number, _y: number, _width: number, _height: number) => {});
+    type Size = { width: number; height: number };
+    let draws: { source: unknown; area: number[]; target: HTMLCanvasElement; targetSize: Size; operation: string }[];
 
     beforeEach(() => {
+      draws = [];
       // happy-dom has no canvas and loads no pictures.
-      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+        const context = {
+          canvas: this,
+          globalCompositeOperation: "source-over",
+          drawImage: (source: unknown, ...area: number[]) => {
+            const { canvas: target, globalCompositeOperation: operation } = context;
+            draws.push({ source, area, target, targetSize: { width: target.width, height: target.height }, operation });
+          },
+        };
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        { drawImage } as unknown as CanvasRenderingContext2D,
-      );
-      vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(1000);
-      vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(2000);
+        return context as unknown as CanvasRenderingContext2D;
+      });
+      mockFile(1000, 2000);
     });
 
     afterEach(() => {
       vi.restoreAllMocks();
-      drawImage.mockReset();
     });
 
+    const mockFile = (width: number, height: number) => {
+      vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(width);
+      vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(height);
+    };
     const image = (native_width: number, native_height: number, id = "cover-1") =>
       cover({ id, type: "image", filetype: "png", native_width, native_height });
-    const getBars = (container: HTMLElement) => Array.from(container.querySelectorAll("canvas"));
-    const getBarStyles = (container: HTMLElement) => getBars(container).map((bar) => bar.getAttribute("style"));
-    // The bars come after the picture is decoded, which happy-dom answers with a resolved promise.
+    const getBackdrops = (container: HTMLElement) => Array.from(container.querySelectorAll("canvas"));
+    // The backdrop comes after the picture is decoded, which happy-dom answers with a resolved promise.
     const loadPictures = (container: HTMLElement) =>
       act(async () => {
         container.querySelectorAll("img").forEach((picture) => fireEvent.load(picture));
         await Promise.resolve();
       });
-    // The parts of the cover that the bars take their colors from.
-    const getPartsRead = () =>
-      drawImage.mock.calls
-        .filter(([source]) => source instanceof HTMLImageElement)
-        .map(([, x, y, width, height]) => ({ left: x, right: x + width, top: y, bottom: y + height }));
-
-    it("fills both sides of a narrow cover from the cover's own edges once it has loaded", async () => {
-      const { container } = renderCovers([image(1000, 2000)]);
-      expect(getBars(container)).toHaveLength(0);
-
-      await loadPictures(container);
-
-      // The panel is 670x376, so the cover is 188px wide in it. Each bar reaches 2px under the cover.
-      expect(getBarStyles(container)).toEqual([
-        "left: 0px; top: 0px; width: 243px; height: 100%;",
-        "right: 0px; top: 0px; width: 243px; height: 100%;",
-      ]);
-      expect(getBars(container).every((bar) => bar.getAttribute("aria-hidden") === "true")).toBe(true);
-      expect(getPartsRead()).toHaveLength(8);
-      const [leftBar, rightBar] = [getPartsRead().slice(0, 4), getPartsRead().slice(4)];
-      expect(leftBar.every((part) => part.left === 0 && part.right <= 8)).toBe(true);
-      expect(rightBar.every((part) => part.left >= 992 && part.right === 1000)).toBe(true);
-    });
-
-    it("fills the space above and below a cover that is wider than the frame", async () => {
-      const { container } = renderCovers([image(3350, 1000)]);
-
-      await loadPictures(container);
-
-      expect(getBarStyles(container)).toEqual([
-        "top: 0px; left: 0px; width: 100%; height: 90px;",
-        "bottom: 0px; left: 0px; width: 100%; height: 90px;",
-      ]);
-    });
 
     it.each([
-      { coverWidth: 188, barWidth: 241 },
-      { coverWidth: 520, barWidth: 75 },
-    ])("keeps text at the middle of an edge out of a $barWidth px wide bar", async ({ coverWidth }) => {
-      const { container } = renderCovers([image(coverWidth, 376)]);
+      { space: "beside a narrow cover", width: 1000, height: 2000 },
+      { space: "above and below a wide cover", width: 3350, height: 1000 },
+    ])("fills the space $space with a copy of the picture that is already loaded", async ({ width, height }) => {
+      mockFile(width, height);
+      const { container } = renderCovers([image(width, height)]);
+      expect(getBackdrops(container)).toHaveLength(0);
 
       await loadPictures(container);
 
-      expect(getPartsRead()).toHaveLength(8);
-      expect(getPartsRead().every((part) => part.bottom <= 500 || part.top >= 1500)).toBe(true);
+      expect(getBackdrops(container)).toHaveLength(1);
+      expect(getBackdrops(container)[0]?.getAttribute("aria-hidden")).toBe("true");
+      expect(container.querySelectorAll("img")).toHaveLength(1);
+      expect(draws[0]?.source).toBe(container.querySelector("img"));
     });
 
-    it("reads the whole edge for a narrow bar, which has to match the cover beside it", async () => {
-      const { container } = renderCovers([image(640, 376)]);
+    // The browser skips pixels in any other step, which turns thin lines in a cover into wide bands beside it.
+    it.each([
+      { width: 1200, height: 1600 },
+      { width: 2731, height: 4096 },
+      { width: 4096, height: 4096 },
+      { width: 333, height: 500 },
+      { width: 20, height: 30 },
+    ])("blurs a $width x $height picture in steps of exactly half and double", async ({ width, height }) => {
+      mockFile(width, height);
+      const { container } = renderCovers([image(1000, 2000)]);
 
       await loadPictures(container);
 
-      expect(getPartsRead().slice(0, 2)).toMatchObject([
-        { top: 0, bottom: 1000 },
-        { top: 1000, bottom: 2000 },
+      const steps = draws.filter(({ target }) => target !== getBackdrops(container)[0]).map((draw) => draw.targetSize);
+      const [firstStep] = steps;
+      expect(firstStep?.width).toBeLessThanOrEqual(Math.max(width, 32));
+      expect(firstStep?.width).toBeLessThanOrEqual(2048);
+      const smallest = steps.reduce((a, b) => (b.width < a.width ? b : a));
+      expect(smallest.width).toBe(32);
+      steps.slice(1).forEach((step, index) => {
+        const previous = steps[index];
+        expect([0.5, 1, 2]).toContain(step.width / (previous?.width ?? 0));
+        expect(step.height / (previous?.height ?? 0)).toBe(step.width / (previous?.width ?? 0));
+      });
+    });
+
+    it("keeps the copy only where the corners of the cover are solid", async () => {
+      const { container } = renderCovers([image(1000, 2000)]);
+
+      await loadPictures(container);
+
+      const [backdrop] = getBackdrops(container);
+      const [copy, ...corners] = draws.filter(({ target }) => target === backdrop);
+      expect(copy?.operation).toBe("source-over");
+      const wholeBackdrop = [0, 0, backdrop?.width, backdrop?.height];
+      expect(corners.map(({ operation, area }) => ({ operation, area }))).toEqual([
+        { operation: "destination-in", area: [0, 0, 1, 1, ...wholeBackdrop] },
+        { operation: "destination-in", area: [0, 1999, 1, 1, ...wholeBackdrop] },
+        { operation: "destination-in", area: [999, 0, 1, 1, ...wholeBackdrop] },
+        { operation: "destination-in", area: [999, 1999, 1, 1, ...wholeBackdrop] },
       ]);
     });
 
-    it("paints the bars again when a larger file of the cover loads", async () => {
+    it("paints the backdrop again when a larger file of the cover loads", async () => {
       const { container } = renderCovers([image(1000, 2000)]);
       await loadPictures(container);
-      expect(getPartsRead()).toHaveLength(8);
+      const firstDraws = draws.length;
 
       await loadPictures(container);
 
-      expect(getPartsRead()).toHaveLength(16);
+      expect(getBackdrops(container)).toHaveLength(1);
+      expect(draws).toHaveLength(2 * firstDraws);
     });
 
     describe("when a swipe reaches a cover of another shape", () => {
@@ -441,68 +455,58 @@ describe("Covers", () => {
         rerender(<Covers covers={covers} activeCoverId="portrait" setActiveCoverId={() => {}} />);
       };
 
-      it("fits the bars of both covers to the new frame at once", async () => {
+      it("fills the new space above and below the first cover at once", async () => {
         const { container, rerender } = renderCovers(covers);
         await loadPictures(container);
-        expect(getBarStyles(container)).toEqual([
-          "left: 0px; top: 0px; width: 243px; height: 100%;",
-          "right: 0px; top: 0px; width: 243px; height: 100%;",
-        ]);
-        drawImage.mockClear();
+        expect(getBackdrops(container).map((backdrop) => backdrop.parentElement?.id)).toEqual(["portrait"]);
 
         swipeToPortrait(rerender);
 
-        expect(getBarStyles(container)).toEqual([
-          "top: 0px; left: 0px; width: 100%; height: 164px;",
-          "bottom: 0px; left: 0px; width: 100%; height: 164px;",
-          "left: 0px; top: 0px; width: 162px; height: 100%;",
-          "right: 0px; top: 0px; width: 162px; height: 100%;",
-        ]);
-        expect(getPartsRead().length).toBeGreaterThanOrEqual(8);
+        const backdrops = getBackdrops(container);
+        expect(backdrops.map((backdrop) => backdrop.parentElement?.id)).toEqual(["landscape", "portrait"]);
+        expect(backdrops.every((backdrop) => draws.some(({ target }) => target === backdrop))).toBe(true);
       });
 
       it("does not draw a cover whose larger file failed to load, which would throw", async () => {
         const { container, rerender } = renderCovers(covers);
         await loadPictures(container);
-        drawImage.mockClear();
-        vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(0);
+        draws = [];
+        mockFile(0, 0);
 
         swipeToPortrait(rerender);
 
-        expect(getBars(container)).toHaveLength(4);
-        expect(drawImage).not.toHaveBeenCalled();
+        expect(getBackdrops(container)).toHaveLength(2);
+        expect(draws).toHaveLength(0);
       });
     });
 
-    it("adds no bars when the cover cannot be decoded", async () => {
+    it("adds no backdrop when the cover cannot be decoded", async () => {
       const decode = vi.spyOn(HTMLImageElement.prototype, "decode").mockRejectedValue(new Error("Broken picture"));
       const { container } = renderCovers([image(1000, 2000)]);
 
       await loadPictures(container);
 
       expect(decode).toHaveBeenCalledTimes(1);
-      expect(getBars(container)).toHaveLength(0);
+      expect(getBackdrops(container)).toHaveLength(0);
     });
 
-    // Chrome softens a picture that is alone in its layer, and a picture on top of a canvas gets a layer of its own.
-    it("gives a cover with bars a background, so that it is not alone in its layer", () => {
-      // Read from the markup, because happy-dom drops a color it does not know.
-      const getMarkup = (bars: React.ComponentProps<typeof ImageCover>["bars"]) =>
+    it("puts the page background behind the cover, and ends it short of the cover's edges", () => {
+      // Read from the markup, because happy-dom drops a background it cannot parse.
+      const getMarkup = (letterboxedSize: Size | null) =>
         renderToStaticMarkup(
           <ImageCover
             cover={image(1000, 2000)}
             dimensions={{ width: 670, height: 376 }}
             frameIsShaped
             loading="eager"
-            bars={bars}
+            letterboxedSize={letterboxedSize}
           />,
         );
 
-      // Not `rgb()`: Chrome rounds one this faint to fully transparent.
-      expect(getMarkup({ sides: ["left", "right"], size: 241, length: 376 })).toContain(
-        "background-color:color(srgb 0 0 0 / 0.001)",
+      expect(getMarkup({ width: 188, height: 376 })).toContain(
+        "background:linear-gradient(var(--color-background) 0 0) center / 184px 372px no-repeat",
       );
-      expect(getMarkup(null)).not.toContain("background-color");
+      expect(getMarkup(null)).not.toContain("background");
     });
 
     it("adds nothing around a cover that fills the frame, and does no work for it", async () => {
@@ -511,9 +515,9 @@ describe("Covers", () => {
 
       await loadPictures(container);
 
-      expect(getBars(container)).toHaveLength(0);
+      expect(getBackdrops(container)).toHaveLength(0);
       expect(decode).not.toHaveBeenCalled();
-      expect(drawImage).not.toHaveBeenCalled();
+      expect(draws).toHaveLength(0);
     });
   });
 });
