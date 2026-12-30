@@ -438,6 +438,56 @@ it.each([false, true])("keeps the trial choice on the same product (same product
   });
 });
 
+it.each([
+  { offer: "a replacement", replace: true, picked: false, sellerDefault: true, expected: false },
+  { offer: "a replacement", replace: true, picked: true, sellerDefault: false, expected: true },
+  { offer: "an addition", replace: false, picked: false, sellerDefault: true, expected: true },
+])(
+  "accepting $offer after picking renews=$picked gives renews=$expected",
+  async ({ replace, picked, sellerDefault, expected }) => {
+    mocks.props.checkout_payment = config(false);
+    const cart = cast<CartState>(mocks.props.cart);
+    const original = cast<CartItem>(cart.items[0]);
+    const membership = {
+      ...original.product,
+      native_type: "membership" as const,
+      duration_in_months: 2,
+      membership_length_choice: { renews_by_default: sellerDefault },
+      cross_sells: [],
+    };
+    const offer = {
+      id: "offer",
+      replace_selected_products: replace,
+      text: "Upgrade",
+      description: "",
+      offered_product: {
+        ...original,
+        renews_after_duration: sellerDefault,
+        product: { ...membership, id: "bigger-membership", permalink: "bigger-membership" },
+      },
+      discount: null,
+      ratings: null,
+    };
+    mocks.props.cart = {
+      ...cart,
+      items: [{ ...original, renews_after_duration: picked, product: { ...membership, cross_sells: [offer] } }],
+    };
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Offer" }));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Accept cross-sell" }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(mocks.savedCarts.at(-1)?.items.at(-1)).toMatchObject({
+      renews_after_duration: expected,
+      product: { permalink: "bigger-membership" },
+    });
+  },
+);
+
 it("omits the renewal choice when the buyer switches to a gift", async () => {
   mocks.props.checkout_payment = config(false);
   const cart = cast<CartState>(mocks.props.cart);
