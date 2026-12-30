@@ -3,7 +3,6 @@
 class Purchase::CreateService < Purchase::BaseService
   include CurrencyHelper
 
-  RESERVED_URL_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id].freeze
   INVENTORY_LOCK_ACQUISITION_TIMEOUT = 50.seconds
 
   # The checkout receipt renders line errors as HTML, so the link is built with an escaping helper.
@@ -799,21 +798,12 @@ class Purchase::CreateService < Purchase::BaseService
     end
 
     def parse_url_parameters(url_parameters_string)
-      # Turns string into json object and removes reserved paramters
       return nil if url_parameters_string.blank?
 
       url_parameters_string.tr!("'", "\"") if /{ *'/.match?(url_parameters_string)
-      url_params = begin
-                     JSON.parse(url_parameters_string)
-                   rescue StandardError
-                     nil
-                   end
-      # TODO: Only filter on the frontend once the new checkout experience is rolled out
-      if url_params.present?
-        url_params.reject do |parameter_name, _parameter_value|
-          RESERVED_URL_PARAMETERS.include?(parameter_name)
-        end
-      end
+      JSON.parse(url_parameters_string)
+    rescue JSON::ParserError
+      nil
     end
 end
 

@@ -186,6 +186,28 @@ describe("computeInitialCheckout", () => {
     expect(result.cart.items[0]?.url_parameters).toEqual({ size: "large" });
   });
 
+  describe("Gumroad's own link parameters", () => {
+    const reserved = "code=A&wanted=true&referrer=x&email=a%40b.co&as_modal=true&as_embed=true&debug=1&affiliate_id=1";
+
+    it("keeps them out of an arriving product and passes the seller's own on", () => {
+      const url = new URL(`https://gumroad.com/checkout?product=a&${reserved}&full_name=Jane&country=DE&size=large`);
+      const result = computeInitialCheckout(
+        makeArgs([makeProductToAdd({ permalink: "a", creatorId: "seller-1" })], { url }),
+      );
+
+      expect(result.cart.items[0]?.url_parameters).toEqual({ full_name: "Jane", country: "DE", size: "large" });
+    });
+
+    it("takes them out of a cart that was saved with them", () => {
+      const { cart } = computeInitialCheckout(makeArgs([makeProductToAdd({ permalink: "a", creatorId: "seller-1" })]));
+      for (const item of cart.items) item.url_parameters = { email: "a@b.co", wanted: "true", size: "large" };
+
+      const result = computeInitialCheckout(makeArgs([], { cart }));
+
+      expect(result.cart.items[0]?.url_parameters).toEqual({ size: "large" });
+    });
+  });
+
   describe("an arrival for a product already in the cart", () => {
     const recurrences = {
       default: "monthly" as const,

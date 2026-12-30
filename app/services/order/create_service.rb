@@ -18,6 +18,10 @@ class Order::CreateService
 
   PARAMS_TO_REMOVE_IF_BLANK = [:full_name, :email].freeze
 
+  # Checkout leaves Gumroad's own link parameters out in the browser (GUMROAD_PARAMS in
+  # initialCheckout.ts). Parameters read from the referrer never pass through there.
+  RESERVED_REFERRER_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id].freeze
+
   # Terminal states a purchase can reach that mean its attempt is over and bought nothing. Used to
   # decide whether the buyer's cart survives a wholly-failed checkout. It lists every way a purchase
   # can end badly at checkout time — an ordinary decline, a declined preorder card authorization, a
@@ -552,6 +556,9 @@ class Order::CreateService
       valid_product_url_domains << "#{PROTOCOL}://#{creator.custom_domain.domain}" if creator.custom_domain.present?
       return unless valid_product_url_domains.any? { |product_url_domain| params[:referrer].starts_with?(product_url_domain) }
 
-      CGI.parse(URI.parse(params[:referrer]).query).transform_values { |values| values.length <= 1 ? values.first : values }.to_json
+      CGI.parse(URI.parse(params[:referrer]).query)
+        .except(*RESERVED_REFERRER_PARAMETERS)
+        .transform_values { |values| values.length <= 1 ? values.first : values }
+        .to_json
     end
 end
