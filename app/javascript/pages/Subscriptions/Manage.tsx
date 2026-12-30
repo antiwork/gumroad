@@ -128,14 +128,27 @@ type Props = {
   manage_session: string | null;
 };
 
-/** What the buyer's choice costs and when, and the requests that make it so. */
+// A choice of the buyer that waits for the next renewal. `name`: of the tier.
+export type ScheduledChange = {
+  option_id: string | null;
+  name: string | null;
+  recurrence: RecurrenceId;
+  quantity: number;
+  price: number;
+};
+
+/** What the buyer's choice costs and when, and the requests that make it so: the same for this page and the one in a frame. */
 export const useManagedSubscription = ({
+  frame,
   onDone,
   onError,
 }: {
+  // `quantity`: the seats that the seller's app opens the page with.
+  frame?: { scheduledChange: ScheduledChange | null; quantity: number | null };
   onDone: (message: string, next: string | null) => void;
-  onError: (message: string, options?: { html?: boolean }) => void;
+  onError: (message: string, options?: { html?: boolean; expired?: boolean }) => void;
 }) => {
+  const scheduledChange = frame?.scheduledChange ?? null;
   const {
     product,
     subscription,
@@ -171,7 +184,22 @@ export const useManagedSubscription = ({
     callStartTime: null,
     payInInstallments: subscription.is_installment_plan,
   };
-  const [selection, setSelection] = React.useState<PriceSelection>(() => initialSelection);
+  const [selection, setSelection] = React.useState<PriceSelection>(() => {
+    const scheduledOption = product.options.find(({ id }) => id === scheduledChange?.option_id);
+    return {
+      ...initialSelection,
+      ...(scheduledChange &&
+        scheduledOption && {
+          recurrence: scheduledChange.recurrence,
+          optionId: scheduledChange.option_id,
+          quantity: scheduledChange.quantity,
+          ...(scheduledOption.is_pwyw && {
+            price: { value: scheduledChange.price / scheduledChange.quantity, error: false },
+          }),
+        }),
+      ...(product.is_multiseat_license && frame?.quantity && { quantity: frame.quantity }),
+    };
+  });
   const currentOption = product.options.find(({ id }) => id === subscription.option_id);
   const currentSubscriptionUnitPrice = initialSubscriptionUnitPrice(subscription);
   const hasPriceChanged =
@@ -237,8 +265,17 @@ export const useManagedSubscription = ({
           discount: pricingDiscount,
           minimumPrice: getMinPriceCents(product.currency_code),
         });
-  const price =
-    keepsTrialPrice && samePlan
+  // An overdue payment makes the change at once, so nothing waits any more.
+  const isScheduledPlan =
+    scheduledChange !== null &&
+    !subscription.is_overdue_for_charge &&
+    selection.optionId === scheduledChange.option_id &&
+    selection.recurrence === scheduledChange.recurrence &&
+    selection.quantity === scheduledChange.quantity &&
+    (!isPWYW || selectedTotalPrice === scheduledChange.price);
+  const price = isScheduledPlan
+    ? scheduledChange.price
+    : keepsTrialPrice && samePlan
       ? subscription.price
       : withOncePerCartMinimum(
           isPWYW || noChangesToNonPriceOptions ? selectedTotalPrice : discountedTotalCents,
@@ -259,7 +296,7 @@ export const useManagedSubscription = ({
   const requirePayment =
     subscription.requires_new_payment_method || renewalPrice > 0 || (remainingDiscount?.regular_price ?? 0) > 0;
   // Billing compares the new total with the original purchase, even if a discount has since expired.
-  const downgrade = !samePlanAndPrice && price < subscription.original_price;
+  const downgrade = isScheduledPlan || (!samePlanAndPrice && price < subscription.original_price);
   const deferredToRenewal =
     price > 0 && !subscription.is_in_free_trial && !subscription.is_overdue_for_charge && downgrade;
   const amountDueToday =
@@ -322,6 +359,14 @@ export const useManagedSubscription = ({
     quantity: selection.quantity,
     price_range: isPWYW ? (selection.price.value ?? 0) * selection.quantity : undefined,
     perceived_price_cents: price,
+  };
+  // Sent with a new card when the choice waits already, so that the seller does not hear of it twice.
+  const currentPlan: SubscriptionPlanSelection = {
+    variants: subscription.option_id ? [subscription.option_id] : [],
+    price_id: product.recurrences.find(({ recurrence }) => recurrence === subscription.recurrence)?.id,
+    quantity: subscription.quantity,
+    price_range: currentOption?.is_pwyw ? subscription.price : undefined,
+    perceived_price_cents: subscription.price,
   };
   const paymentProduct: PaymentProduct = {
     permalink: product.permalink,
@@ -439,7 +484,8 @@ export const useManagedSubscription = ({
       declined: url.searchParams.get("declined") === "true",
       subscription_id: subscription.id,
       manage_session,
-      ...subscriptionPlan,
+      ...(isScheduledPlan ? currentPlan : subscriptionPlan),
+      ...(scheduledChange && samePlanAndPrice ? { keep_current_plan: true } : {}),
       perceived_upgrade_price_cents: amountDueToday,
       contact_info: {
         country: state.country,
@@ -476,7 +522,7 @@ export const useManagedSubscription = ({
         { html: true },
       );
     } else {
-      onError(result.message, { html: true });
+      onError(result.message, { html: true, expired: result.expired ?? false });
     }
     dispatchAction({ type: "cancel" });
   }
@@ -489,7 +535,7 @@ export const useManagedSubscription = ({
     if (state.status.type === "offering") dispatchAction({ type: "validate" });
   }, [state.status.type]);
 
-  const cancelForm = useForm({ manage_session });
+  const cancelForm = useForm({ manage_session, ...(frame && { embed: true }) });
   const unsubscribe = () => {
     cancelForm.post(Routes.unsubscribe_by_user_subscription_path(subscription.id), {
       preserveScroll: true,
@@ -547,10 +593,17 @@ export const useManagedSubscription = ({
       pwywAmountIsAfterDiscount: subscriptionPriceIncludesDiscount(pricingDiscount),
       pwywMinimumPriceCents: subscriptionPWYWMinimumUnitPrice(priceCents, discountedPriceCents, pricingDiscount),
     },
+    price,
+    amountDueToday,
     renewalPrice,
     recurrence,
+    samePlanAndPrice,
+    isScheduledPlan,
+    deferredToRenewal,
     coveredRestart,
     declareRecurring,
+    remainingCharges,
+    warning,
     discountNotice,
     reducer,
     totalPrice,

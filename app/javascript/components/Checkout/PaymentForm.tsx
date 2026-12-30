@@ -296,7 +296,7 @@ const ZipCodeInput = () => {
 
 // `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
 // requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
-const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
   const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
@@ -576,7 +576,7 @@ const useFail = () => {
   };
 };
 
-const useStartPayment = () => {
+export const useStartPayment = () => {
   const [state, dispatch] = useState();
 
   React.useEffect(() => {
@@ -746,11 +746,12 @@ const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) 
 
 const productsForApplePayAgreement = (state: State) => (state.gift ? [] : state.products);
 
-const CreditCardContent = ({
+export const CreditCardContent = ({
   onPaymentElementReadyChange,
   walletClickSubmitRef,
   flatPaymentMethodsList = false,
   paymentMethodsAppendix,
+  savedCardAsRow = false,
 }: {
   onPaymentElementReadyChange?: ((ready: boolean) => void) | undefined;
   // Set by this component to a function the card Pay button calls SYNCHRONOUSLY in its click
@@ -769,6 +770,7 @@ const CreditCardContent = ({
   // Rendered directly below the Payment Element in the flat layout — the PayPal row, styled to
   // read as one more accordion item so Card / Apple Pay / PayPal form a single flat list.
   paymentMethodsAppendix?: React.ReactNode;
+  savedCardAsRow?: boolean;
 }) => {
   const [state, dispatch] = useState();
   const fail = useFail();
@@ -1314,6 +1316,7 @@ const CreditCardContent = ({
           setUseSavedCard={setUseSavedCard}
           onChange={(evt) => setCardError(!!evt.error)}
           enableLink={cardElementLinkEnabled}
+          savedCardAsRow={savedCardAsRow}
         />
       )}
       {paymentMethodsAppendix}
@@ -2235,7 +2238,7 @@ const isFocusable = (input: HTMLInputElement | HTMLSelectElement) =>
     ? input.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })
     : true);
 
-const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>) => {
+export const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>) => {
   const [state] = useState();
 
   // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
@@ -2260,7 +2263,10 @@ const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>) => {
 };
 
 /** The steps at both ends of every payment method: none is needed for a free purchase, and the security check comes last. */
-const useSecurityCheck = (isFreePurchase: boolean) => {
+export const useSecurityCheck = (
+  isFreePurchase: boolean,
+  notify: (message: string, status: "error" | "warning") => void = showAlert,
+) => {
   const [state, dispatch] = useState();
   const recaptcha = useRecaptcha({
     siteKey: state.recaptchaKey,
@@ -2293,15 +2299,15 @@ const useSecurityCheck = (isFreePurchase: boolean) => {
             // network) is fixable by the buyer, but only if we say so — a silent reset here
             // strands them with no way to complete checkout (see gumroad-private#927).
             if (e instanceof RecaptchaUnavailableError) {
-              showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
+              notify(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
             } else if (e instanceof RecaptchaCancelledError) {
               // The buyer closed the image challenge. By now a new card may already be saved
               // (the setup step runs before the check), so a silent reset looks like the payment
               // went through or was declined, when nothing was sent (gumroad-private#5742).
-              showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+              notify(RECAPTCHA_CANCELLED_MESSAGE, "warning");
             } else {
               // A provider exception must not strand checkout after the wallet sheet closes.
-              showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
+              notify("We couldn't complete the security check. Please try again to finish your purchase.", "error");
             }
             dispatch({ type: "cancel" });
           });

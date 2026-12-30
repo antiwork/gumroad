@@ -515,7 +515,7 @@ class PurchasesController < ApplicationController
       params.except("g-recaptcha-response").permit(:id, :price_id, :card_data_handling_mode, :card_country, :card_country_source,
                                                    :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id, :paymentToken, :billing_agreement_id, :visual,
                                                    :braintree_device_data, :braintree_transient_customer_store_key, :use_existing_card,
-                                                   :price_range, :perceived_price_cents, :perceived_upgrade_price_cents, :quantity,
+                                                   :price_range, :perceived_price_cents, :perceived_upgrade_price_cents, :quantity, :keep_current_plan,
                                                    :declined, stripe_error: {}, variants: [], contact_info: [:email, :full_name,
                                                                                                              :street_address, :city, :state, :zip_code, :country]).to_h
     end

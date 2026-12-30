@@ -108,6 +108,78 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
     expect(ask_for_session(membership).parsed_body).to eq("success" => false, "message" => "This membership has ended.")
   end
 
+  describe "in a frame on the seller's own site" do
+    before do
+      Feature.activate_user(:embedded_checkout, seller)
+      seller.update!(embedded_checkout_sites: ["https://example.com"])
+    end
+
+    def component(page) = JSON.parse(CGI.unescapeHTML(page.body[/data-page="([^"]+)"/, 1])).fetch("component")
+
+    def frame_ancestors(page) = page.headers["Content-Security-Policy"][/frame-ancestors ([^;]+)/, 1]
+
+    it "shows its own page, only on the sites that the seller lists and while both flags are on" do
+      session = manage_session
+      page = manage_page(manage_session: session, embed: true)
+      expect(component(page)).to eq("Subscriptions/EmbeddedManage")
+      expect(page_props(page)).to include("manage_session" => session, "scheduled_change" => nil)
+      expect(frame_ancestors(page)).to eq("'self' https://example.com https://www.example.com")
+      expect(page.headers.keys.map(&:downcase)).not_to include("x-frame-options")
+
+      in_a_tab = manage_page(manage_session: session)
+      Feature.deactivate_user(:embedded_checkout, seller)
+      [in_a_tab, manage_page(manage_session: session, embed: true)].each do |other|
+        expect(component(other)).to eq("Subscriptions/Manage")
+        expect(frame_ancestors(other)).to be_nil
+      end
+
+      Feature.activate_user(:embedded_checkout, seller)
+      Feature.deactivate_user(:membership_manage_sessions, seller)
+      expect(manage_page(manage_session: session, embed: true).location).to eq(emailed_link_page)
+    end
+
+    it "says that the page has expired where a browser would refuse to show the page that emails a link" do
+      session = manage_session
+      travel 1.hour + 1.second
+
+      [manage_page(manage_session: session, embed: true), manage_page(embed: true), manage_page(token: membership.refresh_token, embed: true)].each do |page|
+        expect(component(page)).to eq("Subscriptions/EmbeddedManage")
+        expect(page_props(page)).to include("expired" => true)
+        expect(page_props(page)).not_to include("subscription")
+        expect(frame_ancestors(page)).to include("https://example.com")
+      end
+
+      cancel = without_cookies { _1.post unsubscribe_by_user_subscription_path(membership.external_id), params: { manage_session: session, embed: true }, as: :json }
+      expect(page_props(cancel)).to include("expired" => true)
+      expect(membership.reload).not_to be_pending_cancellation
+    end
+
+    it "stays in the frame after a cancellation, without the message of the page in a tab" do
+      session = manage_session
+      browser = open_session { _1.host! DOMAIN }
+      browser.post unsubscribe_by_user_subscription_path(membership.external_id), params: { manage_session: session, embed: true }, as: :json
+      expect(browser.response.location).to eq(manage_subscription_url(membership.external_id, host: DOMAIN, embed: true, manage_session: session))
+      expect(browser.request.flash).to be_empty
+      expect(membership.reload).to be_pending_cancellation
+
+      browser.follow_redirect!
+      expect(page_props(browser.response)["subscription"]).to include("pending_cancellation" => true)
+    end
+
+    it "shows the change that the buyer scheduled, not the seller's new price, and lets the buyer take it back" do
+      scheduled = create(:subscription_plan_change, subscription: membership, tier: membership.tier, recurrence: "yearly", quantity: 2, perceived_price_cents: 20_00)
+      new_price = create(:subscription_plan_change, subscription: membership, tier: membership.tier, for_product_price_change: true, effective_on: 1.month.from_now)
+      expect(page_props(manage_page(manage_session:, embed: true))["scheduled_change"]).to eq(
+        "option_id" => membership.tier.external_id, "name" => membership.tier.name, "recurrence" => "yearly", "quantity" => 2, "price" => 20_00
+      )
+
+      current_plan = { price_id: membership.price.external_id, variants: [membership.tier.external_id], quantity: 1 }
+      expect(update_membership(manage_session:, **current_plan, keep_current_plan: true).parsed_body).to include("success" => true)
+      expect(scheduled.reload).to be_deleted
+      expect(new_price.reload).not_to be_deleted
+    end
+  end
+
   it "refuses a session of another membership, a malformed one, and one from before a transfer to another account" do
     other_membership = create(:membership_purchase, link: membership.link).subscription
     [other_membership.manage_session(expires_at: 1.hour.from_now), "nonsense", ["a"], { a: "b" }].each do |session|

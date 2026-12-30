@@ -120,14 +120,19 @@ export const useNeutralCheckoutThemeColors = () => {
   );
 };
 
-export const getCheckoutCardElementStyle = (theme: CheckoutTheme): StripeElementStyleVariant => {
+export const getCheckoutCardElementStyle = (
+  theme: CheckoutTheme,
+  appearance?: CheckoutAppearance | null,
+): StripeElementStyleVariant => {
   const colors = getCheckoutThemeColors(theme);
+  const { fontSizeBase, colorTextPlaceholder = colors.placeholder } = appearance?.stripe.variables ?? {};
 
   return {
     fontFamily: theme.font_family,
+    ...(fontSizeBase === undefined ? {} : { fontSize: fontSizeBase }),
     color: colors.text,
-    iconColor: colors.placeholder,
-    "::placeholder": { color: colors.placeholder },
+    iconColor: colorTextPlaceholder,
+    "::placeholder": { color: colorTextPlaceholder },
   };
 };
 

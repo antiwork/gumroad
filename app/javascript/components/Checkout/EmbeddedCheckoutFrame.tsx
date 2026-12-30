@@ -16,6 +16,9 @@ export const tellParentOfPurchase = (results: Result[]) => {
   if (sales.length > 0) tellParent({ type: "purchase", sales });
 };
 
+/** The seller's app reads the new state from its own server, and can open an expired page again. */
+export const tellParentOfMembership = (type: "updated" | "cancelled" | "expired") => tellParent({ type });
+
 const LoadingPartsContext = React.createContext<React.Dispatch<React.SetStateAction<number>> | null>(null);
 
 export const useIsFramed = () => React.useContext(LoadingPartsContext) !== null;
