@@ -4,7 +4,6 @@ class Purchase::CreateService < Purchase::BaseService
   include CurrencyHelper
 
   RESERVED_URL_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id].freeze
-  BUYER_PREFILL_URL_PARAMETERS = %w[full_name country].freeze
   INVENTORY_LOCK_ACQUISITION_TIMEOUT = 50.seconds
 
   # The checkout receipt renders line errors as HTML, so the link is built with an escaping helper.
@@ -811,9 +810,9 @@ class Purchase::CreateService < Purchase::BaseService
                    end
       # TODO: Only filter on the frontend once the new checkout experience is rolled out
       if url_params.present?
-        reserved = RESERVED_URL_PARAMETERS
-        reserved += BUYER_PREFILL_URL_PARAMETERS if Feature.active?(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE)
-        url_params.reject { |parameter_name, _parameter_value| reserved.include?(parameter_name) }
+        url_params.reject do |parameter_name, _parameter_value|
+          RESERVED_URL_PARAMETERS.include?(parameter_name)
+        end
       end
     end
 end
