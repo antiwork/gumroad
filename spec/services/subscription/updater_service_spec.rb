@@ -755,7 +755,10 @@ describe Subscription::UpdaterService, :vcr do
           it "allows upgrading tier immediately when card on record requires an e-mandate" do
             indian_cc = create(:credit_card, user: @user, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_indian_card_mandate))
             @subscription.credit_card = indian_cc
-            @subscription.save!
+            @subscription.update!(stripe_mandate_id: "mandate_old_terms")
+            Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
+            mandate = Stripe::Mandate.construct_from(id: "mandate_old_terms", status: "active", payment_method: indian_cc.processor_payment_method_id)
+            allow(ChargeProcessor).to receive(:get_mandate).and_return(mandate)
 
             params = upgrade_tier_params.merge(perceived_upgrade_price_cents: upgrade_tier_params[:perceived_price_cents])
             result = Subscription::UpdaterService.new(
@@ -774,6 +777,15 @@ describe Subscription::UpdaterService, :vcr do
             expect(updated_purchase.id).not_to eq @original_purchase.id
             expect(updated_purchase.variant_attributes).to eq [@new_tier]
             expect(updated_purchase.price_cents).to eq @new_tier_quarterly_price.price_cents
+
+            charge = @subscription.purchases.in_progress.sole
+            allow(charge).to receive(:update_balance_and_mark_successful!) { charge.update_column(:purchase_state, "successful") }
+            charge.subscription.handle_purchase_success(charge)
+            expect(@subscription.reload).to be_alive
+            expect(@subscription).to be_indian_card_mandate_requires_reauthorization
+            expect(@subscription).to be_renewal_disabled_due_to_indian_card_mandate
+          ensure
+            Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
           end
         end
 

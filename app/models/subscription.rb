@@ -495,14 +495,15 @@ class Subscription < ApplicationRecord
     reload_original_purchase
   end
 
-  def complete_pending_restart!
+  def complete_pending_restart!(charge)
     return unless is_resubscription_pending_confirmation?
 
     with_lock do
       next unless is_resubscription_pending_confirmation?
 
       resubscribe! unless alive?(include_pending_cancellation: false)
-      update_flag!(:is_resubscription_pending_confirmation, false, true)
+      update!(is_resubscription_pending_confirmation: false)
+      require_indian_card_mandate_reauthorization!(notify_buyer: false) if charge.reauthorize_mandate_on_restart
       send_restart_notifications!
       log_indian_card_mandate_restart
     end
@@ -510,7 +511,7 @@ class Subscription < ApplicationRecord
 
   def complete_pending_plan_change!(charge)
     return unless charge.previous_original_purchase_id.present?
-    return complete_pending_restart! unless charge.pending_membership_purchase_id
+    return complete_pending_restart!(charge) unless charge.pending_membership_purchase_id
 
     transaction do
       plan = purchases.is_pending_replacement.lock.find_by(id: charge.pending_membership_purchase_id)
@@ -530,7 +531,7 @@ class Subscription < ApplicationRecord
       end
 
       # The restart must see the reservation so it does not count the same seat twice.
-      complete_pending_restart!
+      complete_pending_restart!(charge)
       plan.is_pending_replacement = false
       plan.save!(validate: false)
       charge.pending_membership_purchase_id = nil

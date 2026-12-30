@@ -121,7 +121,7 @@ module Purchase::ChargeEventsHandler
 
     charged_purchases.each do |purchase|
       next unless purchase.in_progress?
-      if event.type == ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED && purchase.previous_original_purchase_id.present?
+      if event.type == ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED && purchase.membership_card_action
         # The buyer can close the page after approval. Use the same lock as browser confirmation.
         if event.processor_payment_intent_id.present? && event.processor_payment_intent_id == purchase.processor_payment_intent_id
           Purchase::ConfirmService.new(purchase:, params: {}).perform
@@ -186,7 +186,7 @@ module Purchase::ChargeEventsHandler
     stripe_error_code = event.extras.try(:[], "stripe_error_code")
     charged_purchases.each do |purchase|
       next unless purchase.in_progress?
-      if purchase.previous_original_purchase_id.present?
+      if purchase.membership_card_action
         next unless event.processor_payment_intent_id.present? && event.processor_payment_intent_id == purchase.processor_payment_intent_id
 
         # The first attempt can fail before the same intent asks the buyer to approve it.

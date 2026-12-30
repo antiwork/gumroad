@@ -304,18 +304,21 @@ class Subscription::UpdaterService
           # Charge user if necessary
           if should_charge_user?
             result = charge_user!
-            if result[:requires_card_action] && replaced_change_ids.present?
-              upgrade_purchase.update!(replaced_plan_change_ids: replaced_change_ids)
+            if result[:requires_card_action]
+              upgrade_purchase.membership_card_action = true
+              upgrade_purchase.replaced_plan_change_ids = replaced_change_ids if replaced_change_ids.present?
+              upgrade_purchase.reauthorize_mandate_on_restart = true if is_resubscribing && saved_card_mandate_terms_changed
+              upgrade_purchase.save!
             end
             if is_resubscribing && result[:success]
               if result[:requires_card_action]
-                subscription.update_flag!(:is_resubscription_pending_confirmation, true, true)
+                subscription.update!(is_resubscription_pending_confirmation: true)
               else
                 subscription.resubscribe!
               end
             end
             record_mandate_presentment_after_charge! if result[:success]
-            if saved_card_mandate_terms_changed && result[:success]
+            if saved_card_mandate_terms_changed && result[:success] && !(is_resubscribing && result[:requires_card_action])
               subscription.require_indian_card_mandate_reauthorization!(notify_buyer: false)
             end
           else

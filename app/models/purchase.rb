@@ -136,6 +136,8 @@ class Purchase < ApplicationRecord
   # Membership change charges only: the original purchase from before the change, so a payment that
   # fails later can put the member back on it.
   attr_json_data_accessor :previous_original_purchase_id
+  attr_json_data_accessor :membership_card_action
+  attr_json_data_accessor :reauthorize_mandate_on_restart
   attr_json_data_accessor :pending_membership_purchase_id
   attr_json_data_accessor :replaced_plan_change_ids
 
