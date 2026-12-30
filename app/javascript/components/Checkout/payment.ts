@@ -268,6 +268,9 @@ export type Product = {
   shippableCountryCodes: string[];
   // Set by the server for a physical product whose seller excluded every country it covers.
   shipsNowhere?: boolean;
+  // The checkout can offer another seller's product with this one. Accepting it moves the cart to the
+  // server-confirm lane, so the card form has to be created ready for that move.
+  offersOtherSellersProduct?: boolean;
 };
 
 export type SubscriptionPlanSelection = {
@@ -327,7 +330,7 @@ const honorsBuyerCurrency = (state: State, surcharges: SurchargesResponse, code:
   if (code === "usd") return surcharges.buyer_currency_quote == null;
   if (
     state.checkoutPayment.integration === "payment_element_client_confirm" &&
-    state.checkoutPayment.elements_options?.direct_listed_card &&
+    state.checkoutPayment.elements_options.direct_listed_card &&
     state.checkoutPayment.elements_options.currency === code
   )
     return true;
@@ -481,6 +484,10 @@ export type State = {
   // tick, that "validate" is refused back to "input", and nothing ever re-submits — the buyer is
   // left on the checkout page with no feedback after the purchase they already confirmed.
   resumeSubmitAfterCheckoutPayment: boolean;
+  // The payment form the buyer filled in before the cart edit that made the configuration stale. A
+  // resumed submit compares it with the refreshed one, because it may only charge a form that still
+  // holds what the buyer entered.
+  paymentFormBeforeEdit?: PaymentFormIdentity | null;
   // Counts submits refused by client-side validation. A refused submit usually goes "input" →
   // "input" (Pay is clicked from "input" and the failure sets "input" again), so effects keyed
   // on the status type alone never see it — PaymentForm keys its scroll-to-first-error effect
@@ -518,6 +525,15 @@ export type State = {
   emailTypoSuggestion: string | null;
   acknowledgedEmails: Set<string>;
   requireEmailTypoAcknowledgment: boolean;
+};
+
+// What decides whether checkout keeps the same mounted payment form, with the buyer's entries in it.
+type PaymentFormIdentity = {
+  integration: CheckoutPaymentConfig["integration"];
+  stripeAccountId: string | null;
+  elementsMode: string | null;
+  flat: boolean;
+  currency: string | null;
 };
 
 type StateWithPaymentElementCheckout = State & {
@@ -1595,6 +1611,56 @@ function validatePaymentMethodIndependentFields(state: State) {
   return errors;
 }
 
+function paymentFormIdentity(state: State): PaymentFormIdentity {
+  const { checkoutPayment } = state;
+  return {
+    integration: checkoutPayment.integration,
+    stripeAccountId:
+      checkoutPayment.integration === "payment_element_client_confirm"
+        ? checkoutPayment.elements_options.stripe_connect_account_id
+        : null,
+    elementsMode: checkoutPayment.elements_options?.stripe_elements_mode ?? null,
+    flat: checkoutPayment.flat_payment_methods,
+    currency: getStripePaymentElementMountCurrency(state),
+  };
+}
+
+export const mayOfferOtherSellersProduct = (state: Pick<State, "products">) =>
+  state.products.some((product) => product.offersOtherSellersProduct);
+
+// While the server recomputes the payment configuration, a cart that just took another seller's
+// product no longer fits the mounted Payment Element's lane. Falling back to CardElement for that
+// moment would destroy the element, and the card typed into it, just before the new configuration
+// asks for the same element again.
+export const holdsPaymentElementWhileStale = (state: State) =>
+  state.checkoutPaymentStale &&
+  mayOfferOtherSellersProduct(state) &&
+  state.checkoutPayment.integration !== "card_element";
+
+// Whether the refreshed payment form still holds what the buyer entered before the cart edit.
+function keepsPaymentEntry(state: State) {
+  const before = state.paymentFormBeforeEdit;
+  if (!before || state.paymentMethod !== "card" || state.usingSavedCard) return true;
+  const after = paymentFormIdentity(state);
+  if (
+    before.stripeAccountId !== after.stripeAccountId ||
+    before.elementsMode !== after.elementsMode ||
+    before.flat !== after.flat ||
+    // Null while a quote is loading: the element keeps the currency it was mounted with until then.
+    (before.currency !== null && after.currency !== null && before.currency !== after.currency)
+  )
+    return false;
+  if (before.integration === after.integration) return true;
+  // The one lane change PaymentElementInput makes on the live element. The server-confirm lane takes
+  // cards only, so any other selection is gone.
+  return (
+    before.integration === "payment_element_client_confirm" &&
+    after.integration === "payment_element" &&
+    mayOfferOtherSellersProduct(state) &&
+    state.paymentElementType === "card"
+  );
+}
+
 /**
  * Finishes a submit that was refused only because the payment configuration was stale, once
  * everything it was waiting for has arrived.
@@ -1620,6 +1686,10 @@ function resumeRefusedSubmitIfReady(state: State) {
 
   if (refreshExpiredLocalCurrencyToken(state)) return;
   state.resumeSubmitAfterCheckoutPayment = false;
+  if (!keepsPaymentEntry(state)) {
+    state.warning = PAYMENT_FORM_CHANGED_MESSAGE;
+    return;
+  }
   // A resumed submit is not a free pass: it re-runs the same field validation a fresh submit does,
   // so an incomplete form lands back on "input" with the offending fields flagged.
   const resumeErrors = validatePaymentMethodIndependentFields(state);
@@ -1629,6 +1699,12 @@ function resumeRefusedSubmitIfReady(state: State) {
 
 export const BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE =
   "The local-currency price changed or expired. Please review the updated total and try again.";
+
+export const PAYMENT_FORM_CHANGED_MESSAGE =
+  "Your cart changed, so you haven't been charged yet. Check your payment details and the total, then press Pay again.";
+
+const isReviewWarning = (warning: State["warning"]) =>
+  warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE || warning === PAYMENT_FORM_CHANGED_MESSAGE;
 
 export function hasExpiredBuyerCurrencyQuote(state: State) {
   // Subscriptions/Manage uses CardElement with fallback_reason "not_checkout" and never submits
@@ -1928,8 +2004,7 @@ function applyCheckoutAction(state: State, action: Action) {
       if (errors.size) state.validationFailedCount += 1;
       state.status = errors.size ? { type: "input", errors } : { type: "offering" };
       // Buyer reviewed the refreshed total and is paying again — drop the FX review banner.
-      if (state.status.type === "offering" && state.warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE)
-        state.warning = null;
+      if (state.status.type === "offering" && isReviewWarning(state.warning)) state.warning = null;
       break;
     }
     case "validate": {
@@ -1978,8 +2053,7 @@ function applyCheckoutAction(state: State, action: Action) {
       const errors = validatePaymentMethodIndependentFields(state);
       if (errors.size) state.validationFailedCount += 1;
       state.status = errors.size ? { type: "input", errors } : { type: "validating" };
-      if (state.status.type === "validating" && state.warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE)
-        state.warning = null;
+      if (state.status.type === "validating" && isReviewWarning(state.warning)) state.warning = null;
       break;
     }
     case "start-payment":
@@ -2083,6 +2157,7 @@ function applyCheckoutAction(state: State, action: Action) {
       // canonical one), and the configuration on screen was computed for the cart before the
       // edit. Mark it stale until the server answers: isSubmitDisabled blocks Pay while it is,
       // so the buyer can't pay through an element mounted for a cart they no longer have.
+      if (!state.checkoutPaymentStale) state.paymentFormBeforeEdit = paymentFormIdentity(state);
       state.checkoutPaymentStale = true;
       // Drop any pending resume. A resume is only ever meant to finish the submit the buyer just
       // confirmed; if the cart has been edited again since, finishing it later would place an order

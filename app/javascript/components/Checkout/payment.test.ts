@@ -23,6 +23,7 @@ import {
   getServerConfirmDirectListedCurrency,
   getDirectListedAllocationCurrency,
   getStripePaymentElementPresentment,
+  holdsPaymentElementWhileStale,
   isCardReadyToPay,
   isSubmitDisabled,
   loadSurcharges,
@@ -35,6 +36,7 @@ import {
   requiresReusablePaymentMethod,
   shouldSuppressClientConfirmWallets,
   saveCardSuppressesBuyerCurrencyQuote,
+  PAYMENT_FORM_CHANGED_MESSAGE,
   STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
   STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT,
   type CheckoutPaymentConfig,
@@ -2439,9 +2441,15 @@ describe("reduceCheckoutState", () => {
     describe("resuming a submit that was refused for staleness", () => {
       it("finishes the submit once the refreshed configuration lands", () => {
         // Exactly the acceptOffer sequence: invalidate synchronously, then dispatch "validate".
-        const stale = reduceCheckoutState(state({ status: { type: "offering" } }), {
-          type: "invalidate-checkout-payment",
-        });
+        const stale = reduceCheckoutState(
+          state({
+            status: { type: "offering" },
+            checkoutPayment: { ...paymentElementConfig, disable_wallets: true, flat_payment_methods: true },
+          }),
+          {
+            type: "invalidate-checkout-payment",
+          },
+        );
         const refused = reduceCheckoutState(stale, { type: "validate" });
         expect(refused.status).toEqual({ type: "input", errors: new Set() });
         expect(refused.resumeSubmitAfterCheckoutPayment).toBe(true);
@@ -2640,6 +2648,93 @@ describe("reduceCheckoutState", () => {
         });
 
         expect(refreshed.status.type).toBe("validating");
+      });
+
+      describe("when the refreshed configuration changes the payment form", () => {
+        const refusedOffer = (overrides: Partial<State>) =>
+          reduceCheckoutState(
+            reduceCheckoutState(
+              state({
+                status: { type: "offering" },
+                checkoutPayment: paymentElementClientConfirmConfig,
+                products: [product({ offersOtherSellersProduct: true })],
+                ...overrides,
+              }),
+              { type: "invalidate-checkout-payment" },
+            ),
+            { type: "validate" },
+          );
+        const refresh = (refused: State, checkoutPayment: CheckoutPaymentConfig) =>
+          reduceCheckoutState(refused, { type: "update-checkout-payment", checkoutPayment });
+
+        it("resumes with the typed card after another seller's product moves the cart to the server-confirm lane", () => {
+          const refreshed = refresh(refusedOffer({}), paymentElementConfig);
+
+          expect(refreshed.status).toEqual({ type: "validating" });
+          expect(refreshed.warning ?? null).toBeNull();
+        });
+
+        const connectConfig: CheckoutPaymentConfig = {
+          ...paymentElementClientConfirmConfig,
+          elements_options: {
+            ...paymentElementClientConfirmConfig.elements_options,
+            stripe_connect_account_id: "acct_seller",
+          },
+        };
+        it.each<{ change: string; overrides: Partial<State>; config: CheckoutPaymentConfig }>([
+          {
+            change: "the element was not created for a lane change",
+            overrides: { products: [product()] },
+            config: paymentElementConfig,
+          },
+          {
+            change: "the buyer had picked a method the new form does not take",
+            overrides: { paymentElementType: "link" },
+            config: paymentElementConfig,
+          },
+          {
+            change: "the seller's own Stripe account no longer takes the payment",
+            overrides: { checkoutPayment: connectConfig },
+            config: paymentElementConfig,
+          },
+          {
+            change: "the charge currency changes",
+            overrides: { checkoutPayment: methodForcedEurConfig },
+            config: paymentElementConfig,
+          },
+          {
+            change: "the layout changes",
+            overrides: {},
+            config: { ...paymentElementConfig, flat_payment_methods: true },
+          },
+        ])("asks the buyer to check the form instead of paying when $change", ({ overrides, config }) => {
+          const refreshed = refresh(refusedOffer(overrides), config);
+
+          expect(refreshed.status).toEqual({ type: "input", errors: new Set() });
+          expect(refreshed.warning).toBe(PAYMENT_FORM_CHANGED_MESSAGE);
+          expect(refreshed.resumeSubmitAfterCheckoutPayment).toBe(false);
+          expect(isSubmitDisabled(refreshed)).toBe(false);
+          // Pressing Pay again is the review the message asks for.
+          expect(reduceCheckoutState(refreshed, { type: "offer" }).warning).toBeNull();
+        });
+
+        it.each<Partial<State>>([{ usingSavedCard: true }, { paymentMethod: "paypal" }])(
+          "resumes a payment that does not use the card form: %o",
+          (overrides) => {
+            expect(refresh(refusedOffer({ ...overrides, products: [product()] }), paymentElementConfig).status).toEqual(
+              {
+                type: "validating",
+              },
+            );
+          },
+        );
+
+        it("holds the mounted element only while the configuration is stale", () => {
+          const refused = refusedOffer({});
+          expect(holdsPaymentElementWhileStale(refused)).toBe(true);
+          expect(holdsPaymentElementWhileStale(refresh(refused, paymentElementConfig))).toBe(false);
+          expect(holdsPaymentElementWhileStale(refusedOffer({ products: [product()] }))).toBe(false);
+        });
       });
 
       it("surfaces validation errors instead of paying when the resumed form is incomplete", () => {

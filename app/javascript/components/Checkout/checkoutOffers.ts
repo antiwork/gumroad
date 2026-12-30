@@ -6,6 +6,13 @@ export type CheckoutOffer = (CrossSell & { type: "cross-sell" }) | (OfferedUpsel
 const isSource = (crossSell: CrossSell, item: CartItem) =>
   item.product.cross_sells.some(({ id }) => id === crossSell.id);
 
+// The seller of the product that carries the offer can offer a product they are an affiliate of.
+export const isOtherSellersOffer = (offer: CheckoutOffer, cart: CartState) =>
+  offer.type === "cross-sell" &&
+  cart.items.some(
+    (item) => isSource(offer, item) && item.product.creator.id !== offer.offered_product.product.creator.id,
+  );
+
 // Also covers items a replacement bundle already contains, such as an add-on accepted earlier. Those
 // carry no cross-sells of their own, so their source alone would not remove them.
 export const isReplacedBy = (crossSell: CrossSell, item: CartItem) =>

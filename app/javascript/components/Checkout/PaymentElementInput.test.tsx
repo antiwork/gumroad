@@ -35,6 +35,7 @@ const elementsMounts = vi.hoisted<{
 const elementsRender = vi.hoisted<{
   options: {
     loader?: string;
+    paymentMethodCreation?: "manual";
     fonts?: unknown;
     setupFutureUsage?: "off_session";
     paymentMethodTypes?: string[];
@@ -983,6 +984,41 @@ describe("PaymentElementInput", () => {
     expect(elementsMounts.stripes).toHaveLength(2);
     expect(await elementsMounts.stripes[1]).toBe(platformStripe);
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
+  });
+
+  describe("when an accepted offer moves the cart from client-confirm to server-confirm", () => {
+    const platformOptions: PaymentElementClientConfirmConfig = { ...connectOptions, stripe_connect_account_id: null };
+
+    it("keeps the typed card, on an element created ready for the move", () => {
+      const { rerender } = render(
+        <PaymentElementInput
+          {...props}
+          mayChangeLane
+          elementsOptions={platformOptions}
+          amount={1_000}
+          mountCurrency="usd"
+        />,
+      );
+      // Stripe refuses createPaymentMethod on an element that was not created with this.
+      expect(elementsRender.options?.paymentMethodCreation).toBe("manual");
+
+      rerender(<PaymentElementInput {...props} mayChangeLane amount={2_000} mountCurrency="usd" />);
+
+      expect(elementsMounts.unmounts).toBe(0);
+      expect(elementsRender.options).toMatchObject({ paymentMethodCreation: "manual", paymentMethodTypes: ["card"] });
+    });
+
+    it("remounts when the element was not created for it", () => {
+      const { rerender } = render(
+        <PaymentElementInput {...props} elementsOptions={platformOptions} amount={1_000} mountCurrency="usd" />,
+      );
+      expect(elementsRender.options?.paymentMethodCreation).toBeUndefined();
+
+      rerender(<PaymentElementInput {...props} amount={2_000} mountCurrency="usd" />);
+
+      expect(elementsMounts.unmounts).toBe(1);
+      expect(elementsRender.options?.paymentMethodCreation).toBe("manual");
+    });
   });
 
   it("uses the updated total when a cart edit makes a connected account eligible for Klarna", () => {
