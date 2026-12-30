@@ -3,6 +3,15 @@
 require "spec_helper"
 
 RSpec.describe ElasticsearchSetup do
+  describe ".prepare_test_environment" do
+    it "empties indices that are already right instead of recreating them" do
+      index_uuids = -> { EsClient.indices.get_settings(index: "*-test").transform_values { _1.dig("settings", "index", "uuid") } }
+      described_class.prepare_test_environment
+
+      expect { described_class.prepare_test_environment }.not_to change(&index_uuids)
+    end
+  end
+
   describe ".recreate_index" do
     subject(:recreate_index) { described_class.recreate_index(model) }
 

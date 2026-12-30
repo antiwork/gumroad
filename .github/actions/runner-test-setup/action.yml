@@ -105,7 +105,7 @@ runs:
         ready=false
         for _ in $(seq 1 60); do
           if docker compose exec -T db_test mysql --protocol=tcp -h127.0.0.1 -uroot -ppassword -e "SELECT 1" > /dev/null 2>&1 \
-            && curl -fsS http://localhost:9200/_cluster/health > /dev/null 2>&1 \
+            && curl -fsS "${ELASTICSEARCH_HOST:-http://localhost:9200}/_cluster/health" > /dev/null 2>&1 \
             && curl -fsS http://localhost:9000/minio/health/ready > /dev/null 2>&1; then
             ready=true
             break
