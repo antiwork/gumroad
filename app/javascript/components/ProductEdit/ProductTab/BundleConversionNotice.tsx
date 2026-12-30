@@ -1,7 +1,8 @@
 import * as React from "react";
 
-import { Button, NavigationButton } from "$app/components/Button";
+import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
+import { NavigationButtonInertia } from "$app/components/NavigationButton";
 import { useProductEditContext } from "$app/components/ProductEdit/state";
 import { Alert } from "$app/components/ui/Alert";
 
@@ -39,10 +40,9 @@ export const BundleConversionNotice = () => {
         footer={
           <>
             <Button onClick={() => setIsModalOpen(false)}>No, cancel</Button>
-            {/* TODO: Change to NavigationButtonInertia once ProductEdit page is migrated to Inertia */}
-            <NavigationButton href={Routes.edit_bundle_content_path(id)}>
+            <NavigationButtonInertia href={Routes.edit_bundle_content_path(id)}>
               Yes, let's select the products
-            </NavigationButton>
+            </NavigationButtonInertia>
           </>
         }
       >
