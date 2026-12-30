@@ -40,6 +40,29 @@ describe "Checkout offer codes", :js, type: :system do
     expect(page).to have_text(actual_code.code)
   end
 
+  it "applies a different discount code to each product of a checkout link" do
+    Feature.activate(:checkout_link_several_codes)
+    seller = create(:user)
+    product1 = create(:product, user: seller, name: "Product 1", price_cents: 1000)
+    product2 = create(:product, user: seller, name: "Product 2", price_cents: 2000)
+    code1 = create(:percentage_offer_code, user: seller, products: [product1], amount_percentage: 10, code: "first10")
+    code2 = create(:percentage_offer_code, user: seller, products: [product2], amount_percentage: 50, code: "second50")
+
+    visit "/checkout?product=#{product1.unique_permalink}&product=#{product2.unique_permalink}&code=first10&code=second50"
+    expect(page).to have_text("Discounts first10 second50 US$-11", normalize_ws: true)
+    wait_until_true { Cart.last&.discount_codes&.map { _1["code"] }&.sort == %w[first10 second50] }
+
+    visit checkout_path
+    expect(page).to have_text("Discounts first10 second50 US$-11", normalize_ws: true)
+
+    check_out(product2)
+
+    expect(Purchase.last(2).to_h { [_1.link, [_1.offer_code, _1.price_cents]] }).to eq(
+      product1 => [code1, 900],
+      product2 => [code2, 1000]
+    )
+  end
+
   context "discount has already been applied to an item in the cart" do
     let(:seller) { create(:user, display_offer_code_field: true) }
     let!(:offer_code) { create(:percentage_offer_code, user: seller, universal: true, products: [], code: "everything") }

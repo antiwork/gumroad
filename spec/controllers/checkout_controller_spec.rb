@@ -409,6 +409,15 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:checkout][:clear_cart]).to be(false)
     end
 
+    it "tells the page to read several discount codes only while the feature is on" do
+      get :show
+      expect(inertia.props[:several_link_codes]).to be(false)
+
+      Feature.activate(:checkout_link_several_codes)
+      get :show
+      expect(inertia.props[:several_link_codes]).to be(true)
+    end
+
     it "skips what a product list cannot add" do
       product = create(:product, user: seller)
 
