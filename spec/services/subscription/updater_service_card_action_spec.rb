@@ -55,6 +55,12 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     end
   end
 
+  def confirm_canceled_payment
+    allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!) { |purchase| purchase.update!(stripe_transaction_id: "ch_canceled_change") }
+    allow_any_instance_of(Purchase).to receive(:increment_sellers_balance!)
+    confirm
+  end
+
   def approve_in_browser
     allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
     allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
@@ -130,11 +136,12 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       paid_through = @subscription.end_time_of_subscription
       allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_raise(ChargeProcessorError)
       @subscription.reload.cancel!(by_seller: false)
-      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
-      allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
+      result = confirm_canceled_payment
 
-      result = confirm
-
+      expect(charge.reload).to be_successful
+      expect(charge).to be_is_access_revoked
+      expect(charge.url_redirect).to be_nil
+      expect(SendPurchaseReceiptJob).not_to have_enqueued_sidekiq_job(charge.id)
       expect(@subscription.reload.price).to eq(@quarterly_product_price)
       expect(@subscription).to be_pending_cancellation
       expect(@subscription.cancelled_at).to eq(paid_through)
@@ -664,6 +671,23 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
         @paid_through = @subscription.cancelled_at
         @requested_at = @subscription.user_requested_cancellation_at
         expect(change_plan).to include(requires_card_action: true)
+      end
+
+      it "does not restart after a later cancellation ends the membership" do
+        charge = pending_purchase
+        expect(@subscription.reload).to be_is_resubscription_pending_confirmation
+        allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_raise(ChargeProcessorError)
+        @subscription.cancel_effective_immediately!(by_buyer: true)
+        result = confirm_canceled_payment
+
+        expect(@subscription.reload).not_to be_alive
+        expect(@subscription).not_to be_is_resubscription_pending_confirmation
+        expect(@subscription.original_purchase).to eq(@original_purchase)
+        expect(charge.reload).to be_is_access_revoked
+        expect(charge.url_redirect).to be_nil
+        expect(result).to include("change was canceled")
+        expect(RefundCanceledMembershipChangeJob).to have_enqueued_sidekiq_job(charge.id)
+        expect(plan_change_notifications).to be_empty
       end
 
       it "keeps the paid term on refusal" do

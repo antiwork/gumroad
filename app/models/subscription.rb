@@ -99,7 +99,7 @@ class Subscription < ApplicationRecord
   after_save :create_interruption_event, if: -> { deactivated_at_previously_changed? }
   after_create :create_interruption_event, if: -> { deactivated_at.present? } # needed in addition to the `after_save`. See https://github.com/gumroad/web/pull/26305#discussion_r1336425626
   after_save :sync_inventory_counter_caches_for_purchases, if: -> { saved_change_to_deactivated_at? }
-  after_update :cancel_pending_membership_changes, if: -> { saved_change_to_deactivated_at?(from: nil) || saved_change_to_cancelled_at?(from: nil) }
+  after_update :cancel_pending_membership_changes, if: -> { (saved_change_to_deactivated_at? && deactivated?) || saved_change_to_cancelled_at?(from: nil) }
   after_commit :send_ended_notification_webhook, if: Proc.new { |subscription|
     subscription.deactivated_at.present? &&
       subscription.deactivated_at_previously_changed? &&
@@ -553,10 +553,10 @@ class Subscription < ApplicationRecord
       if charge.membership_card_action
         lock!
         # A cancellation can reach Stripe after the bank has already taken the payment.
-        if !alive?(include_pending_cancellation: false) && !is_resubscription_pending_confirmation?
+        if (deactivated? || !alive?(include_pending_cancellation: false)) && !is_resubscription_pending_confirmation?
           release_pending_plan!(charge)
           subscription_plan_changes.not_applied.where(id: charge.replaced_plan_change_ids).update_all(deleted_at: nil) if charge.replaced_plan_change_ids.present?
-          charge.update!(membership_change_canceled_before_approval: true, pending_membership_purchase_id: nil)
+          charge.update!(membership_change_canceled_before_approval: true, is_access_revoked: true, pending_membership_purchase_id: nil)
           next
         end
       end
@@ -1546,6 +1546,8 @@ class Subscription < ApplicationRecord
   end
 
   def deactivate!
+    # A later cancellation supersedes a restart that still needs bank approval.
+    self.is_resubscription_pending_confirmation = false if is_resubscription_pending_confirmation?
     self.deactivated_at = Time.current
     save!
     original_purchase&.schedule_audience_member_refresh

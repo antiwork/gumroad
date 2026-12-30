@@ -295,25 +295,25 @@ class Purchase < ApplicationRecord
     before_transition in_progress: any, do: :zip_code_from_geoip
 
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful test_successful], :do => :create_artifacts_and_send_receipt!, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], :do => :schedule_subscription_jobs, if: lambda { |purchase|
-      purchase.link.is_recurring_billing && !purchase.not_charged_and_not_free_trial?
+      purchase.link.is_recurring_billing && !purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_rental_expiration_reminder_emails, if: lambda { |purchase|
       purchase.is_rental
     }
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_workflow_jobs, if: lambda { |purchase|
-      purchase.seller.has_workflows? && !purchase.not_charged_and_not_free_trial?
+      purchase.seller.has_workflows? && !purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged test_successful], :do => :notify_seller!, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], do: :notify_affiliate!, if: lambda { |purchase|
-      purchase.affiliate.present? && !purchase.not_charged_and_not_free_trial?
+      purchase.affiliate.present? && !purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], do: :create_product_affiliate, if: lambda { |purchase|
-      purchase.affiliate.present? && purchase.affiliate.global? && !purchase.not_charged_and_not_free_trial?
+      purchase.affiliate.present? && purchase.affiliate.global? && !purchase.skip_fulfillment?
     }
     after_transition any => :failed, :do => :ban_fraudulent_buyer_browser_guid!
     after_transition any => :failed, :do => :ban_card_testers!
@@ -328,17 +328,17 @@ class Purchase < ApplicationRecord
 
     after_transition any => %i[preorder_authorization_successful successful not_charged preorder_concluded_unsuccessfully], :do => :queue_product_cache_invalidation
     after_transition any => %i[successful preorder_authorization_successful], :do => :touch_variants_if_limited_quantity, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged preorder_authorization_successful], :do => :update_product_search_index!, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], do: :delete_failed_purchases_count
     after_transition any => %i[successful gift_receiver_purchase_successful not_charged], do: :transcode_product_videos, if: lambda { |purchase|
-      purchase.link.transcode_videos_on_purchase? && !purchase.not_charged_and_not_free_trial? }
+      purchase.link.transcode_videos_on_purchase? && !purchase.skip_fulfillment? }
     after_transition any => %i[successful gift_receiver_purchase_successful preorder_authorization_successful
                                test_successful test_preorder_successful not_charged], :do => :send_notification_webhook, unless: lambda { |purchase|
-                                                                                                                                   purchase.not_charged_and_not_free_trial?
+                                                                                                                                   purchase.skip_fulfillment?
                                                                                                                                  }
     after_transition any => :successful, :do => :block_fraudulent_free_purchases!
     after_transition any => :successful, :do => :hold_for_young_account_basket!
@@ -4369,6 +4369,11 @@ class Purchase < ApplicationRecord
   # subscription purchases).
   def not_charged_and_not_free_trial?
     not_charged? && !is_free_trial_purchase?
+  end
+
+  # A canceled change still needs a successful charge for the refund, but must never deliver the new tier.
+  def skip_fulfillment?
+    not_charged_and_not_free_trial? || membership_change_canceled_before_approval
   end
 
   def country_or_from_ip_address
