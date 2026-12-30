@@ -309,7 +309,7 @@ class Subscription::UpdaterService
           # Charge user if necessary
           if should_charge_user?
             result = charge_user!
-            if upgrade_purchase.in_progress?
+            if upgrade_purchase&.in_progress?
               upgrade_purchase.replaced_plan_change_ids = replaced_change_ids if replaced_change_ids.present?
               if result[:requires_card_action]
                 upgrade_purchase.membership_card_action = true

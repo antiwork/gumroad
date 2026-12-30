@@ -99,6 +99,7 @@ class Subscription < ApplicationRecord
   after_save :create_interruption_event, if: -> { deactivated_at_previously_changed? }
   after_create :create_interruption_event, if: -> { deactivated_at.present? } # needed in addition to the `after_save`. See https://github.com/gumroad/web/pull/26305#discussion_r1336425626
   after_save :sync_inventory_counter_caches_for_purchases, if: -> { saved_change_to_deactivated_at? }
+  after_update :cancel_pending_membership_changes, if: -> { saved_change_to_deactivated_at?(from: nil) }
   after_commit :send_ended_notification_webhook, if: Proc.new { |subscription|
     subscription.deactivated_at.present? &&
       subscription.deactivated_at_previously_changed? &&
@@ -2509,6 +2510,21 @@ class Subscription < ApplicationRecord
 
     def update_original_purchase_audience_member_details
       original_purchase&.schedule_audience_member_refresh
+    end
+
+    def cancel_pending_membership_changes
+      # Capture the IDs now so a later restart cannot lose its own payment.
+      purchases.in_progress.select(&:membership_card_action).each do |payment|
+        after_commit do
+          payment.with_lock do
+            next unless payment.in_progress? && !payment.pending_processor_settlement?
+
+            unless payment.cancel_charge_intent
+              after_commit { ReconcileMembershipPaymentJob.perform_async(payment.id) }
+            end
+          end
+        end
+      end
     end
 
     def sync_inventory_counter_caches_for_purchases
