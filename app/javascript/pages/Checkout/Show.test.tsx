@@ -526,8 +526,10 @@ describe("queued offers", () => {
     bundledAddOn = false,
     addOnSeller = "",
     paymentElementType = "card",
+    checkoutPayment = config(false),
+    surcharges = quote("2999-01-01T00:00:00Z"),
   } = {}) => {
-    mocks.props.checkout_payment = config(false);
+    mocks.props.checkout_payment = checkoutPayment;
     const cart = cast<CartState>(mocks.props.cart);
     const starter = cast<CartItem>(cart.items[0]);
     const offered = (id: string): CartItem => ({
@@ -610,7 +612,7 @@ describe("queued offers", () => {
           : []),
       ],
     };
-    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.surcharges.mockResolvedValue(surcharges);
     render(<CheckoutPage />);
     await act(() => vi.advanceTimersByTimeAsync(400));
     if (paymentElementType !== "card") await click(`Pick ${paymentElementType}`);
@@ -650,6 +652,34 @@ describe("queued offers", () => {
     expect(currentOffer()).toBeUndefined();
     expect(savedPermalinks()).toEqual(["test-product"]);
     expect(showAlert).toHaveBeenCalledWith(expect.stringContaining("because this is a test purchase"), "info");
+  });
+
+  it.each([
+    { from: "usd", asksAgain: false },
+    { from: "cad", asksAgain: true },
+  ])("asks for another Pay click after the charge moves from $from to usd: $asksAgain", async ({ from, asksAgain }) => {
+    const server = config(false);
+    if (server.integration !== "payment_element") throw new Error("wrong integration");
+    server.elements_options.buyer_currency_presentment = false;
+    await setUp({
+      addOnSeller: "other-seller",
+      checkoutPayment: config(true),
+      surcharges: { ...quote("2999-01-01T00:00:00Z"), ...(from === "usd" ? { buyer_currency_quote: null } : {}) },
+    });
+    await click("Decline cross-sell");
+    await click("Accept cross-sell");
+    const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+    act(() => {
+      save.onStart?.();
+      save.onSuccess({ props: { checkout_payment: server } });
+      save.onFinish({});
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(savedPermalinks()).toEqual(["test-product", "add-on"]);
+    expect(mocks.clientOrder).not.toHaveBeenCalled();
+    expect(mocks.order).toHaveBeenCalledTimes(asksAgain ? 0 : 1);
+    expect(screen.queryByText(/Your cart changed/u) !== null).toBe(asksAgain);
   });
 
   it("still offers the add-on when the replacement is declined", async () => {

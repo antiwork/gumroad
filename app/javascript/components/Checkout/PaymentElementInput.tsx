@@ -465,25 +465,24 @@ const StripePaymentElementProvider = ({
     manualCreation: wantsManualCreation,
     remountKey,
     serverConfirm,
-    movedLane: false,
+    changedLane: false,
   });
   // A manual element serves both lanes, so it is kept when the cart stops needing one.
   const needsManualCreation = wantsManualCreation && !mounted.manualCreation;
   if (mounted.remountKey !== remountKey || mounted.serverConfirm !== serverConfirm || needsManualCreation) {
-    const movedLane =
-      mayChangeLane &&
-      mounted.manualCreation &&
-      (mounted.serverConfirm !== serverConfirm || (serverConfirm && mounted.movedLane));
-    const remounts = needsManualCreation || (mounted.remountKey !== remountKey && !movedLane);
+    const changedLane = mounted.serverConfirm !== serverConfirm || (serverConfirm && mounted.changedLane);
+    const movedByOffer = mayChangeLane && mounted.manualCreation && changedLane;
+    const remounts = needsManualCreation || (mounted.remountKey !== remountKey && !movedByOffer);
     setMounted({
       key: remounts ? remountKey : mounted.key,
       manualCreation: remounts ? wantsManualCreation : mounted.manualCreation,
       remountKey,
       serverConfirm,
-      movedLane,
+      // An offer can also replace the product that made it, so this holds for every element that stays.
+      changedLane: changedLane && !remounts,
     });
   }
-  const { manualCreation, movedLane: keptAcrossLanes } = mounted;
+  const { manualCreation, changedLane: keptAcrossLanes } = mounted;
   const font = useFont();
   const checkoutTheme = useCheckoutTheme();
   const givenAppearance = useCheckoutAppearance()?.stripe ?? null;
