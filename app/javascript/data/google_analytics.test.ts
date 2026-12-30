@@ -60,6 +60,15 @@ describe("sanitizedPageLocation", () => {
     );
   });
 
+  it("strips the token of an emailed membership link, and keeps a token that a seller added", () => {
+    const membershipPage = "https://gumroad.com/subscriptions/abc/manage";
+    expect(sanitizedPageLocation(`${membershipPage}?token=SECRET&quantity=3`)).toBe(`${membershipPage}?quantity=3`);
+    expect(sanitizedPageReferrer(`${membershipPage}?token=SECRET`)).toBe(membershipPage);
+
+    const sellersLink = "https://seller.gumroad.com/l/abc?token=campaign-7";
+    expect(sanitizedPageLocation(sellersLink)).toBe(sellersLink);
+  });
+
   it("strips a secret that a redirect nested inside another parameter", () => {
     expect(
       sanitizedPageLocation(
