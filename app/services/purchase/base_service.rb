@@ -107,7 +107,7 @@ class Purchase::BaseService
       subscription = purchase.subscription
       if subscription&.is_resubscription_pending_confirmation?
         restore_previous_original_purchase(subscription) if purchase.previous_original_purchase_id.present?
-        subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if subscription.alive?
+        subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if subscription.alive?(include_pending_cancellation: false)
         subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
       elsif subscription.present?
         restore_previous_original_purchase(subscription)
@@ -125,6 +125,8 @@ class Purchase::BaseService
         # Deactivate before the first plan save so the inventory callbacks see the released seat.
         if current && purchase.reactivated_membership && subscription.alive?
           subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false)
+        elsif current && purchase.replaced_membership_cancellation.present?
+          subscription.restore_membership_cancellation!(purchase.replaced_membership_cancellation)
         end
         if approved.id != purchase.previous_original_purchase_id
           approved.is_access_revoked = true

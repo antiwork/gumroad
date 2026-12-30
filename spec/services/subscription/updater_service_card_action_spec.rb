@@ -462,6 +462,54 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(plan_change_notifications.first.last).to include("type" => "downgrade")
     end
 
+    context "when the member has already stopped renewal",
+            vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      before do
+        @subscription.cancel!(by_seller: false)
+        @paid_through = @subscription.cancelled_at
+        @requested_at = @subscription.user_requested_cancellation_at
+        expect(change_plan).to include(requires_card_action: true)
+      end
+
+      it "keeps the paid term on refusal" do
+        refuse_in_browser
+
+        expect(@subscription.reload).to be_pending_cancellation
+        expect(@subscription.cancelled_at).to eq(@paid_through)
+        expect(@subscription).not_to be_deactivated
+        expect(@subscription).not_to be_is_resubscription_pending_confirmation
+      end
+
+      def approve_and_reverse_payment(after_expiry: false)
+        allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
+        allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!) { |purchase| purchase.update!(stripe_transaction_id: "ch_scheduled_restart") }
+
+        expect(confirm).to be_nil
+        expect(@subscription.reload.cancelled_at).to be_nil
+        travel_to(@paid_through + 1.minute) if after_expiry
+        allow(ChargeProcessor).to receive(:get_or_search_charge).and_return(double(status: "succeeded", refunded: true))
+        expect(pending_purchase.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+      end
+
+      it "ends access when the paid term expires before the reversal" do
+        approve_and_reverse_payment(after_expiry: true)
+
+        expect(@subscription.reload).to be_deactivated
+        expect(@subscription.cancelled_at).to eq(@paid_through)
+        expect(@subscription.purchases.counts_towards_inventory).to be_empty
+      end
+
+      it "restores the cancellation when Stripe reverses the payment" do
+        approve_and_reverse_payment
+
+        expect(@subscription.reload).to be_pending_cancellation
+        expect(@subscription.cancelled_at).to eq(@paid_through)
+        expect(@subscription.user_requested_cancellation_at).to eq(@requested_at)
+        expect(@subscription).to be_cancelled_by_buyer
+        expect(@subscription).not_to be_deactivated
+      end
+    end
+
     it "finishes an approved restart once when settlement is late",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/takes_back_the_plan_of_a_refused_restart_and_ends_the_membership_again" } do
       travel_to(@originally_subscribed_at + 4.months)

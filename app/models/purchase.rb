@@ -141,6 +141,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :pending_membership_purchase_id
   attr_json_data_accessor :approved_membership_purchase_id
   attr_json_data_accessor :reactivated_membership
+  attr_json_data_accessor :replaced_membership_cancellation
   attr_json_data_accessor :replaced_plan_change_ids
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
