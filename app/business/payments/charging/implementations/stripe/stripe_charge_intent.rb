@@ -20,6 +20,10 @@ class StripeChargeIntent < ChargeIntent
     payment_intent.status == StripeIntentStatus::REQUIRES_ACTION && payment_intent.next_action.type == StripeIntentStatus::ACTION_TYPE_USE_SDK
   end
 
+  def requires_payment_method?
+    payment_intent.status == StripeIntentStatus::REQUIRES_PAYMENT_METHOD
+  end
+
   def canceled?
     payment_intent.status == StripeIntentStatus::CANCELED
   end
