@@ -142,11 +142,13 @@ class Subscription::UpdaterService
         # A slow processor call can outlast the Redis lock. Check again under the database lock.
         current = Subscription.lock.find(subscription.id)
         # Recovery locks the purchase first. Read its last committed state without waiting on that lock.
-        pending_message = Purchase.uncached { pending_change_message }
-        raise Subscription::UpdateFailed, pending_message if pending_message
-        if current.original_purchase != original_purchase || current.price != original_price ||
-           is_resubscribing != !current.alive?(include_pending_cancellation: false)
-          raise Subscription::UpdateFailed, "Your membership has changed. Refresh the page and try again."
+        Subscription.uncached do
+          pending_message = pending_change_message
+          raise Subscription::UpdateFailed, pending_message if pending_message
+          if current.original_purchase != original_purchase || current.price != original_price ||
+             current.overdue_for_charge? != overdue_for_charge || is_resubscribing != !current.alive?(include_pending_cancellation: false)
+            raise Subscription::UpdateFailed, "Your membership has changed. Refresh the page and try again."
+          end
         end
 
         # Update subscription contact info

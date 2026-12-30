@@ -485,8 +485,10 @@ class Subscription < ApplicationRecord
   # Keep the paid plan current for every reader until the bank confirms the change.
   def hold_plan_access!(charge, plan, paid_plan, paid_price:)
     charge.update!(pending_membership_purchase_id: plan.id)
-    reserve = deactivated? || plan.tier != paid_plan.tier || plan.quantity > paid_plan.quantity
-    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: reserve)
+    # The charge holds the full quantity. The archived plan reserves only seats the member does not hold.
+    seats = deactivated? || plan.tier != paid_plan.tier ? plan.quantity : plan.quantity - paid_plan.quantity
+    plan.quantity = seats if seats.positive?
+    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: seats.positive?)
     plan.url_redirect&.destroy!
     paid_plan.price ||= paid_price
     paid_plan.is_archived_original_subscription_purchase = false
@@ -537,6 +539,7 @@ class Subscription < ApplicationRecord
       if plan != paid_plan
         paid_plan.is_archived_original_subscription_purchase = true
         paid_plan.save!(validate: false)
+        plan.quantity = charge.quantity
         plan.is_archived_original_subscription_purchase = false
         plan.is_access_revoked = false
         plan.save!(validate: false)

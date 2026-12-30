@@ -20,16 +20,16 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
   end
 
-  def change_plan(product_price: @quarterly_product_price, tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
+  def change_plan(quantity: 1, product_price: @quarterly_product_price, tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
     Subscription::UpdaterService.new(
       subscription: Subscription.find(@subscription.id),
       gumroad_guid: "abc123",
       params: {
         price_id: product_price.external_id,
         variants: [tier.external_id],
-        quantity: 1,
+        quantity:,
         use_existing_card: true,
-        perceived_price_cents: tier_price.price_cents,
+        perceived_price_cents: tier_price.price_cents * quantity,
         perceived_upgrade_price_cents: upgrade_price,
       },
       logged_in_user: user,
@@ -87,6 +87,37 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       approve_in_browser
       expect(@subscription.reload.price).to eq(@yearly_product_price)
       expect(@original_tier.reload.sales_count_for_inventory_cache).to eq(seats)
+    end
+
+    it "reserves only the added seat until the buyer approves",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      counts = -> { [@original_tier, @product].map { _1.reload.sales_count_for_inventory_cache } }
+      seats = counts.call.map { _1 + 1 }
+      result = change_plan(quantity: 2, tier: @original_tier, tier_price: @original_tier_quarterly_price, upgrade_price: 8_03)
+      expect(result).to include(requires_card_action: true)
+      expect(pending_purchase.quantity).to eq(2)
+      expect(@subscription.reload.original_purchase.quantity).to eq(1)
+      expect(counts.call).to eq(seats)
+
+      approve_in_browser
+
+      expect(@subscription.reload.original_purchase.quantity).to eq(2)
+      expect(counts.call).to eq(seats)
+    end
+
+    it "does not charge an overdue member again if renewal finishes before the lock",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      travel_to(@originally_subscribed_at + 4.months)
+      expect(@subscription.reload).to be_overdue_for_charge
+      allow(Subscription).to receive(:lock).and_wrap_original do |lock, *args|
+        @original_purchase.update_column(:succeeded_at, Time.current)
+        lock.call(*args)
+      end
+      expect_any_instance_of(Subscription).not_to receive(:charge!)
+
+      result = change_plan(tier: @original_tier, tier_price: @original_tier_quarterly_price, upgrade_price: @original_tier_quarterly_price.price_cents)
+
+      expect(result).to include(success: false, error_message: "Your membership has changed. Refresh the page and try again.")
     end
 
     it "waits for an update already in progress before starting another payment",
