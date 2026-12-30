@@ -1,0 +1,121 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/auth/realms/glasstree/protocol/openid-connect/token
+    body:
+      encoding: UTF-8
+      string: grant_type=client_credentials
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Content-Type:
+      - application/x-www-form-urlencoded
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Mon, 28 Dec 2026 21:53:25 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Cache-Control:
+      - no-store
+      Pragma:
+      - no-cache
+      Referrer-Policy:
+      - strict-origin-when-cross-origin
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains
+      X-Content-Type-Options:
+      - nosniff
+      X-Frame-Options:
+      - SAMEORIGIN https://www.google.com https://www.googletagmanager.com
+      X-Robots-Tag:
+      - none
+      X-Envoy-Upstream-Service-Time:
+      - '19'
+      Vary:
+      - Accept-Encoding
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a713cc382dbc41e0-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"access_token":"<LULU_ACCESS_TOKEN>","expires_in":3600,"refresh_expires_in":0,"token_type":"Bearer","not-before-policy":1535539769,"scope":"email
+        profile"}'
+  recorded_at: Mon, 28 Dec 2026 21:53:25 GMT
+- request:
+    method: post
+    uri: https://api.sandbox.lulu.com/print-job-cost-calculations/
+    body:
+      encoding: UTF-8
+      string: '{"line_items":[{"pod_package_id":"0600X0900.BW.STD.PB.060UW444.MXX","page_count":200,"quantity":1}],"shipping_address":{"street1":"Not
+        provided","city":"Washington","state_code":"DC","postcode":"20540","phone_number":"+1
+        202 555 0100"},"shipping_option":"MAIL"}'
+    headers:
+      Accept:
+      - application/json
+      User-Agent:
+      - Gumroad
+      Authorization:
+      - "<LULU_AUTHORIZATION>"
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+  response:
+    status:
+      code: 400
+      message: Bad Request
+    headers:
+      Date:
+      - Mon, 28 Dec 2026 21:53:25 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Server:
+      - cloudflare
+      Allow:
+      - POST, OPTIONS
+      X-Frame-Options:
+      - DENY
+      Vary:
+      - origin, Accept-Language, Accept-Encoding
+      Content-Language:
+      - en
+      X-Content-Type-Options:
+      - nosniff
+      Referrer-Policy:
+      - same-origin
+      Cross-Origin-Opener-Policy:
+      - same-origin
+      X-Envoy-Upstream-Service-Time:
+      - '15'
+      Cf-Cache-Status:
+      - DYNAMIC
+      Cf-Ray:
+      - a713cc38cca6e8a3-EWR
+    body:
+      encoding: ASCII-8BIT
+      string: '{"shipping_address":{"detail":{"errors":[{"code":"INVALID","path":"country_code","message":"Must
+        be a valid ISO 3166-1 alpha-2 country code"}]}}}'
+  recorded_at: Mon, 28 Dec 2026 21:53:25 GMT
+recorded_with: VCR 6.2.0

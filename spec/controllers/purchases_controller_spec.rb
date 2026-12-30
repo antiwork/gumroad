@@ -1019,6 +1019,13 @@ describe PurchasesController, :vcr do
         expect(response.body).to include(last_second.external_id)
       end
 
+      it "sends the file when Ruby frees memory before the download starts" do
+        get :export
+        GC.start
+
+        expect_correct_csv(response.body)
+      end
+
       it "includes purchases at UTC midnight boundary regardless of seller's timezone" do
         seller.update!(timezone: "Pacific Time (US & Canada)")
 

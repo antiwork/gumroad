@@ -55,7 +55,7 @@ class Purchases::RefundRequestsController < ApplicationController
 
     def page_props
       refund_request = @purchase.refund_request
-      ineligibility = PurchaseRefundRequest.ineligibility(@purchase)
+      ineligibility = PurchaseRefundRequest.buyer_ineligibility(@purchase)
       # A request made now would get this deadline; an existing one keeps its own.
       respond_by = refund_request&.escalation_deadline || PurchaseRefundRequest.escalation_deadline_from(Time.current)
       {

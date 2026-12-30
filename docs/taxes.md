@@ -43,6 +43,30 @@ The key field on the `Purchase` model is `gumroad_tax_cents`. This field is used
 
 The exact logic for tax calculation depends on which jurisdiction the sale goes into. Those will be described in the following jurisdiction-specific sections.
 
+#### Prices That Include Tax
+
+Shops in the United States and Canada show prices without sales tax and add it at checkout. Almost everywhere else people expect the listed price to be the price they pay, and in many countries the law requires it. When the `tax_inclusive_pricing` feature is on for a seller, Gumroad does the same: outside the United States and Canada the tax is inside the listed price, so it comes out of what the seller receives.
+
+- `TaxInclusivePricing.applies_to?` decides this for a new sale, and `Compliance::Countries.listed_price_includes_tax?` holds the country rule.
+- The listed price stays the same. `SalesTaxCalculator` splits it when it gets `tax_inclusive: true`: the price without tax is the listed price divided by (1 + rate) and rounded to a cent, and the tax is the rest. The two always add up to the listed price.
+- On the purchase, `displayed_price_cents` is the listed price, `price_cents` is the price without tax and `gumroad_tax_cents` is the tax. Gumroad's percentage fee and the shares of affiliates and collaborators are computed on `price_cents`.
+- `was_priced_tax_inclusive` records the rule a sale was made under. Renewals, installments, preorder charges and commission completions follow the first sale, so turning the feature on or off does not change what an existing subscriber pays. A subscriber who moves to the United States or Canada gets the tax added on top.
+- A business with a valid tax ID owes no tax, so the tax is taken off the listed price. `business_tax_removed_cents` keeps the amount and `business_tax_removed_rate` its rate. The seller receives the same as from any other buyer in that country.
+- Refund amounts that a seller, an admin or an API client enters are amounts of the listed price, with the tax in them.
+- Shipping is added on top of the listed price.
+- Without its tax, a price near $1 does not cover Gumroad's fee. Gumroad then lowers the fee so that the seller keeps $0.06, the same as from a $0.99 sale without tax.
+- A buyer who pays in another currency sees the tax rate's share of the amount shown, paid or taken off. The tax that Gumroad remits is the US dollar amount in `gumroad_tax_cents`.
+
+For example, a $10 product sold at 20% VAT with Gumroad's fee of 12.9% + $0.80:
+
+|                   | Tax added at checkout | Tax in the listed price |
+| ----------------- | --------------------- | ----------------------- |
+| Buyer pays        | $12.00                | $10.00                  |
+| Tax               | $2.00                 | $1.67                   |
+| Price without tax | $10.00                | $8.33                   |
+| Gumroad's fee     | $2.09                 | $1.87                   |
+| Seller receives   | $7.91                 | $6.46                   |
+
 #### Tax Reporting
 
 Gumroad is required to report transactions and taxes to certain authorities, in various different formats. To understand what kinds of reports exist, and how they are generated, see sidekiq_schedule.yml, and the various classes that are scheduled. Searching for `report` case-insensitive within sidekiq_schedule.yml will give you a good starting point.

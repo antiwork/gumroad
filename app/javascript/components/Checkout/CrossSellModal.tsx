@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import { formatOrderOfMagnitude } from "$app/utils/formatOrderOfMagnitude";
+import { durationForSelection } from "$app/utils/recurringPricing";
 
 import { Button } from "$app/components/Button";
 import { CartItem, CartState, CrossSell, getDiscountedPrice } from "$app/components/Checkout/cartState";
@@ -72,7 +73,10 @@ export const CrossSellModal = ({
                     product.recurrences
                       ? {
                           id: product.recurrences.default,
-                          duration_in_months: product.duration_in_months,
+                          duration_in_months: durationForSelection(
+                            product,
+                            crossSell.offered_product.renews_after_duration,
+                          ),
                         }
                       : undefined
                   }

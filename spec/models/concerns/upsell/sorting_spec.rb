@@ -39,6 +39,19 @@ describe Upsell::Sorting do
       expect(seller.upsells.sorted_by(key: "revenue", direction: "desc")).to eq(order.reverse)
     end
 
+    it "sorts an upsell for another seller's product by the commission it earned" do
+      Feature.activate_user(:affiliate_cross_sells, seller)
+      product = create(:product, price_cents: 100_00)
+      affiliate = create(:direct_affiliate, seller: product.user, affiliate_user: seller, products: [product])
+      affiliated_upsell = create(:upsell, product:, seller:, cross_sell: true)
+      purchase = create(:upsell_purchase, upsell: affiliated_upsell).purchase
+      create(:affiliate_credit, purchase:, affiliate:, affiliate_user: seller, amount_cents: 3_00)
+
+      order = [affiliated_upsell, upsell2, upsell1]
+      expect(seller.upsells.sorted_by(key: "revenue", direction: "asc")).to eq(order)
+      expect(seller.upsells.sorted_by(key: "revenue", direction: "desc")).to eq(order.reverse)
+    end
+
     it "returns upsells sorted by status" do
       order = [upsell1, upsell2]
       expect(seller.upsells.sorted_by(key: "status", direction: "asc")).to eq(order)

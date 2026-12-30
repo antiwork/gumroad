@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
+import { router } from "@inertiajs/react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type SurchargesResponse } from "$app/data/customer_surcharge";
+import { type GetSurchargesRequest, type SurchargesResponse } from "$app/data/customer_surcharge";
 import { PaymentConfirmedError } from "$app/data/order";
 import { type StartCartPurchaseRequestPayload } from "$app/data/purchase";
 import CheckoutPage from "$app/pages/Checkout/Show";
@@ -12,22 +13,27 @@ import { cast } from "$app/utils/cast";
 
 import { type CartItem, type CartState } from "$app/components/Checkout/cartState";
 import { type CartSaveCallbacks } from "$app/components/Checkout/checkoutPaymentRefresh";
+import { useCheckoutAppearance, useCheckoutTheme } from "$app/components/Checkout/checkoutTheme";
 import { type CheckoutPaymentConfig, useState } from "$app/components/Checkout/payment";
+import { showAlert } from "$app/components/server-components/Alert";
 
 type CartSaveVisit = CartSaveCallbacks & { onStart?: () => void };
 
 const mocks = vi.hoisted(() => {
   const props: Record<string, unknown> = {};
   const savedCarts: CartState[] = [];
+  const saveUrls: string[] = [];
   const saveVisits: CartSaveVisit[] = [];
   return {
     props,
     savedCarts,
+    saveUrls,
     saveVisits,
     surcharges: vi.fn(),
     order: vi.fn(),
     clientOrder: vi.fn(),
     analytics: vi.fn(),
+    checkout: vi.fn(),
     recaptchaExecutions: 0,
   };
 });
@@ -46,17 +52,48 @@ vi.mock("$app/utils/user_analytics", () => ({ startTrackingForSeller: vi.fn(), t
 vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => null }));
 vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({ useAddThirdPartyAnalytics: () => vi.fn() }));
 vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
-vi.mock("$app/components/Checkout/Receipt", () => ({ Receipt: () => null }));
-vi.mock("$app/components/Checkout/TemporaryLibrary", () => ({ TemporaryLibrary: () => null }));
+vi.mock("$app/components/Checkout/Receipt", () => ({
+  Receipt: ({
+    discoverUrl,
+    canBuyerSignUp,
+    onRetry,
+  }: {
+    discoverUrl: string | null;
+    canBuyerSignUp: boolean;
+    onRetry?: (() => void) | null;
+  }) => (
+    <section aria-label="Receipt" data-discover-url={discoverUrl}>
+      {canBuyerSignUp ? <button>Sign up</button> : null}
+      {onRetry ? <button onClick={onRetry}>Try again</button> : null}
+    </section>
+  ),
+}));
+vi.mock("$app/components/Checkout/TemporaryLibrary", () => ({
+  TemporaryLibrary: () => <section aria-label="Temporary library" />,
+}));
 vi.mock("$app/components/Checkout/CrossSellModal", () => ({
-  CrossSellModal: ({ cart, accept }: { cart: CartState; accept: () => void }) => (
+  CrossSellModal: ({
+    crossSell,
+    cart,
+    accept,
+    decline,
+  }: {
+    crossSell: { id: string };
+    cart: CartState;
+    accept: () => void;
+    decline: () => void;
+  }) => (
     <>
+      <p aria-label="current offer">{crossSell.id}</p>
+      <button onClick={decline}>Decline cross-sell</button>
       <output data-testid="cross-sell-force">{String(cart.items.at(-1)?.force_new_subscription)}</output>
       <button onClick={accept}>Accept cross-sell</button>
     </>
   ),
 }));
-vi.mock("$app/components/Checkout/UpsellModal", () => ({ UpsellModal: () => null }));
+vi.mock("$app/components/Checkout/UpsellModal", () => ({
+  UpsellModal: ({ accept }: { accept: () => void }) => <button onClick={accept}>Accept upsell</button>,
+}));
 vi.mock("$app/components/Modal", () => ({
   Modal: ({ open, children, footer }: { open?: boolean; children?: React.ReactNode; footer?: React.ReactNode }) =>
     open ? (
@@ -77,7 +114,8 @@ vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: mocks.props }),
   useForm: (initial: { cart: CartState }) => {
     const [data, setData] = React.useState(initial);
-    const patch = vi.fn((_url: string, visit: CartSaveVisit) => {
+    const patch = vi.fn((url: string, visit: CartSaveVisit) => {
+      mocks.saveUrls.push(url);
       mocks.savedCarts.push(data.cart);
       mocks.saveVisits.push(visit);
     });
@@ -87,8 +125,21 @@ vi.mock("@inertiajs/react", () => ({
 // Replace only collection of payment credentials. Show's real pay(), reducer, quote fetch,
 // and choice of order endpoint remain in the test; no processor or payment is contacted.
 vi.mock("$app/components/Checkout", () => ({
-  Checkout: ({ cart, updateCart }: { cart: CartState; updateCart: (updated: Partial<CartState>) => void }) => {
+  Checkout: ({
+    cart,
+    updateCart,
+    embedded,
+    refusal,
+    recommendationsAbovePaymentForm,
+  }: {
+    cart: CartState;
+    updateCart: (updated: Partial<CartState>) => void;
+    embedded: boolean;
+    refusal: string | null;
+    recommendationsAbovePaymentForm: boolean;
+  }) => {
     const [state, dispatch] = useState();
+    mocks.checkout({ embedded, recommendationsAbovePaymentForm });
     React.useEffect(() => {
       if (state.status.type === "validating") dispatch({ type: "start-payment" });
       if (state.status.type === "starting")
@@ -132,7 +183,10 @@ vi.mock("$app/components/Checkout", () => ({
             : "Updating"}
         </output>
         <p>{state.warning}</p>
+        <p aria-label="refusal">{refusal}</p>
         <p aria-label="buyer currency">{state.buyerCurrency}</p>
+        <p aria-label="accent color">{useCheckoutTheme()?.accent_color}</p>
+        <p aria-label="compact">{String(useCheckoutAppearance()?.compact)}</p>
         <button
           onClick={() =>
             dispatch({
@@ -229,7 +283,9 @@ beforeEach(() => {
   vi.stubGlobal("SSR", false);
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-08T12:00:00Z"));
-  vi.stubGlobal("Routes", { checkout_path: () => "/checkout" });
+  vi.stubGlobal("Routes", {
+    checkout_path: (params: { embed?: boolean } = {}) => (params.embed ? "/checkout?embed=true" : "/checkout"),
+  });
   mocks.analytics.mockResolvedValue(undefined);
   mocks.order.mockImplementation(() => new Promise(() => {}));
   mocks.clientOrder.mockImplementation(() => new Promise(() => {}));
@@ -272,12 +328,46 @@ beforeEach(() => {
 });
 afterEach(() => {
   mocks.savedCarts.length = 0;
+  mocks.saveUrls.length = 0;
   mocks.saveVisits.length = 0;
   mocks.recaptchaExecutions = 0;
   cleanup();
   vi.useRealTimers();
   vi.resetAllMocks();
   document.cookie = "gumroad_buyer_currency=; path=/; max-age=0";
+});
+
+it("starts a new hour only when the buyer chooses a new membership again", async () => {
+  mocks.props.checkout_payment = config(false);
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  const cart = cast<CartState>(mocks.props.cart);
+  const item = cast<CartItem>(cart.items[0]);
+  const membership = {
+    ...item,
+    product: {
+      ...item.product,
+      recurrences: { default: "monthly", enabled: [{ recurrence: "monthly", price_cents: 1000, id: "m" }] },
+    },
+    recurrence: "monthly",
+  };
+  const checkout = mocks.props.checkout;
+  const open = async (time: string, newChoice: boolean) => {
+    vi.setSystemTime(new Date(`2026-09-08T${time}:00Z`));
+    mocks.props.cart = { ...cart, items: [{ ...membership }] };
+    mocks.props.checkout = {
+      ...cast<object>(checkout),
+      add_products: newChoice ? [{ ...membership, force_new_subscription: true }] : [],
+    };
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    cleanup();
+    return mocks.savedCarts.at(-1)?.items[0]?.force_new_subscription;
+  };
+
+  expect(await open("12:00", true)).toBe(true);
+  expect(await open("12:55", true)).toBe(true);
+  expect(await open("13:05", false)).toBe(true);
+  expect(await open("13:55", false)).toBe(false);
 });
 
 it.each([false, true])("keeps the trial choice on the same product (same product: %s)", async (sameProduct) => {
@@ -340,6 +430,235 @@ it.each([false, true])("keeps the trial choice on the same product (same product
   });
 });
 
+it("omits the renewal choice when the buyer switches to a gift", async () => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  const item = cast<CartItem>(cart.items[0]);
+  item.renews_after_duration = true;
+  item.recurrence = "yearly";
+  item.product.native_type = "membership";
+  item.product.recurrences = {
+    default: "yearly",
+    enabled: [{ recurrence: "yearly", price_cents: 1000, id: "yearly" }],
+  };
+  item.product.duration_in_months = 12;
+  item.product.membership_length_choice = { renews_by_default: true };
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByText("Toggle gift"));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+
+  expect(mocks.order.mock.lastCall?.[0]).toMatchObject({
+    giftInfo: { gifteeEmail: "gift@example.com" },
+    lineItems: [{ renewsAfterDuration: undefined }],
+  });
+});
+
+it.each([true, false])("copies the URL parameters to a cross-sell of the same seller only (%s)", async (sameSeller) => {
+  mocks.props.checkout_payment = config(false);
+  const cart = cast<CartState>(mocks.props.cart);
+  const original = cast<CartItem>(cart.items[0]);
+  const offered = {
+    ...original,
+    product: {
+      ...original.product,
+      id: "offered-product",
+      permalink: "offered-product",
+      creator: { ...original.product.creator, id: sameSeller ? original.product.creator.id : "other-seller" },
+      cross_sells: [],
+    },
+  };
+  mocks.props.cart = {
+    ...cart,
+    items: [
+      {
+        ...original,
+        url_parameters: { customer_id: "123" },
+        product: {
+          ...original.product,
+          cross_sells: [
+            {
+              id: "offer",
+              replace_selected_products: false,
+              text: "Add this",
+              description: "",
+              offered_product: offered,
+              discount: null,
+              ratings: null,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Offer" }));
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Accept cross-sell" }));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+
+  expect(mocks.savedCarts.at(-1)?.items.map((item) => item.url_parameters)).toEqual([
+    { customer_id: "123" },
+    sameSeller ? { customer_id: "123" } : {},
+  ]);
+});
+
+describe("queued offers", () => {
+  const setUp = async ({
+    acceptedAddOn = false,
+    versionUpsell = false,
+    sameOfferedProduct = false,
+    bundledAddOn = false,
+  } = {}) => {
+    mocks.props.checkout_payment = config(false);
+    const cart = cast<CartState>(mocks.props.cart);
+    const starter = cast<CartItem>(cart.items[0]);
+    const offered = (id: string): CartItem => ({
+      ...starter,
+      product: { ...starter.product, id, permalink: id, cross_sells: [] },
+    });
+    const crossSell = (id: string, product: string, replace: boolean) => ({
+      id,
+      replace_selected_products: replace,
+      text: id,
+      description: "",
+      offered_product: {
+        ...offered(product),
+        product: {
+          ...offered(product).product,
+          bundle_products:
+            bundledAddOn && replace
+              ? [
+                  {
+                    product_id: "add-on",
+                    name: "",
+                    thumbnail_url: null,
+                    native_type: "digital" as const,
+                    url: "",
+                    quantity: 1,
+                    variant: null,
+                    custom_fields: [],
+                  },
+                ]
+              : [],
+        },
+        accepted_offer: null,
+      },
+      discount: null,
+      ratings: null,
+    });
+    const option = cast<CartItem["product"]["options"][number]>({ id: "basic", upsell_offered_variant_id: "pro" });
+    const item: CartItem = {
+      ...starter,
+      ...(versionUpsell ? { option_id: "basic" } : {}),
+      product: {
+        ...starter.product,
+        ...(versionUpsell
+          ? {
+              options: [option, { ...option, id: "pro", upsell_offered_variant_id: null }],
+              upsell: { id: "version-offer", text: "", description: "" },
+            }
+          : {}),
+        cross_sells: [
+          crossSell("add-on-offer", sameOfferedProduct ? "complete" : "add-on", false),
+          crossSell("replacement-offer", "complete", true),
+        ],
+      },
+    };
+    mocks.props.cart = {
+      ...cart,
+      items: [
+        item,
+        ...(bundledAddOn
+          ? [
+              {
+                ...offered("second"),
+                product: { ...offered("second").product, cross_sells: [crossSell("add-on-offer", "add-on", false)] },
+              },
+            ]
+          : []),
+        ...(acceptedAddOn
+          ? [
+              {
+                ...offered("add-on"),
+                accepted_offer: { id: "add-on-offer", original_product_id: starter.product.id, discount: null },
+              },
+            ]
+          : []),
+      ],
+    };
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await click("Offer");
+  };
+  const click = async (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+  };
+  const currentOffer = () => screen.queryByLabelText("current offer")?.textContent;
+  const savedPermalinks = () => mocks.savedCarts.at(-1)?.items.map(({ product }) => product.permalink);
+
+  it("offers the replacement first and drops the add-on when it is accepted", async () => {
+    await setUp();
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["complete"]);
+  });
+
+  it("still offers the add-on when the replacement is declined", async () => {
+    await setUp();
+    await click("Decline cross-sell");
+    expect(currentOffer()).toBe("add-on-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["test-product", "add-on"]);
+  });
+
+  it("does not bring a replaced product back through its version upsell", async () => {
+    await setUp({ versionUpsell: true });
+    await click("Accept cross-sell");
+    expect(screen.queryByRole("button", { name: "Accept upsell" })).toBeNull();
+    expect(savedPermalinks()).toEqual(["complete"]);
+  });
+
+  it("still offers the version upsell after an add-on is accepted", async () => {
+    await setUp({ versionUpsell: true });
+    await click("Decline cross-sell");
+    await click("Accept cross-sell");
+    await click("Accept upsell");
+    expect(mocks.savedCarts.at(-1)?.items.map(({ option_id }) => option_id)).toContain("pro");
+  });
+
+  it("does not offer a product an accepted offer already added", async () => {
+    await setUp({ sameOfferedProduct: true });
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["complete"]);
+  });
+
+  it("does not offer an add-on that the accepted bundle already contains", async () => {
+    await setUp({ bundledAddOn: true });
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["second", "complete"]);
+  });
+
+  it("does not offer a replacement that would strand an add-on already in the cart", async () => {
+    await setUp({ acceptedAddOn: true });
+    expect(currentOffer()).toBeUndefined();
+  });
+});
+
 it("keeps the automatic owner discount off a gift through submission and quote recovery", async () => {
   mocks.props.checkout_payment = config(false);
   const cart = cast<CartState>(mocks.props.cart);
@@ -381,6 +700,26 @@ it("keeps the automatic owner discount off a gift through submission and quote r
   });
   await act(() => vi.advanceTimersByTimeAsync(400));
   expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({ products: [{ price: 1000 }] });
+});
+
+it.each([false, true])("sends the CAPTCHA offer back with the second try (client-confirm=%s)", async (client) => {
+  mocks.props.checkout_payment = config(client);
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  const order = client ? mocks.clientOrder : mocks.order;
+  order.mockResolvedValueOnce({
+    lineItems: { "test-product ": { success: false } },
+    offerCodes: [],
+    recaptchaChallengeOffer: "an-offer",
+  });
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(400));
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+  await act(() => vi.advanceTimersByTimeAsync(0));
+
+  expect(order.mock.calls.map(([request]) => request)).toMatchObject([
+    { recaptchaResponse: "token-1", recaptchaChallengeOffer: null },
+    { recaptchaResponse: "token-2", recaptchaChallengeOffer: "an-offer" },
+  ]);
 });
 
 describe.each([false, true])("checkout expired quote (client-confirm=%s)", (client) => {
@@ -784,5 +1123,275 @@ describe("checkout duplicate purchase confirmation", () => {
     const [second] = cast<[StartCartPurchaseRequestPayload]>(mocks.order.mock.calls[1]);
     expect(second.recaptchaResponse).toBe("token-2");
     expect(second.lineItems[0]?.confirmedDuplicatePurchase).toBe(true);
+  });
+});
+
+describe("checkout in a frame on the seller's site", () => {
+  const link = "/checkout?product=test-product&option=tier&embed=true&company=acme";
+  const second = (item: CartItem): CartItem => ({
+    ...item,
+    product: { ...item.product, id: "second", permalink: "second-product" },
+  });
+  const sale = (permalink: string) => ({
+    success: true,
+    id: `sale-of-${permalink}`,
+    permalink,
+    quantity: 3,
+    name: "Test product",
+    currency_type: "usd",
+    non_formatted_price: 1000,
+    content_url: "https://gumroad.com/d/content",
+  });
+  const item = () => cast<CartItem>(cast<CartState>(mocks.props.cart).items[0]);
+  const messages = vi.fn();
+  const scrollTo = vi.fn();
+  const orderRequest = (index: number) => cast<[StartCartPurchaseRequestPayload]>(mocks.order.mock.calls[index])[0];
+
+  const pay = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+  };
+  const openAndPay = async () => {
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await pay();
+  };
+  const askForLook = (appearance: unknown) => {
+    window.location.hash = `appearance=${encodeURIComponent(JSON.stringify(appearance))}`;
+  };
+  const styles = () => Array.from(document.body.querySelectorAll("style"), (style) => style.textContent);
+  const answerCartSave = async () => {
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    // Taken off the list: each answer needs a save of its own.
+    const save = cast<CartSaveVisit>(mocks.saveVisits.pop());
+    act(() => {
+      save.onStart?.();
+      save.onSuccess({ props: { checkout_payment: config(false) } });
+      save.onFinish({});
+    });
+    await act(() => vi.advanceTimersByTimeAsync(400));
+  };
+
+  beforeEach(() => {
+    window.history.replaceState({}, "", link);
+    vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
+    vi.spyOn(window, "scrollTo").mockImplementation(scrollTo);
+    mocks.props = { ...mocks.props, embed: true, checkout_payment: config(false) };
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  });
+
+  afterEach(() => {
+    messages.mockReset();
+    scrollTo.mockReset();
+    vi.stubGlobal("parent", window);
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("tells the seller's page what was bought and stays in the frame", async () => {
+    mocks.order.mockResolvedValue({
+      lineItems: { "test-product ": sale("test-product") },
+      canBuyerSignUp: true,
+      offerCodes: [],
+    });
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(scrollTo).not.toHaveBeenCalled();
+    await pay();
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    expect(messages).toHaveBeenNthCalledWith(1, { type: "loaded" }, "*");
+    expect(messages.mock.calls.slice(-2)).toEqual([
+      [{ type: "purchase", sales: [{ id: "sale-of-test-product", permalink: "test-product", quantity: 3 }] }, "*"],
+      [{ type: "scroll-into-view", top: 0, bottom: 0 }, "*"],
+    ]);
+    expect(screen.getByRole("region", { name: "Receipt" }).getAttribute("data-discover-url")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Temporary library" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(window.location.href).toMatch(/\/checkout\?product=test-product&option=tier&embed=true&company=acme$/u);
+  });
+
+  it("marks the order and the cart save, and keeps its own mark out of the seller's link parameters", async () => {
+    mocks.props = {
+      ...mocks.props,
+      cart: { ...cast<CartState>(mocks.props.cart), items: [] },
+      checkout: {
+        ...cast<Record<string, unknown>>(mocks.props.checkout),
+        add_products: [{ ...item(), product: item().product, referrer: "" }],
+      },
+    };
+    render(<CheckoutPage />);
+    await answerCartSave();
+    await pay();
+
+    expect(mocks.saveUrls).toEqual(["/checkout?embed=true"]);
+    const { embed, eventAttributes, lineItems } = orderRequest(0);
+    expect(embed).toBe(true);
+    expect(eventAttributes.url_parameters).toBe("");
+    expect(JSON.parse(cast<string>(lineItems[0]?.urlParameters))).toEqual({ company: "acme" });
+  });
+
+  it("keeps its address, so a reload opens the same checkout, and asks for no recommendations", async () => {
+    mocks.props.recommendations_above_payment_form = true;
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(window.location.search).toBe("?product=test-product&option=tier&embed=true&company=acme");
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(router.reload).not.toHaveBeenCalled();
+    expect(mocks.checkout).toHaveBeenLastCalledWith({ embedded: true, recommendationsAbovePaymentForm: false });
+  });
+
+  it("stays on the form and says why, once, when nothing was bought", async () => {
+    mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [item(), second(item())] };
+    const declined = { ...refusal(item(), null), error_message: "Your card was declined." };
+    mocks.order.mockResolvedValueOnce({
+      lineItems: {
+        "test-product ": { ...declined, permalink: "test-product" },
+        "second-product ": { ...declined, permalink: "second-product" },
+      },
+      canBuyerSignUp: false,
+      offerCodes: [],
+    });
+    await openAndPay();
+
+    expect(screen.getByLabelText("refusal").textContent).toBe("Your card was declined.");
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Receipt" })).toBeNull();
+    expect(messages).not.toHaveBeenCalledWith(expect.objectContaining({ type: "purchase" }), "*");
+
+    // The next try takes the old message away while the card is charged.
+    mocks.order.mockReturnValueOnce(new Promise(() => {}));
+    await answerCartSave();
+    await pay();
+    expect(mocks.order).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("refusal").textContent).toBe("");
+  });
+
+  it("offers another try for the line that a partly refused payment left", async () => {
+    mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [item(), second(item())] };
+    mocks.order.mockResolvedValueOnce({
+      lineItems: {
+        "test-product ": sale("test-product"),
+        "second-product ": { ...refusal(second(item()), null), permalink: "second-product" },
+      },
+      canBuyerSignUp: false,
+      offerCodes: [],
+    });
+    await openAndPay();
+
+    expect(messages).toHaveBeenCalledWith(
+      { type: "purchase", sales: [{ id: "sale-of-test-product", permalink: "test-product", quantity: 3 }] },
+      "*",
+    );
+    // The save of the smaller cart is answered while the buyer still reads the receipt.
+    await answerCartSave();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.queryByRole("region", { name: "Receipt" })).toBeNull();
+    await answerCartSave();
+    expect(screen.getByRole("button", { name: "Pay" })).toHaveProperty("disabled", false);
+    const [quoted] = cast<[GetSurchargesRequest]>(mocks.surcharges.mock.lastCall);
+    expect(quoted.products.map(({ permalink }) => permalink)).toEqual(["second-product"]);
+    await pay();
+    expect(orderRequest(1).lineItems.map(({ permalink }) => permalink)).toEqual(["second-product"]);
+  });
+
+  it.each([
+    ["a declined card", null, "Pay"],
+    ["a question about a second purchase", "duplicate_purchase_confirmation_required", "Buy again"],
+    ["a partly processed payment", "processing", "Pay"],
+  ])("asks for a new membership again after %s", async (_, errorCode, button) => {
+    // The server's refreshed line asks for nothing.
+    const lineItems = { "test-product ": { ...refusal(item(), errorCode), permalink: "test-product" } };
+    const asked = { ...item(), force_new_subscription: true };
+    mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items: [asked] };
+    if (errorCode === "processing")
+      mocks.order.mockRejectedValueOnce(
+        Object.assign(new PaymentConfirmedError(), { retryable: { lineItems, offerCodes: [] } }),
+      );
+    else mocks.order.mockResolvedValueOnce({ lineItems, canBuyerSignUp: false, offerCodes: [] });
+    await openAndPay();
+    if (button === "Pay") await answerCartSave();
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(mocks.order).toHaveBeenCalledTimes(2);
+    expect([0, 1].map((index) => orderRequest(index).lineItems[0]?.forceNewSubscription)).toEqual([true, true]);
+  });
+
+  it("wears the look of the page around it, up to the receipt, over the seller's own", async () => {
+    mocks.props.checkout_style = {
+      css: "",
+      seller_id: item().product.creator.id,
+      theme: {
+        accent_color: "#0000ff",
+        indicator_color: "#0000ff",
+        background_color: "#ffffff",
+        text_color: "#000000",
+        danger_color: "#dc341e",
+        font_family: "serif",
+        border_radius: "4px",
+      },
+    };
+    vi.stubGlobal("parent", { postMessage: messages });
+    render(<CheckoutPage />);
+    expect(screen.getByLabelText("accent color").textContent).toBe("#0000ff");
+    expect(screen.getByLabelText("compact").textContent).toBe("undefined");
+    expect(styles()).toEqual([]);
+    cleanup();
+
+    askForLook({ layout: "compact", variables: { colorPrimary: "#ff0000" } });
+    mocks.order.mockResolvedValue({
+      lineItems: { "test-product ": sale("test-product") },
+      canBuyerSignUp: false,
+      offerCodes: [],
+    });
+    render(<CheckoutPage />);
+    expect(screen.getByLabelText("accent color").textContent).toBe("#ff0000");
+    expect(screen.getByLabelText("compact").textContent).toBe("true");
+    expect(styles()).toEqual([expect.stringContaining("--colorPrimary:#ff0000")]);
+
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await pay();
+    expect(screen.getByRole("region", { name: "Receipt" })).toBeTruthy();
+    expect(styles()).toHaveLength(1);
+  });
+
+  it("changes nothing outside a frame", async () => {
+    mocks.props.embed = false;
+    vi.stubGlobal("parent", { postMessage: messages });
+    askForLook({ layout: "compact" });
+    mocks.order.mockResolvedValue({
+      lineItems: { "test-product ": { ...sale("test-product"), content_url: null } },
+      canBuyerSignUp: true,
+      offerCodes: [],
+    });
+    await openAndPay();
+
+    expect(messages).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Receipt" }).getAttribute("data-discover-url")).toBe(
+      "https://example.com",
+    );
+    expect(orderRequest(0).embed).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(new Set(mocks.saveUrls)).toEqual(new Set(["/checkout"]));
+    expect(mocks.checkout).toHaveBeenLastCalledWith({ embedded: false, recommendationsAbovePaymentForm: false });
+    expect(styles()).toEqual([]);
+  });
+
+  it("still opens the receipt page for a refused payment outside a frame", async () => {
+    mocks.props.embed = false;
+    mocks.order.mockResolvedValue({
+      lineItems: { "test-product ": { ...refusal(item(), null), permalink: "test-product" } },
+      canBuyerSignUp: true,
+      offerCodes: [],
+    });
+    await openAndPay();
+
+    expect(screen.getByRole("region", { name: "Receipt" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign up" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });

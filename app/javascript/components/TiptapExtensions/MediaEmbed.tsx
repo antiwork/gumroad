@@ -1,11 +1,11 @@
-import { PlayCircle, RowResize, Trash, TwitterX, Video } from "@boxicons/react";
+import { ChevronDown, ChevronUp, PlayCircle, RowResize, Trash, TwitterX, Video } from "@boxicons/react";
 import { Editor, Extension, Node as TiptapNode } from "@tiptap/core";
 import { DOMOutputSpec, DOMSerializer, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
 
 import { MediaEmbedData, resolveMediaEmbed } from "$app/data/media_embeds";
-import { assertString, isNumber, isRecord } from "$app/utils/guards";
+import { assertString, isNumber, isRecord, isString } from "$app/utils/guards";
 import { asyncVoid } from "$app/utils/promise";
 import { assertResponseError } from "$app/utils/request";
 import { sanitizeHtml } from "$app/utils/sanitize";
@@ -20,6 +20,7 @@ import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
 import { MenuItem as MenuListItem } from "$app/components/ui/Menu";
 import { Row, RowActions, RowContent, RowDetails } from "$app/components/ui/Rows";
+import { Switch } from "$app/components/ui/Switch";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -390,46 +391,124 @@ export const insertMediaEmbed = (editor: Editor, data: MediaEmbedData) => {
   }
 };
 
-export const ExternalMediaFileEmbed = TiptapNode.create({
-  name: "mediaEmbed",
-  selectable: false,
-  draggable: true,
-  atom: true,
-  group: "block",
-  addAttributes: () => ({ html: { default: null }, url: { default: null }, title: { default: null } }),
-  parseHTML: () => [{ tag: "media-embed" }],
-  renderHTML: ({ HTMLAttributes }) => ["media-embed", HTMLAttributes],
-  addNodeView() {
-    return ReactNodeViewRenderer(({ editor, node, deleteNode }: NodeViewProps) => (
-      <NodeViewWrapper>
-        <Row className="embed">
-          <RowDetails
-            className="preview"
-            dangerouslySetInnerHTML={{ __html: sanitizeHtml(assertString(node.attrs.html)) }}
-          />
+type ExternalMediaFileEmbedOptions = { displaySettingsEnabled: boolean };
+
+const ExternalMediaFileEmbedNodeView = ({
+  editor,
+  node,
+  deleteNode,
+  updateAttributes,
+  displaySettingsEnabled,
+}: NodeViewProps & ExternalMediaFileEmbedOptions) => {
+  const uid = React.useId();
+  const [expanded, setExpanded] = React.useState(false);
+  const url = node.attrs.url ? assertString(node.attrs.url) : null;
+  const linkText = isString(node.attrs.linkText) ? node.attrs.linkText : "";
+  const customLinkText = linkText.trim();
+  const isHidden = node.attrs.showTitleAndLink === false;
+  // Providers that give no title leave the address in its place, which a custom label is meant to replace.
+  const isTitleReplaced = !isHidden && customLinkText !== "" && node.attrs.title === url;
+
+  return (
+    <NodeViewWrapper>
+      <Row className="embed">
+        <RowDetails
+          className="preview"
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(assertString(node.attrs.html)) }}
+        />
+        {editor.isEditable || !isHidden ? (
           <RowContent className="content">
             <PlayCircle pack="filled" className="type-icon size-5" />
             <div>
-              <h4 className="truncate">{node.attrs.title}</h4>
-              {node.attrs.url ? (
-                <div className="truncate">
-                  <a href={assertString(node.attrs.url)} target="_blank" rel="noreferrer">
-                    {node.attrs.url}
+              {isTitleReplaced ? null : <h4 className="truncate">{node.attrs.title}</h4>}
+              {isHidden ? (
+                <div className="text-muted">
+                  {url ? "Title and link hidden from buyers" : "Title hidden from buyers"}
+                </div>
+              ) : url ? (
+                <div className={customLinkText ? "wrap-anywhere" : "truncate"}>
+                  <a href={url} target="_blank" rel="noreferrer">
+                    {customLinkText || url}
                   </a>
                 </div>
               ) : null}
             </div>
           </RowContent>
-          {editor.isEditable ? (
-            <RowActions>
-              <Button size="sm" color="danger" outline onClick={deleteNode}>
-                <Trash className="size-5" />
-                Remove
+        ) : null}
+        {editor.isEditable ? (
+          <RowActions>
+            {displaySettingsEnabled ? (
+              <Button
+                size="icon"
+                className="size-9.5"
+                onClick={() => setExpanded(!expanded)}
+                aria-label={expanded ? "Close drawer" : "Edit"}
+              >
+                {expanded ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
               </Button>
-            </RowActions>
-          ) : null}
-        </Row>
-      </NodeViewWrapper>
+            ) : null}
+            <Button size="sm" color="danger" outline onClick={deleteNode}>
+              <Trash className="size-5" />
+              Remove
+            </Button>
+          </RowActions>
+        ) : null}
+        {editor.isEditable && displaySettingsEnabled && expanded ? (
+          <RowDetails className="drawer flex flex-col gap-4">
+            <Switch
+              checked={!isHidden}
+              onChange={(e) => updateAttributes({ showTitleAndLink: e.target.checked })}
+              label={url ? "Show title and link" : "Show title"}
+            />
+            {url && !isHidden ? (
+              <Fieldset>
+                <FieldsetTitle>
+                  <Label htmlFor={`${uid}-link-text`}>Link text</Label>
+                </FieldsetTitle>
+                <Input
+                  type="text"
+                  id={`${uid}-link-text`}
+                  value={linkText}
+                  onChange={(e) => updateAttributes({ linkText: e.target.value || null })}
+                  placeholder={url}
+                />
+              </Fieldset>
+            ) : null}
+          </RowDetails>
+        ) : null}
+      </Row>
+    </NodeViewWrapper>
+  );
+};
+
+export const ExternalMediaFileEmbed = TiptapNode.create<ExternalMediaFileEmbedOptions>({
+  name: "mediaEmbed",
+  selectable: false,
+  draggable: true,
+  atom: true,
+  group: "block",
+  addOptions: () => ({ displaySettingsEnabled: false }),
+  addAttributes: () => ({
+    html: { default: null },
+    url: { default: null },
+    title: { default: null },
+    showTitleAndLink: {
+      default: true,
+      parseHTML: (element) => element.getAttribute("showTitleAndLink") !== "false",
+      renderHTML: (attributes) => (attributes.showTitleAndLink === false ? { showTitleAndLink: "false" } : {}),
+    },
+    linkText: {
+      default: null,
+      // Tiptap's own parsing turns a label such as "2024" into a number.
+      parseHTML: (element) => element.getAttribute("linkText"),
+      renderHTML: (attributes) => (isString(attributes.linkText) ? { linkText: attributes.linkText } : {}),
+    },
+  }),
+  parseHTML: () => [{ tag: "media-embed" }],
+  renderHTML: ({ HTMLAttributes }) => ["media-embed", HTMLAttributes],
+  addNodeView() {
+    return ReactNodeViewRenderer((props: NodeViewProps) => (
+      <ExternalMediaFileEmbedNodeView {...props} displaySettingsEnabled={this.options.displaySettingsEnabled} />
     ));
   },
   addCommands() {

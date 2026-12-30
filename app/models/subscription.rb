@@ -11,6 +11,7 @@ class Subscription < ApplicationRecord
 
   has_paper_trail
   include ExternalId
+  include SecureExternalId
   include CurrencyHelper
   include FlagShihTzu
   include Subscription::PingNotification
@@ -31,6 +32,8 @@ class Subscription < ApplicationRecord
   FREE_TRIAL_EXPIRING_REMINDER_EMAIL = 2.days
   # time to access membership manage page after requesting magic link
   TOKEN_VALIDITY = 24.hours
+  MANAGE_SESSIONS_FEATURE = :membership_manage_sessions
+  MANAGE_SESSION_VALIDITY = 1.hour
   ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
@@ -131,6 +134,7 @@ class Subscription < ApplicationRecord
       created_at:,
       user_requested_cancellation_at:,
       charge_occurrence_count:,
+      quantity: original_purchase&.quantity,
       recurrence:,
       cancelled_at:,
       ended_at:,
@@ -357,6 +361,7 @@ class Subscription < ApplicationRecord
     # not a location signal sanctions screening may act on.
     purchase.ip_location_inherited = override_params[:ip_address].blank?
     purchase.variant_attributes = original_purchase.variant_attributes
+    purchase.is_printed_edition_purchase = original_purchase.is_printed_edition_purchase?
     unless authenticated_offer_code_buyer.equal?(AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
       purchase.authenticated_offer_code_buyer = authenticated_offer_code_buyer
     end
@@ -1459,7 +1464,7 @@ class Subscription < ApplicationRecord
 
   # creates a new original subscription purchase & archives the existing one.
   # Any changes to the subscription made here must be reverted in `Subscription::UpdaterService#restore_original_purchase`
-  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, pre_discount_unit_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil)
+  def update_current_plan!(new_variants:, new_price:, new_quantity: nil, perceived_price_cents: nil, is_applying_plan_change: false, skip_preparing_for_charge: false, defer_tax_location_check: skip_preparing_for_charge, offer_code: nil, clear_discount: false, clear_deleted_discount: false, authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED, submitted_pre_discount_price_cents: nil, pre_discount_unit_price_cents: nil, once_per_cart_discount_allocation: nil, purchasing_power_parity_country: nil, tax_inclusive_pricing: nil)
     raise Subscription::UpdateFailed, "Installment plans cannot be updated." if is_installment_plan?
     raise Subscription::UpdateFailed, "Changing plans for fixed-length subscriptions is not currently supported." if has_fixed_length? && !is_applying_plan_change
 
@@ -1494,6 +1499,7 @@ class Subscription < ApplicationRecord
         new_purchase.is_purchasing_power_parity_discounted = true
         new_purchase.purchasing_power_parity_country = purchasing_power_parity_country
       end
+      new_purchase.tax_inclusive_pricing_at_restart = tax_inclusive_pricing
       new_purchase.price_range = perceived_price_cents.present? ? perceived_price_cents / (link.single_unit_currency? ? 1 : 100.0) : nil
       new_purchase.business_vat_id = business_vat_id.presence || original_purchase.purchase_sales_tax_info&.business_vat_id
       new_purchase.quantity = new_quantity if new_quantity.present?
@@ -1869,6 +1875,12 @@ class Subscription < ApplicationRecord
     charge_occurrence_count.present?
   end
 
+  def fixed_length_in_months
+    return unless has_fixed_length?
+
+    charge_occurrence_count * BasePrice::Recurrence.number_of_months_in_recurrence(recurrence)
+  end
+
   # True for fixed-length subscriptions that only ever charge the buyer once,
   # e.g. a 12-month membership billed yearly. These are effectively one-time
   # payments, so buyer-facing copy avoids recurring wording for them.
@@ -2060,6 +2072,11 @@ class Subscription < ApplicationRecord
     !ended? && !cancelled_by_seller?
   end
 
+  def manageable? = !ended? && !(is_installment_plan? && charges_completed?)
+
+  # What the buyer chose for the next renewal. A new price that the seller set is not theirs to take back.
+  def scheduled_plan_change = subscription_plan_changes.alive.not_applied.not_for_product_price_change.last
+
   def discount_applies_to_next_charge?(charges_before: 0)
     return true if is_installment_plan
 
@@ -2086,6 +2103,15 @@ class Subscription < ApplicationRecord
     is_transferred? ? "#{key}_#{user&.external_id}" : key
   end
 
+  # Lets one page manage this subscription. The seller's server asks for it, for a buyer who is
+  # signed in on the seller's own site, so nobody waits for an emailed link.
+  def manage_session(expires_at:) = secure_external_id(scope: manage_session_scope, expires_at:)
+
+  def manage_session?(token)
+    Feature.active?(MANAGE_SESSIONS_FEATURE, link.user) &&
+      self.class.find_by_secure_external_id(token, scope: manage_session_scope) == self
+  end
+
   def refresh_token
     update!(token: SecureRandom.hex(24), token_expires_at: TOKEN_VALIDITY.from_now)
     token
@@ -2107,6 +2133,9 @@ class Subscription < ApplicationRecord
   end
 
   private
+    # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
+    def manage_session_scope = "manage_#{cookie_key}"
+
     def purchases_for_sales_api_ids
       # Cold-cache path: use the canonical `Purchase.for_sales_api` scope so
       # any future change to its definition propagates automatically.

@@ -1,3 +1,4 @@
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { CurrencyCode } from "$app/utils/currency";
 import { isOneOf } from "$app/utils/guards";
 import { RecurrenceId } from "$app/utils/recurringPricing";
@@ -34,6 +35,9 @@ export type ProductNativeType = (typeof productNativeTypes)[number];
 
 export const isProductNativeType = (value: unknown): value is ProductNativeType => isOneOf(value, productNativeTypes);
 
+// Mirrors Link::PRODUCT_LAYOUT_CHOICES.
+export type ProductLayoutName = "classic" | "side" | "centered";
+
 export type Ratings = { count: number; average: number };
 
 export type RatingsWithPercentages = Ratings & { percentages: Tuple<number, 5> };
@@ -62,6 +66,7 @@ export type CardProduct = {
   buyer_local_currency_subunit_to_unit?: number;
   buyer_local_price_cents?: number;
   buyer_local_original_price_cents?: number;
+  buyer_local_pricing?: BuyerLocalPricing;
   buyer_currency_display?: BuyerCurrencyDisplay;
   thumbnail_url: string | null;
   native_type: ProductNativeType;

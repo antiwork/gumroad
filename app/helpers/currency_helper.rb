@@ -75,13 +75,19 @@ module CurrencyHelper
   end
 
   def string_to_price_cents(currency_type, price_string)
-    sanitized = price_string.to_s.delete(",")
+    raw = price_string.to_s.delete(",")
+    # Only a leading minus is a sign. A minus anywhere else (a pasted or hand-built value
+    # such as "100-") is dropped, and nothing a price cannot hold reaches BigDecimal: it
+    # raises ArgumentError on such strings, which nothing rescues and 500s the save.
+    negative = raw.start_with?("-")
+    sanitized = raw.delete("-").gsub(/[^0-9.]/, "")
     if sanitized.count(".") > 1
       first_dot = sanitized.index(".")
       sanitized = sanitized[0..first_dot] + sanitized[(first_dot + 1)..].delete(".")
     end
     sanitized = "0" unless sanitized.match?(/\d/)
-    (BigDecimal(sanitized.presence || 0) * (is_currency_type_single_unit?(currency_type) ? 1 : 100)).round
+    cents = (BigDecimal(sanitized.presence || 0) * (is_currency_type_single_unit?(currency_type) ? 1 : 100)).round
+    negative ? -cents : cents
   end
 
   def query_rate(currency_type)
@@ -216,23 +222,25 @@ module CurrencyHelper
     # total with no explanation, which is the complaint this gate exists to prevent.
     return default_props unless buyer_currency_settleable?(seller: product.user, buyer_currency:, product:, product_currency:)
 
-    rate = buyer_local_currency_rate(from_currency: product_currency, to_currency: buyer_currency)
-    return default_props if rate.blank?
+    page_price = buyer_currency_page_price(product:, buyer_currency:)
+    if page_price
+      # The price the checkout will charge, price ending included (Checkout::PagePrice).
+      rate = page_price.display_rate(product_currency)
+      local_price_cents = page_price.display_cents(price_cents)
+    else
+      rate = buyer_local_currency_rate(from_currency: product_currency, to_currency: buyer_currency)
+      return default_props if rate.blank?
 
-    local_price_cents = buyer_local_price_cents(
-      price_cents:,
-      from_currency: product_currency,
-      to_currency: buyer_currency,
-      rate:
-    )
+      # An approximate preview from hourly rates, so no price ending here. The checkout puts
+      # the ending on the cart total when it makes its quote (Checkout::PresentmentRounding).
+      local_price_cents = buyer_local_price_cents(
+        price_cents:,
+        from_currency: product_currency,
+        to_currency: buyer_currency,
+        rate:
+      )
+    end
     return default_props if local_price_cents.blank?
-    # Deliberately NOT rounded here. This is the product page's approximate preview,
-    # converted from hourly cached rates rather than a locked quote, and the browser
-    # derives variant/option prices from `rate` on top of it — rounding only the base
-    # price would make the options disagree with it. The rounding that the buyer is
-    # actually charged happens once, when the checkout quote is minted
-    # (Checkout::PresentmentRounding), so the amount shown at checkout, itemized, and
-    # charged is the rounded one.
 
     {
       product_id: product.external_id,
@@ -364,6 +372,46 @@ module CurrencyHelper
       MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
   end
 
+  # The price function the product page shares with the checkout, or nil when this seller's
+  # pages still show the approximate hourly conversion. Resolves the account and the native EUR
+  # lane the way buyer_currency_settleable? does.
+  def buyer_currency_page_price(product:, buyer_currency:)
+    seller = product.user
+    return unless Checkout::PagePrice.enabled_for?(seller)
+
+    merchant_account = buyer_currency_merchant_account(seller)
+    return if merchant_account.blank?
+
+    merchant_account = Checkout::BuyerCurrencyEligibility.eur_native_charging_merchant_account(
+      seller:,
+      merchant_account:,
+      buyer_currency:,
+      products: [product]
+    )
+    native_eur = Checkout::BuyerCurrencyEligibility.eur_native_charging_shape?(
+      seller:,
+      merchant_account:,
+      buyer_currency:,
+      products: [product]
+    )
+    Checkout::PagePrice.for(product:, merchant_account:, buyer_currency:, native_eur:)
+  end
+
+  # A second listed price of the same product, such as the one before a discount, converted the
+  # same way as the price in `buyer_currency_display`.
+  def buyer_local_original_price_cents(product:, price_cents:, buyer_currency_display:)
+    buyer_currency = buyer_currency_display[:buyer_currency_shown]
+    page_price = buyer_currency_page_price(product:, buyer_currency:)
+    return page_price.display_cents(price_cents) if page_price
+
+    buyer_local_price_cents(
+      price_cents:,
+      from_currency: product.price_currency_type,
+      to_currency: buyer_currency,
+      rate: BigDecimal(buyer_currency_display[:rate].to_s)
+    )
+  end
+
   def buyer_local_price_props(product:, original_price_cents: nil, buyer_currency_display:)
     return {} unless buyer_currency_display&.dig(:display_mode) == "buyer_local"
 
@@ -378,13 +426,14 @@ module CurrencyHelper
       buyer_local_currency_subunit_to_unit: subunit_to_unit(buyer_currency),
       buyer_local_price_cents: buyer_currency_display[:buyer_local_price_cents],
     }
+    page_price = buyer_currency_page_price(product:, buyer_currency:)
+    props[:buyer_local_pricing] = page_price.as_json if page_price
 
     if original_price_cents.present?
-      local_original_price_cents = buyer_local_price_cents(
+      local_original_price_cents = buyer_local_original_price_cents(
+        product:,
         price_cents: original_price_cents,
-        from_currency: product.price_currency_type,
-        to_currency: buyer_currency,
-        rate:
+        buyer_currency_display:
       )
       props[:buyer_local_original_price_cents] = local_original_price_cents if local_original_price_cents.present?
     end

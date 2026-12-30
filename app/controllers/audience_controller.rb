@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class AudienceController < Sellers::BaseController
+  enable_mobile_app_web_view only: :index
+
   before_action :set_time_range, only: :index
 
   after_action :set_dashboard_preference_to_audience, only: :index

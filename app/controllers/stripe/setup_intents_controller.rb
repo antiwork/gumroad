@@ -3,6 +3,8 @@
 # Stateless API calls we need to make for the frontend to setup future charges for given CC, before passing this
 # CC data to be saved/charged along with the preorder, subscription, or bundle payment.
 class Stripe::SetupIntentsController < ApplicationController
+  include SubscriptionManageAccess
+
   SESSION_SETUP_INTENT_KEY = :indian_card_mandate_setup_intents
   # The session lives in a cookie. Keeps the newest few, enough for a buyer who tries a second card and returns to the first.
   MAX_SESSION_SETUP_INTENTS = 5
@@ -125,8 +127,7 @@ class Stripe::SetupIntentsController < ApplicationController
     def pending_card_reuse_authorized?(subscription)
       return true if logged_in_user.present? && logged_in_user.id == subscription.user_id
 
-      cookie = cookies.encrypted[subscription.cookie_key]
-      return true if cookie.present? && ActiveSupport::SecurityUtils.secure_compare(cookie, subscription.external_id)
+      return true if manages_subscription?(subscription, manage_session: product_params["manage_session"])
 
       stored_setup_intent_id = subscription.credit_card.stripe_setup_intent_id
       stored_setup_intent_id.present? && minted_setup_intents.include?([subscription.external_id, stored_setup_intent_id])
@@ -252,7 +253,7 @@ class Stripe::SetupIntentsController < ApplicationController
       return restartable_checkout_subscription if subscription_id.blank?
 
       subscription = Subscription.find_by_external_id(subscription_id)
-      unless subscription.present? && cookies.encrypted[subscription.cookie_key] == subscription.external_id
+      unless subscription.present? && manages_subscription?(subscription, manage_session: product_params["manage_session"])
         render json: { success: false, error_message: "We could not verify this subscription." }, status: :not_found
         return
       end
@@ -325,7 +326,7 @@ class Stripe::SetupIntentsController < ApplicationController
 
     def product_params_list
       @product_params_list ||= begin
-        products = params.permit(products: [:price, :subscription_id, :permalink, :force_new_subscription, :price_id, :quantity, :price_range, :perceived_price_cents, variants: []])
+        products = params.permit(products: [:price, :subscription_id, :manage_session, :permalink, :force_new_subscription, :price_id, :quantity, :price_range, :perceived_price_cents, variants: []])
                        .to_h
                        .fetch("products", nil)
         # Rails keeps products[0][permalink] as an indexed hash.

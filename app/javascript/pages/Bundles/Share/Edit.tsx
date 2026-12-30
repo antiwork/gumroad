@@ -30,6 +30,7 @@ import { Switch } from "$app/components/ui/Switch";
 
 type SharePageProps = {
   bundle: {
+    receipt_tab_enabled?: boolean;
     name: string;
     description: string;
     custom_permalink: string | null;
@@ -140,6 +141,7 @@ export default function BundlesShareEdit() {
       isPublished={bundle.is_published}
       publishSchedule={bundle.publish_schedule ?? null}
       canCreatePublishSchedule={bundle.can_create_publish_schedule ?? false}
+      receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       preview={
         <ProductPreview
           bundle={{ ...bundle, hide_bundle_product_reviews: form.data.hide_bundle_product_reviews }}

@@ -1,5 +1,7 @@
 import * as React from "react";
 
+import { durationForSelection } from "$app/utils/recurringPricing";
+
 import { Button } from "$app/components/Button";
 import { type CartState, type CartItem, getDiscountedPrice, type Upsell } from "$app/components/Checkout/cartState";
 import { computeOptionPrice, OptionRadioButton, type Option } from "$app/components/Product/ConfigurationSelector";
@@ -42,7 +44,7 @@ export const UpsellModal = ({
             isPWYW={product.is_tiered_membership ? offeredOption.is_pwyw : !!item.product.pwyw}
             discount={discount && discount.type !== "ppp" ? discount.value : null}
             recurrence={item.recurrence}
-            product={product}
+            product={{ ...product, duration_in_months: durationForSelection(product, item.renews_after_duration) }}
           />
         </Tabs>
       </div>

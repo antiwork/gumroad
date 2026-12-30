@@ -106,3 +106,31 @@ export const fetchAnalyticsDataByCheckout = ({ startTime, endTime }: { startTime
   }).then((response) => readJson<AnalyticsCheckoutFunnel>(response));
   return { response, abort };
 };
+
+export type AnalyticsReturningCustomers = {
+  summary: {
+    customers: number;
+    returning_customers: number;
+    revenue_cents: number;
+    returning_revenue_cents: number;
+  };
+  products: {
+    product_permalink: string;
+    product_name: string;
+    customers: number;
+    returned_within_30_days: number;
+    returned_within_60_days: number;
+    returned_within_90_days: number;
+  }[];
+};
+
+export const fetchAnalyticsDataByCustomer = ({ startTime, endTime }: { startTime: string; endTime: string }) => {
+  const abort = new AbortController();
+  const response = request({
+    method: "GET",
+    accept: "json",
+    url: Routes.analytics_data_by_customer_path({ start_time: startTime, end_time: endTime }),
+    abortSignal: abort.signal,
+  }).then((response) => readJson<AnalyticsReturningCustomers>(response));
+  return { response, abort };
+};

@@ -549,6 +549,25 @@ describe PostResendApi, :freeze_time do
       send_emails(recipients: [{ email: "c1@example.com" }])
     end
 
+    it "raises ResendApiResponseError when Resend rejects the payload" do
+      expect(Resend::Emails).to receive(:send).and_raise(
+        Resend::Error::InvalidRequestError.new("The email address length is more than 320 characters long.", 422)
+      )
+
+      expect do
+        send_emails(recipients: [{ email: "c1@example.com" }])
+      end.to raise_error(ResendApiResponseError, "The email address length is more than 320 characters long.")
+    end
+
+    it "lets a Resend credentials or routing error through unchanged" do
+      error = Resend::Error::InvalidRequestError.new("API key is invalid", 401)
+      expect(Resend::Emails).to receive(:send).and_raise(error)
+
+      expect do
+        send_emails(recipients: [{ email: "c1@example.com" }])
+      end.to raise_error(error)
+    end
+
     it "uses Resend::Batch.send for multiple recipients" do
       response = double(success?: true)
       expect(Resend::Batch).to receive(:send).with(an_instance_of(Array)).and_return(response)

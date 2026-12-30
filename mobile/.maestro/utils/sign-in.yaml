@@ -4,9 +4,9 @@ appId: ${APP_ID}
     file: launch.yaml
 - runFlow:
     when:
-      visible: Logout
+      visible: Log out
     commands:
-      - tapOn: Logout
+      - tapOn: Log out
       - extendedWaitUntil:
           visible: Sign in with Gumroad
           timeout: 15000
@@ -14,13 +14,13 @@ appId: ${APP_ID}
     when:
       visible: ".*Library.*"
     commands:
-      - tapOn: ".*Library.*"
+      - tapOn: Library
       - tapOn:
           id: settings-button
       - extendedWaitUntil:
-          visible: Logout
+          visible: Log out
           timeout: 10000
-      - tapOn: Logout
+      - tapOn: Log out
       - extendedWaitUntil:
           visible: Sign in with Gumroad
           timeout: 15000
@@ -78,7 +78,7 @@ appId: ${APP_ID}
       visible: Authorize
     commands:
       - tapOn: Authorize
-# All four tab labels are always visible after login, regardless of which tab the app lands on
+# All tab labels are always visible after login, regardless of which tab the app lands on
 - extendedWaitUntil:
     visible: ".*Library.*"
     timeout: 30000

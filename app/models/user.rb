@@ -38,13 +38,15 @@ class User < ApplicationRecord
   has_one :meta_conversions_setting, dependent: :destroy
   has_one :tiktok_identity, class_name: "UserTiktokIdentity", dependent: :destroy
 
-  stripped_fields :name, :facebook_meta_tag, :google_analytics_id, :username, :email, :support_email
+  # The colon rule runs only when the name changes. Stripping a stored legacy name on another save
+  # counts as a change, and the rule would then reject a save that never touched the name.
+  stripped_fields :name, if: :will_save_change_to_name?
+  stripped_fields :facebook_meta_tag, :google_analytics_id, :username, :email, :support_email
 
   # Minimum tags count to show tags section on user profile page
   MIN_TAGS_TO_SHOW_TAGS = 2
 
   # Max price (in US¢) for an unverified creator
-  MAX_PRICE_USD_CENTS_UNLESS_VERIFIED = 500_000
 
   # Max length for facebook_meta_tag
   MAX_LENGTH_FACEBOOK_META_TAG = 100
@@ -285,11 +287,24 @@ class User < ApplicationRecord
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
+  # Origins that may show this seller's checkout in a frame. Written through `EmbeddedCheckoutSites.parse`.
+  attr_json_data_accessor :embedded_checkout_sites, default: -> { [] }
   # Seller's own note, in plain text, shown in the review reminder email above the button.
   attr_json_data_accessor :review_reminder_message
 
   def review_reminder_message=(value)
     set_json_data_for_attr("review_reminder_message", value.to_s.strip.presence)
+  end
+
+  # Seller setting: takes the "Request a refund" link off receipts and stops new requests from the
+  # links already sent. Read it through `takes_buyer_refund_requests?`.
+  def disable_buyer_refund_requests
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("disable_buyer_refund_requests", default: false))
+  end
+  alias_method :disable_buyer_refund_requests?, :disable_buyer_refund_requests
+
+  def disable_buyer_refund_requests=(value)
+    set_json_data_for_attr("disable_buyer_refund_requests", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
   def disable_buyer_local_currency
@@ -860,18 +875,6 @@ class User < ApplicationRecord
     currency.upcase
   end
 
-  # Public: Get the maximum product price for a user.
-  # This is the maximum price that a user can receive in payment for a product.
-  # The function returns nil if there is no maximum.
-  # Returns:
-  #  • nil for verified users
-  #  • User::MAX_PRICE_USD_CENTS_UNLESS_VERIFIED for all other users
-  def max_product_price
-    return nil if verified
-
-    MAX_PRICE_USD_CENTS_UNLESS_VERIFIED
-  end
-
   def min_ppp_factor
     return 0 unless purchasing_power_parity_limit?
     1 - purchasing_power_parity_limit / 100.0
@@ -1043,6 +1046,9 @@ class User < ApplicationRecord
   end
 
   def deactivate!
+    # Before the balance check: the controller answers that one by forfeiting the balance, and a
+    # closure refused over an installment plan must not cost the user their money first.
+    validate_no_unpaid_installment_plans!
     validate_account_closure_balances!
 
     begin
@@ -1797,6 +1803,12 @@ class User < ApplicationRecord
     refund_policy_enabled?
   end
 
+  # The setting has no effect while a refund policy is enforced for a high dispute rate: buyers who
+  # find no way to ask for a refund go to their bank, which is what the enforcement is there to stop.
+  def takes_buyer_refund_requests?
+    refund_policy_enforced? || !disable_buyer_refund_requests?
+  end
+
   # Read-only when either account-level policies are off (account_level_refund_policy_enabled?
   # false — refunds are then per-product) or the policy has been enforced account-wide for a
   # high dispute rate (Purchase::Blockable#enforce_refund_policy_for_seller_based_on_dispute_rate!),
@@ -2148,7 +2160,7 @@ class User < ApplicationRecord
       return if pre_signup_affiliate_request_processed? || email.blank?
 
       AffiliateRequest.approved
-                      .where(email:)
+                      .where(email:, product_id: nil)
                       .each(&:make_requester_an_affiliate!)
 
       # Confirmation can commit a record that fails validation, so don't re-validate here.
@@ -2244,8 +2256,23 @@ class User < ApplicationRecord
         avatar_changed
     end
 
-    def cancel_active_subscriptions!
-      subscriptions.active.each { |s| s.cancel!(by_seller: false) }
+    def validate_no_unpaid_installment_plans!
+      unpaid_plan = subscriptions.active_without_pending_cancel.is_installment_plan.find { !_1.charges_completed? }
+      raise UnpaidInstallmentPlanError.new(unpaid_plan.link.name) if unpaid_plan
+    end
+
+    # A plan paid in full is ended, not cancelled: a cancelled plan loses access to the product.
+    # Buyers cannot cancel a plan that still has payments due, so only an erasure, which has to go
+    # through, cancels one, on the admin's authority.
+    def cancel_active_subscriptions!(cancel_unpaid_installment_plans: false)
+      subscriptions.active.each do |subscription|
+        if subscription.is_installment_plan? && subscription.cancelled_at.nil? && subscription.charges_completed?
+          subscription.end_subscription!
+        else
+          by_admin = cancel_unpaid_installment_plans && subscription.is_installment_plan?
+          subscription.cancel!(by_seller: false, by_admin:)
+        end
+      end
     end
 
     def has_completed_payouts?

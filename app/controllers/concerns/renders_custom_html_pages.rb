@@ -1243,6 +1243,7 @@ module RendersCustomHtmlPages
     def product_custom_html_wrapper_document(product, nonce:, offer_code: nil, canonical_url: nil)
       checkout_params = { wanted: true }
       checkout_params[:code] = offer_code if offer_code.present?
+      checkout_params[:clear_cart] = true if params[:clear_cart] == "true"
       # The sandboxed document prices its own markers, so it needs the visitor's code too: the
       # wrapper's checkout link alone would leave the page showing the undiscounted amount beside a
       # discounted checkout. Rack::Utils.build_query escapes it for the query string.

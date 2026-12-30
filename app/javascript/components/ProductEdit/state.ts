@@ -8,6 +8,7 @@ import {
   AssetPreview,
   CustomButtonTextOption,
   FreeTrialDurationUnit,
+  ProductLayoutName,
   ProductNativeType,
   RatingsWithPercentages,
 } from "$app/parsers/product";
@@ -59,6 +60,8 @@ export type Variant = {
 
 export type Version = Variant & {
   price_difference_cents: number | null;
+  // Served only when the seller may set it. An omitted value means "unchanged".
+  is_printed_edition?: boolean;
 };
 
 export type Duration = Variant & {
@@ -179,6 +182,8 @@ export type Product = {
   can_enable_quantity: boolean;
   should_show_sales_count: boolean;
   hide_sold_out_variants: boolean;
+  // Absent when the seller cannot choose a layout. A save then leaves the stored one alone.
+  product_layout?: ProductLayoutName;
   waitlist_enabled: boolean;
   exclude_from_search: boolean;
   is_epublication: boolean;
@@ -195,6 +200,8 @@ export type Product = {
   should_show_all_posts: boolean;
   block_access_after_membership_cancellation: boolean;
   duration_in_months: number | null;
+  membership_length_choice_enabled?: boolean;
+  membership_renews_by_default?: boolean;
   subscription_duration: RecurrenceId | null;
   integrations: {
     discord: DiscordIntegration;
@@ -347,6 +354,8 @@ export const ProductEditContext = React.createContext<{
     discoverReasons: Record<string, boolean> | undefined;
   }) => void;
   canCloseMembershipTiers: boolean;
+  canSetPrintedEditions?: boolean;
+  canPrintWithLulu?: boolean;
   isPhysical: boolean;
   profileSections: ProfileSection[];
   taxonomies: Taxonomy[];
@@ -395,7 +404,9 @@ export const ProductEditContext = React.createContext<{
   receiptEmailFrom: string;
   priceCheckerEnabled: boolean;
   pdfReaderControlsEnabled?: boolean;
+  membershipLengthChoiceAvailable?: boolean;
   descriptionImageGalleryEnabled?: boolean;
+  mediaEmbedDisplaySettingsEnabled?: boolean;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;
@@ -412,7 +423,7 @@ export const ProductEditContext = React.createContext<{
   customHtmlGlobalNavPaths: string[];
   contentUpdates: ContentUpdates;
   setContentUpdates: React.Dispatch<React.SetStateAction<ContentUpdates>>;
-  // A web app zip uploading from the version history, which the layout guards like the editor's own files.
+  // A web app zip or a book PDF is uploading outside the product's files, which the layout guards like the editor's own files.
   webAppUploading: boolean;
   setWebAppUploading: React.Dispatch<React.SetStateAction<boolean>>;
   filesById: Map<string, FileEntry>;

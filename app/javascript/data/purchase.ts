@@ -76,6 +76,7 @@ export type PurchaseLineItemPayload = {
   priceRangeUnit: number | null;
   priceId: string | null;
   payInInstallments: boolean;
+  renewsAfterDuration?: boolean | undefined;
   perceivedFreeTrialDuration: {
     unit: "hour" | "week" | "month";
     amount: number;
@@ -137,15 +138,18 @@ export type StartCartPurchaseRequestPayload = {
   };
   lineItems: PurchaseLineItemPayload[];
   recaptchaResponse: string | null;
-  // True when recaptchaResponse came from the challenge key because the score key refused this
-  // order, which tells the server to verify it against that key instead (gumroad-private#1590).
-  recaptchaChallengeFallback?: boolean;
+  // The server's offer to check this order again after the score key refused it. Sent back when
+  // recaptchaResponse came from the challenge key, so the server verifies it against that key
+  // instead (gumroad-private#1590).
+  recaptchaChallengeOffer?: string | null;
   usedStripePaymentElement: boolean;
   buyerCurrencyQuote: string | null;
   directListedAmountToken: string | null;
   // Server-confirm same-currency membership: the listed currency the Payment Element mounted in
   // and the signed rate token it was issued with. Null on every other order.
   serverConfirmDirectListed?: { mountCurrency: string; methodListToken: string } | null;
+  // Paid in a frame on the seller's site, so the server leaves the buyer's saved cart alone.
+  embed?: boolean;
 };
 
 export type PaymentDetailsSource = "card_element" | "payment_element" | "payment_request" | "saved_payment_method";
@@ -175,10 +179,10 @@ export type CartPurchaseResult = {
   lineItems: Record<LineItemUid, LineItemResult>;
   canBuyerSignUp: boolean;
   offerCodes: OfferCodes;
-  // The order was refused by the CAPTCHA check on risk score alone, and the buyer can re-prove
-  // themselves against the challenge key. Set on the whole result rather than per line item
-  // because the refusal happens before any line item is looked at.
-  recaptchaChallengeAvailable?: boolean;
+  // The order was refused by the CAPTCHA check on risk score alone, and with this offer the buyer
+  // can re-prove themselves against the challenge key. Set on the whole result rather than per line
+  // item because the refusal happens before any line item is looked at.
+  recaptchaChallengeOffer?: string | null;
 };
 
 export type PurchaseErrorResponse = {
@@ -288,9 +292,10 @@ export const createPurchasesRequestData = (
     is_gift: payload.giftInfo != null,
     vat_id: payload.vatId || "",
     "g-recaptcha-response": payload.recaptchaResponse || "",
-    recaptcha_challenge_fallback: payload.recaptchaChallengeFallback ?? false,
+    recaptcha_challenge_offer: payload.recaptchaChallengeOffer ?? null,
     buyer_currency_quote: payload.buyerCurrencyQuote || "",
     direct_listed_amount_token: payload.directListedAmountToken,
+    embed: payload.embed ?? false,
     purchase,
     line_items: payload.lineItems.map((lineItem) => ({
       uid: lineItem.uid,
@@ -305,6 +310,7 @@ export const createPurchasesRequestData = (
       price_range: lineItem.priceRangeUnit,
       price_id: lineItem.priceId,
       pay_in_installments: lineItem.payInInstallments,
+      renews_after_duration: lineItem.renewsAfterDuration,
       perceived_free_trial_duration: lineItem.perceivedFreeTrialDuration,
       accepted_offer: lineItem.acceptedOffer,
       bundle_products: lineItem.bundleProducts.map((bundleProduct) => ({

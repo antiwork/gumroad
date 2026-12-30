@@ -308,7 +308,18 @@ export const SALE_FIELDS: FieldDefinition[] = [
   { name: "created_at", type: "string", description: "ISO 8601 timestamp of when the sale was created" },
   { name: "product_name", type: "string", description: "Name of the purchased product" },
   { name: "product_has_variants", type: "boolean", description: "Whether the product has variants" },
-  { name: "price", type: "number", description: "Price paid in cents" },
+  {
+    name: "price",
+    type: "number",
+    description:
+      "Price paid in cents, without the tax Gumroad collects. To check that a buyer paid the listed price, compare price_including_listed_tax_cents, not price",
+  },
+  {
+    name: "price_including_listed_tax_cents",
+    type: "number",
+    description:
+      "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
+  },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   {
     name: "tip_cents",
@@ -328,7 +339,7 @@ export const SALE_FIELDS: FieldDefinition[] = [
   {
     name: "tax_included_in_price",
     type: "boolean",
-    description: "Whether tax was included in the sale price",
+    description: "Whether the price the buyer saw included the tax",
     condition: "omitted when the purchase was not taxable",
   },
   {
@@ -472,6 +483,12 @@ export const SALE_FIELDS: FieldDefinition[] = [
   { name: "has_custom_fields", type: "boolean", description: "Whether custom fields were provided" },
   { name: "custom_fields", type: "object", description: "Key-value map of custom field names to values" },
   { name: "order_id", type: "number", description: "Numeric order identifier" },
+  {
+    name: "checkout_id",
+    type: "string",
+    description: "Identifier shared by every sale from the same checkout",
+    condition: "omitted when the sale did not come from a checkout, such as a membership renewal",
+  },
   { name: "is_product_physical", type: "boolean", description: "Whether the product requires shipping" },
   { name: "purchaser_id", type: "string", description: "Unique identifier of the purchaser" },
   { name: "is_recurring_billing", type: "boolean", description: "Whether this is a recurring subscription charge" },
@@ -545,6 +562,7 @@ export const SUBSCRIBER_FIELDS: FieldDefinition[] = [
     type: "number | null",
     description: "Number of charges made for this subscription",
   },
+  { name: "quantity", type: "number", description: "Number of units, such as seats, that the subscription pays for" },
   {
     name: "recurrence",
     type: "string",
@@ -567,6 +585,32 @@ export const SUBSCRIBER_FIELDS: FieldDefinition[] = [
   },
 ];
 
+export const SUBSCRIBER_SCHEDULED_CHANGE_FIELD: FieldDefinition = {
+  name: "scheduled_change",
+  type: "object | null",
+  description:
+    "A change the subscriber made that starts with the next charge, such as a cheaper tier or a lower quantity. Null when there is none or the subscription is cancelled",
+  children: [
+    {
+      name: "effective_as_of",
+      type: "string",
+      description: "ISO 8601 timestamp at which the change will go into effect",
+    },
+    {
+      name: "tier",
+      type: "object | null",
+      description: "Tier after the change",
+      children: [
+        { name: "id", type: "string", description: "Unique identifier of the tier" },
+        { name: "name", type: "string", description: "Name of the tier" },
+      ],
+    },
+    { name: "recurrence", type: "string", description: "Subscription duration after the change" },
+    { name: "price_cents", type: "number", description: "Price of each charge after the change, in cents" },
+    { name: "quantity", type: "number", description: "Number of units after the change" },
+  ],
+};
+
 export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "seller_id", type: "string", description: "Unique identifier of the seller" },
   { name: "product_id", type: "string", description: "Unique identifier of the product" },
@@ -574,7 +618,25 @@ export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "permalink", type: "string", description: "Short permalink slug" },
   { name: "product_permalink", type: "string", description: "Full product URL" },
   { name: "email", type: "string", description: "Email address of the buyer" },
-  { name: "price", type: "number", description: "Price paid in cents" },
+  {
+    name: "price",
+    type: "number",
+    description:
+      "Price paid in cents, without the tax Gumroad collects. To check that a buyer paid the listed price, compare price_including_listed_tax_cents, not price",
+  },
+  {
+    name: "price_including_listed_tax_cents",
+    type: "number",
+    description:
+      "Price plus any tax that was inside the listed price, in USD cents. Still counts that tax if a business gave a valid tax ID and was not charged it. Equal to price when tax was added on top",
+  },
+  { name: "tax_cents", type: "number", description: "Tax amount in cents" },
+  {
+    name: "tax_included_in_price",
+    type: "boolean",
+    description: "Whether tax was included in the sale price",
+    condition: "omitted when the purchase was not taxable",
+  },
   { name: "gumroad_fee", type: "number", description: "Gumroad fee in cents" },
   { name: "currency", type: "string", description: "ISO currency code" },
   { name: "quantity", type: "number", description: "Number of units purchased" },
@@ -601,6 +663,12 @@ export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "ip_country", type: "string", description: "Country name based on buyer's IP address" },
   { name: "recurrence", type: "string | null", description: "Subscription billing interval if applicable" },
   { name: "is_gift_receiver_purchase", type: "boolean", description: "Whether this purchase was received as a gift" },
+  {
+    name: "gift_price_including_listed_tax_cents",
+    type: "number",
+    description: "The gifter's price plus any tax that was inside the listed price, in cents",
+    condition: "present on a gift recipient's purchase",
+  },
   { name: "refunded", type: "boolean", description: "Whether the purchase has been refunded" },
   { name: "disputed", type: "boolean", description: "Whether a dispute has been filed" },
   { name: "dispute_won", type: "boolean", description: "Whether the dispute was won by the seller" },

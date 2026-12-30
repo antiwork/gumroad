@@ -217,6 +217,8 @@ class ProductPresenter
         can_enable_quantity: product.can_enable_quantity?,
         should_show_sales_count: product.should_show_sales_count,
         hide_sold_out_variants: product.hide_sold_out_variants?,
+        # The editor offers and saves a layout only when it gets this key.
+        **(product.layouts_enabled? ? { product_layout: product.product_layout } : {}),
         waitlist_enabled: product.waitlist_enabled?,
         is_epublication: product.is_epublication?,
         exclude_from_search: product.exclude_from_search?,
@@ -278,6 +280,7 @@ class ProductPresenter
             active_subscribers_count: variant.active_subscribers_count,
           }
           props[:duration_in_minutes] = variant.duration_in_minutes if product.native_type == Link::NATIVE_TYPE_CALL
+          props[:is_printed_edition] = variant.is_printed_edition? if BaseVariant.printed_editions_allowed?(product)
           if product.native_type == Link::NATIVE_TYPE_MEMBERSHIP
             props.merge!(
               customizable_price: !!variant.customizable_price,
@@ -329,6 +332,10 @@ class ProductPresenter
         should_show_all_posts: product.should_show_all_posts,
         block_access_after_membership_cancellation: product.block_access_after_membership_cancellation,
         duration_in_months: product.duration_in_months,
+        **(Feature.active?(:membership_length_choice, product.user) ? {
+          membership_length_choice_enabled: product.membership_length_choice_enabled,
+          membership_renews_by_default: product.membership_renews_by_default,
+        } : {}),
         subscription_duration: product.subscription_duration,
         collaborating_user: collaborator.present? ? UserPresenter.new(user: collaborator).author_byline_props : nil,
         rich_content: product.rich_content_json,
@@ -376,6 +383,8 @@ class ProductPresenter
       currency_type: product.price_currency_type,
       is_tiered_membership: product.is_tiered_membership,
       can_close_membership_tiers: product.is_tiered_membership && Feature.active?(BaseVariant::CLOSE_TO_NEW_BUYERS_FEATURE, product.user),
+      can_set_printed_editions: BaseVariant.printed_editions_allowed?(product) && (product.sells_printed_editions? || product.user.can_create_physical_products?),
+      can_print_with_lulu: Lulu.enabled_for?(product),
       is_listed_on_discover: product.recommendable?,
       # The gates behind is_listed_on_discover, so the Share tab can name the one the seller is
       # failing instead of only saying "not listed" (gumroad-private#5132).
@@ -432,8 +441,10 @@ class ProductPresenter
       # chrome can show an honest From value.
       receipt_email_from: from_address_with_name(product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
       price_checker_enabled: Feature.active?(:price_checker, product.user),
+      **(Feature.active?(:membership_length_choice, product.user) ? { membership_length_choice_available: true } : {}),
       **(Feature.active?(:pdf_reader_controls, product.user) ? { pdf_reader_controls_enabled: true } : {}),
       **(Feature.active?(:description_image_gallery, product.user) ? { description_image_gallery_enabled: true } : {}),
+      **(Feature.active?(:media_embed_display_settings, product.user) ? { media_embed_display_settings_enabled: true } : {}),
       web_build_player_enabled: product.build_player_enabled?,
       has_web_builds: product.build_player_enabled? && product.product_builds.exists?,
       custom_html_pages_enabled: Feature.active?(:custom_html_pages, product.user),

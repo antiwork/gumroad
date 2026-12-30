@@ -95,6 +95,13 @@ export const BundleProductItem = ({
                   discount={null}
                   hidePrices
                 />
+                {bundleProduct.variants?.list.find((variant) => variant.id === selection.optionId)
+                  ?.is_printed_edition ? (
+                  <small className="text-muted">
+                    Everyone who buys the bundle enters an address and pays this product's shipping rate. Anyone who
+                    bought the bundle before you added this printed edition won't get a copy.
+                  </small>
+                ) : null}
                 <PopoverClose asChild>
                   <Button
                     color="accent"

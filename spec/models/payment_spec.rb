@@ -1341,6 +1341,15 @@ describe Payment do
       expect(user.comments.with_type_on_probation).to be_empty
     end
 
+    it "does not pause on our own failure when older failures already reach the limit" do
+      Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS.times { failed_payout }
+      user.update!(payouts_paused_internally: false, payouts_paused_by: nil)
+
+      failed_payout_with_reason(Payment::FailureReason::DESTINATION_LEDGER_NEGATIVE)
+
+      expect(user.reload.payouts_paused?).to be(false)
+    end
+
     it "does not count a PayPal payout that sync marked Transaction not found" do
       (Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS - 1).times { failed_paypal_payout }
 

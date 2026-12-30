@@ -103,7 +103,7 @@ class Subscription::UpdaterService
     seller_price_changed = is_resubscribing && price_changed?
     plan_or_price_changed = !same_plan_and_price? || seller_price_changed
     original_discount = subscription.original_purchase.purchase_offer_code_discount
-    discount_changed = if params[:once_per_cart_discount_allocation].present? || purchasing_power_parity_restart?
+    discount_changed = if params[:once_per_cart_discount_allocation].present? || purchasing_power_parity_restart? || tax_inclusive_pricing_changed?
       true
     elsif params[:clear_discount]
       true
@@ -182,6 +182,7 @@ class Subscription::UpdaterService
             pre_discount_unit_price_cents: params[:pre_discount_unit_price_cents],
             once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
             purchasing_power_parity_country: (params[:purchasing_power_parity_country] if purchasing_power_parity_restart?),
+            tax_inclusive_pricing: params[:tax_inclusive_pricing],
           )
           subscription.reload
 
@@ -232,6 +233,7 @@ class Subscription::UpdaterService
 
         # delete pending plan changes
         subscription.subscription_plan_changes.alive.update_all(deleted_at: Time.current) if !same_plan_and_price? || overdue_for_charge
+        drop_scheduled_plan_change! if ActiveModel::Type::Boolean.new.cast(params[:keep_current_plan]) && same_plan_and_price?
 
         if !apply_plan_change_immediately?
           # If not an upgrade or changing plans during trial period, roll back changes
@@ -404,6 +406,12 @@ class Subscription::UpdaterService
 
       country_code = Compliance::Countries.find_by_name(params[:purchasing_power_parity_country])&.alpha2
       PurchasingPowerParityService.new.get_factor(country_code, product.user) < 1
+    end
+
+    # Only a restart at checkout sends this. A restart on the Manage page keeps the rule the membership was sold under.
+    def tax_inclusive_pricing_changed?
+      is_resubscribing && !params[:tax_inclusive_pricing].nil? &&
+        params[:tax_inclusive_pricing] != original_purchase.was_priced_tax_inclusive?
     end
 
     def should_clear_original_discount?
@@ -651,6 +659,28 @@ class Subscription::UpdaterService
         recurrence: price.recurrence,
         quantity: new_purchase.quantity,
         perceived_price_cents: new_price_cents,
+      )
+    end
+
+    # The seller was told of the change when the buyer scheduled it, so the seller hears that it is off, too.
+    def drop_scheduled_plan_change!
+      plan_change = subscription.scheduled_plan_change
+      return if plan_change.nil?
+
+      plan_change.mark_deleted!
+      return unless tiered_membership?
+
+      subscription.send_updated_notifification_webhook(
+        plan_change_type: "upgrade",
+        effective_as_of: subscription.end_time_of_last_paid_period,
+        old_recurrence: plan_change.recurrence,
+        new_recurrence: original_recurrence,
+        old_tier: plan_change.tier,
+        new_tier: original_purchase.tier || product.default_tier,
+        old_price: plan_change.perceived_price_cents,
+        new_price: original_purchase.displayed_price_cents,
+        old_quantity: plan_change.quantity,
+        new_quantity: original_purchase.quantity,
       )
     end
 

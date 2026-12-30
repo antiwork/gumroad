@@ -111,6 +111,7 @@ export const formatInstallmentPaymentSchedule = (
   const baseInstallmentAmount = Math.floor(priceCents / numberOfInstallments);
   const baseInstallmentAmountFormatted = formatBuyerLocalOrSetPrice(baseInstallmentAmount, buyerLocalContext, {
     symbolFormat: "short",
+    exact: true,
   });
 
   if (priceCents % numberOfInstallments === 0) {
@@ -120,6 +121,7 @@ export const formatInstallmentPaymentSchedule = (
   const firstInstallmentAmount = baseInstallmentAmount + (priceCents % numberOfInstallments);
   const firstInstallmentAmountFormatted = formatBuyerLocalOrSetPrice(firstInstallmentAmount, buyerLocalContext, {
     symbolFormat: "short",
+    exact: true,
   });
 
   return `First installment of ${firstInstallmentAmountFormatted}, followed by ${numberOfInstallments - 1} monthly installments of ${baseInstallmentAmountFormatted}`;

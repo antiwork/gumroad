@@ -15,11 +15,13 @@ import { cast } from "$app/utils/cast";
 import { CurrencyCode, getIsSingleUnitCurrency } from "$app/utils/currency";
 import { isValidEmail } from "$app/utils/email";
 import { calculateFirstInstallmentPaymentPriceCents } from "$app/utils/price";
+import { durationForSelection } from "$app/utils/recurringPricing";
 import { assertResponseError } from "$app/utils/request";
 import { startTrackingForSeller, trackProductEvent } from "$app/utils/user_analytics";
 
 import { Button } from "$app/components/Button";
 import { Checkout } from "$app/components/Checkout";
+import { useFrameAppearance } from "$app/components/Checkout/appearance";
 import {
   formatCheckoutPrice,
   formatPresentmentCents,
@@ -40,13 +42,16 @@ import {
   type DiscountCode,
   cartItemsForRetry,
   convertToUSD,
-  CrossSell,
-  findCartItem,
   getDiscountedPrice,
+  getShippableCountryCodes,
+  isPrintedEditionItem,
+  itemRequiresShipping,
+  itemShipsNowhere,
   usesFreeTrial,
   type ProductToAdd,
   type Result,
 } from "$app/components/Checkout/cartState";
+import { type CheckoutOffer, isReplacedBy, offerApplies, offersForCart } from "$app/components/Checkout/checkoutOffers";
 import {
   buildCartSaveRefreshCallbacks,
   createLaneInvalidationSuppressor,
@@ -59,7 +64,13 @@ import {
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
+import {
+  EmbeddedCheckoutFrame,
+  scrollToTopOfFrame,
+  tellParentOfPurchase,
+} from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
+import { rememberNewSubscriptions, restoreNewSubscriptions } from "$app/components/Checkout/newSubscriptionStore";
 import {
   BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
   hasExpiredBuyerCurrencyQuote,
@@ -93,7 +104,7 @@ import {
   sessionStorageOrNull,
 } from "$app/components/Checkout/restartIntentStore";
 import { TemporaryLibrary } from "$app/components/Checkout/TemporaryLibrary";
-import { type OfferedUpsell, UpsellModal } from "$app/components/Checkout/UpsellModal";
+import { UpsellModal } from "$app/components/Checkout/UpsellModal";
 import { getAgreedWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
@@ -112,6 +123,8 @@ type CheckoutIndexPageProps = {
   cart_share_url?: string | null;
   // True when a payment that left the site to confirm (a bank redirect) came back failed.
   payment_failed?: boolean;
+  // True in a frame on the seller's own site. The cart then lives in this page alone.
+  embed?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -228,6 +241,8 @@ const CheckoutIndexPage = () => {
     checkout_payment,
     ...props
   } = cast<CheckoutIndexPageProps>(usePage().props);
+  const embedded = props.embed ?? false;
+  const appearance = useFrameAppearance(embedded);
 
   const user = useLoggedInUser();
   const email = user?.email ?? props.cart?.email ?? "";
@@ -244,17 +259,27 @@ const CheckoutIndexPage = () => {
   // occurred"). See gumroad-private#658. We therefore compute the cart + the
   // one-time tracking intentions in a ref (runs once) and pass a plain value to
   // useForm; the side effects are flushed from a single `useRunOnce` below.
+  // Only a new choice on arrival starts another hour. A cart save also runs on every reload.
+  const [arrival] = React.useState(() => ({
+    at: Date.now(),
+    permalinks: add_products.map(({ product }) => product.permalink),
+  }));
   const initialCheckoutRef = React.useRef<InitialCheckout | null>(null);
   if (!initialCheckoutRef.current) {
+    const url = new URL(window.location.href);
+    // Not one of the seller's own link parameters, which are saved with the sale.
+    if (embedded) url.searchParams.delete("embed");
     const computed = computeInitialCheckout({
       cart: props.cart ?? null,
       clearCart: clear_cart,
       addProducts: add_products,
       maxAllowedCartProducts: max_allowed_cart_products,
-      url: new URL(window.location.href),
+      url,
       documentReferrer: document.referrer,
     });
-    // A reload of this tab gets back the restart intent its arrival was given (a read, no side effect).
+    // A reload of this tab gets back the buyer's new membership choice and the restart intent its arrival
+    // was given (reads, no side effects). The choice goes first: a line that has it takes no restart intent.
+    restoreNewSubscriptions(computed.cart, arrival.permalinks, sessionStorageOrNull(), arrival.at);
     restoreRestartIntents(computed.cart, sessionStorageOrNull());
     initialCheckoutRef.current = computed;
   }
@@ -338,7 +363,7 @@ const CheckoutIndexPage = () => {
           usingSavedCard: state.usingSavedCard,
           paymentMethod: state.paymentMethod,
           hasTip: computeTip(state) > 0,
-          hasShipping: cartForm.data.cart.items.some((item) => item.product.require_shipping),
+          hasShipping: cartForm.data.cart.items.some(itemRequiresShipping),
         });
   // The tip and cart total the confirmation modal quotes, in listed minor units. The tip runs
   // through the submission's own per-line allocation (see computeTipForListedLines) so the modal
@@ -352,6 +377,7 @@ const CheckoutIndexPage = () => {
   const listedProductTotalCents = listedTipLines.reduce((sum, line) => sum + line.price, 0);
   const listedTipCents = listedCurrency ? computeTipForListedLines(state, listedTipLines) : 0;
   const [results, setResults] = React.useState<Result[] | null>(null);
+  const [refusal, setRefusal] = React.useState<string | null>(null);
   const [checkoutStyle, capturePurchasedCheckoutStyle] = useCheckoutStyle(
     props.checkout_style,
     cartForm.data.cart.items.map(({ product }) => product.creator.id),
@@ -362,7 +388,7 @@ const CheckoutIndexPage = () => {
   const isMobile = !useIsAboveBreakpoint("sm");
   const cartProductIdsKey = cartForm.data.cart.items.map(({ product }) => product.id).join(",");
   React.useEffect(() => {
-    if (state.status.type !== "input" || cartProductIdsKey === "") return;
+    if (embedded || state.status.type !== "input" || cartProductIdsKey === "") return;
     router.reload({
       data: {
         cart_product_ids: cartProductIdsKey.split(","),
@@ -373,10 +399,8 @@ const CheckoutIndexPage = () => {
     });
   }, [state.status.type, isMobile, cartProductIdsKey]);
 
-  const completedOfferIds = React.useRef(new Set()).current;
-  const [offers, setOffers] = React.useState<
-    null | ((CrossSell & { type: "cross-sell" }) | (OfferedUpsell & { type: "upsell" }))[]
-  >(null);
+  const completedOfferIds = React.useRef(new Set<string>()).current;
+  const [offers, setOffers] = React.useState<null | CheckoutOffer[]>(null);
   const currentOffer = offers?.[0];
 
   // Because the Apple Pay dialog has to be opened synchronously, we need
@@ -400,13 +424,16 @@ const CheckoutIndexPage = () => {
   // for that one echo only. See createLaneInvalidationSuppressor for why the claim is consumed
   // rather than kept.
   const laneInvalidation = React.useRef(createLaneInvalidationSuppressor()).current;
-  const completeOffer = () => {
+  const completeOffer = (cart: CartState) => {
     if (!currentOffer) return;
     completedOfferIds.add(currentOffer.id);
-    if (offers.length === 1) dispatch({ type: "validate" });
+    // An accepted offer can remove the product a queued offer was for, or add the one it offers.
+    const remainingOffers = offers.slice(1).filter((offer) => offerApplies(offer, cart));
+    if (remainingOffers.length === 0) dispatch({ type: "validate" });
     setSurchargesIfAccepted(null);
-    setOffers((prevOffers) => prevOffers?.slice(1) ?? prevOffers);
+    setOffers(remainingOffers);
   };
+  const declineOffer = () => completeOffer(cartForm.data.cart);
   const acceptOffer = () => {
     const newCart = getCartIfAccepted();
     flushSync(() => cartForm.setData({ cart: newCart }));
@@ -438,7 +465,7 @@ const CheckoutIndexPage = () => {
       products: getProducts({ ...newCart, isGift }),
       ...(surchargesIfAccepted ? { surcharges: surchargesIfAccepted } : {}),
     });
-    completeOffer();
+    completeOffer(newCart);
   };
 
   // show (the Stripe Payment Request method that triggers the Apple Pay
@@ -446,35 +473,7 @@ const CheckoutIndexPage = () => {
   // synchronous layout effect.
   useOnChangeSync(() => {
     if (state.status.type !== "offering") return;
-    const seenCrossSellIds = new Set();
-    const newOffers = [
-      ...cartForm.data.cart.items
-        .flatMap(({ product }) => product.cross_sells)
-        .filter((crossSell) => {
-          const seen = seenCrossSellIds.has(crossSell.id);
-          seenCrossSellIds.add(crossSell.id);
-          return (
-            !completedOfferIds.has(crossSell.id) &&
-            !seen &&
-            !findCartItem(
-              cartForm.data.cart,
-              crossSell.offered_product.product.permalink,
-              crossSell.offered_product.option_id,
-            )
-          );
-        })
-        .map((crossSell) => ({ type: "cross-sell", ...crossSell }) as const),
-      ...cartForm.data.cart.items.flatMap((item) => {
-        const currentOption = item.product.options.find(({ id }) => id === item.option_id);
-        const offeredOption = item.product.options.find(({ id }) => id === currentOption?.upsell_offered_variant_id);
-        return item.product.upsell &&
-          !completedOfferIds.has(item.product.upsell.id) &&
-          offeredOption &&
-          !findCartItem(cartForm.data.cart, item.product.permalink, offeredOption.id)
-          ? ({ type: "upsell", ...item.product.upsell, item, offeredOption } as const)
-          : [];
-      }),
-    ];
+    const newOffers = offersForCart(cartForm.data.cart, completedOfferIds);
     if (newOffers.length === 0) dispatch({ type: "validate" });
     setOffers(newOffers);
   }, [state.status.type]);
@@ -494,9 +493,10 @@ const CheckoutIndexPage = () => {
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
+        optionId: item.option_id,
         name: item.product.name,
         creator: item.product.creator,
-        requireShipping: item.product.require_shipping,
+        requireShipping: itemRequiresShipping(item),
         supportsPaypal: item.product.supports_paypal,
         paypalCardFundingDisabled: item.product.paypal_card_funding_disabled,
         customFields: item.product.custom_fields,
@@ -521,17 +521,18 @@ const CheckoutIndexPage = () => {
         installmentPlan: item.product.installment_plan
           ? { numberOfInstallments: item.product.installment_plan.number_of_installments }
           : null,
-        durationInMonths: item.product.duration_in_months,
+        durationInMonths: durationForSelection(item.product, item.renews_after_duration),
         recurrence: item.recurrence,
         forceNewSubscription: item.force_new_subscription,
         recommended_by: item.recommended_by,
         affiliateId: item.affiliate_id,
         listedCurrency: item.product.currency_code,
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
-        shippableCountryCodes: item.product.shippable_country_codes,
-        shipsNowhere: item.product.ships_nowhere ?? false,
+        shippableCountryCodes: getShippableCountryCodes(item),
+        shipsNowhere: itemShipsNowhere(item),
         nativeType: item.product.native_type,
-        withdrawalConsent: item.product.withdrawal_consent ?? null,
+        // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
+        withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),
         canGift: item.product.can_gift,
       };
     });
@@ -611,7 +612,7 @@ const CheckoutIndexPage = () => {
         state: state.state,
         paymentMethod: state.status.paymentMethod,
         usedStripePaymentElement: canUseStripePaymentElement(state),
-        shippingInfo: cartForm.data.cart.items.some((item) => item.product.require_shipping)
+        shippingInfo: cartForm.data.cart.items.some(itemRequiresShipping)
           ? {
               save: state.saveAddress,
               country: state.country,
@@ -632,11 +633,13 @@ const CheckoutIndexPage = () => {
         eventAttributes: {
           plugins: getPlugins(),
           friend: document.querySelector<HTMLInputElement>(".friend")?.value ?? null,
-          url_parameters: window.location.search,
+          // Elsewhere the address bar is clean by now; a frame keeps the seller's link in it.
+          url_parameters: embedded ? "" : window.location.search,
           locale: navigator.language,
         },
+        embed: embedded,
         recaptchaResponse: state.status.recaptchaResponse ?? null,
-        recaptchaChallengeFallback: state.status.challengeFallback ?? false,
+        recaptchaChallengeOffer: state.status.challengeOffer ?? null,
         buyerCurrencyQuote:
           configuredDirectListedCurrency || recurringUpiRegistration || !canDisplayBuyerCurrencyQuote(state)
             ? null
@@ -713,6 +716,8 @@ const CheckoutIndexPage = () => {
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,
+              renewsAfterDuration:
+                !isGift && item.product.membership_length_choice ? item.renews_after_duration : undefined,
               discountCode: discounted.discount?.type === "code" ? discounted.discount.code : null,
               isPppDiscounted:
                 !!item.product.ppp_details &&
@@ -759,8 +764,8 @@ const CheckoutIndexPage = () => {
       // can act on — so run the challenge key instead and resubmit with its token
       // (gumroad-private#1590). No alert: the challenge is the next step, and the offer is
       // single-use server-side, so it cannot loop.
-      if (result.recaptchaChallengeAvailable) {
-        dispatch({ type: "retry-recaptcha-challenge" });
+      if (result.recaptchaChallengeOffer) {
+        dispatch({ type: "retry-recaptcha-challenge", offer: result.recaptchaChallengeOffer });
         return;
       }
 
@@ -772,6 +777,7 @@ const CheckoutIndexPage = () => {
         return item ? { item, result } : [];
       });
       assert(isOpenTuple(results, 1), "startCartPayment returned empty results");
+      if (embedded) tellParentOfPurchase(results);
 
       if (
         results.some(
@@ -821,7 +827,8 @@ const CheckoutIndexPage = () => {
 
       let redirectTo: null | "content-page" | "library-page" = null;
       const firstResult = results[0].result;
-      if (failedItems.length === 0) {
+      // The seller's page decides where a buyer goes next, so a checkout in its frame never leaves.
+      if (failedItems.length === 0 && !embedded) {
         if (
           results.length === 1 &&
           firstResult.success &&
@@ -885,6 +892,16 @@ const CheckoutIndexPage = () => {
           rejectPppDiscount: false,
         },
       }));
+
+      // Nothing was bought, and a frame has no link back to the form: stay on it, card still typed.
+      if (embedded && !results.some(({ result }) => result.success)) {
+        const messages = results.flatMap(({ result }) =>
+          result.success ? [] : (result.error_message ?? "Sorry, something went wrong. Please try again."),
+        );
+        setRefusal([...new Set(messages)].join("<br>"));
+        dispatch({ type: "cancel", paymentFailed: true });
+        return;
+      }
 
       if (redirectTo === "content-page" && firstResult.success && firstResult.content_url) {
         const contentUrl = new URL(firstResult.content_url);
@@ -952,6 +969,10 @@ const CheckoutIndexPage = () => {
     }
   }
   React.useEffect(() => void pay(), [state.status]);
+  // The next try clears it, so a screen reader hears the same words when they come back.
+  React.useEffect(() => {
+    if (state.status.type !== "input") setRefusal(null);
+  }, [state.status.type]);
   React.useEffect(() => {
     if (largeTipConfirmedRef.current && state.status.type === "finished") void pay();
   }, [showLargeTipConfirmation]);
@@ -1010,7 +1031,7 @@ const CheckoutIndexPage = () => {
     const generation = cartSaveGenerationRef.current;
     const save = Symbol("cart save");
 
-    cartForm.patch(Routes.checkout_path(), {
+    cartForm.patch(Routes.checkout_path(embedded ? { embed: true } : {}), {
       // checkout_payment comes back with the save because it is derived from the cart: which
       // element this checkout mounts, and in which currency, can change when the cart changes.
       // Asking for it in the same request means there is no window where the persisted cart and
@@ -1088,6 +1109,13 @@ const CheckoutIndexPage = () => {
   // Clean URL params after initial render to avoid stale URL references during Inertia updates
   useRunOnce(() => {
     const url = new URL(window.location.href);
+    if (embedded) {
+      // The frame keeps its address, so a reload opens the same checkout. The link to copy is the
+      // one that works outside the frame.
+      url.searchParams.delete("embed");
+      setArrivalUrl(url.toString());
+      return;
+    }
     if ([...url.searchParams.keys()].some((key) => key !== "_gl")) setArrivalUrl(url.toString());
     const searchParams = new URLSearchParams([...url.searchParams].filter(([key]) => key === "_gl"));
     url.search = searchParams.toString();
@@ -1095,6 +1123,7 @@ const CheckoutIndexPage = () => {
   });
   React.useEffect(() => {
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
+    rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull(), arrival.at, arrival.permalinks);
     debouncedSaveCartState();
   }, [cartForm.data.cart]);
   React.useEffect(() => {
@@ -1150,27 +1179,21 @@ const CheckoutIndexPage = () => {
       );
       const originalCartItem = originalCartItems[0];
       if (originalCartItem) {
-        // When a replace-type cross-sell offers a bundle, also drop any cart items for products
-        // that are already inside that bundle (e.g. products added by earlier accepted add-on
-        // cross-sells). Those items aren't tagged with this offer's id (their cross_sells were
-        // stripped when they were injected mid-checkout), so the originalCartItems filter alone
-        // would leave the buyer purchasing the bundle plus its own contents.
-        const offeredBundleProductIds = new Set(
-          currentOffer.offered_product.product.bundle_products.map(({ product_id }) => product_id),
-        );
-        const replacedItems = (item: CartItem) =>
-          originalCartItems.includes(item) || offeredBundleProductIds.has(item.product.id);
         return {
           ...cartForm.data.cart,
           items: [
             ...(currentOffer.replace_selected_products
-              ? cartForm.data.cart.items.filter((item) => !replacedItems(item))
+              ? cartForm.data.cart.items.filter((item) => !isReplacedBy(currentOffer, item))
               : cartForm.data.cart.items),
             {
               ...currentOffer.offered_product,
               product: { ...currentOffer.offered_product.product, cross_sells: [] },
               quantity: 1,
-              url_parameters: originalCartItem.url_parameters,
+              // These reach the product's owner in their sale webhooks, so another seller must not get them.
+              url_parameters:
+                currentOffer.offered_product.product.creator.id === originalCartItem.product.creator.id
+                  ? originalCartItem.url_parameters
+                  : {},
               referrer: originalCartItem.referrer,
               recommender_model_name: null,
               pay_in_installments: originalCartItem.pay_in_installments,
@@ -1209,58 +1232,82 @@ const CheckoutIndexPage = () => {
     return cartForm.data.cart;
   };
 
+  // The lines a refused payment left in the cart. The card form comes back empty, and Pay waits for a
+  // new save: the answer to the last one was dropped, because it came after the payment.
+  const retry = () => {
+    setResults(null);
+    dispatch({ type: "cancel" });
+    dispatch({ type: "update-products", products: getProducts(pricingCart) });
+    debouncedSaveCartState();
+  };
+  const Frame = embedded ? EmbeddedCheckoutFrame : React.Fragment;
+  // The receipt is shorter than the form, so a buyer who paid at the end of the form would miss its top.
+  React.useLayoutEffect(() => {
+    if (embedded && results) scrollToTopOfFrame();
+  }, [results]);
+
   return (
     <StateContext.Provider value={reducer}>
       {/* Unlayered seller styles override the stock values declared in `@layer base`. */}
-      {checkoutStyle ? (
+      {appearance ? (
+        // Not in Head, which writes its tags after the first paint.
+        <style>{appearance.css}</style>
+      ) : checkoutStyle ? (
         <Head>
           <style>{`${checkoutStyle.css}\n${getCheckoutIndicatorCss(checkoutStyle.theme)}`}</style>
         </Head>
       ) : null}
-      {redirecting ? null : results ? (
-        (!user && results.every(({ result }) => result.success && result.content_url != null)) ||
-        results.some(
-          ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
-        ) ? (
-          <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
+      <Frame>
+        {redirecting ? null : results ? (
+          !embedded &&
+          ((!user && results.every(({ result }) => result.success && result.content_url != null)) ||
+            results.some(
+              ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
+            )) ? (
+            <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
+          ) : (
+            <Receipt
+              results={results}
+              discoverUrl={embedded ? null : discover_url}
+              canBuyerSignUp={!embedded && canBuyerSignUp}
+              shareUrl={props.cart_share_url ?? arrivalUrl}
+              onRetry={embedded && cartForm.data.cart.items.length > 0 ? retry : null}
+            />
+          )
         ) : (
-          <Receipt
-            results={results}
-            discoverUrl={discover_url}
-            canBuyerSignUp={canBuyerSignUp}
-            shareUrl={props.cart_share_url ?? arrivalUrl}
-          />
-        )
-      ) : (
-        <CheckoutThemeProvider
-          value={{
-            theme: checkoutStyle?.theme ?? null,
-            stripe_fonts_css_source: props.stripe_fonts_css_source,
-          }}
-        >
-          <Checkout
-            discoverUrl={discover_url}
-            cart={pricingCart}
-            updateCart={(updated) => cartForm.setData((prev) => ({ cart: { ...prev.cart, ...updated } }))}
-            recommendedProducts={props.recommended_products ?? null}
-            recommendationsAbovePaymentForm={props.recommendations_above_payment_form ?? false}
-            soldOutArrival={props.sold_out_arrival ?? null}
-            ownedInCart={props.owned_in_cart ?? []}
-            shareUrl={props.cart_share_url ?? arrivalUrl}
-          />
-        </CheckoutThemeProvider>
-      )}
+          <CheckoutThemeProvider
+            value={{
+              theme: appearance?.theme ?? checkoutStyle?.theme ?? null,
+              stripe_fonts_css_source: props.stripe_fonts_css_source,
+              appearance,
+            }}
+          >
+            <Checkout
+              discoverUrl={discover_url}
+              cart={pricingCart}
+              updateCart={(updated) => cartForm.setData((prev) => ({ cart: { ...prev.cart, ...updated } }))}
+              recommendedProducts={props.recommended_products ?? null}
+              recommendationsAbovePaymentForm={!embedded && (props.recommendations_above_payment_form ?? false)}
+              soldOutArrival={props.sold_out_arrival ?? null}
+              ownedInCart={props.owned_in_cart ?? []}
+              shareUrl={props.cart_share_url ?? arrivalUrl}
+              embedded={embedded}
+              refusal={refusal}
+            />
+          </CheckoutThemeProvider>
+        )}
+      </Frame>
       {currentOffer && surchargesIfAccepted ? (
-        <Modal open onClose={completeOffer} title={currentOffer.text}>
+        <Modal open onClose={declineOffer} title={currentOffer.text}>
           {currentOffer.type === "cross-sell" ? (
             <CrossSellModal
               crossSell={currentOffer}
               accept={acceptOffer}
-              decline={completeOffer}
+              decline={declineOffer}
               cart={{ ...getCartIfAccepted(), isGift }}
             />
           ) : (
-            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={completeOffer} />
+            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={declineOffer} />
           )}
         </Modal>
       ) : null}

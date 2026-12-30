@@ -9,7 +9,7 @@ import {
 } from "$app/parsers/product";
 import { CurrencyCode, getMinPriceCents } from "$app/utils/currency";
 import { applyOfferCodeToCents, discountAppliesToOption } from "$app/utils/offer-code";
-import { RecurrenceId } from "$app/utils/recurringPricing";
+import { MembershipLengthChoice, RecurrenceId } from "$app/utils/recurringPricing";
 
 import type { WithdrawalConsentTerms } from "$app/components/Checkout/withdrawalConsent";
 import {
@@ -49,6 +49,7 @@ export type Product = {
   options: (Option & { upsell_offered_variant_id: string | null })[];
   recurrences: Recurrences | null;
   duration_in_months: number | null;
+  membership_length_choice?: MembershipLengthChoice | null;
   native_type: ProductNativeType;
   // Null when the product needs no consent; see Product::WithdrawalConsent on the server.
   withdrawal_consent?: WithdrawalConsentTerms | null;
@@ -115,6 +116,7 @@ export type CartItem = {
   } | null;
   call_start_time: string | null;
   pay_in_installments: boolean;
+  renews_after_duration?: boolean;
   force_new_subscription: boolean;
   // Server-signed proof the buyer just asked for this cancelled membership to be restarted. Only
   // present on a product added in this page load; saved cart lines never carry one.
@@ -143,6 +145,7 @@ export type ProductToAdd = {
   call_start_time: string | null;
   accepted_offer: { id: string } | null;
   pay_in_installments: boolean;
+  renews_after_duration?: boolean;
   force_new_subscription: boolean;
   // Server-signed proof the buyer just asked for this cancelled membership to be restarted. Only
   // present on a product added in this page load; saved cart lines never carry one.
@@ -199,15 +202,23 @@ export const ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE = "accepted_offer_unavailable
 // Refused lines go back into the cart for the buyer to retry. The server's refreshed product never carries
 // the accepted offer, so keep it from the cart item: dropping it charges list price after a reload. Only the
 // server knows whether the offer still applies, so drop it once a refusal says it doesn't.
+// It also answers with defaults for the buyer's other choices and for who referred them, so those stay as the
+// cart has them. Installments go only when the seller no longer offers a plan.
 export const cartItemsForRetry = (lines: { item: CartItem; result: LineItemResult | undefined }[]): CartItem[] =>
   lines.flatMap(({ item, result }) => {
     if (!result || result.success) return [];
     const updated = result.updated_product;
     const offerRefused = "error_code" in result && result.error_code === ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE;
+    const { installment_plan } = updated?.product ?? item.product;
     return {
       ...item,
       ...updated,
+      pay_in_installments: item.pay_in_installments && installment_plan !== null,
+      call_start_time: item.call_start_time,
+      force_new_subscription: item.force_new_subscription,
+      recommender_model_name: item.recommender_model_name,
       quantity: updated?.quantity || item.quantity,
+      affiliate_id: item.affiliate_id,
       accepted_offer: offerRefused ? null : (item.accepted_offer ?? null),
     };
   });
@@ -362,3 +373,19 @@ export function newCartState(): CartState {
 }
 
 export type Result = { item: CartItem; result: LineItemResult };
+
+// A printed copy sold as one version of a digital product. The other versions stay digital.
+export const isPrintedEditionItem = (item: CartItem) =>
+  item.product.options.some((option) => option.id === item.option_id && option.requires_shipping);
+
+export const itemRequiresShipping = (item: CartItem) => item.product.require_shipping || isPrintedEditionItem(item);
+
+// The product carries the printed copy's destinations, and they must not limit where its ebook can be sold.
+export const getShippableCountryCodes = (item: CartItem) =>
+  item.product.options.some((option) => option.requires_shipping) && !isPrintedEditionItem(item)
+    ? []
+    : item.product.shippable_country_codes;
+
+export const itemShipsNowhere = (item: CartItem) =>
+  item.product.ships_nowhere === true ||
+  (isPrintedEditionItem(item) && item.product.shippable_country_codes.length === 0);

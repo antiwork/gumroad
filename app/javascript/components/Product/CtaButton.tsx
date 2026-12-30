@@ -102,6 +102,7 @@ const PARAMETERS_NOT_INHERITED_FROM_URL = new Set([
   "quantity",
   "recurrence",
   "referrer",
+  "renews_after_duration",
   "rent",
   "target_resource_id",
   "target_resource_type",
@@ -151,6 +152,8 @@ export const CtaButton = React.forwardRef<HTMLAnchorElement, Props>(
     if (selection.callStartTime) url.searchParams.set("call_start_time", selection.callStartTime);
     url.searchParams.set("quantity", selection.quantity.toString());
     if (selection.rent) url.searchParams.set("rent", "true");
+    if (product.membership_length_choice)
+      url.searchParams.set("renews_after_duration", selection.renewsAfterDuration ? "true" : "false");
     let price = selection.price.value ?? product.price_cents + (selectedOption?.price_difference_cents ?? 0);
     if ((product.pwyw || selectedOption?.is_pwyw) && selection.price.value != null) {
       if (pppDiscounted && product.ppp_details) {

@@ -29,6 +29,7 @@ class Product::VariantCategoryUpdaterService
     duration_in_minutes
     apply_price_changes_to_existing_memberships
     closed_to_new_purchases
+    is_printed_edition
     variant_category
     product_files
   ].freeze
@@ -131,6 +132,7 @@ class Product::VariantCategoryUpdaterService
       variant.description.present? ||
       variant.apply_price_changes_to_existing_memberships? ||
       variant.closed_to_new_purchases? ||
+      variant.is_printed_edition? ||
       variant.active_integrations.exists? ||
       (variant.respond_to?(:prices) && variant.prices.alive.where("price_cents > 0").exists?)
   end
@@ -235,7 +237,8 @@ class Product::VariantCategoryUpdaterService
                                         apply_price_changes_to_existing_memberships: !!option[:apply_price_changes_to_existing_memberships],
                                         subscription_price_change_effective_date: option[:subscription_price_change_effective_date],
                                         subscription_price_change_message: option[:subscription_price_change_message],
-                                        **closed_to_new_purchases_param(option))
+                                        **closed_to_new_purchases_param(option),
+                                        **printed_edition_param(option))
             rescue StaleVariantReferenceError
               # Raised only by the lookup inside `create_or_update_variant!`
               # (via `find_by_external_id!`), never by anything downstream —
@@ -423,6 +426,25 @@ class Product::VariantCategoryUpdaterService
 
       closed = ActiveModel::Type::Boolean.new.cast(option[:closed_to_new_purchases])
       closed.nil? ? {} : { closed_to_new_purchases: closed }
+    end
+
+    # Same rule as closing tiers: an omitted value leaves the stored bit alone.
+    def printed_edition_param(option)
+      printed = ActiveModel::Type::Boolean.new.cast(option[:is_printed_edition])
+      return {} if printed.nil? || !BaseVariant.printed_editions_allowed?(product)
+
+      ensure_can_become_printed_edition!(option) if printed
+      { is_printed_edition: printed }
+    end
+
+    # Only switching a version on is checked, so a seller who already sells a printed copy keeps it.
+    def ensure_can_become_printed_edition!(option)
+      stored_variant = product.variants.find_by_external_id(option[:id]) if option[:id].present?
+      return if stored_variant&.is_printed_edition?
+
+      unless product.user.can_create_physical_products?
+        raise Link::LinkInvalid, "Your account can't sell printed editions or physical products yet. To save your changes, turn off \"Printed edition\"."
+      end
     end
 
     def closing_tiers_enabled?

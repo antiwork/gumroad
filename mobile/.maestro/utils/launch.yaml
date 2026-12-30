@@ -25,7 +25,7 @@ appId: ${APP_ID}
 # first of the known post-link states before checking any of them — this can land on the
 # iOS "Open" confirm OR skip straight to the dev-menu sheet depending on prior app state.
 - extendedWaitUntil:
-    visible: "Open|Never for This Website|Not Now|Cancel|Continue|Toggle performance monitor|Sign in with Gumroad|.*Library.*|Logout"
+    visible: "Open|Never for This Website|Not Now|Cancel|Continue|Toggle performance monitor|Sign in with Gumroad|.*Library.*|Log ?out"
     timeout: 15000
 # Disable password saving for the disposable localhost test account.
 - runFlow:
@@ -62,7 +62,7 @@ appId: ${APP_ID}
 # The dev-menu ("Continue"/"Toggle performance monitor") sheet, when it appears, renders
 # asynchronously after the app boots — same openLink race as above, one layer deeper.
 - extendedWaitUntil:
-    visible: "Continue|Toggle performance monitor|Don.t allow|Sign in with Gumroad|.*Library.*|Logout"
+    visible: "Continue|Toggle performance monitor|Don.t allow|Sign in with Gumroad|.*Library.*|Log ?out"
     timeout: 15000
 # Skip past the development-menu prompt when it appears.
 - runFlow:
@@ -93,7 +93,7 @@ appId: ${APP_ID}
     commands:
       - tapOn: "Don.t allow"
 - extendedWaitUntil:
-    visible: "Sign in with Gumroad|.*Library.*|Logout|Navigate up"
+    visible: "Sign in with Gumroad|.*Library.*|Log ?out|Navigate up"
     timeout: 30000
 - runFlow:
     when:
@@ -106,7 +106,7 @@ appId: ${APP_ID}
     commands:
       - tapOn: Navigate up
 - extendedWaitUntil:
-    visible: "Sign in with Gumroad|.*Library.*|Logout"
+    visible: "Sign in with Gumroad|.*Library.*|Log ?out"
     timeout: 30000
 - runFlow:
     when:

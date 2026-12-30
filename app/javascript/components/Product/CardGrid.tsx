@@ -28,7 +28,7 @@ import { Radio } from "$app/components/ui/Radio";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useOnChange } from "$app/components/useOnChange";
 
-import { Card } from "./Card";
+import { Card, RowCard } from "./Card";
 
 export const SORT_BY_LABELS = {
   default: "Default",
@@ -173,6 +173,13 @@ type Props = {
   prependFilters?: React.ReactNode;
   appendFilters?: React.ReactNode;
   pagination?: "scroll" | "button";
+  // "covers" shows fewer, larger products and centers a row that is not full; "rows" lists them.
+  cards?: "grid" | "covers" | "rows";
+};
+
+const CARD_GRIDS = {
+  covers: "grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),23rem))] justify-center gap-6",
+  rows: "grid grid-cols-1 gap-4",
 };
 
 const FilterCheckboxes = ({
@@ -225,6 +232,7 @@ export const CardGrid = ({
   appendFilters,
   hideSort,
   pagination = "scroll",
+  cards = "grid",
 }: Props) => {
   const currencySymbol = getShortCurrencySymbol(currencyCode);
   const gridRef = React.useRef<HTMLDivElement | null>(null);
@@ -314,6 +322,14 @@ export const CardGrid = ({
   };
   const [tagsOpen, setTagsOpen] = React.useState(false);
   const [filetypesOpen, setFiletypesOpen] = React.useState(false);
+
+  const ProductCard = cards === "rows" ? RowCard : Card;
+  const productCards =
+    // The first 4 images are above the fold, so we eagerily load them
+    results?.products.map((result, idx) => <ProductCard key={result.permalink} product={result} eager={idx < 4} />) ??
+    Array(6)
+      .fill(0)
+      .map((_, i) => <Skeleton key={i} className={cards === "rows" ? "h-28 sm:h-40" : "h-75 sm:h-95"} />);
 
   return (
     <div
@@ -491,13 +507,13 @@ export const CardGrid = ({
         </Placeholder>
       ) : (
         <div>
-          <ProductCardGrid ref={gridRef}>
-            {/* The first 4 images are above the fold, so we eagerily load them */}
-            {results?.products.map((result, idx) => <Card key={result.permalink} product={result} eager={idx < 4} />) ??
-              Array(6)
-                .fill(0)
-                .map((_, i) => <Skeleton key={i} className="h-75 sm:h-95" />)}
-          </ProductCardGrid>
+          {cards === "grid" ? (
+            <ProductCardGrid ref={gridRef}>{productCards}</ProductCardGrid>
+          ) : (
+            <div ref={gridRef} className={CARD_GRIDS[cards]}>
+              {productCards}
+            </div>
+          )}
           {pagination === "button" &&
           !((state.results?.total ?? 0) < (state.offset ?? 1) + (state.results?.products.length ?? 0)) ? (
             <div className="mt-8 w-full text-center">

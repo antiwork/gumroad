@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { SurchargesResponse } from "$app/data/customer_surcharge";
+import { getSurcharges, type SurchargesResponse } from "$app/data/customer_surcharge";
 import type { CurrencyCode } from "$app/utils/currency";
 
 import {
@@ -25,6 +25,7 @@ import {
   getStripePaymentElementPresentment,
   isCardReadyToPay,
   isSubmitDisabled,
+  loadSurcharges,
   paymentMethodTypesForMountCurrency,
   quoteWillBeFree,
   normalizePayPalCountryCode,
@@ -40,6 +41,8 @@ import {
   type Product,
   type State,
 } from "$app/components/Checkout/payment";
+
+vi.mock("$app/data/customer_surcharge", () => ({ getSurcharges: vi.fn() }));
 
 const stripePaymentElementMinimumCharge = 50;
 
@@ -1730,6 +1733,28 @@ describe("direct-listed card element", () => {
     expect(getStripePaymentElementAmount(s)).toBeNull();
   });
 
+  it("does not mount a listed amount when removed tax has no matching per-line allocations", () => {
+    const s = state({
+      checkoutPayment: directListedCardConfig,
+      products: [product({ listedChargePriceCents: 1_200 })],
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: true,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          tax_removed_cents: 150,
+          subtotal: 750,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+
+    expect(getStripePaymentElementAmount(s)).toBeNull();
+  });
+
   it("mounts a method-forced element on the per-line allocations, not the converted aggregate", () => {
     // Two 1c USD tax lines at rate 1.5: the charge rounds each line (2 + 2 = 4 listed cents),
     // while converting the 2c aggregate once would mount 3 and disagree with the intent.
@@ -3261,20 +3286,20 @@ describe("reduceCheckoutState", () => {
   describe("retrying a score-only CAPTCHA refusal against the challenge key", () => {
     const paymentMethod = { type: "not-applicable" } as const;
 
-    it("sends the buyer back through the CAPTCHA step marked as a challenge fallback", () => {
+    it("sends the buyer back through the CAPTCHA step with the offer", () => {
       const refused = state({ status: { type: "finished", recaptchaResponse: "score-token", paymentMethod } });
 
-      const next = reduceCheckoutState(refused, { type: "retry-recaptcha-challenge" });
+      const next = reduceCheckoutState(refused, { type: "retry-recaptcha-challenge", offer: "an-offer" });
 
       // Back to "captcha" so PaymentForm executes a key again — this time the challenge one. The
       // score token is dropped: the resubmission has to carry the challenge token instead.
-      expect(next.status).toEqual({ type: "captcha", paymentMethod, challengeFallback: true });
+      expect(next.status).toEqual({ type: "captcha", paymentMethod, challengeOffer: "an-offer" });
     });
 
-    it("carries the marker onto the resubmitted order alongside the challenge token", () => {
+    it("carries the offer onto the resubmitted order alongside the challenge token", () => {
       const retrying = reduceCheckoutState(
         state({ status: { type: "finished", recaptchaResponse: "score-token", paymentMethod } }),
-        { type: "retry-recaptcha-challenge" },
+        { type: "retry-recaptcha-challenge", offer: "an-offer" },
       );
 
       const next = reduceCheckoutState(retrying, {
@@ -3286,17 +3311,17 @@ describe("reduceCheckoutState", () => {
         type: "finished",
         recaptchaResponse: "challenge-token",
         paymentMethod,
-        challengeFallback: true,
+        challengeOffer: "an-offer",
       });
     });
 
     // Terminal after one retry, matching the server withholding the offer on a fallback attempt.
     it("refuses a second retry once the failed attempt was already a challenge fallback", () => {
       const refusedFallback = state({
-        status: { type: "finished", recaptchaResponse: "challenge-token", paymentMethod, challengeFallback: true },
+        status: { type: "finished", recaptchaResponse: "challenge-token", paymentMethod, challengeOffer: "an-offer" },
       });
 
-      const next = reduceCheckoutState(refusedFallback, { type: "retry-recaptcha-challenge" });
+      const next = reduceCheckoutState(refusedFallback, { type: "retry-recaptcha-challenge", offer: "an-offer" });
 
       expect(next.status).toEqual(refusedFallback.status);
     });
@@ -3304,17 +3329,17 @@ describe("reduceCheckoutState", () => {
     it("ignores the retry outside a finished payment attempt", () => {
       const idle = state({ status: { type: "input", errors: new Set() } });
 
-      const next = reduceCheckoutState(idle, { type: "retry-recaptcha-challenge" });
+      const next = reduceCheckoutState(idle, { type: "retry-recaptcha-challenge", offer: "an-offer" });
 
       expect(next.status).toEqual({ type: "input", errors: new Set() });
     });
 
     // A dismissed challenge is a plain cancel: the buyer lands back in the form and can press Pay
     // again, which starts a fresh attempt against the score key.
-    it("drops the fallback marker when the buyer cancels out of the challenge", () => {
+    it("drops the offer when the buyer cancels out of the challenge", () => {
       const retrying = reduceCheckoutState(
         state({ status: { type: "finished", recaptchaResponse: "score-token", paymentMethod } }),
-        { type: "retry-recaptcha-challenge" },
+        { type: "retry-recaptcha-challenge", offer: "an-offer" },
       );
 
       const next = reduceCheckoutState(retrying, { type: "cancel" });
@@ -4304,6 +4329,23 @@ describe("canUsePaypalOneTimeOrder", () => {
     expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
   });
 
+  it("keeps the saved-agreement flow when the listed price includes the tax", () => {
+    const base = state();
+    if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
+    const price = nativeProduct().price;
+    // The order would match the total here, but it cannot tell Gumroad's tax from the seller's money.
+    const taxed = state({
+      products: [nativeProduct()],
+      surcharges: {
+        type: "loaded",
+        result: { ...base.surcharges.result, subtotal: price, tax_included_cents: 167 },
+      },
+    });
+
+    expect(getChargeTodayPrice(taxed)).toBe(price);
+    expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
+  });
+
   it("keeps the saved-agreement flow when the quoted charge includes more than price and tax", () => {
     const base = state();
     if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
@@ -4323,5 +4365,26 @@ describe("canUsePaypalOneTimeOrder", () => {
     expect(canUsePaypalOneTimeOrder(state({ products: [product({ supportsPaypal: "braintree" })] }))).toBe(false);
     expect(canUsePaypalOneTimeOrder(state({ products: [nativeProduct(), nativeProduct()] }))).toBe(false);
     expect(canUsePaypalOneTimeOrder(state({ products: [] }))).toBe(false);
+  });
+});
+
+describe("loadSurcharges", () => {
+  const sentProducts = (overrides: Partial<State>) => {
+    vi.mocked(getSurcharges).mockClear();
+    void loadSurcharges(state(overrides));
+    return vi.mocked(getSurcharges).mock.calls[0]?.[0].products;
+  };
+
+  it("sends the listed price after discounts, which the server prices the line from", () => {
+    expect(sentProducts({ products: [product({ price: 1_350, listedChargePriceCents: 1_200, quantity: 2 })] })).toEqual(
+      [expect.objectContaining({ price: 1_350, listed_line_price_cents: 1_200, quantity: 2 })],
+    );
+  });
+
+  it("sends no listed price for a free trial, which charges nothing now", () => {
+    const [line] = sentProducts({ products: [product({ hasFreeTrial: true, listedChargePriceCents: 1_200 })] }) ?? [];
+
+    expect(line).toMatchObject({ price: 0 });
+    expect(line).not.toHaveProperty("listed_line_price_cents");
   });
 });

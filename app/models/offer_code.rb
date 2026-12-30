@@ -33,7 +33,9 @@ class OfferCode < ApplicationRecord
   has_many :purchases
   has_many :purchases_that_count_towards_offer_code_uses, -> { counts_towards_offer_code_uses }, class_name: "Purchase"
   has_many :purchases_that_count_towards_offer_code_revenue, -> { offer_code_statistics }, class_name: "Purchase"
-  has_one :upsell
+  # An affiliate's upsell can point at this code too, but only the code owner's own upsell makes it
+  # a codeless upsell discount.
+  has_one :upsell, ->(offer_code) { where(seller_id: offer_code.user_id) }, inverse_of: :offer_code
 
   alias_attribute :duration_in_billing_cycles, :duration_in_months
 

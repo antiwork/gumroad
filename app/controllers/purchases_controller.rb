@@ -3,7 +3,9 @@
 class PurchasesController < ApplicationController
   include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
+  include SubscriptionManageAccess
   include OptOutRetry
+  include SendsTempfile
   SEARCH_RESULTS_PER_PAGE = 100
   # ES rejects from + size past index.max_result_window, and a negative from outright.
   MAX_RESULT_WINDOW = 10_000
@@ -402,7 +404,7 @@ class PurchasesController < ApplicationController
     )
 
     if tempfile
-      send_file tempfile.path
+      send_tempfile tempfile
     elsif request.format.json?
       # The analytics dashboard enqueues this export from JS and only tells the seller their CSV
       # is coming once it succeeds, so it needs an answer rather than a redirect to a whole page.
@@ -543,7 +545,7 @@ class PurchasesController < ApplicationController
       params.except("g-recaptcha-response").permit(:id, :price_id, :card_data_handling_mode, :card_country, :card_country_source,
                                                    :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id, :paymentToken, :billing_agreement_id, :visual,
                                                    :braintree_device_data, :braintree_transient_customer_store_key, :use_existing_card,
-                                                   :price_range, :perceived_price_cents, :perceived_upgrade_price_cents, :quantity,
+                                                   :price_range, :perceived_price_cents, :perceived_upgrade_price_cents, :quantity, :keep_current_plan,
                                                    :declined, stripe_error: {}, variants: [], contact_info: [:email, :full_name,
                                                                                                              :street_address, :city, :state, :zip_code, :country]).to_h
     end
@@ -555,7 +557,7 @@ class PurchasesController < ApplicationController
 
     def authenticate_subscription!
       @subscription = Subscription.find_by_external_id!(params[:id])
-      e404 unless cookies.encrypted[@subscription.cookie_key] == @subscription.external_id
+      e404 unless manages_subscription?(@subscription)
     end
 
     def authenticate_preorder!
@@ -591,6 +593,8 @@ class PurchasesController < ApplicationController
       site_key = GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY")
 
       return true if (Rails.env.development? || Rails.env.test?) && site_key.blank?
+      # A seller's API key can open a session, so a script must not change what a saved card pays.
+      return false if params[:manage_session].present?
       # Saving a new card needs the CAPTCHA even when nothing is due today: the card is checked with its
       # issuer either way.
       return true if use_existing_card?

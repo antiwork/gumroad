@@ -11,6 +11,7 @@ describe Charge::PresentmentAllocator do
                                  tax_cents: 80,
                                  gumroad_tax_cents: 20,
                                  zip_tax_rate: nil,
+                                 included_tax_rate: nil,
                                  shipping_cents: 2_00)
 
       allocation = described_class.new(
@@ -97,6 +98,7 @@ describe Charge::PresentmentAllocator do
                                                  tax_cents: 80,
                                                  gumroad_tax_cents: 20,
                                                  zip_tax_rate: nil,
+                                                 included_tax_rate: nil,
                                                  shipping_cents: 2_00)
       plain_purchase = instance_double(Purchase,
                                        total_transaction_cents: 5_00,
@@ -301,6 +303,7 @@ describe Charge::PresentmentAllocator do
                                  tax_cents: 60,
                                  gumroad_tax_cents: 40,
                                  zip_tax_rate: nil,
+                                 included_tax_rate: nil,
                                  shipping_cents: 0)
 
       exact = described_class.new(
@@ -431,6 +434,34 @@ describe Charge::PresentmentAllocator do
     end
   end
 
+  describe ".allocate_lines with every component already priced" do
+    let(:lines) do
+      [
+        described_class::Line.new(canonical_total_cents: 10_00, canonical_component_cents: [9_00, 1_00, 0, 0, 0]),
+        described_class::Line.new(canonical_total_cents: 5_00, canonical_component_cents: [4_00, 0, 0, 1_00, 0]),
+      ]
+    end
+    let(:components) { [[8_99, 90, 0, 0, 0], [3_99, 0, 0, 90, 0]] }
+
+    it "keeps the given components, so no line moves to make the total fit" do
+      allocations = described_class.allocate_lines(
+        presentment_total_cents: 15_00,
+        rounding_delta_cents: -22,
+        lines:,
+        presentment_component_overrides: components
+      )
+
+      expect(allocations.map(&:presentment_component_cents)).to eq(components)
+      expect(allocations.sum(&:presentment_total_cents)).to eq(14_78)
+    end
+
+    it "raises when the components do not add up to the charged total" do
+      expect do
+        described_class.allocate_lines(presentment_total_cents: 15_00, rounding_delta_cents: 0, lines:, presentment_component_overrides: components)
+      end.to raise_error(ArgumentError, /do not add up/)
+    end
+  end
+
   describe "Australian GST display" do
     let(:au_gst_rate) { create(:zip_tax_rate, country: "AU", combined_rate: 0.10, state: nil, zip_code: nil, is_seller_responsible: false) }
 
@@ -442,7 +473,8 @@ describe Charge::PresentmentAllocator do
                       tax_cents: 0,
                       gumroad_tax_cents:,
                       shipping_cents:,
-                      zip_tax_rate:)
+                      zip_tax_rate:,
+                      included_tax_rate: nil)
     end
 
     it "shows GST as one-eleventh of the charged total when the price ending moves it" do
@@ -562,6 +594,55 @@ describe Charge::PresentmentAllocator do
                                                             charge_time.presentment_seller_tax_cents,
                                                             charge_time.presentment_gumroad_tax_cents,
                                                             charge_time.presentment_shipping_cents])
+    end
+  end
+
+  describe "tax inside the listed price" do
+    def allocate(**line)
+      described_class.allocate_lines(
+        presentment_total_cents: 9_47,
+        rounding_delta_cents: -47,
+        lines: [described_class::Line.new(canonical_total_cents: 10_00, included_tax_rate: BigDecimal("0.19"), **line)]
+      ).sole
+    end
+
+    it "shows the tax rate's share of the amount the buyer pays, not of the amount before the price ending" do
+      allocation = allocate(canonical_component_cents: [8_40, 0, 0, 1_60, 0])
+
+      # 9.00 / 1.19 = 7.56
+      expect(allocation).to have_attributes(presentment_total_cents: 9_00,
+                                            presentment_component_cents: [7_56, 0, 0, 1_44, 0])
+    end
+
+    it "counts the tip in the amount that includes the tax" do
+      allocation = allocate(canonical_component_cents: [6_40, 2_00, 0, 1_60, 0])
+
+      expect(allocation.presentment_component_cents[3]).to eq(1_44)
+      expect(allocation.presentment_component_cents.sum).to eq(9_00)
+    end
+
+    it "leaves shipping out of the amount that includes the tax" do
+      price, _tip, _seller_tax, tax, shipping = allocate(canonical_component_cents: [6_72, 0, 0, 1_28, 2_00]).presentment_component_cents
+
+      expect(tax).to eq((price + tax) - ((price + tax) / 1.19).round)
+      expect(price + tax + shipping).to eq(9_00)
+    end
+
+    it "splits a purchase as the checkout split its line" do
+      vat_rate = create(:zip_tax_rate, country: "DE", combined_rate: 0.19, state: nil, zip_code: nil, is_seller_responsible: false)
+      purchase = build(:purchase, was_priced_tax_inclusive: true, zip_tax_rate: vat_rate,
+                                  price_cents: 8_40, gumroad_tax_cents: 1_60, total_transaction_cents: 10_00)
+
+      allocation = described_class.new(
+        purchases: [purchase],
+        presentment_total_cents: 9_47,
+        presentment_gumroad_amount_cents: 0,
+        rounding_delta_cents: -47
+      ).allocations.sole
+
+      expect(allocation).to have_attributes(presentment_price_cents: 7_56,
+                                            presentment_gumroad_tax_cents: 1_44,
+                                            presentment_total_cents: 9_00)
     end
   end
 end

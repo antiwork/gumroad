@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 
 const mockUseAuth = jest.fn();
 const mockSafeOpenURL = jest.fn();
 const mockInjectJavaScript = jest.fn();
+const mockPostMessage = jest.fn();
 
 jest.mock("@/lib/auth-context", () => ({
   useAuth: () => mockUseAuth(),
@@ -30,7 +31,7 @@ jest.mock("react-native-webview", () => {
   const { View } = require("react-native");
   return {
     WebView: React.forwardRef(function MockWebView(props: Record<string, unknown>, ref: unknown) {
-      React.useImperativeHandle(ref, () => ({ injectJavaScript: mockInjectJavaScript, postMessage: jest.fn() }));
+      React.useImperativeHandle(ref, () => ({ injectJavaScript: mockInjectJavaScript, postMessage: mockPostMessage }));
       return React.createElement(View, { testID: "payments-webview", ...props });
     }),
   };
@@ -109,5 +110,18 @@ describe("PayoutSettingsScreen", () => {
     onOpenWindow({ nativeEvent: { targetUrl: "https://connect.stripe.com/setup/s/abc" } });
     expect(mockSafeOpenURL).not.toHaveBeenCalled();
     expect(mockInjectJavaScript).toHaveBeenCalled();
+  });
+
+  it("saves the page from the header once the page has something to save", () => {
+    render(<PayoutSettingsScreen />);
+
+    fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(mockPostMessage).not.toHaveBeenCalled();
+
+    fireEvent(screen.getByTestId("payments-webview"), "message", {
+      nativeEvent: { data: JSON.stringify({ type: "settingsCanUpdate", canUpdate: true }) },
+    });
+    fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    expect(mockPostMessage).toHaveBeenCalledWith(JSON.stringify({ type: "mobileAppSettingsSave" }));
   });
 });

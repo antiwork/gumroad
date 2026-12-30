@@ -1224,6 +1224,13 @@ describe Api::Internal::Admin::PurchasesController do
       expect(request).to have_attributes(email: "buyer@example.com", reason: "other", message: "Buyer cannot print the books")
     end
 
+    it "still opens the request when the seller turned buyer refund requests off" do
+      seller.update!(disable_buyer_refund_requests: true)
+
+      expect { post :refund, params: params }.to change(PurchaseRefundRequest, :count).by(1)
+      expect(response).to have_http_status(:conflict)
+    end
+
     it "keeps the one request on a second try while the seller still has time" do
       post :refund, params: params
       expect(purchase).not_to receive(:refund!)

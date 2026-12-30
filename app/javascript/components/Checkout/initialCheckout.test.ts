@@ -154,6 +154,38 @@ describe("computeInitialCheckout", () => {
     expect(result.cart.rejectPppDiscount).toBe(false);
   });
 
+  describe("a link that asks for an empty cart", () => {
+    const arriving = makeProductToAdd({ permalink: "arriving", creatorId: "seller-1" });
+    const url = new URL("https://gumroad.com/checkout?product=arriving&clear_cart=true&size=large");
+    const savedCart = {
+      ...computeInitialCheckout(makeArgs([makeProductToAdd({ permalink: "saved", creatorId: "seller-2" })])).cart,
+      discountCodes: [{ code: "OLD", products: {}, fromUrl: false }],
+    };
+
+    it("holds only the arriving product, without the saved products and discount codes", () => {
+      const result = computeInitialCheckout(makeArgs([arriving], { cart: savedCart, clearCart: true, url }));
+
+      expect(result.cart.items.map((i) => i.product.permalink)).toEqual(["arriving"]);
+      expect(result.cart.discountCodes).toEqual([]);
+      expect(result.beginCheckoutEvents.map((e) => e.seller_id)).toEqual(["seller-1"]);
+    });
+
+    it("does not pass clear_cart on as one of the seller's own URL parameters", () => {
+      const result = computeInitialCheckout(makeArgs([arriving], { cart: savedCart, clearCart: true, url }));
+
+      expect(result.cart.items[0]?.url_parameters).toEqual({ size: "large" });
+    });
+  });
+
+  it("does not pass the lists of a link to several products on as the seller's own URL parameters", () => {
+    const url = new URL("https://gumroad.com/checkout?product[]=a&quantity[]=2&variant[]=Pro&option[]=&size=large");
+    const result = computeInitialCheckout(
+      makeArgs([makeProductToAdd({ permalink: "a", creatorId: "seller-1" })], { url }),
+    );
+
+    expect(result.cart.items[0]?.url_parameters).toEqual({ size: "large" });
+  });
+
   describe("an arrival for a product already in the cart", () => {
     const recurrences = {
       default: "monthly" as const,

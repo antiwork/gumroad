@@ -341,6 +341,7 @@ class SubscriptionTest < ActiveSupport::TestCase
       cancelled_at: @subscription.cancelled_at,
       user_requested_cancellation_at: @subscription.user_requested_cancellation_at,
       charge_occurrence_count: @subscription.charge_occurrence_count,
+      quantity: 1,
       recurrence: @subscription.recurrence,
       ended_at: @subscription.ended_at,
       failed_at: @subscription.failed_at,

@@ -76,6 +76,10 @@ verify_custom_domains:
 update_currencies:
   cron: "0 * * * *" # Every hour
   class: UpdateCurrenciesWorker
+update_checkout_page_rates:
+  cron: "0 * * * *" # Every hour, with update_currencies, so listed and buyer rates change together
+  class: UpdateCheckoutPageRatesWorker
+  description: Stores the Stripe conversion rates that the product page and the checkout share
 fight_purchase_chargebacks_worker:
   cron: "0 * * * *" # Every hour
   class: FightDisputesJob

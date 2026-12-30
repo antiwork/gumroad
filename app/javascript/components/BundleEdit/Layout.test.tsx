@@ -24,6 +24,7 @@ beforeAll(() => {
     Routes: {
       edit_bundle_content_path: url("/bundles/bundle/content"),
       edit_bundle_product_path: url("/bundles/bundle"),
+      edit_bundle_receipt_path: url("/bundles/bundle/receipt"),
       edit_bundle_share_path: url("/bundles/bundle/share"),
       short_link_url: url("/l/bundle"),
     },
@@ -67,5 +68,21 @@ describe("BundleEditLayout", () => {
 
     rerender(renderBundle(null));
     expect(screen.queryByText(/Scheduled to publish/u)).toBeNull();
+  });
+
+  it("shows the Receipt tab only when it is enabled", () => {
+    const renderBundle = (receiptTabEnabled: boolean) => (
+      <CurrentSellerProvider value={null}>
+        <BundleEditLayout id="bundle" isPublished receiptTabEnabled={receiptTabEnabled}>
+          <div />
+        </BundleEditLayout>
+      </CurrentSellerProvider>
+    );
+
+    const { rerender } = render(renderBundle(false));
+    expect(screen.queryByText("Receipt")).toBeNull();
+
+    rerender(renderBundle(true));
+    expect(screen.getByText("Receipt").closest("a")?.getAttribute("href")).toBe("/bundles/bundle/receipt");
   });
 });

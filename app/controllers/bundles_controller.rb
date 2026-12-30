@@ -24,7 +24,8 @@ class BundlesController < Sellers::BaseController
     )
     products = current_seller.products.by_external_ids(create_from_email_permitted_params[:products])
     products.each do |product|
-      bundle.bundle_products.build(bundle:, product:, variant: product.alive_variants.first, quantity: 1)
+      variant = BundleProduct.default_variant(product.alive_variants)
+      bundle.bundle_products.build(bundle:, product:, variant:, quantity: 1)
     end
 
     # The link is the only input, so a validation failure means it is stale

@@ -16,6 +16,11 @@ describe "Profile settings design", type: :system, js: true do
     find("[role=radiogroup][aria-label='#{group}'] [role=radio]", text: name, exact_text: true)
   end
 
+  # Each layout has a description under its name.
+  def layout_choice(name)
+    find("[role=radiogroup][aria-label='Layout'] [role=radio]", text: /\A#{name}/)
+  end
+
   def expect_selected(group, name)
     expect(page).to have_css("[role=radiogroup][aria-label='#{group}'] [role=radio][aria-checked=true]", text: name, exact_text: true)
   end
@@ -45,6 +50,29 @@ describe "Profile settings design", type: :system, js: true do
     expect_selected("Color presets", "Dark")
     expect_selected("Corners", "Large")
     expect(page).to have_unchecked_field("Button hover effect")
+  end
+
+  it "previews a layout, publishes it on save, and brings the classic layout back" do
+    Feature.activate_user(:profile_layouts, seller)
+    create(:product, user: seller, name: "First book")
+    Link.import(refresh: true, force: true)
+    open_design_tab
+    within("[role=document]") { expect(page).to have_no_css("header h1") }
+    layout_choice("Sidebar").click
+    within("[role=document]") { expect(page).to have_css("header h1") }
+    save_changes
+
+    visit seller.subdomain_with_protocol
+    expect(page).to have_css("header h1", text: seller.name)
+    expect(page).to have_text("First book")
+
+    open_design_tab
+    layout_choice("Classic").click
+    save_changes
+    expect(seller.reload.seller_profile.profile_layout).to eq("classic")
+    visit seller.subdomain_with_protocol
+    expect(page).to have_no_css("header h1")
+    expect(page).to have_text("First book")
   end
 
   it "switches from the custom landing page to the theme preview on Design and back" do

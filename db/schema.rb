@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000002) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000009) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -158,6 +158,10 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000002) do
     t.datetime "state_transitioned_at", precision: nil
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "requester_id"
+    t.bigint "product_id"
+    t.integer "affiliate_basis_points"
+    t.index ["requester_id", "product_id"], name: "index_affiliate_requests_on_requester_id_and_product_id"
     t.index ["seller_id"], name: "index_affiliate_requests_on_seller_id"
   end
 
@@ -529,6 +533,7 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000002) do
     t.datetime "call_start_time"
     t.json "accepted_offer_details"
     t.boolean "pay_in_installments", default: false, null: false
+    t.boolean "renews_after_duration", default: false, null: false
     t.index ["cart_id", "product_id", "deleted_at"], name: "index_cart_products_on_cart_id_and_product_id_and_deleted_at", unique: true
     t.index ["cart_id"], name: "index_cart_products_on_cart_id"
     t.index ["deleted_at", "cart_id"], name: "index_cart_products_on_deleted_at_and_cart_id"
@@ -1467,6 +1472,30 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000002) do
     t.index ["unique_permalink"], name: "index_links_on_unique_permalink", length: 191
     t.index ["user_id", "updated_at"], name: "index_links_on_user_id_and_updated_at"
     t.index ["user_id"], name: "index_links_on_user_id"
+  end
+
+  create_table "lulu_editions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "base_variant_id", null: false
+    t.string "pod_package_id", null: false
+    t.string "revision", null: false
+    t.datetime "check_started_at"
+    t.string "interior_url", limit: 1024
+    t.string "interior_md5"
+    t.string "interior_validation_id"
+    t.string "interior_status"
+    t.text "interior_error"
+    t.integer "page_count"
+    t.string "cover_url", limit: 1024
+    t.string "cover_md5"
+    t.string "cover_validation_id"
+    t.string "cover_status"
+    t.text "cover_error"
+    t.decimal "cover_width_points", precision: 8, scale: 3
+    t.decimal "cover_height_points", precision: 8, scale: 3
+    t.json "cost_cents_by_country"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["base_variant_id"], name: "index_lulu_editions_on_base_variant_id", unique: true
   end
 
   create_table "marketing_actions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
@@ -2830,6 +2859,7 @@ create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_
     t.string "button_hover"
     t.string "seo_title"
     t.text "seo_description"
+    t.string "profile_layout"
     t.index ["seller_id"], name: "index_seller_profiles_on_seller_id"
   end
 

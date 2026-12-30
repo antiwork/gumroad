@@ -2,6 +2,7 @@
 
 class BundlePresenter
   include Rails.application.routes.url_helpers
+  include MailerHelper
 
   attr_reader :bundle
 
@@ -74,6 +75,17 @@ class BundlePresenter
     )
   end
 
+  def edit_receipt_props
+    shared_props.merge(
+      combined_receipt_enabled: !!bundle.combined_receipt_enabled,
+      custom_view_content_button_text: bundle.custom_view_content_button_text,
+      custom_view_content_button_text_max_length: Product::Validations::MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH,
+      custom_receipt_text: bundle.custom_receipt_text,
+      custom_receipt_text_max_length: Product::Validations::MAX_CUSTOM_RECEIPT_TEXT_LENGTH,
+      receipt_email_from: from_address_with_name(bundle.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
+    )
+  end
+
   def self.bundle_product(product:, quantity: 1, selected_variant_id: nil)
     variants = product.variants_or_skus
     ProductPresenter.card_for_web(product:).merge(
@@ -83,13 +95,14 @@ class BundlePresenter
         price_cents: product.price_cents,
         created_at: product.created_at.iso8601,
         variants: variants.present? ? {
-          selected_id: selected_variant_id || variants.first.external_id,
+          selected_id: selected_variant_id || BundleProduct.default_variant(variants).external_id,
           list: variants.map do |variant|
             {
               id: variant.external_id,
               name: variant.name,
               description: variant.description || "",
               price_difference: variant.price_difference_cents || 0,
+              **(variant.ships_as_printed_edition? ? { is_printed_edition: true } : {}),
             }
           end
         } : nil,
@@ -98,6 +111,11 @@ class BundlePresenter
   end
 
   private
+    # A custom HTML page replaces the product page, so a layout would change nothing.
+    def custom_page_active?
+      Feature.active?(:custom_html_pages, bundle.user) && bundle.custom_html.present?
+    end
+
     def refund_policy
       @refund_policy ||= bundle.find_or_initialize_product_refund_policy
     end
@@ -147,6 +165,8 @@ class BundlePresenter
           max_purchase_count: bundle.max_purchase_count,
           quantity_enabled: bundle.quantity_enabled,
           should_show_sales_count: bundle.should_show_sales_count,
+          # The editor offers and saves a layout only when it gets this key.
+          **(bundle.layouts_enabled? && !custom_page_active? ? { product_layout: bundle.product_layout } : {}),
           is_epublication: bundle.is_epublication?,
           product_refund_policy_enabled: bundle.product_refund_policy_enabled?,
           refund_policy: refund_policy_props,
@@ -179,6 +199,8 @@ class BundlePresenter
       }.tap do |props|
         # Keeps the editor preview the same as the public bundle page.
         props[:bundle][:hide_bundle_item_strikethrough] = true if Feature.active?(:hide_bundle_item_strikethrough, bundle.user)
+        # The editor offers the Receipt tab only when it gets this key.
+        props[:bundle][:receipt_tab_enabled] = true if Feature.active?(:bundle_combined_receipt, bundle.user)
       end
     end
 end

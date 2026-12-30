@@ -4,7 +4,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Gumroad",
   slug: "gumroad",
-  version: "2026.12.25",
+  version: "2026.12.30",
   orientation: "default",
   icon: "./assets/images/icon.png",
   scheme: "gumroadmobile",
@@ -21,7 +21,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     infoPlist: {
       UIBackgroundModes: ["audio", "remote-notification", "fetch"],
       ITSAppUsesNonExemptEncryption: false,
-      UIDesignRequiresCompatibility: true,
       NSCameraUsageDescription:
         "Gumroad needs access to your camera when you choose to take a photo or video to upload.",
       NSMicrophoneUsageDescription:

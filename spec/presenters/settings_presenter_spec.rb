@@ -97,6 +97,7 @@ describe SettingsPresenter do
           disable_reviews_email: false,
           disable_review_reminders: false,
           review_reminder_message: "",
+          disable_buyer_refund_requests: false,
           show_nsfw_products: false,
           disable_affiliate_requests: false,
           product_level_support_emails: [],
@@ -259,6 +260,7 @@ describe SettingsPresenter do
                                                  ping_signing_secret: "abc123",
                                                  blocked_customer_emails: "",
                                                  custom_domain_name: "example.com",
+                                                 embedded_checkout_sites: nil,
                                                  custom_domain_verification_status: { message: "example.com domain is correctly configured!", success: true },
                                                  applications: [],
                                                  allow_deactivation: true,
@@ -266,6 +268,13 @@ describe SettingsPresenter do
                                                  recent_ping_deliveries: [],
                                                })
       end
+    end
+
+    it "returns the websites that can show the checkout when the seller has the framed checkout" do
+      Feature.activate_user(:embedded_checkout, seller)
+      seller.update!(embedded_checkout_sites: %w[https://example.com https://example.org])
+
+      expect(presenter.advanced_props[:embedded_checkout_sites]).to eq("https://example.com\nhttps://example.org")
     end
 
     context "when custom domain is verified" do
@@ -283,6 +292,7 @@ describe SettingsPresenter do
                                                  ping_signing_secret: nil,
                                                  blocked_customer_emails: "test1@example.com\ntest2@example.net",
                                                  custom_domain_name: "example.com",
+                                                 embedded_checkout_sites: nil,
                                                  custom_domain_verification_status: nil,
                                                  applications: [],
                                                  allow_deactivation: true,
@@ -305,6 +315,7 @@ describe SettingsPresenter do
                                                  ping_signing_secret: nil,
                                                  blocked_customer_emails: "",
                                                  custom_domain_name: "example.com",
+                                                 embedded_checkout_sites: nil,
                                                  custom_domain_verification_status: { message: "Domain verification failed. Please make sure you have correctly configured the DNS record for example.com.", success: false },
                                                  applications: [],
                                                  allow_deactivation: true,
@@ -726,6 +737,7 @@ describe SettingsPresenter do
           stripe_connect_account_id: nil,
           stripe_connect_routing_active: false,
           blocks_managed_account: false,
+          show_account_details: false,
           stripe_disconnect_allowed: true,
           supported_countries_help_text: "This feature is available in <a href='https://stripe.com/en-in/global'>all countries where Stripe operates</a>, except India, Indonesia, Malaysia, Mexico, Philippines, and Thailand.",
         },
@@ -1068,6 +1080,7 @@ describe SettingsPresenter do
                                                                          stripe_connect_account_id: stripe_connect_account.charge_processor_merchant_id,
                                                                          stripe_connect_routing_active: false,
                                                                          blocks_managed_account: true,
+                                                                         show_account_details: false,
                                                                          stripe_disconnect_allowed: true,
                                                                          supported_countries_help_text: "This feature is available in <a href='https://stripe.com/en-in/global'>all countries where Stripe operates</a>, except India, Indonesia, Malaysia, Mexico, Philippines, and Thailand.",
                                                                        },
@@ -1083,6 +1096,45 @@ describe SettingsPresenter do
           stripe_connect_routing_active: false,
           blocks_managed_account: false,
         )
+      end
+
+      describe "showing the account details beside a Stripe Connect account" do
+        subject(:show_account_details) { presenter.payments_props[:stripe_connect][:show_account_details] }
+
+        it "is on when the connected account is in Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "AU")
+
+          expect(show_account_details).to be(true)
+        end
+
+        it "is on when the seller's personal country is Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "US")
+          seller.alive_user_compliance_info.mark_deleted!
+          create(:user_compliance_info, user: seller, country: "Australia")
+
+          expect(show_account_details).to be(true)
+        end
+
+        it "is on when the seller's business country is Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "US")
+          seller.alive_user_compliance_info.mark_deleted!
+          create(:user_compliance_info_business, user: seller, business_country: "Australia")
+
+          expect(show_account_details).to be(true)
+        end
+
+        it "is off when nothing points to Australia" do
+          create(:merchant_account_stripe_connect, user: seller, country: "US")
+
+          expect(show_account_details).to be(false)
+        end
+
+        it "is off without a connected account" do
+          seller.alive_user_compliance_info.mark_deleted!
+          create(:user_compliance_info, user: seller, country: "Australia")
+
+          expect(show_account_details).to be(false)
+        end
       end
 
       it "includes Stripe verification requests if applicable" do

@@ -14,6 +14,32 @@ describe "Archived Products", type: :system, js: true do
     let(:url) { products_archived_index_path }
   end
 
+  describe "tag filter" do
+    before do
+      Feature.activate_user(:products_dashboard_tags, seller)
+      Feature.activate_user(:products_tag_filter, seller)
+    end
+
+    it "narrows the archived products to the clicked tag, and offers a way out when nothing has it" do
+      create(:product, user: seller, name: "Icon pack", archived: true).tag!("icons")
+      create(:product, user: seller, name: "Font pack", archived: true).tag!("fonts")
+
+      visit products_archived_index_path
+      click_on "Filter by tag: icons"
+
+      expect(page).not_to have_text("Font pack")
+      expect(page).to have_text("Icon pack")
+      expect(page).to have_current_path(products_archived_index_path(tag: "icons"))
+
+      visit products_archived_index_path(tag: "templates")
+      expect(page).to have_text("No archived products tagged “templates”")
+      click_on "Show all archived products"
+
+      expect(page).to have_text("Icon pack")
+      expect(page).to have_text("Font pack")
+    end
+  end
+
   describe "pagination" do
     before do
       stub_const("DashboardProductsPagePresenter::PER_PAGE", 1)

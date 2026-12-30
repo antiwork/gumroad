@@ -564,6 +564,23 @@ describe Order::CreateService, :vcr do
         expect(purchases.fetch(product_2).offer_code).to eq(offer_code)
       end
 
+      it "counts an affiliated cross-sell's limited code as savings only for a quantity it covers" do
+        Feature.activate_user(:affiliate_cross_sells, seller_2)
+        affiliate = create(:direct_affiliate, seller: seller_1, affiliate_user: seller_2, products: [product_1])
+        owner_code = create(:offer_code, user: seller_1, products: [product_1], code: "lastone", amount_cents: 2_00, max_purchase_count: 1)
+        cross_sell = create(:upsell, seller: seller_2, product: product_1, offer_code: owner_code, cross_sell: true)
+        service = Order::CreateService.new(params:)
+        savings = ->(quantity) do
+          service.send(:accepted_offer_savings_cents, { quantity:, accepted_offer: { id: cross_sell.external_id } }, product_1, 10_00 * quantity)
+        end
+
+        expect(savings.call(1)).to eq(2_00)
+        expect(savings.call(2)).to be_nil
+
+        affiliate.mark_deleted!
+        expect(savings.call(1)).to be_nil
+      end
+
       it "uses the explicit PPP preference when ordering allocations" do
         service = Order::CreateService.new(params:)
 
@@ -741,6 +758,45 @@ describe Order::CreateService, :vcr do
         expect(purchase.displayed_price_cents).to eq(installment_price)
         expect(purchase.purchase_offer_code_discount.pre_discount_displayed_price_cents).to eq(installment_product.price_cents)
         expect(purchase.displayed_price_cents_before_offer_code).to eq(installment_product.price_cents)
+      end
+
+      it "passes each buyer's membership length choice on to the purchase" do
+        membership = create(:membership_product, user: seller_1, duration_in_months: 6, membership_length_choice_enabled: true)
+        Feature.activate_user(:membership_length_choice, seller_1)
+        params[:line_items] = [{
+          uid: "unique-id-0",
+          permalink: membership.unique_permalink,
+          price_id: membership.default_price.external_id,
+          variants: [membership.tiers.first.external_id],
+          perceived_price_cents: 100,
+          quantity: 1,
+          renews_after_duration: true,
+        }]
+
+        order, purchase_responses = Order::CreateService.new(params:).perform
+
+        expect(purchase_responses).to be_empty
+        expect(order.purchases.sole.renews_after_duration?).to be(true)
+      end
+
+      it "keeps the buyer's membership length choice on a line refused for a stale price" do
+        membership = create(:membership_product, user: seller_1, duration_in_months: 6, membership_length_choice_enabled: true, membership_renews_by_default: true)
+        Feature.activate_user(:membership_length_choice, seller_1)
+        line_item = {
+          uid: "unique-id-0",
+          permalink: membership.unique_permalink,
+          price_id: membership.default_price.external_id,
+          variants: [membership.tiers.first.external_id],
+          perceived_price_cents: 50,
+          quantity: 1,
+        }
+
+        [false, true].each do |choice|
+          params[:line_items] = [line_item.merge(renews_after_duration: choice)]
+          _, purchase_responses = Order::CreateService.new(params:).perform
+
+          expect(purchase_responses["unique-id-0"][:updated_product][:renews_after_duration]).to be(choice)
+        end
       end
 
       it "snapshots the full price for a commission deposit" do
@@ -1395,6 +1451,31 @@ describe Order::CreateService, :vcr do
         cart_retained: true
       )
       expect(cart.reload).to be_alive
+    end
+
+    it "leaves the saved cart alone when the checkout is in a frame on the seller's site" do
+      buyer = create(:user, email: "buyer@gumroad.com")
+      cart = create(:cart, user: buyer, browser_guid:)
+
+      order, = Order::CreateService.new(params:, buyer:, embedded: true).perform
+
+      expect(order.purchases.map(&:purchase_state).uniq).to eq(["in_progress"])
+      expect(cart.reload).to be_alive
+      expect(cart.order).to be_nil
+    end
+
+    it "offers no way back to the saved cart when a framed checkout refuses a new-customer code" do
+      create(:offer_code, :for_new_customers, user: seller_1, products: [product_1], code: "firstorder", amount_cents: nil, amount_percentage: 100)
+      create(:free_purchase, link: product_2, purchaser: nil, email: "repeat.buyer@example.com")
+      create(:cart, user: nil, browser_guid:)
+      guest_params = {
+        line_items: [{ uid: "unique-id-0", permalink: product_1.unique_permalink, perceived_price_cents: 0, quantity: 1, discount_code: "firstorder" }]
+      }.merge(common_order_params_without_payment).merge(email: "repeat.buyer@example.com")
+
+      _, purchase_responses, _ = Order::CreateService.new(params: guest_params, embedded: true).perform
+
+      expect(purchase_responses["unique-id-0"]).to include(success: false, new_customer_offer_code_refused: true)
+      expect(purchase_responses["unique-id-0"]).not_to have_key(:cart_retained)
     end
 
     # The paid line is still being charged when the cart is decided, so the cart goes even if that

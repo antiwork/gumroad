@@ -23,6 +23,7 @@ jest.mock("expo-router", () => ({
     const { useEffect } = require("react");
     useEffect(callback, [callback]);
   },
+  useIsFocused: () => true,
 }));
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
@@ -62,10 +63,8 @@ const mockPurchases = [mockMakePurchase("1"), mockMakePurchase("2")];
 
 jest.mock("@/components/library/use-library-filters", () => ({
   useLibraryFilters: () => ({
-    searchText: "",
     hasActiveFilters: false,
     apiFilters: {},
-    isSearchPending: false,
   }),
 }));
 
@@ -107,12 +106,10 @@ jest.mock("@/components/library/use-recent-products", () => ({
   }),
 }));
 
-jest.mock("@/components/library/library-filters", () => {
-  const { View } = require("react-native");
-  return {
-    LibraryFilters: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
-  };
-});
+jest.mock("@/components/library/library-filter-menu", () => ({ LibraryFilterMenu: () => null }));
+jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
+jest.mock("react-native-track-player", () => ({ useActiveTrack: () => undefined }));
+jest.mock("@/components/new-product-button", () => ({ NewProductButton: () => null }));
 
 jest.mock("@/components/ui/screen", () => {
   const { View } = require("react-native");
@@ -212,7 +209,7 @@ describe("Library load error", () => {
     expect(screen.getAllByText("Product 1").length).toBeGreaterThan(0);
     expect(screen.getByText(/Couldn't load more purchases/)).toBeTruthy();
 
-    fireEvent.press(screen.getByRole("button"));
+    fireEvent.press(screen.getByText("Retry"));
     expect(mockFetchNextPage).toHaveBeenCalledTimes(1);
   });
 });

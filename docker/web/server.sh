@@ -24,7 +24,8 @@ if [[ $BRANCH_DEPLOYMENT == "true" ]]; then
 fi
 
 # Production/staging images already ran this in compile_assets.sh (docker commit).
-# Re-running on every boot holds :3000 closed while nginx is already in ALB rotation.
+# Re-running on every boot delays Puma. The ALB health check needs an answer from Puma,
+# so a new instance gets no traffic until then.
 if [[ ! -f app/javascript/utils/routes.js || ! -f public/pages-tailwind.css ]]; then
   echo "npm run setup"
   npm run setup

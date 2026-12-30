@@ -205,6 +205,15 @@ describe Pages::ProductPrices do
       expect(prices[fixed.general_permalink][:price]).to eq("$7 a month x 6")
     end
 
+    it "labels a membership whose seller preselects renewing as open-ended, the way the native card does" do
+      membership = create(:membership_product, user: seller, price_cents: 700, duration_in_months: 6,
+                                               membership_length_choice_enabled: true, membership_renews_by_default: true)
+      Feature.activate_user(:membership_length_choice, seller)
+
+      expect(described_class.build(seller, ip: nil)[membership.general_permalink][:price]).to eq("$7 a month")
+      expect(native_card_props(membership, nil)[:duration_in_months]).to be_nil
+    end
+
     # display_price_cents defaults to the cheapest amount across every enabled recurrence, while
     # the wording comes from the default recurrence. On a yearly-default membership that pairs a
     # monthly amount with "a year", so the storefront quotes a price no buyer is charged and
@@ -477,6 +486,27 @@ describe Pages::ProductPrices do
 
       expect(entry).to eq(price: "€5.60", price_cents: 560, currency_code: "eur", localized: true,
                           original_price: "€11.20", original_price_cents: 1120)
+    end
+
+    it "shows the prices the checkout charges when the seller's pages use them" do
+      offer_code = seller.offer_codes.create!(code: "half", amount_percentage: 50, products: [product])
+      product.update_columns(price_cents: 25_00)
+      product.default_price.update_columns(price_cents: 25_00)
+      product.update!(default_offer_code: offer_code)
+      enable_buyer_local_currency(charging: true)
+      allow(Feature).to receive(:active?).with(Checkout::PagePrice::FEATURE_NAME, seller).and_return(true)
+      allow(Checkout::PagePrice).to receive(:stored_rate).with("eur").and_return(BigDecimal("1.25"))
+      stub_geoip(french_ip, "FR")
+
+      # $12.50 is EUR 10.00 and $25.00 is EUR 20.00 at 1.25 dollars per euro. The first gets
+      # the ending of $12.50 when that is close enough.
+      page_price = CurrencyHelper.instance_method(:buyer_currency_page_price).bind_call(described_class.new(seller, ip: french_ip), product:, buyer_currency: "eur")
+      entry = described_class.build(seller, ip: french_ip)[product.general_permalink]
+
+      expect(entry).to include(localized: true, currency_code: "eur",
+                               price_cents: page_price.amount_cents(12_50),
+                               original_price_cents: page_price.amount_cents(25_00))
+      expect(entry[:original_price_cents]).to eq(20_00)
     end
 
     describe "options" do

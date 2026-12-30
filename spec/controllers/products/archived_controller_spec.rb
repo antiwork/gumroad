@@ -62,6 +62,12 @@ describe Products::ArchivedController, inertia: true do
         expect(response).to redirect_to(products_url)
       end
 
+      it "does not redirect when a tag is present" do
+        get :index, params: { tag: "icons" }
+
+        expect(response).to be_successful
+      end
+
       it "does not redirect when a search query is present" do
         get :index, params: { query: "anything" }
 
@@ -99,6 +105,24 @@ describe Products::ArchivedController, inertia: true do
       membership.reload
       expect(membership.archived?).to be(true)
       expect(membership.purchase_disabled_at).to be_present
+    end
+
+    context "when the product's stored price is above the $999,999.99 maximum" do
+      let!(:over_maximum_product) do
+        product = create(:product, user: seller, price_cents: 9_900)
+        Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
+        product.reload
+      end
+
+      it "archives successfully" do
+        post :create, params: { id: over_maximum_product.unique_permalink }, as: :json
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq({ "success" => true })
+        over_maximum_product.reload
+        expect(over_maximum_product.archived?).to be(true)
+        expect(over_maximum_product.purchase_disabled_at).to be_present
+      end
     end
 
     context "when archiving a call product without durations" do

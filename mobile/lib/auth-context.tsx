@@ -174,6 +174,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter();
   const routerRef = useRefToLatest(router);
 
+  const resetTo = useCallback(
+    (route: "/login" | "/(tabs)/dashboard") => {
+      if (routerRef.current.canDismiss()) routerRef.current.dismissAll();
+      routerRef.current.replace(route);
+    },
+    [routerRef],
+  );
+
   const withStorageLock = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
     const run = storageQueueRef.current.then(task);
     storageQueueRef.current = run.catch(() => undefined);
@@ -266,8 +274,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       await clearSavedTab();
       queryClient.clear();
       if (sessionRef.current === restoredSession) {
-        if (routerRef.current.canDismiss()) routerRef.current.dismissAll();
-        routerRef.current.replace("/(tabs)/dashboard");
+        resetTo("/(tabs)/dashboard");
         Alert.alert(`You no longer have access to ${lostAccount.name}.`);
       }
       void fetchCreatorStatus(tokens.accessToken).then((creatorStatus) => {
@@ -275,7 +282,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       });
       return tokens.accessToken;
     },
-    [applyAccountsState, keepRotatedTokens, readCurrentAccessToken, routerRef, withStorageLock],
+    [applyAccountsState, keepRotatedTokens, readCurrentAccessToken, resetTo, withStorageLock],
   );
 
   const refreshTokenFn = useCallback(async (): Promise<string> => {
@@ -489,14 +496,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setAccessToken(null);
       setIsCreator(false);
       queryClient.clear();
-      router.replace("/login");
+      resetTo("/login");
     } catch (error) {
       console.error("Failed to logout:", error);
       Sentry.captureException(error);
     } finally {
       setIsLoading(false);
     }
-  }, [applyAccountsState, router, withStorageLock]);
+  }, [applyAccountsState, resetTo, withStorageLock]);
 
   const refreshCreatorStatus = useCallback(async () => {
     const token = accessToken;
@@ -585,7 +592,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         await clearSavedTab();
         queryClient.clear();
         if (sessionRef.current !== switchedSession) return false;
-        router.replace("/(tabs)/dashboard");
+        resetTo("/(tabs)/dashboard");
         void refreshAccountsWithToken(switchResponse.access_token);
         const creatorStatus = await fetchCreatorStatus(switchResponse.access_token);
         if (sessionRef.current === switchedSession) setIsCreator(creatorStatus);
@@ -602,7 +609,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setIsSwitchingAccount(false);
       }
     },
-    [accessToken, applyAccountsState, refreshAccountsWithToken, refreshTokenFn, router, withStorageLock],
+    [accessToken, applyAccountsState, refreshAccountsWithToken, refreshTokenFn, resetTo, withStorageLock],
   );
 
   return (

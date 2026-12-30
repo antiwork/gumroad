@@ -131,6 +131,7 @@ class Api::Mobile::PurchasesController < Api::Mobile::BaseController
       url_redirects = purchases_array.filter_map(&:url_redirect)
       UrlRedirect.preload_latest_media_locations!(url_redirects)
       UrlRedirect.preload_alive_product_files!(url_redirects)
+      UrlRedirect.preload_download_grants!(url_redirects)
       purchases_array.map { |purchase| purchase.json_data_for_mobile(include_product_updates:) }
     end
 

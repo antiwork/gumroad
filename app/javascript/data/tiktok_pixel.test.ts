@@ -66,6 +66,29 @@ describe("TikTok trackProductEvent", () => {
     });
   });
 
+  it("sends a free sale only when the seller tracks free sales", () => {
+    enablePixel();
+    const { track } = stubTtq();
+    const freeSale = {
+      action: "purchased" as const,
+      permalink: "demo",
+      purchase_external_id: "purchase-external-id",
+      seller_id: "seller-1",
+      product_name: "Demo",
+      value: 0,
+      valueIsSingleUnit: false,
+      currency: "USD",
+      quantity: 1,
+      tax: "0",
+    };
+
+    trackProductEvent(config, freeSale);
+    expect(track).not.toHaveBeenCalled();
+
+    trackProductEvent({ ...config, trackFreeSales: true }, freeSale);
+    expect(track).toHaveBeenCalledTimes(1);
+  });
+
   it("does not fire InitiateCheckout for a free checkout unless trackFreeSales", () => {
     enablePixel();
     const { track } = stubTtq();

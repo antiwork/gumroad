@@ -762,6 +762,36 @@ describe UsersController do
         expect(flash[:notice]).to eq("You signed up with #{seller.name_or_username} for free. We emailed the details to buyer@example.com.")
       end
 
+      it "gives the page no finished purchase on an ordinary visit" do
+        get :coffee, params: { username: seller.username }
+
+        expect(inertia.props).to include(finished_purchase: nil)
+      end
+
+      it "gives the page the finished purchase it needs to report the sale" do
+        seller.update!(google_analytics_id: "G-1234567")
+        create(:third_party_analytic, user: seller, link: product, location: "receipt")
+        purchase = create(:purchase, link: product, seller:)
+
+        get :coffee, params: { username: seller.username }, flash: { coffee_purchase_id: purchase.external_id }
+
+        expect(inertia.props[:finished_purchase]).to include(
+          id: purchase.external_id,
+          product_permalink: product.unique_permalink,
+          product_has_third_party_analytics: true,
+        )
+        expect(inertia.props[:finished_purchase][:seller_analytics][:analytics]).to include(google_analytics_id: "G-1234567")
+        expect(inertia.props[:finished_purchase][:seller_analytics][:purchase_event]).to include(purchase_external_id: purchase.external_id)
+      end
+
+      it "ignores a purchase from another seller" do
+        purchase = create(:purchase)
+
+        get :coffee, params: { username: seller.username }, flash: { coffee_purchase_id: purchase.external_id }
+
+        expect(inertia.props).to include(finished_purchase: nil)
+      end
+
       it "sets custom styles in page meta when user has custom_styles" do
         get :coffee, params: { username: seller.username }
 
@@ -849,6 +879,19 @@ describe UsersController do
           it "succeeds" do
             post :deactivate
             expect(response.parsed_body["success"]).to be(true)
+          end
+
+          it "says why when an installment plan has payments due, without forfeiting the balance" do
+            product = create(:product, :with_installment_plan, name: "Drawing Course")
+            create(:installment_plan_purchase, link: product, purchaser: user)
+            balance = create(:balance, user:, amount_cents: 1000)
+
+            post :deactivate
+
+            expect(response.parsed_body["success"]).to be(false)
+            expect(response.parsed_body["message"]).to include("payments due on your installment plan for Drawing Course")
+            expect(user.reload).not_to be_deleted
+            expect(balance.reload).to be_unpaid
           end
 
           it "deletes all of the users products, product files, bank accounts, credit card, compliance infos.", :vcr, :elasticsearch_wait_for_refresh, :sidekiq_inline do

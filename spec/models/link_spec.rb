@@ -744,6 +744,59 @@ describe Link do
     end
   end
 
+  describe "membership length choice" do
+    let(:product) { create(:membership_product, duration_in_months: 6, membership_length_choice_enabled: true) }
+
+    before { Feature.activate_user(:membership_length_choice, product.user) }
+
+    it "is offered only on a fixed-length membership whose seller turned it on, while the feature is on" do
+      expect(product.offers_membership_length_choice?).to be(true)
+      expect(product.membership_length_choice_props).to eq(membership_length_choice: { renews_by_default: false })
+
+      Feature.deactivate_user(:membership_length_choice, product.user)
+      expect(product.offers_membership_length_choice?).to be(false)
+      expect(product.membership_length_choice_props).to eq({})
+      Feature.activate_user(:membership_length_choice, product.user)
+
+      product.duration_in_months = nil
+      expect(product.offers_membership_length_choice?).to be(false)
+
+      product.duration_in_months = 6
+      product.membership_length_choice_enabled = false
+      expect(product.offers_membership_length_choice?).to be(false)
+    end
+
+    it "preselects the seller's default in the cart and keeps an explicit choice" do
+      expect(product.cart_item({})[:renews_after_duration]).to be(false)
+
+      product.membership_renews_by_default = true
+      expect(product.cart_item({})[:renews_after_duration]).to be(true)
+      expect(product.cart_item(renews_after_duration: "false")[:renews_after_duration]).to be(false)
+      expect(product.cart_item(renews_after_duration: "true")[:renews_after_duration]).to be(true)
+    end
+
+    it "ends the membership when a link carries a value it does not know" do
+      expect(product.cart_item(renews_after_duration: "no")[:renews_after_duration]).to be(false)
+      expect(product.renews_after_duration?("no")).to be(false)
+    end
+
+    it "leaves the choice out of the cart line while it is not offered" do
+      product.update!(membership_length_choice_enabled: false)
+
+      expect(product.cart_item(renews_after_duration: "true")).not_to have_key(:renews_after_duration)
+    end
+
+    it "quotes no length when renewing is the default" do
+      expect(product.default_duration_in_months).to eq(6)
+
+      product.membership_renews_by_default = true
+      expect(product.default_duration_in_months).to be_nil
+
+      product.membership_length_choice_enabled = false
+      expect(product.default_duration_in_months).to eq(6)
+    end
+  end
+
   describe "#delete! with a stored price below the currency minimum" do
     it "deletes the product instead of raising a validation error" do
       seller = create(:user)
@@ -777,6 +830,108 @@ describe Link do
       product.delete!
 
       expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /must be at least ₹73/)
+    end
+  end
+
+  describe "a stored price above the $999,999.99 maximum" do
+    let(:seller) { create(:user) }
+    let(:product) do
+      product = create(:product, user: seller, price_cents: 9_900)
+      Price.where(link_id: product.id).update_all(price_cents: 100_000_000)
+      product.reload
+    end
+
+    it "cannot be priced above the maximum on a new product" do
+      expect(build(:product, user: seller, price_cents: 100_000_000)).not_to be_valid
+    end
+
+    it "lets an unverified seller price a product up to the maximum" do
+      expect(build(:product, user: seller, price_cents: 5_000_01)).to be_valid
+      expect(build(:product, user: seller, price_cents: 999_999_99)).to be_valid
+    end
+
+    it "applies the same maximum to a verified seller" do
+      seller.update!(verified: true)
+
+      expect(build(:product, user: seller, price_cents: 100_000_000)).not_to be_valid
+    end
+
+    it "cannot be edited into that price" do
+      expect { product.update!(price_cents: 100_000_000) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "can be unpublished" do
+      expect { product.unpublish! }.not_to raise_error
+      expect(product.reload.purchase_disabled_at).to be_present
+    end
+
+    it "lets an already unpublished product be saved again" do
+      product.update_columns(purchase_disabled_at: 1.month.ago)
+
+      expect { product.update!(name: "Renamed") }.not_to raise_error
+    end
+
+    it "lets a draft product be saved" do
+      product.update_columns(draft: true)
+
+      expect { product.update!(name: "Renamed") }.not_to raise_error
+    end
+
+    it "can be deleted" do
+      expect { product.delete! }.not_to raise_error
+      expect(product.reload).to be_deleted
+    end
+
+    it "lets an already deleted product be deleted again" do
+      product.delete!
+
+      expect { product.reload.delete! }.not_to raise_error
+    end
+
+    it "can be archived" do
+      expect { product.update!(archived: true, purchase_disabled_at: product.purchase_disabled_at || Time.current) }.not_to raise_error
+      expect(product.reload).to be_archived
+    end
+
+    it "can be banned" do
+      expect { product.update!(banned_at: Time.current) }.not_to raise_error
+      expect(product.reload).to be_banned
+    end
+
+    it "still rejects unbanning, which puts the product back on sale" do
+      product.update!(banned_at: Time.current)
+
+      expect { product.reload.update!(banned_at: nil) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects a rename while the product is on sale" do
+      expect { product.update!(name: "Renamed") }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects repricing an unpublished product above the maximum" do
+      product.unpublish!
+
+      expect { product.update!(price_cents: 100_000_001) }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects publishing the product again" do
+      product.unpublish!
+
+      expect { product.publish! }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "still rejects restoring a deleted product" do
+      product.delete!
+
+      expect { product.mark_undeleted! }.to raise_error(ActiveRecord::RecordInvalid, /above \$999,999\.99/)
+    end
+
+    it "rejects repricing an unpublished product and leaves the stored price" do
+      product.unpublish!
+
+      expect(product.update(price_cents: 100_000_001)).to be false
+      expect(product.errors.full_messages.join).to match(/above \$999,999\.99/)
+      expect(product.reload.default_price_cents).to eq(100_000_000)
     end
   end
 end

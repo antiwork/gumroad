@@ -1,9 +1,10 @@
 import { LineIcon, SolidIcon } from "@/components/icon";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Text } from "@/components/ui/text";
+import { useKeyboardVisible } from "@/components/use-keyboard-visible";
 import type { ReadAloudProblem, ReadAloudStatus } from "@/components/use-read-aloud";
 import { useEffect, useState } from "react";
-import { Keyboard, Platform, TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const READING_PAGE_DELAY_MS = 600;
@@ -65,19 +66,8 @@ export const ReadAloudControls = ({
   onShowPage?: (page: number) => void;
 }) => {
   const { bottom, left, right } = useSafeAreaInsets();
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const isKeyboardVisible = useKeyboardVisible();
   const pageReadElsewhere = status !== "idle" && readingPage !== currentPage ? readingPage : null;
-
-  useEffect(() => {
-    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
-    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, () => setIsKeyboardVisible(true));
-    const hideSub = Keyboard.addListener(hideEvent, () => setIsKeyboardVisible(false));
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   if (isKeyboardVisible) return null;
 

@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { trackUserProductAction } from "$app/data/user_action_event";
+import type { ProductLayoutName } from "$app/parsers/product";
 
 import { LONG_TITLE_LENGTH, Product, type Product as ProductData, type Purchase } from "$app/components/Product";
 import type { PriceSelection } from "$app/components/Product/ConfigurationSelector";
@@ -66,6 +67,7 @@ vi.mock("$app/components/Product/ConfigurationSelector", () => {
       buyerCurrency: product.buyer_currency,
       buyerLocalCurrencyRate: product.buyer_local_currency_rate,
       buyerLocalCurrencySubunitToUnit: product.buyer_local_currency_subunit_to_unit,
+      buyerLocalPricing: product.buyer_local_pricing,
     }),
     withConfiguredOncePerCartAmount: (discount: unknown) => discount,
   };
@@ -648,6 +650,22 @@ describe("product page reading order below lg", () => {
     expect(article.querySelector('[class*="grid-area:controls"]')?.contains(ratingsHeading())).toBe(false);
     expect(article.querySelector('[class~="lg:hidden"]')?.contains(ratingsHeading())).toBe(true);
     expect(position(description())).toBeLessThan(position(ratingsHeading()));
+  });
+
+  it("keeps one set of reviews below the details in the centered layout, also on desktop", () => {
+    showLayout("desktop");
+    const view = (product_layout: ProductLayoutName) => (
+      <Product product={{ ...reviewed, product_layout }} purchase={null} selection={selection} disableAnalytics />
+    );
+    const { container, rerender } = render(view("classic"));
+    const area = (name: string) => container.querySelector(`[class*="grid-area:${name}"]`);
+    expect(area("controls")?.contains(ratingsHeading())).toBe(true);
+
+    rerender(view("centered"));
+    expect(area("social")?.contains(ratingsHeading())).toBe(true);
+
+    rerender(view("classic"));
+    expect(area("controls")?.contains(ratingsHeading())).toBe(true);
   });
 
   it("moves the same reviews between the layouts when the window crosses lg", () => {

@@ -294,6 +294,39 @@ describe CurrencyHelper do
       Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller)
     end
 
+    context "when the page shows the price the checkout charges" do
+      before do
+        allow(Feature).to receive(:active?).and_call_original
+        allow(Feature).to receive(:active?).with(Checkout::PagePrice::FEATURE_NAME, seller).and_return(true)
+        allow(Checkout::PagePrice).to receive(:stored_rate).with("eur").and_return(BigDecimal("1.25"))
+      end
+
+      it "converts at Stripe's stored rate and gives the price its ending" do
+        props = helper.buyer_currency_display_props(product:, price_cents: 1999, ip: "1.2.3.4")
+
+        # $19.99 is EUR 15.99 at 1.25 dollars per euro.
+        expect(props).to include(display_mode: "buyer_local", buyer_local_price_cents: 1599, rate: 0.8)
+      end
+
+      it "gives the browser the figures to price options and discounts the same way" do
+        display = helper.buyer_currency_display_props(product:, price_cents: 999, ip: "1.2.3.4")
+        props = helper.buyer_local_price_props(product:, original_price_cents: 1999, buyer_currency_display: display)
+
+        expect(props[:buyer_local_pricing]).to include(exchange_rate: 1.0, rate: 0.8, subunit_to_unit: 100)
+        expect(props[:buyer_local_original_price_cents]).to eq(1599)
+      end
+
+      it "goes back to the hourly market rate when there is no stored rate" do
+        allow(Checkout::PagePrice).to receive(:stored_rate).with("eur").and_return(nil)
+        allow(helper).to receive(:buyer_local_currency_rate).and_return(BigDecimal("0.9"))
+
+        display = helper.buyer_currency_display_props(product:, price_cents: 1999, ip: "1.2.3.4")
+
+        expect(display).to include(display_mode: "buyer_local", buyer_local_price_cents: 1799)
+        expect(helper.buyer_local_price_props(product:, buyer_currency_display: display)).not_to have_key(:buyer_local_pricing)
+      end
+    end
+
     it "shows the buyer currency when the seller's account can settle it" do
       props = helper.buyer_currency_display_props(product:, price_cents: 1000, ip: "1.2.3.4")
 

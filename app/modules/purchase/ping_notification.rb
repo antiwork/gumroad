@@ -13,6 +13,8 @@ module Purchase::PingNotification
       short_product_id: link.unique_permalink,
       email:,
       price: price_cents,
+      price_including_listed_tax_cents:,
+      tax_cents: web_csv_tax_cents,
       gumroad_fee: fee_cents,
       currency: link.price_currency_type,
       quantity:,
@@ -30,8 +32,13 @@ module Purchase::PingNotification
       }
     }
 
+    payload[:tax_included_in_price] = tax_included_in_price unless tax_included_in_price.nil?
     payload[:order_number] = external_id_numeric
     payload[:sale_id] = ObfuscateIds.encrypt(id)
+    # Pings only: the public license verification response also uses this payload, without a resource_name.
+    # Set before the custom fields so a seller's own `checkout_id` custom field keeps its value.
+    checkout_id = checkout_id_for_seller if resource_name.present?
+    payload[:checkout_id] = checkout_id if checkout_id
     payload[:sale_timestamp] = created_at.as_json
     payload[:full_name] = full_name if full_name.present?
     payload[:purchaser_id] = purchaser.external_id if purchaser
@@ -55,13 +62,14 @@ module Purchase::PingNotification
     payload[:license_key] = license_key if license_key.present?
     payload[:is_multiseat_license] = is_multiseat_license? if license_key.present?
     payload[:ip_country] = ip_country if ip_country.present?
-    payload[:shipping_rate] = shipping_cents if link.is_physical
+    payload[:shipping_rate] = shipping_cents if ships_physical_good?
     payload[:recurrence] = subscription.recurrence if subscription.present?
     payload[:affiliate] = affiliate.affiliate_user.form_email if affiliate.present?
     payload[:is_gift_receiver_purchase] = is_gift_receiver_purchase?
 
     if is_gift_receiver_purchase?
       payload[:gift_price] = gift.gifter_purchase.price_cents
+      payload[:gift_price_including_listed_tax_cents] = gift.gifter_purchase.price_including_listed_tax_cents
       payload[:gifter_email] = gift.gifter_purchase.email
     end
 

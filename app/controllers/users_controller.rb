@@ -104,19 +104,22 @@ class UsersController < ApplicationController
   end
 
   def coffee
+    product = @user.products.visible_and_not_archived.find_by(native_type: Link::NATIVE_TYPE_COFFEE)
+
     if params[:purchase_email].present?
       flash[:notice] = if params[:purchase_free] == "true"
         "You signed up with #{@user.name_or_username} for free. We emailed the details to #{params[:purchase_email]}."
       else
         "Your purchase was successful! We sent a receipt to #{params[:purchase_email]}."
       end
-      return redirect_to request.path
+      flash.keep(:coffee_purchase_id)
+      # The custom page has no place for the notice, so the buyer lands on the standard page.
+      return redirect_to(product_custom_html_visible?(product) ? "#{request.path}?native=true" : request.path)
     end
 
+    e404 if product.nil?
     set_favicon_meta_tags(@user)
     set_user_page_meta(@user)
-    product = @user.products.visible_and_not_archived.find_by(native_type: Link::NATIVE_TYPE_COFFEE)
-    e404 if product.nil?
 
     # /coffee is a coffee product's canonical URL, so a published landing page has to
     # render here too — otherwise the seller's own product link shows the standard page.
@@ -141,7 +144,8 @@ class UsersController < ApplicationController
 
     render inertia: "Users/Coffee", props: {
       **product_props,
-      creator_profile: profile_presenter.creator_profile
+      creator_profile: profile_presenter.creator_profile,
+      finished_purchase: finished_coffee_purchase_props,
     }
   end
 
@@ -208,6 +212,11 @@ class UsersController < ApplicationController
     else
       render json: { success: false, message: "We could not delete your account. Please try again later." }
     end
+  rescue User::UnpaidInstallmentPlanError => e
+    render json: {
+      success: false,
+      message: "You still have payments due on your installment plan for #{e.product_name}. You can delete your account once the plan is paid in full. If you need help, contact support."
+    }
   rescue User::UnpaidBalanceError => e
     retry if current_seller.forfeit_unpaid_balance!(:account_closure)
 
@@ -260,6 +269,24 @@ class UsersController < ApplicationController
   end
 
   private
+    # Lets the page report the sale to the seller's analytics. The flash lasts one page view, so a reload reports nothing.
+    def finished_coffee_purchase_props
+      return if flash[:coffee_purchase_id].blank?
+
+      # The purchase was just created and may not be on the replica yet.
+      use_primary_database do
+        purchase = @user.sales.find_by_external_id(flash[:coffee_purchase_id])
+        next if purchase.nil?
+
+        {
+          id: purchase.external_id,
+          product_permalink: purchase.link.unique_permalink,
+          product_has_third_party_analytics: purchase.link.has_third_party_analytics?("receipt"),
+          seller_analytics: PurchaseSellerAnalyticsPresenter.new(purchase).props,
+        }
+      end
+    end
+
     # The profile ships as an Inertia shell: the name, bio and product links live only in the
     # payload, so a fetcher that does not run JavaScript reads an empty <body>. Skipped for an
     # Inertia visit, where no document is served.

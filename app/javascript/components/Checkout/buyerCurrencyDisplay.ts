@@ -1,4 +1,5 @@
 import type { DirectListedLineAllocation, SurchargesResponse } from "$app/data/customer_surcharge";
+import { buyerLocalPriceCents } from "$app/utils/buyerLocalPricing";
 import {
   CurrencyCode,
   formatMinorUnitPriceWithIntl,
@@ -102,7 +103,11 @@ export const getCheckoutBuyerCurrencyDisplay = (
   if (
     lineAllocations.some(
       (allocation) =>
-        allocation.price_cents + allocation.tip_cents + allocation.tax_cents + allocation.shipping_cents !==
+        allocation.price_cents +
+          allocation.tip_cents +
+          allocation.tax_cents +
+          allocation.shipping_cents -
+          (allocation.tax_removed_cents ?? 0) !==
         allocation.total_cents,
     )
   )
@@ -242,6 +247,8 @@ export type CheckoutPresentmentAmounts = {
   discountCents: number;
   tipCents: number;
   taxCents: number;
+  taxIncludedCents: number;
+  taxRemovedCents: number;
   shippingCents: number;
   subtotalCents: number;
   totalCents: number;
@@ -249,22 +256,30 @@ export type CheckoutPresentmentAmounts = {
 
 export const getCheckoutPresentmentAmounts = (
   buyerCurrencyDisplay: CheckoutBuyerCurrencyDisplay | null | undefined,
-  cartLines: { permalink: string; discountCents: number }[],
+  // `unitPriceCents` is the listed price of one unit before the discount.
+  cartLines: { permalink: string; discountCents: number; unitPriceCents: number; quantity: number }[],
 ): CheckoutPresentmentAmounts | null => {
   if (!buyerCurrencyDisplay) return null;
   const allocations = buyerCurrencyDisplay.lineAllocations;
   if (allocations.length !== cartLines.length) return null;
   if (!allocations.every((allocation, index) => allocation.permalink === cartLines[index]?.permalink)) return null;
 
-  const lineDiscountCents = cartLines.map((line) =>
-    toBuyerCurrencyCents(Math.max(line.discountCents, 0), buyerCurrencyDisplay),
-  );
+  const lineDiscountCents = cartLines.map((line, index) => {
+    const allocation = allocations[index];
+    if (line.discountCents <= 0) return 0;
+    if (!allocation?.pricing) return toBuyerCurrencyCents(line.discountCents, buyerCurrencyDisplay);
+    // The page showed both prices, so the discount is the gap between them.
+    const fullPriceCents = line.quantity * buyerLocalPriceCents(line.unitPriceCents, allocation.pricing);
+    return Math.max(fullPriceCents - allocation.price_cents, 0);
+  });
   const linePriceCents = allocations.map(
     (allocation, index) => allocation.price_cents + (lineDiscountCents[index] ?? 0),
   );
   const discountCents = lineDiscountCents.reduce((sum, cents) => sum + cents, 0);
   const tipCents = allocations.reduce((sum, allocation) => sum + allocation.tip_cents, 0);
   const taxCents = allocations.reduce((sum, allocation) => sum + allocation.tax_cents, 0);
+  const taxIncludedCents = allocations.reduce((sum, allocation) => sum + (allocation.tax_included_cents ?? 0), 0);
+  const taxRemovedCents = allocations.reduce((sum, allocation) => sum + (allocation.tax_removed_cents ?? 0), 0);
   const shippingCents = allocations.reduce((sum, allocation) => sum + allocation.shipping_cents, 0);
 
   return {
@@ -272,6 +287,8 @@ export const getCheckoutPresentmentAmounts = (
     discountCents,
     tipCents,
     taxCents,
+    taxIncludedCents,
+    taxRemovedCents,
     shippingCents,
     subtotalCents: linePriceCents.reduce((sum, cents) => sum + cents, 0) + tipCents,
     totalCents: buyerCurrencyDisplay.presentmentTotalCents,
@@ -332,6 +349,7 @@ export type CheckoutListedCurrencyAmounts = {
   tipCents: number;
   taxCents: number;
   taxIncludedCents: number;
+  taxRemovedCents: number;
   shippingCents: number;
   subtotalCents: number;
   totalCents: number;
@@ -344,8 +362,11 @@ export const getCheckoutListedCurrencyAmounts = (
     tipCents,
     usdTaxCents,
     usdTaxIncludedCents,
+    usdTaxRemovedCents = 0,
     usdShippingCents,
     listedTaxCents,
+    listedTaxIncludedCents,
+    listedTaxRemovedCents,
     listedShippingCents,
   }: {
     // The line prices/discounts are already in the listed currency's minor units (that is what the
@@ -355,11 +376,14 @@ export const getCheckoutListedCurrencyAmounts = (
     tipCents: number;
     usdTaxCents: number;
     usdTaxIncludedCents: number;
+    usdTaxRemovedCents?: number | undefined;
     usdShippingCents: number;
     // The server's per-line tax/shipping sums, when it sent a split matching this cart. Charge
     // time converts each line separately, so its rounded sum can differ by a cent from the one
     // conversion of the aggregate below — prefer the split the charge is actually built from.
     listedTaxCents?: number | null | undefined;
+    listedTaxIncludedCents?: number | null | undefined;
+    listedTaxRemovedCents?: number | null | undefined;
     listedShippingCents?: number | null | undefined;
   },
 ): CheckoutListedCurrencyAmounts | null => {
@@ -368,7 +392,8 @@ export const getCheckoutListedCurrencyAmounts = (
   const linePriceCents = lines.map((line) => line.priceCents);
   const discountCents = lines.reduce((sum, line) => sum + Math.max(line.discountCents, 0), 0);
   const taxCents = listedTaxCents ?? toBuyerCurrencyCents(usdTaxCents, listedCurrency);
-  const taxIncludedCents = toBuyerCurrencyCents(usdTaxIncludedCents, listedCurrency);
+  const taxIncludedCents = listedTaxIncludedCents ?? toBuyerCurrencyCents(usdTaxIncludedCents, listedCurrency);
+  const taxRemovedCents = listedTaxRemovedCents ?? toBuyerCurrencyCents(usdTaxRemovedCents, listedCurrency);
   const shippingCents = listedShippingCents ?? toBuyerCurrencyCents(usdShippingCents, listedCurrency);
   const subtotalCents = linePriceCents.reduce((sum, cents) => sum + cents, 0) + tipCents;
 
@@ -378,11 +403,13 @@ export const getCheckoutListedCurrencyAmounts = (
     tipCents,
     taxCents,
     taxIncludedCents,
+    taxRemovedCents,
     shippingCents,
     subtotalCents,
     // Tax included in the price is already part of the line prices, so it is only ever displayed,
-    // never added — exactly as the canonical USD total treats it.
-    totalCents: subtotalCents - discountCents + taxCents + shippingCents,
+    // never added — exactly as the canonical USD total treats it. The line prices still hold the tax
+    // that a business tax ID removes, so that one does come off.
+    totalCents: subtotalCents - discountCents + taxCents + shippingCents - taxRemovedCents,
   };
 };
 

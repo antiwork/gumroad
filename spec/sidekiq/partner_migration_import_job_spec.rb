@@ -272,12 +272,12 @@ describe PartnerMigrationImportJob do
     expect(SsrfFilter).not_to have_received(:get)
   end
 
-  it "records a product priced above the unverified maximum without downloading its files" do
-    migration = create_claimed_migration([product_attributes.merge(price: 600_000)])
+  it "records a product priced above the maximum without downloading its files" do
+    migration = create_claimed_migration([product_attributes.merge(price: 100_000_000)])
 
     described_class.new.perform(migration.id)
 
-    expect(migration.reload.results).to eq("0" => { "error" => "Validation failed: Sorry, we don't support pricing products above $5,000." })
+    expect(migration.reload.results).to eq("0" => { "error" => "Validation failed: Sorry, we don't support pricing products above $999,999.99." })
     expect(seller.links).to be_empty
     expect(SsrfFilter).not_to have_received(:get)
   end

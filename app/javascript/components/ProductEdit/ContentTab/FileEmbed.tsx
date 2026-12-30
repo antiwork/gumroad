@@ -680,7 +680,7 @@ const FileEmbedNodeView = ({
                   {file.extension ? <li>{file.extension}</li> : null}
 
                   {isFailedUpload ? (
-                    <li className="text-danger">Upload failed</li>
+                    <li className="text-danger-text">Upload failed</li>
                   ) : file.extension === "URL" ? (
                     <li>{file.url}</li>
                   ) : uploadProgress != null ? (

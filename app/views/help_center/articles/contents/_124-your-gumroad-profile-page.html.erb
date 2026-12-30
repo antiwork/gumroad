@@ -13,6 +13,8 @@
     </li>
     <li><a href="#Standalone-pages-Kw3xR" target="_self">Add standalone pages to your store</a></li>
     <li><a href="#legacy-sections" target="_self">The sections editor</a></li>
+    <li><a href="#profile-layout" target="_self">Pick a layout</a></li>
+    <li><a href="#profile-banner" target="_self">Add a banner</a></li>
     <li><a href="#theme-colors-fonts" target="_self">Your store's colors and font</a></li>
   </ul>
   <p>Your profile allows you to have your own website on Gumroad. You can use it to introduce yourself, <a href="170-audience">grow your following</a> by collecting email addresses, and showcase your products on a fully custom page.</p>
@@ -20,7 +22,7 @@
   <h3 id="setup">Set up your profile</h3>
   <p>Set your username on the <a href="https://gumroad.com/settings" target="_blank">main settings page</a>, in the Username field near the top of the page. Use the <a href="https://gumroad.com/settings/profile" target="_blank">profile settings</a> for your profile picture and a short bio (we’ve found that a sentence or two works best rather than overly-long descriptions of your entire career path). Your name and bio are available to your custom page, so keep them current.</p>
   <h3 id="custom-landing-page">Build your profile page with your agent</h3>
-  <p>Your profile page is fully custom HTML, with no fixed layouts, blocks, or sections to work around. It is built to be updated by an AI agent, which writes that HTML for you — there is no in-app editor for it.</p>
+  <p>A custom profile page is your own HTML, so it can look any way you like. An AI agent writes and updates that HTML for you; there is no in-app editor for it. If a ready-made look is enough, <a href="#profile-layout" target="_self">pick a layout</a> instead.</p>
   <p>Use your own AI agent (Claude Code, Cursor, Codex, or whatever you already use). Describe the page you want and the agent builds it, previews it, and publishes it to your profile.</p>
   <p>Click Pages in the Gumroad navigation, open your Home page, and copy the ready-made prompt there into your agent. The prompt asks the agent to design a unique, on-brand, fully responsive page (with light and dark mode), preview it with <code>gumroad pages preview</code>, and publish it with <code>gumroad pages push profile</code>. You can run those same CLI commands by hand if you prefer.</p>
   <p>The published page replaces your entire profile at [username].gumroad.com (and on your custom domain if you have one connected), so have it link visitors to your product pages rather than embedding checkout elements. Custom pages are visible to search engines, with your page's description and products included in structured data automatically.</p>
@@ -57,10 +59,36 @@
   <h3 id="legacy-sections">The sections editor</h3>
   <p>You can lay out your profile with pages of stacked sections (products, posts, subscribe, and text blocks) from the section editor in profile settings. Publishing a custom page replaces the sections layout on your profile.</p>
   <p>If you have no custom page, no products, and no sections, your profile shows an email signup form.</p>
+  <h3 id="profile-layout">Pick a layout</h3>
+  <p>A layout changes how your profile looks, not what is on it. There are three:</p>
+  <ul>
+    <li><strong>Classic</strong>: a slim header above a grid of products. Every profile starts with this one.</li>
+    <li><strong>Centered</strong>: a large profile picture in the middle, with big product covers below.</li>
+    <li><strong>Sidebar</strong>: your picture, name, and bio on the left, and your products in a list on the right.</li>
+  </ul>
+  <p>Layouts are for profiles without a custom page. If you have one, the <strong>Layout</strong> choice is hidden until you <a href="#reset-custom-page" target="_self">remove your custom page</a>.</p>
+  <p>To change your layout:</p>
+  <ol>
+    <li>Click <a href="/profile">Profile</a> in the Gumroad navigation and open the <strong>Design</strong> tab.</li>
+    <li>Under <strong>Layout</strong>, pick one. The preview shows how it will look.</li>
+    <li>Click <strong>Update profile</strong>.</li>
+  </ol>
+  <p>Your sections, banner, colors, and font stay the same in every layout, and you can switch back any time. On a phone, Sidebar shows your picture and bio first and your products below them.</p>
+  <p>The layout changes your profile only, not your product pages or posts. To change how a product page looks, <a href="149-adding-a-product#product-layout" target="_self">pick a layout for that product</a>.</p>
+  <h3 id="profile-banner">Add a banner</h3>
+  <p>A banner is a wide image at the top of your profile. To add one:</p>
+  <ol>
+    <li>Click <a href="/profile">Profile</a> in the Gumroad navigation and open the <strong>Design</strong> tab.</li>
+    <li>Under <strong>Banner</strong>, click <strong>Upload</strong> and choose your image. The preview shows how it will look.</li>
+    <li>Click <strong>Update profile</strong>.</li>
+  </ol>
+  <p>Use a JPG or PNG up to 5 MB. An image of 2300 x 575 pixels looks sharpest. Other shapes are cropped to fit, so keep the important part in the middle. The banner is much smaller on a phone, so make any text in it large.</p>
+  <p>To change or remove the banner, click <strong>Edit</strong> on it, choose <strong>Upload new image</strong> or <strong>Remove</strong>, then click <strong>Update profile</strong>.</p>
+  <p>The banner shows on your profile only, not on your product pages or posts. If you publish a custom page, it replaces your whole profile, banner included.</p>
   <h3 id="theme-colors-fonts">Your store's colors and font</h3>
   <p>Your store has a theme: a background color, a highlight (accent) color, and a font. The theme applies across your whole store — your storefront profile page, <strong>every product page</strong>, <strong>the checkout page</strong>, the pages your buyers see for products they bought, your posts, and the emails you send to your audience. So the colors you see on your storefront are the same ones your product pages use. (Gumroad's own emails, like purchase receipts, keep Gumroad's styling.)</p>
   <p>Checkout follows your theme only when everything on the page is yours. If the buyer's cart holds products from more than one creator, checkout falls back to Gumroad's own colors and font, because one payment covers all of it and no single store's theme fits.</p>
-  <p>To change your theme, go to <a href="/settings/profile">Settings &gt; Profile</a> and open the <strong>Design</strong> tab. Pick one of the six fonts — ABC Favorit, Inter, Domine, Merriweather, Roboto Slab, or Roboto Mono — and set your background and highlight colors. The preview in the Design tab updates as you choose, so you can see the result before saving, and once saved it takes effect everywhere at once.</p>
+  <p>To change your theme, click <a href="/profile">Profile</a> in the Gumroad navigation and open the <strong>Design</strong> tab. Pick one of the six fonts — ABC Favorit, Inter, Domine, Merriweather, Roboto Slab, or Roboto Mono — and set your background and highlight colors. The preview in the Design tab updates as you choose, so you can see the result before saving, and once saved it takes effect everywhere at once.</p>
   <p>A custom page is separate from the theme. A custom page brings its own design, so it controls its own look rather than following the theme.</p>
 </div>
 <div>

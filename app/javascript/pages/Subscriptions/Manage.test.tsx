@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getSurcharges } from "$app/data/customer_surcharge";
 import { getReusablePaymentMethodResult } from "$app/data/payment_method_result";
 import SubscriptionsManage from "$app/pages/Subscriptions/Manage";
 
@@ -24,6 +25,7 @@ const inertia = vi.hoisted(() => {
     respond: (preserveState: boolean) => void;
     reload: () => void;
     visit: (url: string, options?: { preserveState?: boolean }) => void;
+    post: (form: object) => void;
   } = {
     props: {},
     serverProps: {},
@@ -38,12 +40,13 @@ const inertia = vi.hoisted(() => {
     visit: vi.fn((_url: string, options?: { preserveState?: boolean }) =>
       host.respond(options?.preserveState === true),
     ),
+    post: vi.fn(),
   };
   return host;
 });
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: inertia.props }),
-  useForm: () => ({ post: vi.fn() }),
+  useForm: (form: object) => ({ post: () => inertia.post(form) }),
   router: {
     reload: inertia.reload,
     visit: inertia.visit,
@@ -175,6 +178,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
   recaptcha_key: null,
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
+  manage_session: null,
   ...overrides,
 });
 
@@ -334,6 +338,32 @@ describe("SubscriptionsManage saved payment method", () => {
     expect(screen.getByRole("button", { name: "Restart membership" })).toBeTruthy();
   });
 
+  it.each([
+    ["added to the price", { subtotal: 500, tax_cents: 100 }, "US$6", "US$1"],
+    ["inside the price", { subtotal: 500, tax_included_cents: 83 }, "US$5", "US$0.83"],
+  ])("names the tax in today's charge when it is %s", async (_case, amounts, total, tax) => {
+    vi.mocked(getSurcharges).mockResolvedValueOnce({
+      vat_id_valid: false,
+      has_vat_id_input: false,
+      shipping_rate_cents: 0,
+      tax_cents: 0,
+      tax_included_cents: 0,
+      buyer_currency_quote: null,
+      ...amounts,
+    });
+    renderManage(
+      pageProps({
+        subscription: subscription({ alive: false, is_overdue_for_charge: true }),
+        contact_info: { ...pageProps().contact_info, country: "DE" },
+        countries: { DE: "Germany", US: "United States" },
+      }),
+    );
+
+    expect(
+      await screen.findByText(`You'll be charged ${total} today, including ${tax} for VAT in Germany.`),
+    ).toBeTruthy();
+  });
+
   it("opens on the saved PayPal account, labelled with its payer email", () => {
     renderManage(pageProps());
 
@@ -480,6 +510,34 @@ describe("SubscriptionsManage saved payment method", () => {
       expect(screen.getByRole("radio", { name: "PayPal · paypal-buyer@example.com" })).toHaveProperty("checked", true);
       expect(screen.queryByText(giftWarning)).toBeNull();
     });
+  });
+});
+
+describe("SubscriptionsManage opened from the seller's own site", () => {
+  afterEach(cleanup);
+
+  it("proves itself with the session in every request, because it has no cookie", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "done", message: "Updated", next: null });
+    renderManage(pageProps({ manage_session: "signed", used_paypal: null }));
+
+    await submitUpdate();
+    const session: unknown = expect.objectContaining({ manage_session: "signed" });
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenLastCalledWith(session));
+    expect(vi.mocked(getReusablePaymentMethodResult).mock.lastCall?.[1].products).toEqual([session]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel membership" }));
+    expect(inertia.post).toHaveBeenCalledWith({ manage_session: "signed" });
+  });
+
+  it("keeps the session in its address, so the page opens again after a change", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "done", message: "Updated", next: null });
+    window.history.replaceState(null, "", "/manage?manage_session=signed&declined=true");
+    renderManage(pageProps({ manage_session: "signed", used_paypal: null }));
+
+    await submitUpdate();
+    await waitFor(() =>
+      expect(vi.mocked(inertia.visit).mock.lastCall?.[0]).toMatch(/\/manage\?manage_session=signed$/u),
+    );
   });
 });
 

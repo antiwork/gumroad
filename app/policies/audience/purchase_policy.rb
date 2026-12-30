@@ -30,7 +30,7 @@ class Audience::PurchasePolicy < ApplicationPolicy
   end
 
   def mark_as_shipped?
-    update? && record.link.is_physical?
+    update? && record.ships_physical_good?
   end
 
   def manage_license?

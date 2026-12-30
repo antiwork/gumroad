@@ -7,6 +7,9 @@ class FollowersController < ApplicationController
   include PageMeta::Post
   include ValidateRecaptcha
   include OptOutRetry
+  include MobileAppWebView
+
+  enable_mobile_app_web_view only: :index
 
   PUBLIC_ACTIONS = %i[new create from_embed_form confirm cancel].freeze
   before_action :authenticate_user!, except: PUBLIC_ACTIONS

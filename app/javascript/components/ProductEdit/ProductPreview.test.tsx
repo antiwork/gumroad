@@ -17,11 +17,21 @@ vi.mock("$app/components/ProductEdit/RefundPolicy", async (importOriginal) => ({
   RefundPolicyModalPreview: () => null,
 }));
 
-const captured = vi.hoisted<{ product: { refund_policy: unknown } | undefined }>(() => ({ product: undefined }));
+type PreviewedProduct = {
+  refund_policy: unknown;
+  duration_in_months: unknown;
+  membership_length_choice: unknown;
+  product_layout?: string;
+};
+type PreviewedSelection = { renewsAfterDuration: unknown };
+const captured = vi.hoisted<{ product: PreviewedProduct | undefined; selection: PreviewedSelection | undefined }>(
+  () => ({ product: undefined, selection: undefined }),
+);
 vi.mock("$app/components/Product", () => ({
   ProductDiscount: {},
-  Product: ({ product }: { product: { refund_policy: unknown } }) => {
+  Product: ({ product, selection }: { product: PreviewedProduct; selection: PreviewedSelection }) => {
     captured.product = product;
+    captured.selection = selection;
     return null;
   },
 }));
@@ -35,6 +45,7 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   captured.product = undefined;
+  captured.selection = undefined;
 });
 
 const baseProduct: Product = {
@@ -119,10 +130,12 @@ const renderPreview = ({
   product,
   sellerRefundPolicyEnabled = false,
   sellerRefundPolicy = { title: "", fine_print: null },
+  membershipLengthChoiceAvailable = false,
 }: {
   product: Product;
   sellerRefundPolicyEnabled?: boolean;
   sellerRefundPolicy?: { title: string; fine_print: string | null };
+  membershipLengthChoiceAvailable?: boolean;
 }) =>
   render(
     <ProductEditContext.Provider
@@ -169,6 +182,7 @@ const renderPreview = ({
         cancellationDiscountsEnabled: false,
         receiptEmailFrom: "seller@example.com",
         priceCheckerEnabled: false,
+        membershipLengthChoiceAvailable,
         webBuildPlayerEnabled: false,
         hasWebBuilds: false,
         customHtmlPagesEnabled: false,
@@ -189,6 +203,17 @@ const renderPreview = ({
       <ProductPreview />
     </ProductEditContext.Provider>,
   );
+
+describe("ProductPreview layout", () => {
+  it("shows the layout picked in the editor, and today's look when there is none", () => {
+    renderPreview({ product: { ...baseProduct, product_layout: "side" } });
+    expect(captured.product?.product_layout).toBe("side");
+
+    cleanup();
+    renderPreview({ product: baseProduct });
+    expect(captured.product?.product_layout).toBe("classic");
+  });
+});
 
 describe("ProductPreview refund policy", () => {
   it("renders no refund policy when neither the account nor the product has one enabled", () => {
@@ -219,5 +244,35 @@ describe("ProductPreview refund policy", () => {
       fine_print: "Within 30 days.",
       updated_at: "",
     });
+  });
+});
+
+describe("ProductPreview membership length choice", () => {
+  const membership: Product = { ...baseProduct, native_type: "membership", variants: [], duration_in_months: 12 };
+
+  it("shows the choice with the option the seller preselects", () => {
+    renderPreview({
+      product: { ...membership, membership_length_choice_enabled: true, membership_renews_by_default: true },
+      membershipLengthChoiceAvailable: true,
+    });
+
+    expect(captured.product?.duration_in_months).toBe(12);
+    expect(captured.product?.membership_length_choice).toEqual({ renews_by_default: true });
+    expect(captured.selection?.renewsAfterDuration).toBe(true);
+  });
+
+  it.each([
+    ["the seller does not offer it", { ...membership, membership_length_choice_enabled: false }, true],
+    [
+      "there is no length to end after",
+      { ...membership, duration_in_months: null, membership_length_choice_enabled: true },
+      true,
+    ],
+    ["the feature is off", { ...membership, membership_length_choice_enabled: true }, false],
+  ])("leaves the choice out when %s", (_, product, membershipLengthChoiceAvailable) => {
+    renderPreview({ product, membershipLengthChoiceAvailable });
+
+    expect(captured.product?.membership_length_choice).toBeNull();
+    expect(captured.selection?.renewsAfterDuration).toBe(false);
   });
 });

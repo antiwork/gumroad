@@ -94,6 +94,8 @@ class Link < ApplicationRecord
     self.const_set("NATIVE_TYPE_#{native_type.upcase}", native_type)
   end
   SERVICE_TYPES = [NATIVE_TYPE_COMMISSION, NATIVE_TYPE_CALL, NATIVE_TYPE_COFFEE].freeze
+  # "classic" is the layout every product page had before sellers could choose one.
+  PRODUCT_LAYOUT_CHOICES = %w[classic side centered].freeze
 
   NEW_PAYPAL_SELLER_PERIOD = 30.days
   MISSING_DELIVERABLE_MESSAGE = "Add a file or text for buyers on the Content tab before you publish."
@@ -263,6 +265,7 @@ class Link < ApplicationRecord
   validate :max_purchase_count_is_greater_than_or_equal_to_inventory_sold
   validate :free_trial_only_enabled_if_recurring_billing
   validates :native_type, inclusion: { in: NATIVE_TYPES }
+  validates :product_layout, inclusion: { in: PRODUCT_LAYOUT_CHOICES }
   validates :discover_fee_per_thousand, inclusion: { in: [100, *(300..1000)], message: "must be between 30% and 100%" }
   validates :free_trial_duration_unit, presence: true, if: :free_trial_enabled?
   # Only allow "1 week" and "1 month" free trials for now
@@ -351,9 +354,16 @@ class Link < ApplicationRecord
   attr_json_data_accessor :main_section_index, default: -> { 0 }
   attr_json_data_accessor :custom_view_content_button_text
   attr_json_data_accessor :custom_receipt_text
+  attr_json_data_accessor :combined_receipt_enabled, default: -> { false }
   attr_json_data_accessor :receipt_upsell_product_id
   attr_json_data_accessor :receipt_upsell_text
   attr_json_data_accessor :custom_failed_payment_text
+  # Lets the buyer of a fixed-length membership choose at purchase between ending after
+  # `duration_in_months` and renewing until they cancel. Read through
+  # `offers_membership_length_choice?`, which also checks the feature flag.
+  attr_json_data_accessor :membership_length_choice_enabled, default: -> { false }
+  attr_json_data_accessor :membership_renews_by_default, default: -> { false }
+  attr_json_data_accessor :product_layout, default: "classic"
   attr_json_data_accessor :content_moderation_disabled, default: -> { false }
   alias_method :content_moderation_disabled?, :content_moderation_disabled
 
@@ -793,7 +803,7 @@ class Link < ApplicationRecord
   # nothing about when the buyer bought. The date keeps out a new bundle sale that is not flagged yet.
   def pre_bundle_purchases
     first_product_added_at = bundle_products.minimum(:created_at)
-    return sales.none unless first_product_added_at && bundle_products.alive.exists?
+    return sales.none unless first_product_added_at && bundle_products_for_earlier_buyers.exists?
 
     with_bundle_content_access(sales.not_is_bundle_purchase.not_is_bundle_product_purchase.not_subscription_or_original_purchase)
       .where(created_at: ...first_product_added_at.change(usec: 0))
@@ -857,6 +867,16 @@ class Link < ApplicationRecord
 
   def can_enable_quantity?
     [NATIVE_TYPE_MEMBERSHIP, NATIVE_TYPE_CALL].exclude?(native_type)
+  end
+
+  # Coffee products have a page of their own, which has no parts to move.
+  def layouts_enabled?
+    native_type != NATIVE_TYPE_COFFEE && Feature.active?(:product_layouts, user)
+  end
+
+  # Whether a bundle's receipt shows the bundle as one item instead of one item per product.
+  def combined_receipt?
+    !!combined_receipt_enabled && Feature.active?(:bundle_combined_receipt, user)
   end
 
   # Whether buyers should be offered a per-seat quantity for this product's license.
@@ -1225,8 +1245,8 @@ class Link < ApplicationRecord
 
     # Cannot empty out shipping destinations for a published physical product
     if alive? && (shipping_destinations.empty? || shipping_destinations.first == "")
-      errors.add(:base, "The product needs to be shippable to at least one destination.")
-      raise LinkInvalid, "The product needs to be shippable to at least one destination."
+      errors.add(:base, no_shipping_destination_message)
+      raise LinkInvalid, no_shipping_destination_message
     end
 
     shipping_destinations.each do |destination|
@@ -1307,7 +1327,10 @@ class Link < ApplicationRecord
   # its exclusions. Digital products have no shipping surface. `restrict_to_supported_countries:
   # false` keeps an existing subscriber's country on the manage page, where they update their card.
   def shippable_country_codes(restrict_to_supported_countries: true)
-    return [] unless is_physical
+    if (printed_copies = printed_bundle_products).any?
+      return printed_copies.map { _1.product.shippable_country_codes(restrict_to_supported_countries:) }.reduce(:&)
+    end
+    return [] unless is_physical || sells_printed_editions?
 
     included = shipping_destinations.alive.flat_map { |shipping_destination| shipping_destination.country_or_countries.keys }
     shippable = included.uniq - shipping_excluded_country_codes
@@ -1315,6 +1338,83 @@ class Link < ApplicationRecord
       shippable &= Product::Shipping::SUPPORTED_COUNTRY_CODES
     end
     shippable
+  end
+
+  # Asks the database, because the editor saves versions and shipping in the same request.
+  def sells_printed_editions?
+    BaseVariant.printed_editions_allowed?(self) && alive_variants.is_printed_edition.exists?
+  end
+
+  # The printed copies a bundle includes. A bundle has no shipping settings of its own, so each copy
+  # ships where its own product ships, at that product's rate.
+  def printed_bundle_products
+    return [] unless is_bundle?
+
+    bundle_products.alive.printed_editions.includes(:product, :variant).select(&:ships_as_printed_edition?)
+  end
+
+  # What earlier buyers of a bundle can be given for free. They gave no address and paid no shipping, so
+  # a printed copy added later is for new buyers only.
+  def bundle_products_for_earlier_buyers
+    # Disabling printed sales must not grant past buyers copies they never paid to ship.
+    bundle_products.alive.where.not(id: bundle_products.alive.printed_editions.select(:id))
+  end
+
+  # USD cents to ship one sale, or nil when a part of it can't ship to the country.
+  # rate - the exchange rate already read for this product's currency.
+  def shipping_cents_to(country_code, quantity:, printed_edition: false, rate: nil)
+    printed_copies = printed_edition ? printed_bundle_products : []
+    if printed_copies.any?
+      amounts = printed_copies.map do |printed_copy|
+        copy = printed_copy.product
+        copy.shipping_cents_to(
+          country_code,
+          quantity: quantity * printed_copy.quantity,
+          printed_edition: true,
+          rate: (rate if copy.price_currency_type == price_currency_type)
+        )
+      end
+      return amounts.include?(nil) ? nil : amounts.sum
+    end
+
+    ShippingDestination
+      .for_product_and_country_code(product: self, country_code:, printed_edition:)
+      &.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
+  end
+
+  def ships_to?(country_code, printed_edition: false)
+    printed_copies = printed_edition ? printed_bundle_products : []
+    return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true) } if printed_copies.any?
+
+    ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:).present?
+  end
+
+  # A book can still ship in a live bundle when the seller unpublishes the book itself.
+  def enforce_bundle_shipping_destinations!
+    BundleProduct.alive.printed_editions.where(product: self).includes(:bundle).each do |member|
+      member.bundle.enforce_shipping_destinations_presence! if member.bundle.published?
+    end
+  end
+
+  def enforce_shipping_destinations_presence!
+    printed_edition = sells_printed_editions? || printed_bundle_products.any?
+    return unless is_physical || printed_edition
+    # Not just destinations: a destination the product excludes still leaves nothing to ship to.
+    return if shippable_country_codes.present?
+
+    message = if is_bundle? && printed_edition
+      if Product::Shipping.restricted_to_supported_countries?
+        "Your bundle needs a country that every printed edition in it can ship to: the United States, Canada, or the United Kingdom. Add it in each product's shipping settings."
+      else
+        "Your bundle needs a country that every printed edition in it can ship to. Add it in each product's shipping settings."
+      end
+    elsif Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
+      "#{printed_edition ? "Printed editions" : "Physical products"} can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
+    else
+      no_shipping_destination_message
+    end
+    errors.add(:base, message)
+    raise LinkInvalid, message
   end
 
   def save_default_sku!(sku_id, custom_sku)
@@ -1767,6 +1867,10 @@ class Link < ApplicationRecord
     end
     attrs[:recurrence] = recurrence&.recurrence
     attrs[:pay_in_installments] = !!params[:pay_in_installments] && allow_installment_plan?
+    if offers_membership_length_choice?
+      buyer_choice = params[:renews_after_duration]
+      attrs[:renews_after_duration] = buyer_choice.to_s.empty? ? renews_after_duration_by_default? : renews_after_duration?(buyer_choice)
+    end
     attrs[:price] = [
       customizable_price.present? || variant&.customizable_price.present? ? params[:price].to_i : 0,
       (recurrence&.price_cents || (attrs[:rental] ? rental_price_cents : price_cents).to_i) +
@@ -1781,6 +1885,36 @@ class Link < ApplicationRecord
 
   def analytics_data
     user.analytics_data
+  end
+
+  def offers_membership_length_choice?
+    is_recurring_billing? &&
+      duration_in_months.present? &&
+      ActiveModel::Type::Boolean.new.cast(membership_length_choice_enabled) == true &&
+      Feature.active?(:membership_length_choice, user)
+  end
+
+  # What the buyer asked for, honoured only while the seller offers the choice. Anything but a clear
+  # "true" means the membership ends: a buyer is never put on open-ended billing they did not pick.
+  def renews_after_duration?(requested)
+    requested.to_s == "true" && offers_membership_length_choice?
+  end
+
+  def renews_after_duration_by_default?
+    offers_membership_length_choice? && ActiveModel::Type::Boolean.new.cast(membership_renews_by_default) == true
+  end
+
+  # The length to quote where the buyer has not chosen yet (cards, landing page prices, link
+  # previews). nil means the price reads as open-ended.
+  def default_duration_in_months
+    duration_in_months unless renews_after_duration_by_default?
+  end
+
+  # Merged into the buyer-facing product props, so nothing is added while the choice is not offered.
+  def membership_length_choice_props
+    return {} unless offers_membership_length_choice?
+
+    { membership_length_choice: { renews_by_default: renews_after_duration_by_default? } }
   end
 
   def has_multiple_variants?
@@ -2243,20 +2377,6 @@ class Link < ApplicationRecord
       raise LinkInvalid, message
     end
 
-    def enforce_shipping_destinations_presence!
-      return unless is_physical
-      # Not just destinations: a destination the product excludes still leaves nothing to ship to.
-      return if shippable_country_codes.present?
-
-      message = if Product::Shipping.restricted_to_supported_countries? && shipping_destinations.alive.exists?
-        "Physical products can only ship to the United States, Canada, and the United Kingdom. Add one of those as a shipping destination."
-      else
-        "The product needs to be shippable to at least one destination."
-      end
-      errors.add(:base, message)
-      raise LinkInvalid, message
-    end
-
     def enforce_merchant_account_exits_for_new_users!
       return if publishable?
 
@@ -2295,6 +2415,12 @@ class Link < ApplicationRecord
     end
 
   private
+    def no_shipping_destination_message
+      return "The product needs to be shippable to at least one destination." if is_physical
+
+      "Your printed edition needs at least one country it can ship to."
+    end
+
     def with_bundle_content_access(purchases)
       purchases.successful_gift_or_nongift.not_chargedback_or_chargedback_reversed.not_fully_refunded.not_is_access_revoked
     end

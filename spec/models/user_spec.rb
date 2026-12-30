@@ -1060,6 +1060,26 @@ describe User, :vcr do
     end
   end
 
+  describe "#takes_buyer_refund_requests?" do
+    let(:user) { create(:user) }
+
+    it "is true until the seller turns buyer refund requests off" do
+      expect(user.takes_buyer_refund_requests?).to be true
+
+      user.update!(disable_buyer_refund_requests: true)
+
+      expect(user.reload.takes_buyer_refund_requests?).to be false
+    end
+
+    it "is true while a refund policy is enforced on the account, and the seller's choice counts again afterwards" do
+      user.update!(disable_buyer_refund_requests: true, refund_policy_enforced: true)
+      expect(user.takes_buyer_refund_requests?).to be true
+
+      user.update!(refund_policy_enforced: false)
+      expect(user.takes_buyer_refund_requests?).to be false
+    end
+  end
+
   describe "#paypal_payout_email" do
     let(:user) { create(:user, payment_address: "payme@example.com") }
 
@@ -1427,6 +1447,36 @@ describe User, :vcr do
         end
       end
 
+      context "when the user has an installment plan" do
+        let(:product) { create(:product, :with_installment_plan) }
+        let!(:plan) { create(:installment_plan_purchase, link: product, purchaser: @user).subscription }
+
+        it "ends a plan that is paid in full and keeps access to the product" do
+          create_list(:purchase, plan.remaining_charges_count, link: product, subscription: plan, purchaser: @user)
+
+          expect(@user.deactivate!).to eq(true)
+
+          expect(@user.reload).to be_deleted
+          expect(plan.reload.ended_at).to be_present
+          expect(plan.cancelled_at).to be_nil
+          expect(plan.grant_access_to_product?).to eq(true)
+        end
+
+        it "refuses the closure while payments are due and changes nothing" do
+          expect { @user.deactivate! }.to raise_error(User::UnpaidInstallmentPlanError) { expect(_1.product_name).to eq(product.name) }
+
+          expect(@user.reload).not_to be_deleted
+          expect(plan.reload).to be_alive(include_pending_cancellation: false)
+        end
+
+        it "closes the account when support has already cancelled the plan" do
+          plan.cancel!(by_seller: false, by_admin: true)
+
+          expect(@user.deactivate!).to eq(true)
+          expect(plan.reload.ended_at).to be_nil
+        end
+      end
+
       context "when the user is a Gumroad-team member" do
         let(:gumroad_account) { create(:user, email: ApplicationMailer::ADMIN_EMAIL) }
         let(:staff_user) { create(:admin_user) }
@@ -1683,6 +1733,21 @@ describe User, :vcr do
         user.name = "New Name"
         expect(user.save).to eq(true), user.errors.full_messages.inspect
         expect(user.reload.facebook_pixel_id).to eq(" pixel-123 ")
+      end
+
+      # Same shape for the colon rule on name: a stored name written before the rule
+      # (or before invisible characters were stripped) carries a colon and a no-break
+      # space. Normalizing it on a save that never touched the name marked it changed,
+      # the colon rule ran, and every save on the account raised: unsubscribing from
+      # an email, updating a setting, anything.
+      it "does not block an unrelated save for a legacy name with a colon and a no-break space" do
+        user = create(:user)
+        legacy_name = "Sylvia and Marsha, Best Friends: A Picture Book\u00A0By Joy"
+        user.update_columns(name: legacy_name)
+        user.reload
+
+        expect(user.update(announcement_notification_enabled: false)).to eq(true), user.errors.full_messages.inspect
+        expect(user.reload.name).to eq(legacy_name)
       end
     end
 
@@ -2873,22 +2938,6 @@ describe User, :vcr do
     end
   end
 
-  describe "max_product_price" do
-    describe "not verified" do
-      let(:user) { create(:user) }
-      it "returns the default maximum product price" do
-        expect(user.max_product_price).to eq(User::MAX_PRICE_USD_CENTS_UNLESS_VERIFIED)
-      end
-    end
-    describe "verified" do
-      let(:user) { create(:user, verified: true) }
-
-      it "returns nil, as the max product price is unlimited" do
-        expect(user.max_product_price).to be_nil
-      end
-    end
-  end
-
   describe "json_data" do
     before do
       @user = create(:user)
@@ -3493,6 +3542,13 @@ describe User, :vcr do
           end.to_not change { user.pre_signup_affiliate_request_processed? }
         end
       end
+    end
+
+    it "leaves out a request for one product, which its approval already settled" do
+      product = create(:product)
+      approved_affiliate_request_one.update!(seller: product.user, requester: create(:user), product:, affiliate_basis_points: 3000)
+
+      expect { user.confirm }.not_to change(DirectAffiliate, :count)
     end
 
     context "when there are no approved affiliate requests matching the email of the confirmed user" do

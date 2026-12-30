@@ -1,0 +1,8 @@
+<%= header_section(@subject) %>
+<div>
+  <p><%= @affiliate_request.seller.display_name %> approved your request. Your upsell for <strong><%= @affiliate_request.product.name %></strong> now appears at checkout, unless you paused it.</p>
+  <p>You earn <%= @commission_percentage %>% commission on each sale, at your checkout or through your affiliate link:</p>
+  <p><%= link_to @referral_url, @referral_url, clicktracking: "off" %></p>
+</div>
+<%= render("affiliate_mailer/notify_affiliate_footer") %>
+<p><%= link_to "View your upsells", checkout_upsells_url, class: "button primary" %></p>

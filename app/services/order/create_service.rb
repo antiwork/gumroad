@@ -5,7 +5,7 @@ class Order::CreateService
 
   LISTED_CURRENCY_RATE_EXPIRED_MESSAGE = "The listed-currency price changed or expired. Please refresh the page and try again."
 
-  attr_accessor :params, :buyer, :order, :manage_cookie_verifier
+  attr_accessor :params, :buyer, :order, :manage_cookie_verifier, :embedded
 
   PARAM_TO_ATTRIBUTE_MAPPINGS = {
     friend: :friend_actions,
@@ -24,10 +24,11 @@ class Order::CreateService
   # giftee purchase that could not be created — rather than only the one the current code paths
   # produce, so that a change elsewhere cannot quietly start destroying carts. See the comment at
   # the cart-cleanup branch in `perform` for which of these are reachable today.
-  def initialize(params:, buyer: nil, manage_cookie_verifier: nil)
+  def initialize(params:, buyer: nil, manage_cookie_verifier: nil, embedded: false)
     @params = params
     @buyer = buyer
     @manage_cookie_verifier = manage_cookie_verifier
+    @embedded = embedded
   end
 
   def perform
@@ -150,7 +151,8 @@ class Order::CreateService
         purchase, error, sca_response = Purchase::CreateService.new(
           product:,
           params: purchase_params.merge(is_part_of_combined_charge: true).merge(card_params).merge(
-            buyer_currency_quote: params[:buyer_currency_quote]
+            buyer_currency_quote: params[:buyer_currency_quote],
+            embedded:
           ),
           buyer:,
           manage_cookie_verifier:
@@ -203,7 +205,9 @@ class Order::CreateService
       end
     end
 
-    if (cart = Cart.fetch_by(user: buyer, browser_guid: params[:browser_guid]))
+    # A checkout in a frame on the seller's site is not the buyer's saved cart, so it leaves it alone.
+    cart = Cart.fetch_by(user: buyer, browser_guid: params[:browser_guid]) unless embedded
+    if cart
       # The cart is emptied once the checkout got far enough that the buyer has something to show
       # for it, and kept otherwise so they can retry without rebuilding it by hand.
       #
@@ -363,13 +367,13 @@ class Order::CreateService
       accepted_offer_id = line_item.dig(:accepted_offer, :id)
       return if accepted_offer_id.blank?
 
-      upsell = Upsell.available_to_customers.includes(:offer_code).find_by_external_id(accepted_offer_id)
-      return unless upsell&.cross_sell? && upsell.product == product
-
-      discount = upsell.offer_code&.evaluate_for_buyer(params[:is_gift] ? nil : buyer, product:)
-      return unless discount
+      upsell = Upsell.find_by_external_id(accepted_offer_id)
+      return unless upsell&.cross_sell? && upsell.available_for_checkout?(product)
 
       quantity = [Integer(line_item[:quantity], exception: false).to_i, 1].max
+      discount = upsell.redeemable_offer_code(quantity:)&.evaluate_for_buyer(params[:is_gift] ? nil : buyer, product:)
+      return unless discount
+
       unit_price = full_price / quantity
       discounted_unit_price = if discount[:type] == "fixed"
         [unit_price - discount[:cents].to_i, 0].max
@@ -527,7 +531,7 @@ class Order::CreateService
       additional_params = purchase_params.extract!(
         :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :accepted_offer,
         :cart_items, :variants, :bundle_products, :custom_fields, :tip_cents, :call_start_time,
-        :pay_in_installments, :withdrawal_consent_version, :immediate_supply_consent, :loss_of_right_acknowledged
+        :pay_in_installments, :renews_after_duration, :withdrawal_consent_version, :immediate_supply_consent, :loss_of_right_acknowledged
       )
       {
         purchase: purchase_params,

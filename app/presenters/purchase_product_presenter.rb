@@ -46,7 +46,7 @@ class PurchaseProductPresenter
         description_html: product.html_safe_description,
         is_compliance_blocked: false,
         is_published: !product.draft && product.alive?,
-        duration_in_months: product.duration_in_months,
+        **membership_length_props,
         rental: product.rental,
         is_stream_only: product.has_stream_only_files?,
         is_quantity_enabled: product.quantity_enabled,
@@ -85,6 +85,19 @@ class PurchaseProductPresenter
       .where("created_at < ?", purchase.created_at)
       .where("deleted_at IS NULL OR deleted_at > ?", purchase.created_at)
       .order(:position)
+  end
+
+  # The page tells the reader whether the membership ends by itself, so it shows what this buyer
+  # picked instead of what the seller preselects. `membership_length_choice` is always set, because
+  # the page lays these props over the product's current ones.
+  def membership_length_props
+    renews = purchase.subscription.present? && !purchase.subscription.has_fixed_length?
+
+    if product.offers_membership_length_choice?
+      { duration_in_months: product.duration_in_months, membership_length_choice: { renews_by_default: renews } }
+    else
+      { duration_in_months: renews ? nil : product.duration_in_months, membership_length_choice: nil }
+    end
   end
 
   # Similar to Link#options, only that it builds the options that were available at the time of purchase

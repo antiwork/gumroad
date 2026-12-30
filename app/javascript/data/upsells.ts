@@ -2,7 +2,7 @@ import { cast } from "$app/utils/cast";
 import { request, ResponseError, readJson } from "$app/utils/request";
 
 import { ProductToAdd } from "$app/components/Checkout/cartState";
-import { Upsell, SortKey } from "$app/components/CheckoutDashboard/UpsellsPage";
+import { Product, Upsell, SortKey } from "$app/components/CheckoutDashboard/UpsellsPage";
 import { PaginationProps } from "$app/components/Pagination";
 import { Sort } from "$app/components/useSortingTableDriver";
 
@@ -15,11 +15,35 @@ export type UpsellPayload = {
   universal: boolean;
   productId: string;
   variantId: string | null;
-  offerCode: { amount_cents: number } | { amount_percentage: number } | null;
+  offerCode: { amount_cents: number } | { amount_percentage: number } | { code: string } | null;
   productIds: string[];
   upsellVariants: { selectedVariantId: string; offeredVariantId: string }[];
   offerMatchingVersion: boolean;
   paused: boolean;
+  affiliateRequest: { productUrl: string; commissionPercentage: number | null } | null;
+};
+
+export type InvalidUpsellField = "offer_code" | "product_id" | "commission_percentage";
+
+// One input made the server refuse the upsell, so the form can mark it.
+export class InvalidUpsellFieldError extends ResponseError {
+  field: InvalidUpsellField;
+
+  constructor(message: string, field: InvalidUpsellField) {
+    super(message);
+    this.field = field;
+  }
+}
+
+type SaveUpsellResponse =
+  | { success: true; upsells: Upsell[]; pagination: PaginationProps }
+  | { success: false; error: string; field: InvalidUpsellField | null };
+
+const parseSaveUpsellResponse = async (response: Response) => {
+  const responseData = cast<SaveUpsellResponse>(await response.json());
+  if (responseData.success) return responseData;
+  if (responseData.field) throw new InvalidUpsellFieldError(responseData.error, responseData.field);
+  throw new ResponseError(responseData.error);
 };
 
 export const createUpsell = async ({
@@ -36,6 +60,7 @@ export const createUpsell = async ({
   upsellVariants,
   offerMatchingVersion,
   paused,
+  affiliateRequest,
 }: UpsellPayload) => {
   const response = await request({
     method: "POST",
@@ -58,14 +83,15 @@ export const createUpsell = async ({
       })),
       offer_matching_version: offerMatchingVersion,
       paused,
+      affiliate_request: affiliateRequest
+        ? {
+            product_url: affiliateRequest.productUrl,
+            commission_percentage: affiliateRequest.commissionPercentage,
+          }
+        : undefined,
     },
   });
-  const responseData = cast<
-    { success: true; upsells: Upsell[]; pagination: PaginationProps } | { success: false; error: string }
-  >(await response.json());
-  if (!responseData.success) throw new ResponseError(responseData.error);
-
-  return responseData;
+  return parseSaveUpsellResponse(response);
 };
 
 export const updateUpsell = async (
@@ -84,6 +110,7 @@ export const updateUpsell = async (
     upsellVariants,
     offerMatchingVersion,
     paused,
+    affiliateRequest,
   }: UpsellPayload,
 ) => {
   const response = await request({
@@ -107,14 +134,15 @@ export const updateUpsell = async (
       })),
       offer_matching_version: offerMatchingVersion,
       paused,
+      affiliate_request: affiliateRequest
+        ? {
+            product_url: affiliateRequest.productUrl,
+            commission_percentage: affiliateRequest.commissionPercentage,
+          }
+        : undefined,
     },
   });
-  const responseData = cast<
-    { success: true; upsells: Upsell[]; pagination: PaginationProps } | { success: false; error: string }
-  >(await response.json());
-  if (!responseData.success) throw new ResponseError(responseData.error);
-
-  return responseData;
+  return parseSaveUpsellResponse(response);
 };
 
 export const deleteUpsell = async (id: string) => {
@@ -191,3 +219,23 @@ export const getCartItem = (productId: string) =>
       return res.json();
     })
     .then((json) => cast<ProductToAdd>(json));
+
+export type AffiliateProduct = {
+  product: Product & { affiliate_offer: { seller_name: string } };
+  cart_item: ProductToAdd;
+  status: "affiliated" | "pending" | "available";
+  commission_percentage: number | null;
+};
+export const findAffiliateProduct = async (url: string) => {
+  const response = await request({
+    method: "GET",
+    accept: "json",
+    url: Routes.affiliate_product_checkout_upsells_path({ url }),
+  });
+  const responseData = await readJson<({ success: true } & AffiliateProduct) | { success: false; error: string }>(
+    response,
+  );
+  if (!responseData.success) throw new ResponseError(responseData.error);
+
+  return responseData;
+};

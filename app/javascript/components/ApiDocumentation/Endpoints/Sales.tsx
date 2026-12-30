@@ -34,6 +34,7 @@ export const GetSales = () => (
       <ApiParameter name="product_id" description="(optional) - Filter sales by this product" />
       <ApiParameter name="email" description="(optional) - Filter sales by this email" />
       <ApiParameter name="order_id" description="(optional) - Filter sales by this Order ID" />
+      <ApiParameter name="checkout_id" description="(optional) - Return only your sales from this checkout" />
       <ApiParameter name="name" description="(optional) - Filter sales by customer name" />
       <ApiParameter name="license_key" description="(optional) - Filter sales by license key" />
       <ApiParameter
@@ -83,6 +84,7 @@ export const GetSales = () => (
       "product_name": "Pencil Icon PSD",
       "product_has_variants": true,
       "price": 1000,
+      "price_including_listed_tax_cents": 1000,
       "gumroad_fee": 60,
       "tax_cents": 0,
       "shipping_cents": 0,
@@ -113,6 +115,7 @@ export const GetSales = () => (
       "has_custom_fields": true,
       "custom_fields": {"Twitter handle": "@gumroad"},
       "order_id": 524459995,
+      "checkout_id": "nmyQqMhWfRvTJOCTnRYsDg==",
       "is_product_physical": false,
       "purchaser_id": "5530311507811",
       "is_recurring_billing": true,
@@ -178,6 +181,7 @@ export const GetSale = () => (
     "product_name": "Pencil Icon PSD",
     "product_has_variants": true,
     "price": 1000,
+    "price_including_listed_tax_cents": 1000,
     "gumroad_fee": 60,
     "tip_cents": 200,
     "tax_cents": 125,
@@ -227,6 +231,7 @@ export const GetSale = () => (
     "has_custom_fields": false,
     "custom_fields": {},
     "order_id": 524459995,
+    "checkout_id": "nmyQqMhWfRvTJOCTnRYsDg==",
     "is_product_physical": false,
     "purchaser_id": "5530311507811",
     "is_recurring_billing": true,
@@ -302,6 +307,7 @@ export const MarkSaleAsShipped = () => (
     "product_name": "classic physical product",
     "product_has_variants": true,
     "price": 2200,
+    "price_including_listed_tax_cents": 2200,
     "gumroad_fee": 217,
     "formatted_display_price": "$22",
     "formatted_total_price": "$22",
@@ -330,6 +336,7 @@ export const MarkSaleAsShipped = () => (
     "has_custom_fields": false,
     "custom_fields": {},
     "order_id": 292372715,
+    "checkout_id": "Zr0Y3cVwQ9mB7kTtXe5PLA==",
     "is_product_physical": true,
     "purchaser_id": "6225273416381",
     "is_recurring_billing": false,
@@ -401,6 +408,7 @@ export const RefundSale = () => (
     "product_name": "Pencil Icon PSD",
     "product_has_variants": false,
     "price": 1000,
+    "price_including_listed_tax_cents": 1000,
     "gumroad_fee": 115,
     "formatted_display_price": "$10",
     "formatted_total_price": "$10",
@@ -423,6 +431,7 @@ export const RefundSale = () => (
     "has_custom_fields": false,
     "custom_fields": {},
     "order_id": 343932147,
+    "checkout_id": "uF2sGd8JxHq4NnKoRb1WCQ==",
     "is_product_physical": false,
     "is_recurring_billing": false,
     "can_contact": true,

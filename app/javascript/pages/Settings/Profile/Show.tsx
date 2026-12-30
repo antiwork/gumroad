@@ -25,7 +25,10 @@ import { Props as ProfileProps } from "$app/components/Profile";
 import { EditProfile, ProfileEditorProps, ProfileEditorState } from "$app/components/Profile/EditPage";
 import { ProfileLandingPagePreview } from "$app/components/Profile/LandingPagePreview";
 import { Layout as ProfileLayout } from "$app/components/Profile/Layout";
+import { Section as PublicSection } from "$app/components/Profile/Sections";
 import { ProfileSectionsForm } from "$app/components/Profile/SectionsForm";
+import { BannerInput } from "$app/components/Profile/Settings/BannerInput";
+import { LayoutInput } from "$app/components/Profile/Settings/LayoutInput";
 import { LogoInput } from "$app/components/Profile/Settings/LogoInput";
 import { showAlert } from "$app/components/server-components/Alert";
 import { ToggleSettingRow } from "$app/components/SettingRow";
@@ -77,6 +80,7 @@ const BORDER_RADIUS_LABELS: Record<string, string> = { none: "Square" };
 type ProfilePageProps = {
   profile_settings: ProfileSettingsForm;
   editable_profile: ProfileEditorProps;
+  default_products_section: PublicSection | null;
   profile_version: string;
   known_product_id_limit: number;
   custom_html_pages_enabled: boolean;
@@ -85,6 +89,8 @@ type ProfilePageProps = {
   theme_options: { border_radii: Record<string, string>; button_hover_offsets: Record<string, string> };
   username: string;
   email_confirmation?: EmailConfirmation | null;
+  profile_banner_enabled: boolean;
+  profile_layouts_enabled: boolean;
 } & ProfileProps;
 
 export default function SettingsPage() {
@@ -92,6 +98,7 @@ export default function SettingsPage() {
     creator_profile,
     profile_settings,
     editable_profile,
+    default_products_section,
     profile_version,
     known_product_id_limit,
     custom_html_pages_enabled,
@@ -100,12 +107,17 @@ export default function SettingsPage() {
     theme_options,
     username,
     email_confirmation,
+    profile_banner_enabled,
+    profile_layouts_enabled,
+    banner_url,
   } = cast<ProfilePageProps>(usePage().props);
   const loggedInUser = useLoggedInUser();
   const [creatorProfile, setCreatorProfile] = React.useState(creator_profile);
   React.useEffect(() => setCreatorProfile(creator_profile), [creator_profile]);
   const updateCreatorProfile = (newProfile: Partial<CreatorProfile>) =>
     setCreatorProfile((prevProfile) => ({ ...prevProfile, ...newProfile }));
+  const [bannerUrl, setBannerUrl] = React.useState(banner_url ?? null);
+  React.useEffect(() => setBannerUrl(banner_url ?? null), [banner_url]);
   const [editableProfile, setEditableProfile] = React.useState(editable_profile);
   const lastSavedProfile = React.useRef<ProfileEditorState>({
     sections: editable_profile.sections,
@@ -137,6 +149,7 @@ export default function SettingsPage() {
   const previewSectionCount = editableProfile.sections.filter((section) =>
     selectedPreviewSectionIds.has(section.id),
   ).length;
+  const previewDefaultSection = editableProfile.sections.length === 0 ? default_products_section : null;
 
   const [profileSettings, setProfileSettings] = React.useState(profile_settings);
   const lastSavedSettings = React.useRef(profile_settings);
@@ -389,14 +402,19 @@ export default function SettingsPage() {
             <div inert>
               <ProfileLayout
                 creatorProfile={previewCreatorProfile}
-                hideFollowForm={!previewSectionCount || profileSettings.hide_follow_form}
+                hideFollowForm={(!previewSectionCount && !previewDefaultSection) || profileSettings.hide_follow_form}
+                layout={profileSettings.profile_layout}
+                bio={profileSettings.bio}
+                bannerUrl={bannerUrl}
               >
                 <EditProfile
                   {...editableProfile}
                   creator_profile={previewCreatorProfile}
                   bio={profileSettings.bio}
+                  banner_url={bannerUrl}
                   controls={false}
                   selectedTabIndex={previewTabIndex}
+                  defaultSection={previewDefaultSection}
                 />
               </ProfileLayout>
             </div>
@@ -518,6 +536,23 @@ export default function SettingsPage() {
                   Your custom profile page uses its own design. This preview shows the theme used on your product pages
                   and other Gumroad surfaces.
                 </Alert>
+              ) : null}
+              {profile_layouts_enabled && !customLandingPageActive ? (
+                <LayoutInput
+                  value={profileSettings.profile_layout}
+                  onChange={(value) => updateProfileSettings({ profile_layout: value })}
+                  disabled={!canUpdate}
+                />
+              ) : null}
+              {profile_banner_enabled && !customLandingPageActive ? (
+                <BannerInput
+                  bannerUrl={bannerUrl}
+                  onChange={(blob) => {
+                    setBannerUrl(blob ? Routes.s3_utility_cdn_url_for_blob_path({ key: blob.key }) : null);
+                    updateProfileSettings({ banner_blob_id: blob?.signedId ?? null });
+                  }}
+                  disabled={!canUpdate}
+                />
               ) : null}
               <Fieldset>
                 <FieldsetTitle>Font</FieldsetTitle>

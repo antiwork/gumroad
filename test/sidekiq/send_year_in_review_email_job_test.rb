@@ -410,9 +410,10 @@ class SendYearInReviewEmailJobTest < ActiveSupport::TestCase
   private
     def expect_buy_list_budget(budget)
       parameters = {
-        model: "gpt-4o-mini",
+        model: "gpt-6-luna",
+        reasoning_effort: "none",
         messages: [{ role: "user", content: "Print a numbered list of 5 things that I could buy with #{budget}. Don't include their prices. Don't start the answer with any introduction, just list the items." }],
-        max_tokens: 125
+        max_completion_tokens: 125
       }
       client = mock("OpenAI transport")
       client.expects(:chat).with(parameters:).returns(BUY_LIST_RESPONSE)

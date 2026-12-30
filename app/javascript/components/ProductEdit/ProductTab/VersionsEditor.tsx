@@ -8,6 +8,11 @@ import { Modal } from "$app/components/Modal";
 import { NumberInput } from "$app/components/NumberInput";
 import { PriceInput } from "$app/components/PriceInput";
 import { useProductUrl } from "$app/components/ProductEdit/Layout";
+import {
+  LuluEditionEditor,
+  LuluEditionProvider,
+  LuluUploadsProvider,
+} from "$app/components/ProductEdit/ProductTab/LuluEditionEditor";
 import { VariantDescriptionInput } from "$app/components/ProductEdit/ProductTab/VariantDescriptionInput";
 import { Version, useProductEditContext } from "$app/components/ProductEdit/state";
 import { Drawer, ReorderingHandle, SortableList } from "$app/components/SortableList";
@@ -29,7 +34,7 @@ export const VersionsEditor = ({
   versions: Version[];
   onChange: (versions: Version[]) => void;
 }) => {
-  const { updateProduct } = useProductEditContext();
+  const { updateProduct, canPrintWithLulu } = useProductEditContext();
   const updateVersion = (id: string, update: Partial<Version>) => {
     onChange(versions.map((version) => (version.id === id ? { ...version, ...update } : version)));
   };
@@ -85,6 +90,23 @@ export const VersionsEditor = ({
     </Button>
   );
 
+  const versionList = (
+    <SortableList
+      currentOrder={versions.map(({ id }) => id)}
+      onReorder={(newOrder) => onChange(reorderPreservingMembership(versions, newOrder))}
+      tag={SortableVersionEditors}
+    >
+      {versions.map((version) => (
+        <VersionEditor
+          key={version.id}
+          version={version}
+          updateVersion={(update) => updateVersion(version.id, update)}
+          onDelete={() => setDeletionModalVersionId(version.id)}
+        />
+      ))}
+    </SortableList>
+  );
+
   return versions.length === 0 ? (
     <Placeholder>
       <h2>Offer variations of this product</h2>
@@ -112,20 +134,7 @@ export const VersionsEditor = ({
           will see the product-level content.
         </Modal>
       ) : null}
-      <SortableList
-        currentOrder={versions.map(({ id }) => id)}
-        onReorder={(newOrder) => onChange(reorderPreservingMembership(versions, newOrder))}
-        tag={SortableVersionEditors}
-      >
-        {versions.map((version) => (
-          <VersionEditor
-            key={version.id}
-            version={version}
-            updateVersion={(update) => updateVersion(version.id, update)}
-            onDelete={() => setDeletionModalVersionId(version.id)}
-          />
-        ))}
-      </SortableList>
+      {canPrintWithLulu ? <LuluUploadsProvider>{versionList}</LuluUploadsProvider> : versionList}
       {addButton}
     </>
   );
@@ -141,7 +150,7 @@ const VersionEditor = ({
   onDelete: () => void;
 }) => {
   const uid = React.useId();
-  const { product, currencyType } = useProductEditContext();
+  const { product, currencyType, canSetPrintedEditions, canPrintWithLulu } = useProductEditContext();
 
   const [isOpen, setIsOpen] = React.useState(true);
 
@@ -151,7 +160,7 @@ const VersionEditor = ({
     .filter(([_, enabled]) => enabled)
     .map(([name]) => name);
 
-  return (
+  const row = (
     <Row role="listitem">
       <RowContent>
         <ReorderingHandle />
@@ -215,6 +224,14 @@ const VersionEditor = ({
                 </NumberInput>
               </Fieldset>
             </section>
+            {canSetPrintedEditions ? (
+              <Switch
+                checked={version.is_printed_edition === true}
+                onChange={(e) => updateVersion({ is_printed_edition: e.target.checked })}
+                label="Printed edition: ask buyers for a shipping address"
+              />
+            ) : null}
+            {canPrintWithLulu && version.is_printed_edition ? <LuluEditionEditor /> : null}
             {integrations.length > 0 ? (
               <Fieldset>
                 <FieldsetTitle>Integrations</FieldsetTitle>
@@ -237,6 +254,7 @@ const VersionEditor = ({
       ) : null}
     </Row>
   );
+  return canPrintWithLulu ? <LuluEditionProvider version={version}>{row}</LuluEditionProvider> : row;
 };
 
 export const SortableVersionEditors = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(

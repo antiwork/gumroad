@@ -483,7 +483,7 @@ export const ReviewForm = React.forwardRef<
         style={style}
         className={`flex flex-col items-start! ${className}`}
       >
-        {error ? <p className="text-red"> {error} </p> : null}
+        {error ? <p className="text-danger-text"> {error} </p> : null}
         <div className="flex grow flex-wrap items-center justify-between gap-2">
           <Label htmlFor={uid}>{viewing ? "Your rating:" : "Liked it? Give it a rating:"}</Label>
           <RatingSelector

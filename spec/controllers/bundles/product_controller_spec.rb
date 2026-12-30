@@ -34,6 +34,15 @@ describe Bundles::ProductController, inertia: true do
   end
 
   describe "PUT update" do
+    it "saves the layout only when the seller has product layouts" do
+      put :update, params: { bundle_id: bundle.external_id, name: "First", product_layout: "side" }
+      expect(bundle.reload).to have_attributes(name: "First", product_layout: "classic")
+
+      Feature.activate_user(:product_layouts, seller)
+      put :update, params: { bundle_id: bundle.external_id, name: "Second", product_layout: "side" }
+      expect(bundle.reload).to have_attributes(name: "Second", product_layout: "side")
+    end
+
     it "changes the bundle's display currency" do
       put :update, params: { bundle_id: bundle.external_id, price_currency_type: "eur", price_cents: 2000 }
 

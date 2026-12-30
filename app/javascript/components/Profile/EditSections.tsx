@@ -41,6 +41,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "$app/components/Popover
 import { Props as ProductProps } from "$app/components/Product";
 import { CardGrid, SORT_BY_LABELS, useSearchReducer } from "$app/components/Product/CardGrid";
 import { WishlistsSectionView } from "$app/components/Profile/EditSections/WishlistsSectionView";
+import { useProfileLayout } from "$app/components/Profile/ProfileLayoutContext";
 import { RichTextEditorToolbar, useImageUploadSettings, useRichTextEditor } from "$app/components/RichTextEditor";
 import { Select } from "$app/components/Select";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -57,7 +58,15 @@ import { Switch } from "$app/components/ui/Switch";
 import { useOnChange } from "$app/components/useOnChange";
 import { useRefToLatest } from "$app/components/useRefToLatest";
 
-import { PageProps as BasePageProps, FeaturedProductView, Post, PostsView, SubscribeView } from "./Sections";
+import {
+  PageProps as BasePageProps,
+  FeaturedProductView,
+  Post,
+  PostsView,
+  PRODUCT_CARDS,
+  SectionHeading,
+  SubscribeView,
+} from "./Sections";
 
 type ProductsSection = SavedProductsSection & { search_results: SearchResults };
 type EditProduct = { id: string; name: string };
@@ -294,7 +303,7 @@ export const SectionLayout = ({
 
   return (
     <>
-      {section.header ? <h2>{section.header}</h2> : null}
+      {section.header ? <SectionHeading>{section.header}</SectionHeading> : null}
       {controls ? (
         <SectionToolbar>
           <EditorMenu label="Edit section" onClose={onClose}>
@@ -316,12 +325,7 @@ export const SectionLayout = ({
               </button>
             </CardContent>
             <CardContent asChild>
-              <button
-                className="cursor-pointer all-unset"
-                onClick={() => void remove()}
-                style={{ color: "rgb(var(--danger))" }}
-                type="button"
-              >
+              <button className="cursor-pointer text-danger-text all-unset" onClick={() => void remove()} type="button">
                 <h5 className="grow font-bold">Remove</h5>
                 <Trash className="size-5" />
               </button>
@@ -456,6 +460,7 @@ const ProductsSettings = ({ section }: { section: ProductsSection }) => {
 };
 
 const ProductsSectionView = ({ section, controls = true }: { section: ProductsSection; controls?: boolean }) => {
+  const profileLayout = useProfileLayout();
   const [state] = useReducer();
   const params = {
     sort: section.default_product_sort,
@@ -518,6 +523,7 @@ const ProductsSectionView = ({ section, controls = true }: { section: ProductsSe
         disableFilters
         // Match the live section, so the preview pages the way the storefront will.
         pagination={section.pagination ?? "button"}
+        cards={PRODUCT_CARDS[profileLayout]}
       />
     </SectionLayout>
   );

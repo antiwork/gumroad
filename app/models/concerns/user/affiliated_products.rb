@@ -9,4 +9,11 @@ module User::AffiliatedProducts
 
     scope.for_affiliate_user(id)
   end
+
+  # Other sellers' products this seller may offer in a cross-sell.
+  def products_to_cross_sell_as_affiliate
+    return Link.none unless Feature.active?(:affiliate_cross_sells, self)
+
+    Link.visible_and_not_archived.where(id: directly_affiliated_products.select(:id)).where.not(user_id: id)
+  end
 end

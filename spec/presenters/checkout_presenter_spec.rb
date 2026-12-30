@@ -151,6 +151,71 @@ describe CheckoutPresenter do
         expect(single).to include(price: 9900, quantity: 4)
       end
 
+      context "with a list of values for each line" do
+        let(:versioned) { create(:product_with_digital_versions, user: seller) }
+        let(:versions) { versioned.alive_variants.in_order.to_a }
+
+        def lines(params)
+          @instance.checkout_props(params:, browser_guid:)[:add_products].map { [_1[:product][:permalink], _1[:option_id], _1[:quantity]&.to_i] }
+        end
+
+        it "gives each product its own version and quantity, by ID or by name" do
+          product = [permalinks.first, versioned.unique_permalink]
+
+          expect(lines(product:, quantity: ["2", "3"], option: ["", versions.second.external_id]))
+            .to eq([[permalinks.first, nil, 2], [versioned.unique_permalink, versions.second.external_id, 3]])
+          expect(lines(product:, variant: [nil, versions.second.name]))
+            .to eq([[permalinks.first, nil, nil], [versioned.unique_permalink, versions.second.external_id, nil]])
+        end
+
+        it "keeps the values with their products when a product is skipped" do
+          expect(lines(product: ["no-such-product", "", permalinks.first], quantity: ["7", "8", "2"])).to eq([[permalinks.first, nil, 2]])
+        end
+
+        it "ignores a list that does not match the products" do
+          expect(lines(product: permalinks.first(2), quantity: ["2"])).to eq(permalinks.first(2).map { [_1, nil, nil] })
+          expect(lines(product: [permalinks.first], quantity: ["2", "3"])).to eq([[permalinks.first, nil, nil]])
+        end
+
+        it "uses the default for a blank or invalid value" do
+          expect(lines(product: permalinks, quantity: ["0", "-3", "abc"])).to eq(permalinks.map { [_1, nil, nil] })
+          expect(lines(product: [versioned.unique_permalink], variant: ["No such version"])).to eq([[versioned.unique_permalink, versions.first.external_id, nil]])
+        end
+
+        it "adds two versions of one product, and one version named twice once" do
+          permalink = versioned.unique_permalink
+
+          expect(lines(product: [permalink, permalink], option: versions.first(2).map(&:external_id), quantity: ["1", "2"]))
+            .to eq([[permalink, versions.first.external_id, 1], [permalink, versions.second.external_id, 2]])
+          expect(lines(product: [permalink, permalink], option: ["", versions.first.external_id], quantity: ["4", "2"]))
+            .to eq([[permalink, versions.first.external_id, 4]])
+        end
+
+        it "adds one tier of a membership, because a cart holds one" do
+          membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
+          tiers = membership.tiers.to_a
+
+          expect(lines(product: [membership.unique_permalink] * 2, option: tiers.first(2).map(&:external_id)))
+            .to eq([[membership.unique_permalink, tiers.first.external_id, nil]])
+        end
+
+        it "still ignores a single price" do
+          pwyw = create(:product, user: seller, price_cents: 500, customizable_price: true)
+          params = { product: [pwyw.unique_permalink, permalinks.first], price: "9900", quantity: ["2", "1"] }
+
+          expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first).to include(price: 500, quantity: 2)
+        end
+
+        it "names the sold-out tier that the link asked for" do
+          membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
+          tier = membership.tiers.second
+          tier.update!(max_purchase_count: 0)
+
+          expect(@instance.sold_out_arrival_notice(params: { product: [permalinks.first, membership.unique_permalink], option: ["", tier.external_id] }))
+            .to eq(message: "#{membership.name} (#{tier.name}) is sold out.", url: membership.long_url)
+        end
+      end
+
       it "leaves out a membership with no open tier and names it in the notice" do
         membership = create(:membership_product, user: seller)
         membership.tiers.first.update!(max_purchase_count: 0)
@@ -159,6 +224,71 @@ describe CheckoutPresenter do
         expect(added_permalinks(params)).to eq(permalinks.first(2))
         expect(@instance.sold_out_arrival_notice(params:)).to eq(message: "#{membership.name} is sold out.", url: membership.long_url)
         expect(@instance.sold_out_arrival_notice(params: { product: permalinks })).to be_nil
+      end
+    end
+
+    it "opens a membership at the length the buyer picked, or at the seller's default" do
+      membership = create(:membership_product, user: create(:named_user), duration_in_months: 6,
+                                               membership_length_choice_enabled: true, membership_renews_by_default: true)
+      line = ->(**params) { @instance.checkout_props(params: { product: membership.unique_permalink, **params }, browser_guid:)[:add_products].sole }
+
+      expect(line.call(renews_after_duration: "true")).not_to have_key(:renews_after_duration)
+      expect(line.call[:product]).not_to have_key(:membership_length_choice)
+
+      Feature.activate_user(:membership_length_choice, membership.user)
+
+      expect(line.call).to include(renews_after_duration: true)
+      expect(line.call(renews_after_duration: "false")).to include(renews_after_duration: false)
+      expect(line.call[:product]).to include(duration_in_months: 6, membership_length_choice: { renews_by_default: true })
+    end
+
+    context "when the link asks for an empty cart" do
+      let(:product) { create(:product) }
+      let(:params) { { product: product.unique_permalink, clear_cart: "true" } }
+
+      before { Feature.activate(:checkout_link_clear_cart) }
+
+      it "replaces the saved cart, and the payment setup ignores the saved lines too" do
+        cart = create(:cart, user: nil, browser_guid:)
+        create(:cart_product, cart:)
+
+        expect(@instance.checkout_props(params:, browser_guid:)).to include(
+          clear_cart: true, add_products: [a_hash_including(product: a_hash_including(permalink: product.unique_permalink))]
+        )
+        expect(Checkout::StripePaymentPresenter).to receive(:new).with(a_hash_including(cart:, clear_cart: true)).and_call_original
+        @instance.checkout_payment_props(params:, cart:)
+      end
+
+      it "keeps the saved cart without the parameter, or with any other value" do
+        expect(@instance.checkout_props(params: params.except(:clear_cart), browser_guid:)).to include(clear_cart: false)
+        expect(@instance.checkout_props(params: params.merge(clear_cart: "false"), browser_guid:)).to include(clear_cart: false)
+      end
+
+      it "keeps the saved cart when the link adds nothing" do
+        membership = create(:membership_product)
+        membership.tiers.first.update!(max_purchase_count: 0)
+
+        [{}, { product: "no-such-product" }, { product: membership.unique_permalink }].each do |link|
+          expect(@instance.checkout_props(params: { clear_cart: "true", **link }, browser_guid:)).to include(clear_cart: false, add_products: [])
+        end
+      end
+
+      it "keeps the saved cart when nothing in the link can be bought" do
+        sold_out = create(:product, max_purchase_count: 0)
+        sold_out_versions = create(:product_with_digital_versions)
+        sold_out_versions.alive_variants.each { _1.update!(max_purchase_count: 0) }
+        unpublished = create(:product, purchase_disabled_at: Time.current)
+
+        [sold_out, sold_out_versions, unpublished].each do |link|
+          expect(@instance.checkout_props(params: { clear_cart: "true", product: link.unique_permalink }, browser_guid:)).to include(clear_cart: false)
+        end
+        expect(@instance.checkout_props(params: { clear_cart: "true", product: [sold_out, product].map(&:unique_permalink) }, browser_guid:)).to include(clear_cart: true)
+      end
+
+      it "keeps the saved cart while the feature is off" do
+        Feature.deactivate(:checkout_link_clear_cart)
+
+        expect(@instance.checkout_props(params:, browser_guid:)).to include(clear_cart: false)
       end
     end
 
@@ -196,6 +326,52 @@ describe CheckoutPresenter do
 
       upsell.update!(paused: true)
       expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first[:product][:cross_sells]).to be_empty
+    end
+
+    context "when a cross-sell offers an affiliated product" do
+      let(:seller) { create(:named_user) }
+      let(:product) { create(:product, user: seller) }
+      let(:owner) { create(:user) }
+      let(:offered_product) { create(:product, user: owner, price_cents: 1000) }
+      let!(:affiliate) { create(:direct_affiliate, seller: owner, affiliate_user: seller, products: [offered_product]) }
+      let(:offer_code) { create(:offer_code, user: owner, products: [offered_product], code: "half", amount_cents: nil, amount_percentage: 50) }
+
+      before do
+        Feature.activate_user(:affiliate_cross_sells, seller)
+        create(:upsell, selected_products: [product], seller:, product: offered_product, cross_sell: true, offer_code:)
+      end
+
+      def cross_sells
+        CheckoutPresenter.new(logged_in_user: nil, ip: "104.193.168.19").checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:cross_sells]
+      end
+
+      it "credits the seller as the affiliate and shows the owner's discount" do
+        expect(cross_sells.sole[:offered_product]).to include(affiliate_id: affiliate.external_id_numeric.to_s)
+        expect(cross_sells.sole[:discount]).to include(percents: 50)
+      end
+
+      it "ignores an accepted offer in a checkout link after the owner removes the affiliate" do
+        params = { product: offered_product.unique_permalink, accepted_offer_id: cross_sells.sole[:id] }
+
+        expect(@instance.checkout_props(params:, browser_guid:)[:add_products].sole[:accepted_offer]).to include(discount: a_hash_including(percents: 50))
+
+        affiliate.mark_deleted!
+        expect(@instance.checkout_props(params:, browser_guid:)[:add_products].sole[:accepted_offer]).to be_nil
+      end
+
+      it "drops the discount when the owner deletes the code" do
+        offer_code.mark_deleted!
+        expect(cross_sells.sole[:discount]).to be_nil
+      end
+
+      it "is hidden when the affiliation ends or the feature is off" do
+        Feature.deactivate_user(:affiliate_cross_sells, seller)
+        expect(cross_sells).to be_empty
+
+        Feature.activate_user(:affiliate_cross_sells, seller)
+        affiliate.mark_deleted!
+        expect(cross_sells).to be_empty
+      end
     end
 
     it "returns an empty description for cross-sells without a description" do
@@ -1176,6 +1352,30 @@ describe CheckoutPresenter do
 
     it "returns nothing without a cart" do
       expect(instance.owned_products_in_cart(cart: nil)).to eq([])
+    end
+  end
+
+  describe "#embeddable?" do
+    let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
+    let(:seller) { create(:user) }
+    let(:product) { create(:product, user: seller) }
+    let(:other_product) { create(:product) }
+
+    before { Feature.activate_user(:embedded_checkout, seller) }
+
+    it "needs the flag on the seller of every product in the link" do
+      expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "is false for a link without a known product and for a wishlist" do
+      expect(instance.embeddable?(params: {})).to be(false)
+      expect(instance.embeddable?(params: { product: "no-such-product" })).to be(false)
+      expect(instance.embeddable?(params: { product: product.unique_permalink, wishlist: "abc" })).to be(false)
+      expect(instance.embeddable?(params: { product: product.unique_permalink, gift_wishlist_product: "abc" })).to be(false)
     end
   end
 

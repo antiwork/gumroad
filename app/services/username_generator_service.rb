@@ -20,9 +20,10 @@ class UsernameGeneratorService
   private
     def openai_completion
       response = OpenAI::Client.new.chat(parameters: { messages: [{ role: "user", content: prompt }],
-                                                       model: "gpt-4o-mini",
+                                                       model: "gpt-6-luna",
+                                                       reasoning_effort: "none",
                                                        temperature: 0.0,
-                                                       max_tokens: 10 })
+                                                       max_completion_tokens: 10 })
       response.dig("choices", 0, "message", "content").strip
     end
 

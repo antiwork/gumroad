@@ -149,12 +149,7 @@ class Pages::ProductPrices
       # drift — mirroring buyer_local_price_props, which is how the native card localizes its
       # strikethrough. Amount only: the native card never suffixes the struck-through number.
       if price_cents < base_price_cents
-        original_cents = buyer_local_price_cents(
-          price_cents: base_price_cents,
-          from_currency: product.price_currency_type,
-          to_currency: display[:buyer_currency_shown],
-          rate: BigDecimal(display[:rate].to_s)
-        )
+        original_cents = buyer_local_original_price_cents(product:, price_cents: base_price_cents, buyer_currency_display: display)
         if original_cents.present?
           entry[:original_price] = format_in_buyer_currency(original_cents, display[:buyer_currency_shown])
           entry[:original_price_cents] = original_cents
@@ -166,7 +161,7 @@ class Pages::ProductPrices
     def own_currency_entry(product, base_price_cents:, price_cents:, price: nil)
       entry = {
         price: price || product.price_formatted_verbose_for_price_cents(
-          price_cents, recurrence: product.subscription_duration, duration_in_months: product.duration_in_months
+          price_cents, recurrence: product.subscription_duration, duration_in_months: product.default_duration_in_months
         ),
         price_cents:,
         currency_code: product.price_currency_type.to_s.downcase,
@@ -184,7 +179,7 @@ class Pages::ProductPrices
     # which is how the native card suffixes its own localized amount client-side.
     def localized_price_formatted(product, display, customizable:)
       formatted = format_in_buyer_currency(display[:buyer_local_price_cents], display[:buyer_currency_shown])
-      recurrence = recurrence_label(product.subscription_duration, product.duration_in_months) if product.is_recurring_billing?
+      recurrence = recurrence_label(product.subscription_duration, product.default_duration_in_months) if product.is_recurring_billing?
       "#{formatted}#{customizable ? '+' : ''}#{recurrence ? " #{recurrence}" : ''}"
     end
 

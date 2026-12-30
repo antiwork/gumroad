@@ -220,8 +220,11 @@ const requestOnce = async <T>(
   }
 
   try {
+    // Android keeps the cookies of fetch and of web pages in one store. Without "omit", a late API
+    // response can put back the web session of the account that was signed in before.
     const response = await fetch(url, {
       ...options,
+      credentials: "omit",
       headers: {
         "Content-Type": "application/json",
         ...options?.headers,

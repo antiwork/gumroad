@@ -64,9 +64,11 @@ class ProductPresenter::ProductProps
         is_multiseat_license: product.multiseat_license_enabled?,
         is_licensed: product.is_licensed?,
         hide_sold_out_variants: product.hide_sold_out_variants?,
+        **(product.layouts_enabled? ? { product_layout: product.product_layout } : {}),
         native_type: product.native_type,
         preorder: product.is_in_preorder_state ? { release_date: product.preorder_link.release_at } : nil,
         duration_in_months: product.duration_in_months,
+        **product.membership_length_choice_props,
         rental:,
         is_quantity_enabled: product.quantity_enabled,
         free_trial: product.free_trial_enabled ? {

@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cast } from "$app/utils/cast";
 import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
 import { type CheckoutTheme, CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
+import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import {
   STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
   type PaymentElementClientConfirmConfig,
@@ -32,11 +34,13 @@ const elementsMounts = vi.hoisted<{
 
 const elementsRender = vi.hoisted<{
   options: {
+    loader?: string;
     fonts?: unknown;
     setupFutureUsage?: "off_session";
     paymentMethodTypes?: string[];
     paymentMethodOptions?: { us_bank_account?: { verification_method?: string } };
     appearance?: {
+      theme?: string;
       variables?: Record<string, string>;
       rules?: Record<string, Record<string, string>>;
     };
@@ -55,8 +59,23 @@ const paymentElementRender = vi.hoisted<{
   onChange: ((event: { value: { type: string }; complete: boolean; empty: boolean }) => void) | null;
   onFocus: (() => void) | null;
   onLoadError: (() => void) | null;
+  onReady: (() => void) | null;
   mounted: boolean;
-}>(() => ({ options: null, onChange: null, onFocus: null, onLoadError: null, mounted: false }));
+  slow: boolean;
+}>(() => ({
+  options: null,
+  onChange: null,
+  onFocus: null,
+  onLoadError: null,
+  onReady: null,
+  mounted: false,
+  slow: false,
+}));
+
+vi.mock("@inertiajs/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inertiajs/react")>()),
+  Head: () => null,
+}));
 
 vi.mock("@stripe/react-stripe-js", async () => {
   const React = await import("react");
@@ -113,7 +132,10 @@ vi.mock("@stripe/react-stripe-js", async () => {
       paymentElementRender.onChange = onChange ?? null;
       paymentElementRender.onFocus = onFocus ?? null;
       paymentElementRender.onLoadError = onLoadError ?? null;
-      React.useEffect(onReady, [onReady]);
+      paymentElementRender.onReady = onReady;
+      React.useEffect(() => {
+        if (!paymentElementRender.slow) onReady();
+      }, [onReady]);
       React.useEffect(() => {
         paymentElementRender.mounted = true;
         return () => {
@@ -263,6 +285,47 @@ describe("PaymentElementInput", () => {
       focusOutline: "2px solid rgb(0,154,73)",
     });
     expect(elementsRender.options?.appearance?.rules?.[".Input"]?.borderColor).toBe("rgb(0,0,0)");
+  });
+
+  it("gives the card fields the look of the page around the checkout, and keeps a typed card when it changes", () => {
+    const checkout = (appearance: ReturnType<typeof parseAppearance>) => (
+      <CheckoutThemeProvider
+        value={{ theme: appearance?.theme ?? null, stripe_fonts_css_source: stripeFontsCssSource, appearance }}
+      >
+        <PaymentElementInput {...props} flatLayout amount={1_625} mountCurrency="usd" />
+      </CheckoutThemeProvider>
+    );
+    const { rerender } = render(
+      checkout(
+        parseAppearance({
+          theme: "night",
+          variables: { colorText: "#f5f5f7", colorBorder: "#2c2c31", borderRadius: "12px" },
+          rules: { ".Input": { padding: "13px 14px" }, ".Tab": { border: "none" } },
+        }),
+      ),
+    );
+
+    expect(elementsRender.options?.appearance).toMatchObject({
+      theme: "night",
+      variables: { colorText: "#f5f5f7", borderRadius: "12px", fontSizeBase: "1rem" },
+      rules: {
+        ".Input": { borderColor: "#2c2c31", padding: "13px 14px" },
+        ".Tab": { border: "none" },
+        ".AccordionItem": { borderColor: "#2c2c31" },
+      },
+    });
+
+    const light = parseAppearance({ theme: "stripe", variables: { colorText: "#111113" } });
+    rerender(checkout(light));
+
+    expect(elementsRender.options?.appearance?.theme).toBeUndefined();
+    expect(elementsRender.options?.appearance?.variables).toMatchObject({ colorText: "#111113" });
+
+    // Only what goes to Stripe is new here: the colors of our own page stay the same.
+    rerender(checkout(light && { ...light, stripe: { variables: {}, rules: { ".Tab": { opacity: "0.5" } } } }));
+
+    expect(elementsRender.options?.appearance?.rules?.[".Tab"]).toEqual({ opacity: "0.5" });
+    expect(elementsMounts.unmounts).toBe(0);
   });
 
   it("draws the focus ring and selected-method marker from the floored indicator, not the saved accent", () => {
@@ -593,6 +656,71 @@ describe("PaymentElementInput", () => {
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
   });
 
+  describe("in a frame on the seller's site", () => {
+    const framed = (link = true) => (
+      <EmbeddedCheckoutFrame>
+        <PaymentElementInput
+          {...props}
+          elementsOptions={{ ...elementsOptions, stripe_link_enabled: link }}
+          amount={1_625}
+          mountCurrency="usd"
+        />
+      </EmbeddedCheckoutFrame>
+    );
+    const messages = vi.fn();
+    const saysReady = (after = 1_000) => {
+      act(() => vi.advanceTimersByTime(after));
+      return messages.mock.calls.some(([message]) => cast<{ type: string }>(message).type === "ready");
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      messages.mockReset();
+      vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
+      paymentElementRender.slow = true;
+    });
+
+    afterEach(() => {
+      paymentElementRender.slow = false;
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it("is ready when Stripe's fields are", () => {
+      render(framed(false));
+      expect(saysReady()).toBe(false);
+
+      act(() => paymentElementRender.onReady?.());
+      expect(saysReady(200)).toBe(true);
+    });
+
+    it("leaves Link's part time to come after the card fields", () => {
+      render(framed());
+      expect(saysReady()).toBe(false);
+
+      act(() => paymentElementRender.onReady?.());
+      expect(saysReady(1_000)).toBe(false);
+      expect(saysReady(200)).toBe(true);
+    });
+
+    it("does not keep the page around waiting for fields that will not come", () => {
+      render(framed());
+      expect(saysReady()).toBe(false);
+
+      act(() => paymentElementRender.onLoadError?.());
+      expect(saysReady()).toBe(true);
+    });
+
+    it("leaves out Stripe's skeleton, which is taller than the fields, and only there", () => {
+      render(framed());
+      expect(elementsRender.options?.loader).toBe("never");
+      cleanup();
+
+      render(<PaymentElementInput {...props} amount={1_625} mountCurrency="usd" />);
+      expect(elementsRender.options).not.toHaveProperty("loader");
+    });
+  });
+
   it("declares off-session future use for recurring UPI registration", () => {
     const { rerender } = render(<PaymentElementInput {...props} amount={100_000} mountCurrency="inr" />);
 
@@ -789,6 +917,13 @@ describe("PaymentElementInput", () => {
       spacedAccordionItems: true,
     });
     expect(paymentElementRender.options?.wallets).toEqual({ applePay: "never", googlePay: "never", link: "auto" });
+  });
+
+  it("renders the flat list as tabs, without hiding them, when a checkout without boxes asks for it", () => {
+    render(<PaymentElementInput {...props} flatLayout tabs amount={1_000} mountCurrency="usd" />);
+
+    expect(paymentElementRender.options?.layout).toEqual({ type: "tabs" });
+    expect(elementsRender.options?.appearance?.rules).not.toHaveProperty([".Tab"]);
   });
 
   it("keeps the legacy tabs layout when the flat list is off", () => {

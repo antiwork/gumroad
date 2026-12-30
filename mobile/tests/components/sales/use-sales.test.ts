@@ -1,6 +1,6 @@
 import { buildSalesPath, useSales } from "@/components/sales/use-sales";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react-native";
+import { renderHook, waitFor } from "@testing-library/react-native";
 import React from "react";
 
 const mockRequestAPI = jest.fn();
@@ -50,49 +50,31 @@ describe("buildSalesPath", () => {
 describe("useSales", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    jest.useFakeTimers();
   });
 
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it("does not fetch with empty input when requireQuery is set", async () => {
-    renderHook(() => useSales("", true, { requireQuery: true }), { wrapper: createWrapper() });
-    await act(async () => {
-      jest.advanceTimersByTime(600);
-    });
-    expect(mockRequestAPI).not.toHaveBeenCalled();
-  });
-
-  it("fetches once input is non-empty when requireQuery is set", async () => {
+  it("fetches every sale when there is no search text", async () => {
     mockRequestAPI.mockResolvedValue(makeResponse());
-    const { result } = renderHook(() => useSales("widget", true, { requireQuery: true }), { wrapper: createWrapper() });
-    await act(async () => {
-      jest.advanceTimersByTime(600);
+    const { result } = renderHook(() => useSales(""), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.sales).toHaveLength(1));
+    expect(mockRequestAPI).toHaveBeenCalledWith("mobile/sales.json?page=1", expect.anything());
+  });
+
+  it("sends the search text and reports how many sales match", async () => {
+    mockRequestAPI.mockResolvedValue({
+      ...makeResponse(),
+      pagination: { count: 42, page: 1, pages: 3, next: 2 },
     });
+    const { result } = renderHook(() => useSales("widget"), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.sales).toHaveLength(1));
     expect(mockRequestAPI).toHaveBeenCalledWith(
       expect.stringContaining("query=widget"),
       expect.objectContaining({ accessToken: "test-token" }),
     );
+    expect(result.current.totalCount).toBe(42);
   });
 
-  it("fetches with empty input when requireQuery is not set", async () => {
-    mockRequestAPI.mockResolvedValue(makeResponse());
-    const { result } = renderHook(() => useSales("", true), { wrapper: createWrapper() });
-    await act(async () => {
-      jest.advanceTimersByTime(600);
-    });
-    await waitFor(() => expect(result.current.sales).toHaveLength(1));
-    expect(mockRequestAPI).toHaveBeenCalledWith("mobile/sales.json?page=1", expect.anything());
-  });
-
-  it("does not fetch while disabled", async () => {
-    renderHook(() => useSales("widget", false, { requireQuery: true }), { wrapper: createWrapper() });
-    await act(async () => {
-      jest.advanceTimersByTime(600);
-    });
+  it("does not fetch while disabled", () => {
+    renderHook(() => useSales("widget", false), { wrapper: createWrapper() });
     expect(mockRequestAPI).not.toHaveBeenCalled();
   });
 });

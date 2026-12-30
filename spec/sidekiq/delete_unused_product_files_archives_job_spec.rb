@@ -30,8 +30,8 @@ describe DeleteUnusedProductFilesArchivesJob do
   end
 
   it "keeps folder archives downloaded or built within 30 days" do
-    downloaded_recently = folder_archive(updated_at: 90.days.ago, last_downloaded_at: 2.days.ago)
-    built_recently = folder_archive(updated_at: 2.days.ago)
+    downloaded_recently = folder_archive(updated_at: 90.days.ago, last_downloaded_at: 29.days.ago)
+    built_recently = folder_archive(updated_at: 29.days.ago)
 
     described_class.new.perform
 
@@ -39,7 +39,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     expect(built_recently.reload).to be_alive
   end
 
-  it "observes downloads for a full interval before expiring archives with no timestamp" do
+  it "observes downloads for 7 days before expiring archives with no timestamp" do
     $redis.del(described_class::TRACKING_STARTED_AT_KEY)
     unused = folder_archive(updated_at: 90.days.ago)
     downloaded_during_rollout = folder_archive(updated_at: 90.days.ago)
@@ -48,13 +48,13 @@ describe DeleteUnusedProductFilesArchivesJob do
     described_class.new.perform
     expect(unused.reload).to be_alive
 
-    travel 29.days do
+    travel 6.days do
       downloaded_during_rollout.record_download!
       described_class.new.perform
       expect(unused.reload).to be_alive
     end
 
-    travel 30.days do
+    travel 7.days do
       described_class.new.perform
       expect(unused.reload).to be_deleted
       expect(downloaded_during_rollout.reload).to be_alive
@@ -79,8 +79,8 @@ describe DeleteUnusedProductFilesArchivesJob do
     expect(built_recently.reload).to be_alive
   end
 
-  it "keeps bundle archives until their downloads have been observed for a full interval" do
-    $redis.set(described_class::POST_TRACKING_STARTED_AT_KEY, 29.days.ago.to_i)
+  it "keeps bundle archives until their downloads have been observed for 7 days" do
+    $redis.set(described_class::POST_TRACKING_STARTED_AT_KEY, 6.days.ago.to_i)
     archive = bundle_archive(updated_at: 90.days.ago)
 
     described_class.new.perform
@@ -139,7 +139,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     expect(entity_archive.reload).to be_alive
   end
 
-  it "keeps post archives until post downloads have been observed for a full interval" do
+  it "keeps post archives until post downloads have been observed for 7 days" do
     $redis.del(described_class::POST_TRACKING_STARTED_AT_KEY)
     post_archive = create(:installment).product_files_archives.create!(product_files_archive_state: "ready")
     post_archive.update_columns(updated_at: 90.days.ago)
@@ -149,7 +149,7 @@ describe DeleteUnusedProductFilesArchivesJob do
     expect(post_archive.reload).to be_alive
     expect(folder.reload).to be_deleted
 
-    travel 30.days do
+    travel 7.days do
       described_class.new.perform
       expect(post_archive.reload).to be_deleted
     end

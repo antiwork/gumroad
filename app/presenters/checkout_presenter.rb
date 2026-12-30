@@ -2,7 +2,13 @@
 
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
-  URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
+  EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
+  URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
+  # What a link that lists several products can set for each one. `variant` is a version's name, as on
+  # a product link; `option` is its ID.
+  LIST_LINE_PARAMS = %i[option variant quantity].freeze
 
   include Rails.application.routes.url_helpers
   include ActionView::Helpers::SanitizeHelper
@@ -12,11 +18,13 @@ class CheckoutPresenter
   include PreorderHelper
   include CardParamsHelper
 
-  attr_reader :logged_in_user, :ip
+  attr_reader :logged_in_user, :ip, :embedded
 
-  def initialize(logged_in_user:, ip:)
+  # `embedded`: the checkout is in a frame on the seller's own site.
+  def initialize(logged_in_user:, ip:, embedded: false)
     @logged_in_user = logged_in_user
     @ip = ip
+    @embedded = embedded
   end
 
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
@@ -78,16 +86,15 @@ class CheckoutPresenter
       clear_cart: add_products[:clear_cart] || false,
       saved_credit_card: CheckoutPresenter.saved_card(logged_in_user&.credit_card),
       ip:,
-      buyer: logged_in_user
+      buyer: logged_in_user,
+      embedded:
     ).props
   end
 
   def checkout_arrival_props(params:, user: checkout_user(params))
     {
       clear_cart: false,
-      **add_url_products_props(params:, user:),
-      **checkout_wishlist_props(params:),
-      **checkout_wishlist_gift_props(params:),
+      **params_add_products(params:, user:),
     }
   end
 
@@ -105,9 +112,8 @@ class CheckoutPresenter
   # link to the product page: "pick another option" is a dead end on a single-tier membership, and
   # the /checkout link carries no way back on its own.
   def sold_out_arrival_notice(params:)
-    line_params = url_line_params(params)
     # The notice holds one product, so a list names its first unavailable one.
-    product = url_products(params).find { no_selectable_tier?(_1, _1.cart_item(line_params)) }
+    product, line_params = url_lines(params).find { |product, line_params| no_selectable_tier?(product, product.cart_item(line_params)) }
     return if product.blank?
 
     tiers = product.tiers.alive.to_a
@@ -123,6 +129,17 @@ class CheckoutPresenter
     end
     { message:, url: product.long_url }
   end
+
+  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
+  # products of sellers the link does not name, so it never opens there.
+  def embeddable?(params:)
+    return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
+
+    sellers = url_sellers(params)
+    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
+  end
+
+  def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))
 
   # Gift-wishlist arrivals replace the saved cart; all other URL products extend it.
   def checkout_seller_context(arrival_props:)
@@ -148,7 +165,8 @@ class CheckoutPresenter
     return unless product.present?
     upsell_variants = product.available_upsell_variants.alive.includes(:selected_variant, :offered_variant)
     bundle_products = product.bundle_products.in_order.includes(:product, :variant).alive.load
-    accepted_offer = params[:accepted_offer_id] ? Upsell.available_to_customers.where(product:).find_by_external_id(params[:accepted_offer_id]) : nil
+    offer = Upsell.find_by_external_id(params[:accepted_offer_id]) if params[:accepted_offer_id]
+    accepted_offer = offer if offer&.available_for_checkout?(product)
     option_id = accepted_offer&.variant&.external_id || cart_item[:option]&.fetch(:id)
 
     value = {
@@ -156,6 +174,7 @@ class CheckoutPresenter
         **product_common(product, recommended_by: params[:recommended_by]),
         id: product.external_id,
         duration_in_months: product.duration_in_months,
+        **product.membership_length_choice_props,
         url: product.long_url,
         thumbnail_url: product.thumbnail&.alive&.url,
         native_type: product.native_type,
@@ -173,7 +192,7 @@ class CheckoutPresenter
         cross_sells: [],
         has_offer_codes: product.has_offer_codes?,
         has_tipping_enabled: product.user.tipping_enabled && !product.is_tiered_membership && !product.is_recurring_billing?,
-        require_shipping: product.require_shipping? || bundle_products.any? { _1.product.require_shipping? },
+        require_shipping: product.require_shipping? || bundle_products.any? { _1.product.require_shipping? || _1.ships_as_printed_edition? },
         analytics: product.analytics_data,
         rental: product.rental,
         recurrences: product.recurrences,
@@ -220,11 +239,12 @@ class CheckoutPresenter
       quantity: cart_item[:quantity],
       call_start_time: cart_item[:call_start_time],
       pay_in_installments: cart_item[:pay_in_installments],
-      force_new_subscription: logged_in_user.present? && (cart_item[:force_new_subscription] || false),
+      **cart_item.slice(:renews_after_duration),
+      force_new_subscription: (logged_in_user.present? || embedded) && (cart_item[:force_new_subscription] || false),
       affiliate_id: params[:affiliate_id],
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
-      accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.offer_code&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
+      accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.redeemable_offer_code(quantity: cart_item[:quantity] || 1)&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
     }
     unless value[:force_new_subscription]
       membership = Subscription.checkout_restart_for_buyer(product:, buyer: logged_in_user) if !arrival || product.free_trial_enabled?
@@ -240,7 +260,8 @@ class CheckoutPresenter
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
-        next unless cross_sell.product.alive? &&
+        next unless cross_sell.offerable? &&
+          cross_sell.product.alive? &&
           (cross_sell.product.remaining_for_sale_count.nil? || cross_sell.product.remaining_for_sale_count > 0) &&
           (offered_variant.blank? || offered_variant.available?) &&
           (
@@ -260,8 +281,8 @@ class CheckoutPresenter
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),
-          offered_product: checkout_product(offered_product, offered_product_cart_item, {}, include_cross_sells: false, arrival: true),
-          discount: cross_sell.offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
+          offered_product: checkout_product(offered_product, offered_product_cart_item, affiliate_params_for(cross_sell), include_cross_sells: false, arrival: true),
+          discount: cross_sell.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
           ratings: offered_product.display_product_reviews? ? {
             count: offered_product.reviews_count,
             average: offered_product.average_rating,
@@ -417,6 +438,12 @@ class CheckoutPresenter
   end
 
   private
+    # The seller showing another seller's product earns their affiliate commission on it.
+    def affiliate_params_for(cross_sell)
+      affiliation = cross_sell.affiliation
+      affiliation ? { affiliate_id: affiliation.external_id_numeric.to_s } : {}
+    end
+
     # Matches what the server does with the account. Native PayPal only charges through the seller's
     # own PayPal merchant account (renewal, user-card fallback and restart alike). Braintree PayPal
     # keeps renewing, but a restart also has to pass User#supports_card?.
@@ -431,31 +458,49 @@ class CheckoutPresenter
     # by checkout_props (which renders them) and checkout_payment_props (which needs the same set
     # to decide the payment lane), so the two can never disagree about what the cart holds.
     def params_add_products(params:, user:)
-      {
+      props = {
         add_products: [],
         **add_url_products_props(params:, user:),
         **checkout_wishlist_props(params:),
         **checkout_wishlist_gift_props(params:),
       }
+      props[:clear_cart] = true if link_replaces_cart?(params, props[:add_products])
+      props
+    end
+
+    # `clear_cart=true` makes a seller's link start from an empty cart. The link must bring something
+    # the buyer can buy: a sold-out or unpublished product still arrives as a line, and a dead link
+    # must never cost the buyer their saved cart.
+    def link_replaces_cart?(params, add_products)
+      return false unless params[:clear_cart] == "true" && Feature.active?(CLEAR_CART_LINK_FEATURE)
+
+      in_stock = add_products.compact.select { arrival_in_stock?(_1) }
+      Link.alive.where(unique_permalink: in_stock.map { _1.dig(:product, :permalink) }).any?(&:published?)
+    end
+
+    def arrival_in_stock?(add_product)
+      product = add_product[:product]
+      option = product[:options].find { _1[:id] == add_product[:option_id] }
+      product[:quantity_remaining] != 0 && option&.dig(:quantity_left) != 0
     end
 
     def add_url_products_props(params:, user:)
-      line_params = url_line_params(params)
       {
-        add_products: url_products(params, user:).filter_map do |product|
+        add_products: url_lines(params, user:).filter_map do |product, line_params|
           cart_item = product.cart_item(line_params)
           # No selectable tier (closed or sold out): arriving would add a zero-quantity, $0 line.
           next if no_selectable_tier?(product, cart_item)
 
           checkout_product(product, cart_item, line_params, arrival: true)
-        end
+        end.uniq { cart_line_key(_1) }
       }
     end
 
-    # `option`, `price`, `quantity` and the other line params describe one line, so they only
-    # apply when the URL names one product. A list adds each product at its defaults.
-    def url_line_params(params)
-      url_permalinks(params).many? ? params.except(*URL_LINE_PARAMS) : params
+    # What makes two arriving products the same cart line; the page uses the same rule (`lineKey` in
+    # initialCheckout.ts). A cart holds one tier of a membership, but several versions of a product.
+    def cart_line_key(add_product)
+      product = add_product[:product]
+      [product[:permalink], product[:recurrences].nil? ? add_product[:option_id] : nil]
     end
 
     # Preserve cart_item's fallback from a closed tier to an open tier.
@@ -513,16 +558,36 @@ class CheckoutPresenter
       params[:username] && User.find_by_username(params[:username])
     end
 
-    # `product` is one permalink, or a list of them (one link that fills the cart). Unknown and
-    # deleted permalinks are skipped, and the list stops at what a cart can hold.
-    def url_products(params, user: checkout_user(params))
-      url_permalinks(params).filter_map do |permalink|
-        user ? Link.fetch_leniently(permalink, user:) : Link.fetch(permalink)
-      end.uniq
+    def url_sellers(params) = url_lines(params).map { |product, _| product.user }.uniq
+
+    # Each product the URL names, with the params of its line. `product` is one permalink, or a list
+    # of them (one link that fills the cart). Unknown and deleted permalinks are skipped, and the list
+    # stops at what a cart can hold.
+    #
+    # A single `option`, `price`, `quantity` or other line param describes one line, so it only applies
+    # when the URL names one product. A list of them pairs with the products by position. A list of
+    # another length is ignored, because its values could land on the wrong products.
+    def url_lines(params, user: checkout_user(params))
+      permalinks = Array.wrap(params[:product])
+      lists = LIST_LINE_PARAMS.select { params[_1].is_a?(Array) }
+      paired = lists.select { params[_1].length == permalinks.length }
+
+      lines = permalinks.each_with_index.filter_map do |permalink, index|
+        [permalink, paired.index_with { params[_1][index].presence }] if permalink.is_a?(String) && permalink.present?
+      end.uniq.first(Cart::MAX_ALLOWED_CART_PRODUCTS)
+
+      shared_params = params.except(*lists, *(lines.many? ? URL_LINE_PARAMS : []))
+      lines.filter_map do |permalink, values|
+        product = user ? Link.fetch_leniently(permalink, user:) : Link.fetch(permalink)
+        [product, shared_params.merge(listed_line_params(product, values))] if product
+      end
     end
 
-    def url_permalinks(params)
-      Array.wrap(params[:product]).select { _1.is_a?(String) && _1.present? }.uniq.first(Cart::MAX_ALLOWED_CART_PRODUCTS)
+    def listed_line_params(product, values)
+      option = values[:option]
+      option ||= product.options.find { _1[:name] == values[:variant] }&.fetch(:id) if values[:variant]
+      quantity = values[:quantity] if values[:quantity].to_i.positive?
+      { option:, quantity: }.compact
     end
 
     def checkout_wishlist_with_products(params)
@@ -605,7 +670,7 @@ class CheckoutPresenter
         shippable_country_codes:,
         # A digital product can require a shipping address and also sends an empty list, so the
         # client cannot tell "ships nowhere" from "no country restriction" without this.
-        ships_nowhere: product.is_physical && shippable_country_codes.empty?,
+        ships_nowhere: shippable_country_codes.empty? && (product.is_physical || product.printed_bundle_products.any?),
       }
     end
 

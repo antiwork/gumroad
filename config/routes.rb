@@ -198,7 +198,9 @@ Rails.application.routes.draw do
           get :upcoming
         end
       end
-      resources :subscribers, only: [:show]
+      resources :subscribers, only: [:show] do
+        post :manage_session, on: :member
+      end
 
       put "/resource_subscriptions", to: "resource_subscriptions#create"
       delete "/resource_subscriptions/:id", to: "resource_subscriptions#destroy"
@@ -862,6 +864,7 @@ Rails.application.routes.draw do
       resources :upsells, only: %i[index create update destroy] do
         get :paged, on: :collection
         get :cart_item, on: :collection
+        get :affiliate_product, on: :collection
         get :statistics, on: :member
 
         scope module: :upsells do
@@ -1011,6 +1014,7 @@ Rails.application.routes.draw do
         resource :content, only: [:edit, :update], controller: "content" do
           post :update_purchases_content
         end
+        resource :receipt, only: [:edit, :update], controller: "receipt"
         resource :share, only: [:edit, :update], controller: "share"
       end
 
@@ -1027,7 +1031,9 @@ Rails.application.routes.draw do
       resource :publish_schedule, only: [:create, :destroy], controller: "products/publish_schedules"
 
       resources :thumbnails, only: [:create, :destroy]
-      resources :variants, only: [:index], controller: "products/variants"
+      resources :variants, only: [:index], controller: "products/variants" do
+        resource :lulu_edition, only: [:show, :update, :destroy], controller: "products/lulu_editions"
+      end
       resource :mobile_tracking, only: [:show], path: "in_app", controller: "products/mobile_tracking"
       member do
         post :update
@@ -1206,6 +1212,7 @@ Rails.application.routes.draw do
     get "/analytics/data/by_referral", to: "analytics#data_by_referral", as: "analytics_data_by_referral"
     get "/analytics/data/by_file", to: "analytics#data_by_file", as: "analytics_data_by_file"
     get "/analytics/data/by_checkout", to: "analytics#data_by_checkout", as: "analytics_data_by_checkout"
+    get "/analytics/data/by_customer", to: "analytics#data_by_customer", as: "analytics_data_by_customer"
     post "/analytics/data/by_checkout", to: "analytics#data_by_checkout", constraints: { format: "csv" }, as: nil
 
     # audience

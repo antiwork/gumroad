@@ -115,6 +115,8 @@ class ResourceSubscription::TestEvent
         short_product_id: "sample",
         email: "buyer@example.com",
         price: 1000,
+        price_including_listed_tax_cents: 1000,
+        tax_cents: 0,
         gumroad_fee: 100,
         currency: "usd",
         quantity: 1,
@@ -129,7 +131,11 @@ class ResourceSubscription::TestEvent
         refunded: resource_name == ResourceSubscription::REFUNDED_RESOURCE_NAME,
         disputed: resource_name.in?([ResourceSubscription::DISPUTE_RESOURCE_NAME, ResourceSubscription::DISPUTE_WON_RESOURCE_NAME]),
         dispute_won: resource_name == ResourceSubscription::DISPUTE_WON_RESOURCE_NAME,
-      }.merge(access_sample_fields)
+      }.merge(checkout_sample_fields).merge(access_sample_fields)
+    end
+
+    def checkout_sample_fields
+      Feature.active?(:sale_checkout_id, seller) ? { checkout_id: "sample-checkout-id" } : {}
     end
 
     def access_sample_fields
