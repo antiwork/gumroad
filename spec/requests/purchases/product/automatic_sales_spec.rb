@@ -494,7 +494,7 @@ describe "Automatic sales on product pages", type: :system, js: true do
     end
 
     it "advertises the existing-customer code on the option where it beats both purchasing power parity and the sale" do
-      seller.update!(purchasing_power_parity_enabled: true)
+      seller.update!(purchasing_power_parity_enabled: true, display_offer_code_field: true)
       product = create(:product, user: seller, name: "Target product", price_cents: 1000)
       editions = create(:variant_category, link: product, title: "Edition")
       create(:variant, variant_category: editions, name: "Basic", price_difference_cents: 0)
@@ -518,7 +518,10 @@ describe "Automatic sales on product pages", type: :system, js: true do
 
       expect(page).to have_cart_item("Target product")
       expect(page).to have_text("Total US$80", normalize_ws: true)
-      expect(page).to have_no_alert(text: "purchasing power parity discount is greater")
+      # Apply is disabled until the code in the link has its answer.
+      expect(page).to have_button("Apply")
+      # The toast hides itself after 5 seconds, so a waiting matcher would outlast it and pass.
+      expect(page).to have_no_alert(text: "larger one for your country", wait: 0)
     end
 
     def edit_cart_item(name, &block)
@@ -674,7 +677,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
 
       edit_cart_item("Target membership") { choose "First Tier" }
       expect(page).to have_text("Total US$5", normalize_ws: true)
-      expect(page).to have_no_alert(text: "purchasing power parity discount is greater")
+      # The toast hides itself after 5 seconds, so a waiting matcher would outlast it and pass.
+      expect(page).to have_no_alert(text: "larger one for your country", wait: 0)
     end
 
     # The product page leaves the code off its CTA once PPP wins, so this arrives by checkout link.
@@ -692,9 +696,10 @@ describe "Automatic sales on product pages", type: :system, js: true do
       login_as buyer
       visit checkout_path(product: product.unique_permalink, option: premium.external_id, quantity: 1, code: "SHOP5")
 
+      # SHOP5 itself loses to purchasing power parity, and the buyer is told so.
+      expect(page).to have_alert(text: "Discount not applied. You already get a larger one for your country.")
       expect(page).to have_cart_item("Target product")
       expect(page).to have_text("Total US$80", normalize_ws: true)
-      expect(page).to have_no_alert(text: "purchasing power parity discount is greater")
     end
   end
 
