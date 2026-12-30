@@ -486,8 +486,15 @@ class Subscription < ApplicationRecord
   def hold_plan_access!(charge, plan, paid_plan, paid_price:)
     charge.update!(pending_membership_purchase_id: plan.id)
     # The charge holds the full quantity. The archived plan reserves only seats the member does not hold.
-    same_variants = plan.variant_attribute_ids.sort == paid_plan.variant_attribute_ids.sort
-    seats = same_variants && !deactivated? ? plan.quantity - paid_plan.quantity : plan.quantity
+    seats = plan.quantity
+    unless deactivated?
+      if plan.variant_attribute_ids.sort == paid_plan.variant_attribute_ids.sort
+        seats -= paid_plan.quantity
+      elsif link.is_legacy_subscription? && plan.quantity <= paid_plan.quantity
+        plan.variant_attributes -= paid_plan.variant_attributes
+        seats = 0 if plan.variant_attributes.empty?
+      end
+    end
     plan.quantity = seats if seats.positive?
     plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: seats.positive?)
     plan.url_redirect&.destroy!
@@ -540,6 +547,16 @@ class Subscription < ApplicationRecord
       if plan != paid_plan
         paid_plan.is_archived_original_subscription_purchase = true
         paid_plan.save!(validate: false)
+        if link.is_legacy_subscription?
+          shared_ids = charge.variant_attribute_ids - plan.variant_attribute_ids
+          if shared_ids.any?
+            # The inventory callback tracks quantity changes, but these versions were absent from the reservation.
+            plan.variant_attributes = charge.variant_attributes
+            if plan.is_pending_replacement?
+              BaseVariant.where(id: shared_ids).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{plan.quantity.to_i}")
+            end
+          end
+        end
         plan.quantity = charge.quantity
         plan.is_archived_original_subscription_purchase = false
         plan.is_access_revoked = false
@@ -559,7 +576,7 @@ class Subscription < ApplicationRecord
       charge.save!(validate: false)
       if plan != paid_plan
         plan.schedule_workflows_for_variants(excluded_variants: paid_plan.variant_attributes)
-        send_membership_plan_change_webhook(paid_plan, plan, upgrade: charge.is_upgrade_purchase?, effective_as_of: plan.created_at)
+        send_membership_plan_change_webhook(paid_plan, plan, upgrade: charge.is_upgrade_purchase?, effective_as_of: Time.current)
       end
       after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id, paid_plan.id) }
     end

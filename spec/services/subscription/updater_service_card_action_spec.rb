@@ -305,7 +305,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       charge = pending_purchase
       expect(ReconcileMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
       allow(ChargeProcessor).to receive(:get_charge_intent).with(charge.merchant_account, intent_id).and_return(
-        instance_double(StripeChargeIntent, succeeded?: false), instance_double(StripeChargeIntent, succeeded?: true)
+        instance_double(StripeChargeIntent, succeeded?: false, requires_action?: false), instance_double(StripeChargeIntent, succeeded?: true, requires_action?: false)
       )
       ReconcileMembershipPaymentJob.new.perform(charge.id)
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
@@ -315,6 +315,21 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       2.times { ReconcileMembershipPaymentJob.new.perform(charge.id) }
       expect(plan_change_notifications.size).to eq(1)
       expect(@subscription.reload.original_purchase.tier).to eq(@new_tier)
+    end
+
+    it "releases the change when the bank needs an approval the browser never received",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      allow(Stripe::PaymentIntent).to receive(:confirm).and_raise(Stripe::APIConnectionError, "Lost response")
+      expect(change_plan).to include(success: false)
+      charge = pending_purchase
+      allow(ChargeProcessor).to receive(:get_charge_intent).and_return(instance_double(StripeChargeIntent, succeeded?: false, requires_action?: true))
+      expect(ChargeProcessor).to receive(:cancel_payment_intent!).with(charge.merchant_account, charge.processor_payment_intent_id).and_return(true)
+
+      ReconcileMembershipPaymentJob.new.perform(charge.id)
+
+      expect(charge.reload).to be_failed
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@subscription.purchases.is_pending_replacement).to be_empty
     end
 
     it "asks for approval and blocks a second change when the seller holds the funds",
@@ -487,8 +502,9 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.updates_mobile_json_data.pluck(:external_id)).to eq([posts.first.external_id])
       expect(@subscription.subscription_mobile_json_data[:purchase_id]).to eq(@original_purchase.external_id)
       expect(counts.call).to eq([original_counts.first, original_counts.last + 1])
+      travel 5.minutes
       expect_any_instance_of(Subscription).to receive(:send_updated_notifification_webhook).once.with(
-        hash_including(plan_change_type: "upgrade", old_tier: @original_tier, new_tier: @new_tier,
+        hash_including(plan_change_type: "upgrade", effective_as_of: Time.current, old_tier: @original_tier, new_tier: @new_tier,
                        old_price: @original_tier_quarterly_price.price_cents, new_price: @new_tier_quarterly_price.price_cents)
       )
 
