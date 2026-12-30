@@ -13,7 +13,7 @@ export const OpenInAppButton = ({ iosAppUrl, androidAppUrl }: Props) => (
         <Button>
           {/* The short label keeps this button on one line with the one next to it on a phone. */}
           <span>
-            <span className="max-sm:hidden">Get </span>Gumroad app
+            Get Gumroad<span className="max-sm:hidden"> app</span>
           </span>
         </Button>
       </PopoverTrigger>
