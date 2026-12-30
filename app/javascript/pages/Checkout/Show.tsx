@@ -1162,6 +1162,13 @@ const CheckoutIndexPage = () => {
     deliveredForRepricedCartRef.current = null;
     if (delivered) dispatch({ type: "update-checkout-payment", checkoutPayment: delivered });
   }, [pricingCart]);
+  // The reducer takes a configuration only in "input", so the answer to a save made while another offer
+  // was open is lost. Back in "input", Pay waits for a new save, priced for the cart as it stands.
+  useOnChange(() => {
+    if (state.status.type !== "input" || !state.checkoutPaymentStale) return;
+    dispatch({ type: "update-products", products: getProducts(pricingCart) });
+    debouncedSaveCartState();
+  }, [state.status.type]);
   // The cart changed in a way that can move it to a different payment lane, so the configuration
   // on screen was computed for the previous cart. Mark it stale (Pay stays disabled) until the
   // save above returns the recomputed one.

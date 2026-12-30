@@ -539,6 +539,35 @@ describe("Product checkout with upsells", type: :system, js: true) do
       expect(purchase2.variant_attributes.first).to eq(upsell_product.alive_variants.second)
     end
 
+    it "completes the purchase when the cart is saved while the next offer is still open" do
+      visit upsell_product.long_url
+      add_to_cart(upsell_product, option: "Untitled 1")
+
+      visit selected_product.long_url
+      add_to_cart(selected_product)
+
+      fill_checkout_form(selected_product)
+
+      click_on "Pay"
+
+      within_modal "Cross-sell" do
+        click_on "Add to cart"
+      end
+
+      within_modal "Upsell" do
+        expect(page).to have_radio_button("Untitled 2", text: "$1")
+        wait_until_true { CartProduct.alive.exists?(product:) }
+        wait_for_ajax
+        click_on "Don't upgrade"
+      end
+
+      expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com")
+
+      expect(product.sales.last.upsell_purchase.upsell).to eq(cross_sell)
+      expect(selected_product.sales.count).to eq(1)
+      expect(upsell_product.sales.last.variant_attributes.first).to eq(upsell_product.alive_variants.first)
+    end
+
     it "allows the buyer to decline each upsell at checkout" do
       visit upsell_product.long_url
       add_to_cart(upsell_product, option: "Untitled 1")
