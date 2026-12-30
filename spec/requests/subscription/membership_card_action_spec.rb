@@ -48,11 +48,16 @@ describe "Membership change with a card whose bank asks at every payment", :js, 
     end
   end
 
-  context "in a frame" do
+  context "in a frame on the seller's site" do
     before do
       session = @subscription.manage_session(expires_at: 1.hour.from_now)
-      visit "/healthcheck"
-      page.execute_script(<<~JS, manage_subscription_path(@subscription.external_id, manage_session: session, embed: true))
+      seller_site = "http://localhost:#{Capybara.server_port}"
+      @seller.update!(embedded_checkout_sites: [seller_site])
+      manage_url = manage_subscription_url(@subscription.external_id, manage_session: session, embed: true, host: Capybara.app_host)
+
+      visit "#{seller_site}/healthcheck"
+      expect(page.evaluate_script("location.origin")).to eq(seller_site)
+      page.execute_script(<<~JS, manage_url)
         const frame = document.createElement("iframe");
         frame.id = "membership";
         frame.src = arguments[0];
