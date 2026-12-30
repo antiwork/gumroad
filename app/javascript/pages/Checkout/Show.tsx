@@ -77,6 +77,11 @@ import {
   tellParentOfPurchase,
 } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
+import {
+  buyerPrefillKey,
+  restoreBuyerPrefill,
+  useRememberBuyerPrefill,
+} from "$app/components/Checkout/linkBuyerPrefill";
 import { rememberNewSubscriptions, restoreNewSubscriptions } from "$app/components/Checkout/newSubscriptionStore";
 import {
   BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
@@ -128,6 +133,7 @@ type CheckoutIndexPageProps = {
   // A /checkout?cart_id= link to this cart, for the in-app browser notice's "Copy link". Null while
   // the cart has no saved line yet (a guest's first render, before the first cart save).
   cart_share_url?: string | null;
+  buyer_prefill?: { cart_id: string | null } | null;
   // True when a payment that left the site to confirm (a bank redirect) came back failed.
   payment_failed?: boolean;
   // True in a frame on the seller's own site. The cart then lives in this page alone.
@@ -256,8 +262,10 @@ const CheckoutIndexPage = () => {
   const appearance = useFrameAppearance(embedded);
 
   const user = useLoggedInUser();
-  const email = user?.email ?? props.cart?.email ?? "";
-  const fullName = full_name ?? user?.name ?? "";
+  const [linkedBuyer] = React.useState(() => {
+    const code = new URL(window.location.href).searchParams.get("country")?.trim().toUpperCase();
+    return !!full_name || !!(code && countries[code]);
+  });
 
   // Build the initial cart exactly once.
   //
@@ -296,6 +304,11 @@ const CheckoutIndexPage = () => {
   }
   const initialCheckout = initialCheckoutRef.current;
   const cartForm = useForm<{ cart: CartState }>({ cart: initialCheckout.cart });
+  const prefillKey = buyerPrefillKey(props.buyer_prefill?.cart_id, user?.id, cartForm.data.cart);
+  const [restoredBuyer] = React.useState(() =>
+    linkedBuyer || add_products.length || clear_cart ? null : restoreBuyerPrefill(prefillKey, countries),
+  );
+  const changedCountry = restoredBuyer && restoredBuyer.country !== country;
 
   // Flush the initial cart's side effects exactly once, off the render path.
   useRunOnce(() => {
@@ -307,17 +320,17 @@ const CheckoutIndexPage = () => {
     for (const event of initialCheckout.beginCheckoutEvents) trackProductEvent(event.seller_id, event);
   });
   const reducer = createReducer({
-    country,
-    email,
-    fullName,
-    address,
+    country: restoredBuyer?.country ?? country,
+    email: restoredBuyer?.email ?? user?.email ?? props.cart?.email ?? "",
+    fullName: restoredBuyer?.fullName ?? full_name ?? user?.name ?? "",
+    address: changedCountry ? null : address,
     countries,
     caProvinces: ca_provinces,
     usStates: us_states,
     tipOptions: tip_options,
     defaultTipOption: default_tip_option,
     savedCreditCard: saved_credit_card,
-    state: addressState,
+    state: changedCountry ? (restoredBuyer.country === "CA" ? (ca_provinces[0] ?? null) : null) : addressState,
     products: getProducts({ ...cartForm.data.cart, isGift: !!gift }),
     recaptchaKey: recaptcha_key,
     recaptchaScoreBased: recaptcha_score_based,
@@ -331,6 +344,12 @@ const CheckoutIndexPage = () => {
     paymentFailed: props.payment_failed ?? false,
   });
   const [state, dispatch] = reducer;
+  useRememberBuyerPrefill(linkedBuyer || restoredBuyer ? prefillKey : null, {
+    email: state.email,
+    fullName: state.fullName,
+    // The reducer clears an unavailable country and shows the shipping warning again on reload.
+    country: state.unshippableCountry ?? state.country,
+  });
   const isGift = !!state.gift;
   const pricingCart = React.useMemo(() => ({ ...cartForm.data.cart, isGift }), [cartForm.data.cart, isGift]);
   // The page's codes were quoted for the saved cart, before this visit added its products, so the
@@ -1069,7 +1088,7 @@ const CheckoutIndexPage = () => {
       // Asking for it in the same request means there is no window where the persisted cart and
       // the payment configuration on screen describe different carts. checkout_style rides along
       // for the same reason: branding cannot outlive a one-to-mixed-seller transition.
-      only: ["cart", "cart_share_url", "flash", "checkout_payment", "checkout_style", "owned_in_cart"],
+      only: ["cart", "cart_share_url", "buyer_prefill", "flash", "checkout_payment", "checkout_style", "owned_in_cart"],
       preserveUrl: true,
       preserveScroll: true,
       // The generation is captured when the save is issued, so this refuses exactly the saves that

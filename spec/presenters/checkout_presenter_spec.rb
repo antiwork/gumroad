@@ -303,9 +303,26 @@ describe CheckoutPresenter do
         expect(signed_out.checkout_props(params: { full_name: " Jane Doe ", country: "de" }, browser_guid:)).to include(full_name: "Jane Doe", country: "DE", state: nil, address: nil)
       end
 
-      it "leaves out the saved address when the link names another country" do
+      it "keeps the saved country and address when the link names another country" do
+        expect(signed_in.checkout_props(params: { full_name: "Jane Doe", country: "DE" }, browser_guid:)).to include(
+          full_name: "Jane Doe", country: "US", state: "CA", address: { street: "1 Main St", zip: "94107", city: "San Francisco" }
+        )
+      end
+
+      it "uses the link before geolocation when the buyer has no saved country" do
+        buyer.update!(country: nil)
+
         expect(signed_in.checkout_props(params: { country: "DE" }, browser_guid:)).to include(country: "DE", state: nil, address: nil)
         expect(signed_in.checkout_props(params: { country: "CA" }, browser_guid:)).to include(country: "CA", state: "AB", address: nil)
+      end
+
+      it "does not attach an address with a blank country to the detected country" do
+        buyer.update!(country: "")
+        allow(GeoIp).to receive(:lookup).and_return(double(country_name: "Germany"))
+
+        [{ country: "DE" }, { full_name: "Jane Doe" }, {}].each do |params|
+          expect(signed_in.checkout_props(params:, browser_guid:)).to include(country: "DE", state: nil, address: nil)
+        end
       end
 
       it "keeps the saved address when the link names the same country" do
@@ -313,10 +330,10 @@ describe CheckoutPresenter do
       end
 
       it "keeps the defaults when a value is blank or not a country checkout offers" do
-        defaults = signed_in.checkout_props(params: {}, browser_guid:)
+        defaults = signed_out.checkout_props(params: {}, browser_guid:)
 
         ["", "XX", "KP", "Germany"].each do |country|
-          expect(signed_in.checkout_props(params: { full_name: " ", country: }, browser_guid:)).to eq(defaults)
+          expect(signed_out.checkout_props(params: { full_name: " ", country: }, browser_guid:)).to eq(defaults)
         end
       end
 

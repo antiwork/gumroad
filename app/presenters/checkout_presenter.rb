@@ -32,7 +32,10 @@ class CheckoutPresenter
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
     geo = GeoIp.lookup(@ip)
     detected_country = geo.try(:country_name)
-    country = logged_in_user&.country || detected_country
+    prefill_enabled = Feature.active?(BUYER_PREFILL_LINK_FEATURE)
+    # Without a saved country, the street and region may not belong to the country we infer.
+    address_owner = logged_in_user unless prefill_enabled && logged_in_user&.country.blank?
+    country = address_owner&.country || detected_country
     detected_state = geo.try(:region_name) if [Compliance::Countries::USA, Compliance::Countries::CAN].any? { |country| country.common_name == detected_country }
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
@@ -47,11 +50,11 @@ class CheckoutPresenter
       # can't be given it later, since by then the order request has already been refused.
       recaptcha_challenge_key: CheckoutRecaptcha.challenge_site_key,
       country: Compliance::Countries.find_by_name(country)&.alpha2,
-      state: logged_in_user&.state || detected_state,
-      address: logged_in_user ? {
-        street: logged_in_user.street_address,
-        zip: logged_in_user.zip_code,
-        city: logged_in_user.city,
+      state: address_owner&.state || detected_state,
+      address: address_owner ? {
+        street: address_owner.street_address,
+        zip: address_owner.zip_code,
+        city: address_owner.city,
       } : nil,
       saved_credit_card:,
       gift: nil,
@@ -62,7 +65,7 @@ class CheckoutPresenter
       default_tip_option: TipOptionsService.get_default_tip_option,
     }
 
-    props.merge(link_buyer_props(params, props))
+    prefill_enabled ? props.merge(link_buyer_props(params, props)) : props
   end
 
   # Which Stripe checkout surface this cart gets (CardElement, server-confirm Payment Element,
@@ -623,14 +626,12 @@ class CheckoutPresenter
       wishlist_product
     end
 
-    # What the link says about the buyer, in place of what their account or location says.
+    # The link can replace a location guess, but a saved country belongs to the buyer's address.
     def link_buyer_props(params, props)
-      return {} unless Feature.active?(BUYER_PREFILL_LINK_FEATURE)
-
       full_name = params[:full_name].to_s.strip.presence
       country = params[:country].to_s.strip.upcase
       link_props = { full_name: }.compact
-      return link_props if country == props[:country] || !props[:countries].key?(country)
+      return link_props if logged_in_user&.country.present? || country == props[:country] || !props[:countries].key?(country)
 
       # The rest of the address belongs to the country it replaces. Canada starts on its first
       # province, as when the buyer picks it from the list.

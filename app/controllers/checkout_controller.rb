@@ -204,6 +204,12 @@ class CheckoutController < ApplicationController
         sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
         owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
         cart: -> { cart_presenter.cart_props },
+        # The share URL changes on each save. A reload needs a stable key that cannot open the cart.
+        buyer_prefill: lambda {
+          if !embedded && Feature.active?(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE)
+            { cart_id: (ObfuscateIds.encrypt(cart_presenter.cart.id) if cart_presenter.cart&.persisted?) }
+          end
+        },
         # The in-app browser notice's "Copy link" copies this. The page strips its own query string
         # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
         # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
