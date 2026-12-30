@@ -123,6 +123,28 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(plan_change_notifications).to be_empty
     end
 
+    it "keeps the paid quarter when renewal stops during a change to yearly billing",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan(product_price: @yearly_product_price, tier: @original_tier, tier_price: @original_tier_yearly_price, upgrade_price: @original_tier_yearly_upgrade_cost_after_one_month)
+      charge = pending_purchase
+      paid_through = @subscription.end_time_of_subscription
+      allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_raise(ChargeProcessorError)
+      @subscription.reload.cancel!(by_seller: false)
+      allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
+      allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
+
+      result = confirm
+
+      expect(@subscription.reload.price).to eq(@quarterly_product_price)
+      expect(@subscription).to be_pending_cancellation
+      expect(@subscription.cancelled_at).to eq(paid_through)
+      expect(@subscription.original_purchase).to eq(@original_purchase)
+      expect(result).to include("change was canceled")
+      expect(ReconcileMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
+      expect(RefundCanceledMembershipChangeJob).to have_enqueued_sidekiq_job(charge.id)
+      expect(plan_change_notifications).to be_empty
+    end
+
     it "requests one refund if approval reaches Stripe before cancellation",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       change_plan
@@ -134,22 +156,22 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return(true)
       allow_any_instance_of(Purchase).to receive(:update_balance_and_mark_successful!) { |purchase| purchase.update_column(:purchase_state, "successful") }
 
-      allow(RefundEndedMembershipPaymentJob).to receive(:perform_in).and_return(nil)
+      allow(RefundCanceledMembershipChangeJob).to receive(:perform_in).and_return(nil)
       expect { ReconcileMembershipPaymentJob.new.perform(charge.id) }.to raise_error("Could not queue the membership refund")
       expect(charge.reload).to be_in_progress
-      expect(charge.membership_ended_before_approval).to be(true)
-      expect { RefundEndedMembershipPaymentJob.new.perform(charge.id) }.to raise_error("Membership payment has not settled")
+      expect(charge.membership_change_canceled_before_approval).to be(true)
+      expect { RefundCanceledMembershipChangeJob.new.perform(charge.id) }.to raise_error("Membership payment has not settled")
 
-      allow(RefundEndedMembershipPaymentJob).to receive(:perform_in).and_call_original
+      allow(RefundCanceledMembershipChangeJob).to receive(:perform_in).and_call_original
       2.times { ReconcileMembershipPaymentJob.new.perform(charge.id) }
 
-      expect(RefundEndedMembershipPaymentJob.jobs.size).to eq(1)
-      expect(RefundEndedMembershipPaymentJob).to have_enqueued_sidekiq_job(charge.id)
-      expect_any_instance_of(Purchase).to receive(:refund_and_save!).with(GUMROAD_ADMIN_ID, reason: RefundEndedMembershipPaymentJob::REASON).and_return(false)
-      expect { RefundEndedMembershipPaymentJob.new.perform(charge.id) }.to raise_error("Could not refund the ended membership payment")
+      expect(RefundCanceledMembershipChangeJob.jobs.size).to eq(1)
+      expect(RefundCanceledMembershipChangeJob).to have_enqueued_sidekiq_job(charge.id)
+      expect_any_instance_of(Purchase).to receive(:refund_and_save!).with(GUMROAD_ADMIN_ID, reason: RefundCanceledMembershipChangeJob::REASON).and_return(false)
+      expect { RefundCanceledMembershipChangeJob.new.perform(charge.id) }.to raise_error("Could not refund the canceled membership change")
       charge.update_column(:stripe_refunded, true)
-      RefundEndedMembershipPaymentJob.new.perform(charge.id)
-      expect(Purchase::ConfirmService.new(purchase: charge, params: {}).perform).to include("membership ended")
+      RefundCanceledMembershipChangeJob.new.perform(charge.id)
+      expect(Purchase::ConfirmService.new(purchase: charge, params: {}).perform).to include("change was canceled")
       expect(@subscription.reload).not_to be_alive
       expect(@subscription.original_purchase).to eq(@original_purchase)
       expect(@product.reload.sales_count_for_inventory_cache).to eq(0)

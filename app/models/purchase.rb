@@ -142,7 +142,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :pending_inventory_overlap
   attr_json_data_accessor :approved_membership_purchase_id
   attr_json_data_accessor :reactivated_membership
-  attr_json_data_accessor :membership_ended_before_approval
+  attr_json_data_accessor :membership_change_canceled_before_approval
   attr_json_data_accessor :replaced_membership_cancellation
   attr_json_data_accessor :replaced_plan_change_ids
 

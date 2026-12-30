@@ -99,7 +99,7 @@ class Subscription < ApplicationRecord
   after_save :create_interruption_event, if: -> { deactivated_at_previously_changed? }
   after_create :create_interruption_event, if: -> { deactivated_at.present? } # needed in addition to the `after_save`. See https://github.com/gumroad/web/pull/26305#discussion_r1336425626
   after_save :sync_inventory_counter_caches_for_purchases, if: -> { saved_change_to_deactivated_at? }
-  after_update :cancel_pending_membership_changes, if: -> { saved_change_to_deactivated_at?(from: nil) }
+  after_update :cancel_pending_membership_changes, if: -> { saved_change_to_deactivated_at?(from: nil) || saved_change_to_cancelled_at?(from: nil) }
   after_commit :send_ended_notification_webhook, if: Proc.new { |subscription|
     subscription.deactivated_at.present? &&
       subscription.deactivated_at_previously_changed? &&
@@ -547,15 +547,16 @@ class Subscription < ApplicationRecord
 
   def complete_pending_plan_change!(charge)
     return unless charge.previous_original_purchase_id.present?
-    return if charge.approved_membership_purchase_id || charge.membership_ended_before_approval
+    return if charge.approved_membership_purchase_id || charge.membership_change_canceled_before_approval
 
     transaction do
       if charge.membership_card_action
         lock!
         # A cancellation can reach Stripe after the bank has already taken the payment.
-        if !alive? && !is_resubscription_pending_confirmation?
+        if !alive?(include_pending_cancellation: false) && !is_resubscription_pending_confirmation?
           release_pending_plan!(charge)
-          charge.update!(membership_ended_before_approval: true, pending_membership_purchase_id: nil)
+          subscription_plan_changes.not_applied.where(id: charge.replaced_plan_change_ids).update_all(deleted_at: nil) if charge.replaced_plan_change_ids.present?
+          charge.update!(membership_change_canceled_before_approval: true, pending_membership_purchase_id: nil)
           next
         end
       end
@@ -604,12 +605,12 @@ class Subscription < ApplicationRecord
       succeeded_at ||= purchase.created_at
     end
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
-    if purchase.membership_ended_before_approval
+    if purchase.membership_change_canceled_before_approval
       # Commit the payment only after Sidekiq accepts the refund. A retry sees the saved cancellation.
       purchase.transaction(requires_new: true) do
         next if purchase.update_balance_and_mark_successful! == false
 
-        raise "Could not queue the membership refund" unless RefundEndedMembershipPaymentJob.perform_in(10.seconds, purchase.id)
+        raise "Could not queue the membership refund" unless RefundCanceledMembershipChangeJob.perform_in(10.seconds, purchase.id)
       end
       return
     end
@@ -2552,7 +2553,7 @@ class Subscription < ApplicationRecord
       purchases.in_progress.select(&:membership_card_action).each do |payment|
         after_commit do
           payment.with_lock do
-            next unless payment.in_progress? && !payment.pending_processor_settlement?
+            next unless payment.in_progress? && !payment.pending_processor_settlement? && !payment.approved_membership_purchase_id
 
             unless payment.cancel_charge_intent
               after_commit { ReconcileMembershipPaymentJob.perform_async(payment.id) }

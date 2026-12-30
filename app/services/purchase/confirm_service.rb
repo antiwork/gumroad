@@ -4,7 +4,7 @@
 class Purchase::ConfirmService < Purchase::BaseService
   # Long enough for the first confirm's Stripe call and success hooks.
   LOCK_ACQUISITION_TIMEOUT = 20
-  MEMBERSHIP_ENDED_MESSAGE = "Your membership ended before the bank approved the payment. We will refund the charge."
+  MEMBERSHIP_CHANGE_CANCELED_MESSAGE = "Your membership change was canceled before the bank approved the payment. We will refund the charge."
   PAYMENT_PENDING_MESSAGE = "We are still checking your payment. Please wait before trying again."
   COMPLETED_STATES = %w[successful not_charged preorder_authorization_successful].freeze
   private_constant :LOCK_ACQUISITION_TIMEOUT, :COMPLETED_STATES
@@ -25,7 +25,7 @@ class Purchase::ConfirmService < Purchase::BaseService
     token = lock.lock
     reload_if_state_changed
     result = confirm
-    purchase.membership_ended_before_approval ? MEMBERSHIP_ENDED_MESSAGE : result
+    purchase.membership_change_canceled_before_approval ? MEMBERSHIP_CHANGE_CANCELED_MESSAGE : result
   ensure
     lock&.unlock(token) if token
   end
@@ -152,7 +152,7 @@ class Purchase::ConfirmService < Purchase::BaseService
       if membership_change_charge?
         pending_plan_change = purchase.pending_membership_purchase_id.present?
         purchase.subscription.handle_purchase_success(purchase)
-        return if purchase.membership_ended_before_approval
+        return if purchase.membership_change_canceled_before_approval
 
         purchase.subscription.complete_pending_restart!(purchase)
         UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id, purchase.previous_original_purchase_id) unless pending_plan_change
