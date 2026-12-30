@@ -2853,12 +2853,21 @@ class Purchase < ApplicationRecord
 
   def processor_payment_intent_id = processor_payment_intent&.intent_id
 
+  def membership_payment_reversed?
+    return false unless membership_card_action && charge_intent&.succeeded?
+
+    charge_intent.charge.refunded || charge_intent.charge.disputed
+  end
+
   def confirm_charge_intent!
     return if processor_payment_intent_id.blank?
 
     self.charge_intent = ChargeProcessor.confirm_payment_intent!(merchant_account, processor_payment_intent_id)
 
     if charge_intent.succeeded?
+      # Stripe can deliver the success event after the charge has been reversed.
+      return if membership_payment_reversed?
+
       # Presentment and seller-held Stripe charges may not have settlement data yet right after an
       # SCA confirmation; defer like the create path does instead of crashing on a blank
       # flow of funds. FinalizeBuyerPresentmentChargeJob completes the purchase later.

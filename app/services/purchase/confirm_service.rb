@@ -109,6 +109,11 @@ class Purchase::ConfirmService < Purchase::BaseService
         return
       end
 
+      if purchase.membership_payment_reversed?
+        handle_purchase_failure
+        return "The payment was refunded or disputed. Your membership has not changed."
+      end
+
       if purchase.errors.present?
         # A failed lookup can follow a successful charge. Let status sync resolve the payment.
         if purchase.previous_original_purchase_id.present? && purchase.processor_payment_intent_id.present? &&

@@ -124,6 +124,26 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
     end
 
+    it "does not grant the tier when a refund precedes the bank approval event",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      seats = @new_tier.reload.sales_count_for_inventory_cache
+      change_plan
+      charge = pending_purchase
+      event = {
+        id: "evt_refunded_approval", type: "payment_intent.succeeded", created: Time.current.to_i,
+        data: { object: { object: "payment_intent", id: charge.processor_payment_intent_id, latest_charge: "ch_refunded", metadata: { purchase: charge.external_id } } }
+      }
+      intent = instance_double(StripeChargeIntent, succeeded?: true, charge: instance_double(StripeCharge, refunded: true, disputed: false))
+      allow(ChargeProcessor).to receive(:confirm_payment_intent!).and_return(intent)
+      expect_any_instance_of(Purchase).not_to receive(:save_charge_data)
+
+      StripeEventHandler.new(event).handle_stripe_event
+      expect(charge.reload).to be_failed
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(plan_change_notifications).to be_empty
+    end
+
     it "lets Stripe redeliver the approval if the charge lookup fails",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       change_plan
