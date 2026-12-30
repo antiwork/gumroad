@@ -546,6 +546,74 @@ describe ProductAffiliate, "assignment concurrency" do
     end
   end
 
+  it "inserts assignments for different affiliates and products without deadlocking" do
+    other_seller = create(:user, username: "pbs#{SecureRandom.hex(8)}")
+    other_affiliate_user = create(:affiliate_user, username: "pba#{SecureRandom.hex(8)}")
+    other_affiliate = create(:direct_affiliate, seller: other_seller, affiliate_user: other_affiliate_user)
+    other_product = create(:product, user: other_seller)
+    both_checked = Queue.new
+    release = Queue.new
+    results = Queue.new
+    errors = Queue.new
+    writers = nil
+
+    # Stop each writer right after its duplicate check, before its INSERT. With the old
+    # `SELECT ... FOR UPDATE` on the missing pair, both hold a gap lock on the tail of
+    # index_affiliates_links_on_affiliate_id_and_link_id and the two INSERTs deadlock.
+    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
+      next unless Thread.current[:product_affiliate_writer]
+      next unless payload[:sql].include?("FROM `affiliates_links`") && payload[:sql].include?("`affiliate_id` = ")
+
+      Thread.current[:product_affiliate_writer] = false
+      both_checked << true
+      release.pop
+    end
+
+    writers = [[@affiliate, @product], [other_affiliate, other_product]].map do |affiliate, product|
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          Thread.current[:product_affiliate_writer] = true
+          results << ProductAffiliate.create!(affiliate: Affiliate.find(affiliate.id), product: Link.find(product.id))
+        rescue StandardError => error
+          errors << error
+        ensure
+          Thread.current[:product_affiliate_writer] = false
+        end
+      end
+    end
+
+    2.times { Timeout.timeout(10) { both_checked.pop } }
+    2.times { release << true }
+    writers.each { expect(_1.join(10)).to be_present }
+
+    expect(errors).to be_empty
+    expect(results.size).to eq(2)
+    expect(ProductAffiliate.where(affiliate_id: @affiliate.id, link_id: @product.id).count).to eq(1)
+    expect(ProductAffiliate.where(affiliate_id: other_affiliate.id, link_id: other_product.id).count).to eq(1)
+  ensure
+    ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+    2.times { release << true } if defined?(release) && release
+    writers&.each do |thread|
+      next if thread.join(1)
+
+      thread.kill
+      thread.join
+    end
+    if other_seller
+      original_user_ids = [@seller&.id, @affiliate_user&.id].compact
+      other_user_ids = [other_seller.id, other_affiliate_user.id] - original_user_ids
+      other_product_ids = Link.where(user_id: other_user_ids).ids
+      ProductAffiliate.where(link_id: other_product_ids).or(ProductAffiliate.where(affiliate_id: other_affiliate.id)).delete_all
+      AudienceMember.where(seller_id: other_seller.id).delete_all
+      Price.where(link_id: other_product_ids).delete_all
+      Link.where(id: other_product_ids).delete_all
+      Affiliate.where(id: other_affiliate.id).delete_all
+      RefundPolicy.where(seller_id: other_user_ids).delete_all
+      UserComplianceInfo.where(user_id: other_user_ids).delete_all
+      User.where(id: other_user_ids).delete_all
+    end
+  end
+
   it "recreates an assignment after an old snapshot sees the deleted row" do
     assignment = ProductAffiliate.create!(affiliate: @affiliate, product: @product)
     snapshot_ready = Queue.new
