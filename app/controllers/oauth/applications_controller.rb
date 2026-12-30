@@ -2,6 +2,7 @@
 
 class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
   RESERVED_AGENT_APP_NAME_ERROR = "That application name is reserved."
+  INVALID_APPLICATION_ERROR = "Invalid application parameters."
   INVALID_SIGNED_BLOB_ERROR = "The attached file is invalid or has expired."
 
   protect_from_forgery
@@ -30,7 +31,8 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
   def create
     @application = OauthApplication.new
     authorize([:settings, :authorized_applications, @application])
-    return reject_reserved_agent_application_name(settings_advanced_path) if reserved_agent_application_name?
+    return reject_application_params(settings_advanced_path, INVALID_APPLICATION_ERROR) unless @application_params
+    return reject_application_params(settings_advanced_path, RESERVED_AGENT_APP_NAME_ERROR) if reserved_agent_application_name?
 
     @application.name = @application_params[:name]
     @application.redirect_uri = @application_params[:redirect_uri]
@@ -68,7 +70,8 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
 
   def update
     authorize([:settings, :authorized_applications, @application])
-    return reject_reserved_agent_application_name(edit_oauth_application_path(@application.external_id)) if reserved_agent_application_name?
+    return reject_application_params(edit_oauth_application_path(@application.external_id), INVALID_APPLICATION_ERROR) unless @application_params
+    return reject_application_params(edit_oauth_application_path(@application.external_id), RESERVED_AGENT_APP_NAME_ERROR) if reserved_agent_application_name?
 
     @application.name = @application_params[:name] if @application_params[:name].present?
     @application.redirect_uri = @application_params[:redirect_uri] if @application_params[:redirect_uri].present?
@@ -100,11 +103,9 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
 
   private
     def set_application_params
-      @application_params = if params[:oauth_application].respond_to?(:slice)
-        params[:oauth_application].slice(:name, :redirect_uri, :affiliate_percent)
-      else
-        {}
-      end
+      # Icon-only updates omit the application object.
+      application = params.fetch(:oauth_application, {})
+      @application_params = application.slice(:name, :redirect_uri, :affiliate_percent) if application.is_a?(ActionController::Parameters)
     end
 
     def set_application
@@ -139,10 +140,8 @@ class Oauth::ApplicationsController < Doorkeeper::ApplicationsController
       ) == 1
     end
 
-    def reject_reserved_agent_application_name(path)
-      redirect_to path,
-                  alert: RESERVED_AGENT_APP_NAME_ERROR,
-                  inertia: { errors: { base: [RESERVED_AGENT_APP_NAME_ERROR] } }
+    def reject_application_params(path, error)
+      redirect_to path, alert: error, inertia: { errors: { base: [error] } }
     end
 
     # attach() resolves the raw string with ActiveStorage::Blob.find_signed!, which raises
