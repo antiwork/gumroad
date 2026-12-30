@@ -397,6 +397,68 @@ describe "Checkout cart", :js, type: :system do
         expect(page).to_not have_cart_item(saved_product.name)
       end
 
+      it "prefills the name and country a product link gives, from the product page too" do
+        Feature.activate(:checkout_link_buyer_prefill)
+        query = { full_name: "Jane Doe", country: "de", email: "jane@example.com" }.to_query
+
+        visit "#{@product.long_url}?wanted=true&#{query}"
+        expect(page).to have_field("Email address", with: "jane@example.com")
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_select("Country", selected: "Germany")
+
+        visit "#{@product.long_url}?#{query}"
+        add_to_cart(@product)
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_select("Country", selected: "Germany")
+      end
+
+      it "keeps the buyer's edits on refresh but uses a fresh link's own details" do
+        Feature.activate(:checkout_link_buyer_prefill)
+        query = { full_name: "Jane Doe", country: "de", email: "jane@example.com", wanted: true }.to_query
+        visit "#{@product.long_url}?#{query}"
+        expect(page).to have_current_path(checkout_path)
+        expect(page).to have_select("Country", selected: "Germany")
+        poll_until { CartProduct.alive.exists?(product: @product) }
+        wait_for_ajax
+
+        refresh
+        expect(page).to have_field("Email address", with: "jane@example.com")
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_select("Country", selected: "Germany")
+
+        fill_in "Full name", with: "Jane Smith", fill_options: { clear: :backspace }
+        fill_in "Email address", with: "smith@example.com", fill_options: { clear: :backspace }
+        select "France", from: "Country"
+        expect(page).to have_field("Full name", with: "Jane Smith")
+
+        refresh
+        expect(page).to have_field("Email address", with: "smith@example.com")
+        expect(page).to have_field("Full name", with: "Jane Smith")
+        expect(page).to have_select("Country", selected: "France")
+
+        visit "#{@product.long_url}?#{query}"
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_select("Country", selected: "Germany")
+      end
+
+      it "keeps the name and shipping warning on refresh when the link country is unavailable" do
+        Feature.activate(:checkout_link_buyer_prefill)
+        product = create(:physical_product)
+        product.shipping_exclusions.create!(country_code: "DE")
+
+        visit checkout_path(product: product.unique_permalink, country: "DE", full_name: "Jane Doe", email: "jane@example.com")
+        expect(page).to have_text("This order can't be shipped to your country (Germany)")
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        poll_until { CartProduct.alive.exists?(product:) }
+        wait_for_ajax
+
+        refresh
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_field("Email address", with: "jane@example.com")
+        expect(page).to have_select("Country", selected: "Choose a country")
+        expect(page).to have_text("This order can't be shipped to your country (Germany)")
+      end
+
       describe "when adding products to the cart" do
         let(:buyer) { create(:buyer_user) }
         let(:seller) { create(:named_seller, name: "John Doe") }

@@ -1645,3 +1645,64 @@ describe("checkout in a frame on the seller's site", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
+
+describe("a link that names the buyer", () => {
+  it("keeps the buyer's name for a retry after a declined order and a reload", async () => {
+    const checkout = cast<Record<string, unknown>>(mocks.props.checkout);
+    const item = cast<CartItem>(cast<CartState>(mocks.props.cart).items[0]);
+    mocks.props.buyer_prefill = { cart_id: "cart" };
+    mocks.props.checkout_payment = config(false);
+    mocks.props.checkout = { ...checkout, full_name: "Jane Doe" };
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.order.mockResolvedValueOnce({
+      lineItems: { "test-product ": { ...refusal(item, null), permalink: "test-product" } },
+      canBuyerSignUp: false,
+      offerCodes: [],
+    });
+    const openAndPay = async () => {
+      render(<CheckoutPage />);
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    };
+    await openAndPay();
+    expect(screen.getByRole("region", { name: "Receipt" })).toBeTruthy();
+    window.dispatchEvent(new Event("pagehide"));
+    cleanup();
+
+    mocks.props.checkout = checkout;
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([cast<PerformanceEntry>({ type: "reload" })]);
+    await openAndPay();
+    expect(mocks.order).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ fullName: "Jane Doe" }),
+      expect.anything(),
+    );
+  });
+
+  it("quotes and orders with the name and country from the link", async () => {
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.props = {
+      ...mocks.props,
+      checkout_payment: config(false),
+      checkout: {
+        ...cast<Record<string, unknown>>(mocks.props.checkout),
+        countries: { US: "United States", DE: "Germany" },
+        full_name: "Jane Doe",
+        country: "DE",
+        state: null,
+        address: null,
+      },
+    };
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(mocks.surcharges).toHaveBeenCalledWith(expect.objectContaining({ country: "DE" }), expect.anything());
+    expect(mocks.order).toHaveBeenCalledWith(
+      expect.objectContaining({ fullName: "Jane Doe", taxCountryElection: "DE", shippingInfo: null }),
+      expect.anything(),
+    );
+  });
+});
