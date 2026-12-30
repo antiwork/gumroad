@@ -29,6 +29,74 @@ describe Purchase::PingNotification, :vcr do
       end
     end
 
+    describe "checkout_id" do
+      let(:seller) { create(:user) }
+      let(:order) { create(:order) }
+      let(:purchase) { create(:purchase, link: create(:product, user: seller)) }
+
+      before { Feature.activate_user(:sale_checkout_id, seller) }
+
+      def checkout_id_of(purchase, resource_name: ResourceSubscription::SALE_RESOURCE_NAME)
+        purchase.reload.payload_for_ping_notification(resource_name:)[:checkout_id]
+      end
+
+      it "is shared by every sale of one checkout and stays the same on a refund" do
+        other_purchase = create(:purchase, link: create(:product, user: seller))
+        separate_purchase = create(:purchase, link: create(:product, user: seller))
+        order.purchases << [purchase, other_purchase]
+        create(:order).purchases << separate_purchase
+
+        expect(checkout_id_of(purchase)).to eq(order.external_id)
+        expect(checkout_id_of(other_purchase)).to eq(order.external_id)
+        expect(checkout_id_of(purchase, resource_name: ResourceSubscription::REFUNDED_RESOURCE_NAME)).to eq(order.external_id)
+        expect(checkout_id_of(separate_purchase)).not_to eq(order.external_id)
+      end
+
+      it "gives a giftee's sale the checkout of the gifter's purchase" do
+        product = purchase.link
+        gifter_purchase = create(:purchase, link: product, is_gift_sender_purchase: true)
+        giftee_purchase = create(:purchase, link: product, is_gift_receiver_purchase: true, purchase_state: "gift_receiver_purchase_successful")
+        create(:gift, link: product, gifter_purchase:, giftee_purchase:)
+        order.purchases << gifter_purchase
+
+        expect(checkout_id_of(giftee_purchase)).to eq(order.external_id)
+      end
+
+      it "gives a product inside a bundle the checkout of the bundle's purchase" do
+        product_purchase = create(:purchase, link: create(:product, user: seller), is_bundle_product_purchase: true)
+        BundleProductPurchase.create!(bundle_purchase: purchase, product_purchase:)
+        order.purchases << purchase
+
+        expect(checkout_id_of(product_purchase)).to eq(order.external_id)
+      end
+
+      it "is omitted for a sale without a checkout" do
+        expect(purchase.payload_for_ping_notification(resource_name: "sale")).not_to have_key(:checkout_id)
+      end
+
+      it "is omitted without a resource_name, which is how license verification reads the payload" do
+        order.purchases << purchase
+
+        expect(purchase.reload.payload_for_ping_notification).not_to have_key(:checkout_id)
+      end
+
+      it "is omitted while the feature is off for the seller" do
+        Feature.deactivate_user(:sale_checkout_id, seller)
+        order.purchases << purchase
+
+        expect(purchase.reload.payload_for_ping_notification(resource_name: "sale")).not_to have_key(:checkout_id)
+      end
+
+      it "keeps the value of a seller's own custom field with the same name" do
+        order.purchases << purchase
+        purchase.purchase_custom_fields << build(:purchase_custom_field, name: "checkout_id", value: "from the buyer")
+
+        # PostToPingEndpointsWorker stringifies the keys before delivery, so one of the two values wins there.
+        payload = purchase.reload.payload_for_ping_notification(resource_name: "sale").deep_stringify_keys
+        expect(payload["checkout_id"]).to eq("from the buyer")
+      end
+    end
+
     it "contains the 'refunded' key if the input resource_name is 'refunded'" do
       purchase = create(:purchase, stripe_refunded: true)
       params = purchase.payload_for_ping_notification(resource_name: ResourceSubscription::REFUNDED_RESOURCE_NAME)

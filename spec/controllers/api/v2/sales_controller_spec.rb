@@ -512,6 +512,96 @@ describe Api::V2::SalesController do
         expect(response.parsed_body["sales"].first["license_key"]).to eq(giftee.license.serial)
       end
 
+      describe "checkout_id" do
+        before do
+          Feature.activate_user(:sale_checkout_id, @seller)
+          @order = create(:order, purchaser: @purchaser)
+          @second_purchase = create(:purchase, purchaser: @purchaser, link: create(:product, user: @seller))
+          @order.purchases << [@purchase, @second_purchase, @purchase_by_seller]
+        end
+
+        it "returns the same checkout_id on every sale of one checkout and omits it on the others" do
+          get :index, params: @params
+
+          checkout_ids = response.parsed_body["sales"].to_h { [_1["id"], _1["checkout_id"]] }
+          expect(checkout_ids).to eq(
+            @purchase.external_id => @order.external_id,
+            @second_purchase.external_id => @order.external_id,
+            @free_trial_purchase.external_id => nil
+          )
+          expect(response.parsed_body["sales"].find { _1["id"] == @free_trial_purchase.external_id }).not_to have_key("checkout_id")
+        end
+
+        it "omits checkout_id while the feature is off for the seller" do
+          Feature.deactivate_user(:sale_checkout_id, @seller)
+
+          get :index, params: @params
+
+          expect(response.parsed_body["sales"].size).to eq(3)
+          expect(response.parsed_body["sales"]).to all(satisfy { !_1.key?("checkout_id") })
+        end
+
+        [{}, { page: 1 }].each do |paging|
+          it "returns only the seller's own sales of that checkout, with the products of a bundle, when paging with #{paging.presence || "page_key"}" do
+            bundle_product_purchase = create(:purchase, link: create(:product, user: @seller), is_bundle_product_purchase: true)
+            BundleProductPurchase.create!(bundle_purchase: @second_purchase, product_purchase: bundle_product_purchase)
+
+            get :index, params: @params.merge(checkout_id: @order.external_id, **paging)
+
+            expect(response.parsed_body["sales"].map { _1["id"] }).to match_array(
+              [@purchase, @second_purchase, bundle_product_purchase].map(&:external_id)
+            )
+            expect(response.parsed_body["sales"].map { _1["checkout_id"] }.uniq).to eq([@order.external_id])
+          end
+
+          it "returns no sales for a checkout without any of the seller's sales when paging with #{paging.presence || "page_key"}" do
+            get :index, params: @params.merge(checkout_id: create(:order).external_id, **paging)
+
+            expect(response.parsed_body).to include("success" => true, "sales" => [])
+          end
+        end
+
+        ["", "not-a-checkout", ["x"], { a: "b" }].each do |checkout_id|
+          it "returns a 400 error when checkout_id is #{checkout_id.inspect}" do
+            get :index, params: @params.merge(checkout_id:)
+
+            expect(response).to have_http_status(:bad_request)
+            expect(response.parsed_body["error"]).to eq("Invalid checkout ID.")
+          end
+        end
+
+        it "keeps the filter in the URL of the next page" do
+          stub_const("Api::V2::SalesController::RESULTS_PER_PAGE", 1)
+
+          get :index, params: @params.merge(checkout_id: @order.external_id)
+
+          next_params = Rack::Utils.parse_query(URI.parse(response.parsed_body["next_page_url"]).query)
+          expect(next_params["checkout_id"]).to eq(@order.external_id)
+        end
+
+        it "reads the orders of bundle products in batches" do
+          2.times do
+            bundle_purchase = create(:purchase, link: create(:product, user: @seller))
+            product_purchase = create(:purchase, link: create(:product, user: @seller), is_bundle_product_purchase: true)
+            BundleProductPurchase.create!(bundle_purchase:, product_purchase:)
+            create(:order).purchases << bundle_purchase
+          end
+          query_counts = Hash.new(0)
+          callback = lambda do |_name, _start, _finish, _id, payload|
+            table = payload[:sql].to_s[/FROM [`](\w+)[`]/, 1]
+            query_counts[table] += 1 if table
+          end
+
+          ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { get :index, params: @params }
+
+          expect(response.parsed_body["sales"].count { _1["checkout_id"] }).to eq(6)
+          # One batch for the listed sales and one for the bundles they belong to.
+          expect(query_counts.fetch("orders", 0)).to be <= 2
+          expect(query_counts.fetch("order_purchases", 0)).to be <= 2
+          expect(query_counts.fetch("bundle_product_purchases", 0)).to be <= 1
+        end
+      end
+
       it "does not list gift-receiver purchases when license_key is absent" do
         create(:purchase, :gift_receiver, link: @product, seller: @seller, price_cents: 0)
 
@@ -769,6 +859,16 @@ describe Api::V2::SalesController do
           success: true,
           sale: @purchase.as_json(version: 2)
         }.as_json)
+      end
+
+      it "includes the checkout_id of the sale's checkout" do
+        Feature.activate_user(:sale_checkout_id, @seller)
+        order = create(:order, purchaser: @purchaser)
+        order.purchases << @purchase
+
+        get :show, params: @params
+
+        expect(response.parsed_body["sale"]["checkout_id"]).to eq(order.external_id)
       end
 
       it "includes invoice_url in the response" do
