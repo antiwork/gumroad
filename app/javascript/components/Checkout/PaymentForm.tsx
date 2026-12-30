@@ -576,14 +576,8 @@ const useFail = () => {
   };
 };
 
-const CustomerDetails = ({ className }: { className?: string }) => {
-  const isLoggedIn = !!useLoggedInUser();
+const useStartPayment = () => {
   const [state, dispatch] = useState();
-  const uid = React.useId();
-  const errors = getErrors(state);
-  const fullNameError = useFieldError("fullName", "Enter your full name.");
-  const addressError = useFieldError("address", "Enter your street address.");
-  const cityError = useFieldError("city", "Enter your city.");
 
   React.useEffect(() => {
     // Shipping addresses used to be checked against a third-party address-verification service
@@ -592,6 +586,17 @@ const CustomerDetails = ({ className }: { className?: string }) => {
     if (state.status.type !== "validating") return;
     dispatch({ type: "start-payment" });
   }, [state.status.type]);
+};
+
+const CustomerDetails = ({ className }: { className?: string }) => {
+  const isLoggedIn = !!useLoggedInUser();
+  const [state, dispatch] = useState();
+  const uid = React.useId();
+  const errors = getErrors(state);
+  const fullNameError = useFieldError("fullName", "Enter your full name.");
+  const addressError = useFieldError("address", "Enter your street address.");
+  const cityError = useFieldError("city", "Enter your city.");
+  useStartPayment();
 
   return (
     <>
@@ -2230,51 +2235,14 @@ const isFocusable = (input: HTMLInputElement | HTMLSelectElement) =>
     ? input.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })
     : true);
 
-export const PaymentForm = ({
-  className,
-  notice,
-  showCustomFields = true,
-  borderless = false,
-  shareUrl = null,
-  refusal = null,
-}: React.HTMLAttributes<HTMLDivElement> & {
-  notice?: string | null;
-  showCustomFields?: boolean;
-  borderless?: boolean;
-  shareUrl?: string | null;
-  // HTML from the server, like the message of a refused line on the receipt.
-  refusal?: string | null;
-}) => {
-  const [state, dispatch] = useState();
-  const loggedInUser = useLoggedInUser();
-  const compact = useCheckoutAppearance()?.compact ?? false;
-  const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
-  const isFreePurchase = isTestPurchase || !requiresPayment(state);
-  // Without a quote the total reads as unknown, so a free cart would show the card form and then
-  // collapse to the free one when the quote lands (and again on every re-quote).
-  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
-
-  const recaptcha = useRecaptcha({
-    siteKey: state.recaptchaKey,
-    scoreBased: state.recaptchaScoreBased,
-    action: "checkout",
-  });
-  // A score key can only ever score the session — there is nothing for a buyer it scores as risky
-  // to do about it. The challenge key can escalate to an interactive challenge, so it is mounted
-  // alongside for the retry the server offers after a score-only refusal (gumroad-private#1590).
-  // Only the score cohort can be refused that way; everyone else already runs the challenge key.
-  const challengeRecaptcha = useRecaptcha({
-    siteKey: state.recaptchaScoreBased ? state.recaptchaChallengeKey : null,
-    action: "checkout",
-  });
-
-  const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
+const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>) => {
+  const [state] = useState();
 
   // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
   // State field's comment in payment.ts).
   React.useEffect(() => {
     if (state.status.type !== "input") return;
-    const root = paymentFormRef.current;
+    const root = formRef.current;
     if (!root) return;
     // Widen past this form to the checkout root so tip and gift errors — which render above it —
     // are reachable, but no further: an unrelated invalid control elsewhere on the page would
@@ -2289,22 +2257,24 @@ export const PaymentForm = ({
     invalidInput.scrollIntoView({ behavior: "smooth", block: "center" });
     invalidInput.focus({ preventScroll: true });
   }, [state.status.type, state.validationFailedCount]);
+};
 
-  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
-  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
-  }, [state.paymentFailedCount]);
-
-  const refusalRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
-  }, [refusal]);
-  const refusalAlert = refusal ? (
-    <Alert ref={refusalRef} variant="danger">
-      <div dangerouslySetInnerHTML={{ __html: refusal }} />
-    </Alert>
-  ) : null;
+/** The steps at both ends of every payment method: none is needed for a free purchase, and the security check comes last. */
+const useSecurityCheck = (isFreePurchase: boolean) => {
+  const [state, dispatch] = useState();
+  const recaptcha = useRecaptcha({
+    siteKey: state.recaptchaKey,
+    scoreBased: state.recaptchaScoreBased,
+    action: "checkout",
+  });
+  // A score key can only ever score the session — there is nothing for a buyer it scores as risky
+  // to do about it. The challenge key can escalate to an interactive challenge, so it is mounted
+  // alongside for the retry the server offers after a score-only refusal (gumroad-private#1590).
+  // Only the score cohort can be refused that way; everyone else already runs the challenge key.
+  const challengeRecaptcha = useRecaptcha({
+    siteKey: state.recaptchaScoreBased ? state.recaptchaChallengeKey : null,
+    action: "checkout",
+  });
 
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
@@ -2338,6 +2308,59 @@ export const PaymentForm = ({
       }
     }
   }, [state.status.type]);
+
+  return (
+    <>
+      {recaptcha.container}
+      {challengeRecaptcha.container}
+    </>
+  );
+};
+
+export const PaymentForm = ({
+  className,
+  notice,
+  showCustomFields = true,
+  borderless = false,
+  shareUrl = null,
+  refusal = null,
+}: React.HTMLAttributes<HTMLDivElement> & {
+  notice?: string | null;
+  showCustomFields?: boolean;
+  borderless?: boolean;
+  shareUrl?: string | null;
+  // HTML from the server, like the message of a refused line on the receipt.
+  refusal?: string | null;
+}) => {
+  const [state] = useState();
+  const loggedInUser = useLoggedInUser();
+  const compact = useCheckoutAppearance()?.compact ?? false;
+  const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
+  const isFreePurchase = isTestPurchase || !requiresPayment(state);
+  // Without a quote the total reads as unknown, so a free cart would show the card form and then
+  // collapse to the free one when the quote lands (and again on every re-quote).
+  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
+
+  const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
+  useFocusOnInvalidField(paymentFormRef);
+
+  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
+  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
+  }, [state.paymentFailedCount]);
+
+  const refusalRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
+  const refusalAlert = refusal ? (
+    <Alert ref={refusalRef} variant="danger">
+      <div dangerouslySetInnerHTML={{ __html: refusal }} />
+    </Alert>
+  ) : null;
+
+  const securityCheck = useSecurityCheck(!!isFreePurchase);
 
   return (
     <div
@@ -2394,8 +2417,7 @@ export const PaymentForm = ({
           </CardContent>
         </Card>
       )}
-      {recaptcha.container}
-      {challengeRecaptcha.container}
+      {securityCheck}
       {state.recaptchaKey != null ? <RecaptchaDisclosure className={classNames(compact && "text-center")} /> : null}
     </div>
   );

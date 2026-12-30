@@ -128,7 +128,14 @@ type Props = {
   manage_session: string | null;
 };
 
-export default function SubscriptionsManage() {
+/** What the buyer's choice costs and when, and the requests that make it so. */
+export const useManagedSubscription = ({
+  onDone,
+  onError,
+}: {
+  onDone: (message: string, next: string | null) => void;
+  onError: (message: string, options?: { html?: boolean }) => void;
+}) => {
   const {
     product,
     subscription,
@@ -417,11 +424,6 @@ export default function SubscriptionsManage() {
       ? state.surcharges.result.tax_cents + state.surcharges.result.tax_included_cents
       : 0;
 
-  // router.reload always preserves component state, so the reducer would keep the payment method
-  // the page opened with after an update replaced it. A same-URL visit remounts with fresh props.
-  const reloadPage = () =>
-    router.visit(window.location.href, { preserveScroll: true, headers: { "Cache-Control": "no-cache" } });
-
   async function pay() {
     if (state.status.type !== "finished") return;
     const result = await updateSubscription({
@@ -450,12 +452,7 @@ export default function SubscriptionsManage() {
       },
     });
     if (result.type === "done") {
-      showAlert(result.message, "success");
-      if (result.next != null) {
-        router.get(result.next);
-      } else {
-        reloadPage();
-      }
+      onDone(result.message, result.next);
     } else if (result.type === "requires_card_action") {
       await confirmLineItem({
         success: true,
@@ -464,25 +461,22 @@ export default function SubscriptionsManage() {
         purchase: result.purchase,
       }).then((itemResult) => {
         if (itemResult.success) {
-          showAlert(`Your ${subscriptionEntity} has been updated.`, "success");
-          reloadPage();
+          onDone(`Your ${subscriptionEntity} has been updated.`, null);
         } else {
-          showAlert(
+          onError(
             itemResult.error_message ??
               "We couldn't confirm your payment. Refresh this page to check your membership before you try again.",
-            "error",
           );
         }
       });
     } else if (result.restartAtCheckoutUrl) {
       const escape = (s: string) => s.replace(/[&<>"']/gu, (c) => `&#${c.charCodeAt(0)};`);
-      showAlert(
+      onError(
         `${escape(result.message)} <a href="${escape(result.restartAtCheckoutUrl)}">Subscribe from the product page</a>`,
-        "error",
         { html: true },
       );
     } else {
-      showAlert(result.message, "error", { html: true });
+      onError(result.message, { html: true });
     }
     dispatchAction({ type: "cancel" });
   }
@@ -503,8 +497,6 @@ export default function SubscriptionsManage() {
     });
   };
 
-  const hasSavedPaymentMethod = used_card != null || !!used_paypal?.usable;
-  const isPendingFirstGifteePayment = subscription.is_gift && subscription.successful_purchases_count === 1;
   const formattedSubscriptionEndDate = parseISO(subscription.end_time_of_subscription).toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
@@ -513,32 +505,112 @@ export default function SubscriptionsManage() {
   const isFutureEndDate = parseISO(subscription.end_time_of_subscription) > new Date();
   const formatPlanPrice = (cents: number) =>
     formatPriceCentsWithCurrencySymbol(product.currency_code, cents, { symbolFormat: "long" });
-  let restartNotice = "You won't pay anything today.";
-  if (declareRecurring && renewalPrice > 0) {
-    const dueDate = coveredRestart && isFutureEndDate ? ` on ${formattedSubscriptionEndDate}` : "";
-    restartNotice += ` Your next payment is ${formatPlanPrice(renewalPrice)}${dueDate}. We bill you ${recurrenceNames[recurrence].toLowerCase()}.`;
-  }
+  let discountNotice = "";
   if (declareRecurring && remainingDiscount) {
     const { payments, regular_price } = remainingDiscount;
     if (payments === null) {
-      if (!subscription.is_overdue_for_charge) restartNotice += " Your next renewal is free.";
-      restartNotice += ` If your discount changes, you may pay up to ${formatPlanPrice(regular_price)} ${recurrenceLabels[recurrence]}.`;
+      if (!subscription.is_overdue_for_charge) discountNotice += " Your next renewal is free.";
+      discountNotice += ` If your discount changes, you may pay up to ${formatPlanPrice(regular_price)} ${recurrenceLabels[recurrence]}.`;
     } else if (subscription.is_overdue_for_charge) {
-      restartNotice +=
+      discountNotice +=
         payments === 1
           ? " Your discount covers this billing period."
           : ` Your discount covers ${payments} billing periods, including this one.`;
     } else if (renewalPrice === 0) {
-      restartNotice += payments === 1 ? " Your next renewal is free." : ` Your next ${payments} renewals are free.`;
+      discountNotice += payments === 1 ? " Your next renewal is free." : ` Your next ${payments} renewals are free.`;
     } else {
-      restartNotice +=
+      discountNotice +=
         payments === 1
           ? " Your discount ends after that payment."
           : ` Your discount ends after ${payments} more payments.`;
     }
     if (payments !== null)
-      restartNotice += ` After that, you pay ${formatPlanPrice(regular_price)} ${recurrenceLabels[recurrence]}.`;
+      discountNotice += ` After that, you pay ${formatPlanPrice(regular_price)} ${recurrenceLabels[recurrence]}.`;
   }
+
+  return {
+    product,
+    subscription,
+    used_card,
+    used_paypal,
+    subscriptionEntity,
+    restartable,
+    isResubscribing,
+    configuration: {
+      product: configurationSelectorProduct,
+      selection,
+      setSelection,
+      initialSelection,
+      discount: pricingDiscount,
+      discountForSelection: (previewSelection: PriceSelection) =>
+        planChangeDiscount(optionDiscountsFor(previewSelection), pricingDiscount, previewSelection),
+      pwywAmountIsAfterDiscount: subscriptionPriceIncludesDiscount(pricingDiscount),
+      pwywMinimumPriceCents: subscriptionPWYWMinimumUnitPrice(priceCents, discountedPriceCents, pricingDiscount),
+    },
+    renewalPrice,
+    recurrence,
+    coveredRestart,
+    declareRecurring,
+    discountNotice,
+    reducer,
+    totalPrice,
+    vat,
+    formatPlanPrice,
+    formattedSubscriptionEndDate,
+    isFutureEndDate,
+    unsubscribe,
+    unsubscribing: cancelForm.processing,
+  };
+};
+
+export default function SubscriptionsManage() {
+  // router.reload always preserves component state, so the reducer would keep the payment method
+  // the page opened with after an update replaced it. A same-URL visit remounts with fresh props.
+  const reloadPage = () =>
+    router.visit(window.location.href, { preserveScroll: true, headers: { "Cache-Control": "no-cache" } });
+  const {
+    product,
+    subscription,
+    used_card,
+    used_paypal,
+    subscriptionEntity,
+    restartable,
+    isResubscribing,
+    configuration,
+    renewalPrice,
+    recurrence,
+    coveredRestart,
+    declareRecurring,
+    discountNotice,
+    reducer,
+    totalPrice,
+    vat,
+    formatPlanPrice,
+    formattedSubscriptionEndDate,
+    isFutureEndDate,
+    unsubscribe,
+    unsubscribing,
+  } = useManagedSubscription({
+    onDone: (message, next) => {
+      showAlert(message, "success");
+      if (next != null) {
+        router.get(next);
+      } else {
+        reloadPage();
+      }
+    },
+    onError: (message, { html = false } = {}) => showAlert(message, "error", { html }),
+  });
+  const [state] = reducer;
+
+  const hasSavedPaymentMethod = used_card != null || !!used_paypal?.usable;
+  const isPendingFirstGifteePayment = subscription.is_gift && subscription.successful_purchases_count === 1;
+  let restartNotice = "You won't pay anything today.";
+  if (declareRecurring && renewalPrice > 0) {
+    const dueDate = coveredRestart && isFutureEndDate ? ` on ${formattedSubscriptionEndDate}` : "";
+    restartNotice += ` Your next payment is ${formatPlanPrice(renewalPrice)}${dueDate}. We bill you ${recurrenceNames[recurrence].toLowerCase()}.`;
+  }
+  restartNotice += discountNotice;
   const paymentNotice =
     isPendingFirstGifteePayment && isFutureEndDate && subscription.alive
       ? `Your first charge will be on ${formattedSubscriptionEndDate}.`
@@ -588,18 +660,7 @@ export default function SubscriptionsManage() {
 
       {!subscription.is_installment_plan ? (
         <CardContent className="grid grid-cols-1 gap-4 empty:hidden">
-          <ConfigurationSelector
-            product={configurationSelectorProduct}
-            selection={selection}
-            setSelection={setSelection}
-            initialSelection={initialSelection}
-            discount={pricingDiscount}
-            discountForSelection={(previewSelection) =>
-              planChangeDiscount(optionDiscountsFor(previewSelection), pricingDiscount, previewSelection)
-            }
-            pwywAmountIsAfterDiscount={subscriptionPriceIncludesDiscount(pricingDiscount)}
-            pwywMinimumPriceCents={subscriptionPWYWMinimumUnitPrice(priceCents, discountedPriceCents, pricingDiscount)}
-          />
+          <ConfigurationSelector {...configuration} />
         </CardContent>
       ) : null}
 
@@ -620,13 +681,7 @@ export default function SubscriptionsManage() {
 
       {!restartable && !subscription.is_installment_plan ? (
         <CardContent>
-          <Button
-            color="danger"
-            outline
-            onClick={unsubscribe}
-            disabled={cancelForm.processing}
-            className="grow basis-0"
-          >
+          <Button color="danger" outline onClick={unsubscribe} disabled={unsubscribing} className="grow basis-0">
             {`Cancel ${subscriptionEntity}`}
           </Button>
         </CardContent>
