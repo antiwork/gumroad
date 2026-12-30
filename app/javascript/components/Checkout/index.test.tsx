@@ -2660,6 +2660,13 @@ describe("Checkout link with several discount codes", () => {
     expect(showAlert).toHaveBeenCalledWith("BAD: Sorry, not valid.", "warning");
   });
 
+  it("says a shared reason once for all the codes it is about", async () => {
+    const { updateCart } = await open("code=BAD&code=WORSE", answers);
+    expect(updateCart).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith("BAD and WORSE: Sorry, not valid.", "error");
+  });
+
   it("keeps every code that covers the same product, so the larger discount can win", async () => {
     const { updateCart } = await open("code=BIG&code=ALL", {
       BIG: covers({ prod: percent(50) }),

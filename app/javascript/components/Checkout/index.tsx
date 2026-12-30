@@ -365,15 +365,16 @@ export const Checkout = ({
 
     const applied: CartState["discountCodes"] = [];
     const coveredProducts = new Set<string>();
-    const errors: string[] = [];
-    const warnings: string[] = [];
+    // Each message with the codes it is about, so codes with the same problem share one sentence.
+    const errors = new Map<string, string[]>();
+    const warnings = new Map<string, string[]>();
+    const report = (messages: Map<string, string[]>, code: string, message: string) =>
+      messages.set(message, [...(messages.get(message) ?? []), code]);
     let clearInput = false;
-    // With several codes, each message says which code it is about.
-    const about = (code: string, message: string) => (codes.length > 1 ? `${code}: ${message}` : message);
 
     for (const { code, discount } of results) {
       if (!discount.valid) {
-        errors.push(about(code, discount.error_message));
+        report(errors, code, discount.error_message);
         continue;
       }
       const entries = Object.entries(discount.products_data).flatMap(([permalink, value]) => {
@@ -381,7 +382,7 @@ export const Checkout = ({
         return applicable ? [[permalink, applicable] as const] : [];
       });
       if (entries.length === 0 && isGift) {
-        errors.push(about(code, "This discount code is for existing customers and can't be used on a gift."));
+        report(errors, code, "This discount code is for existing customers and can't be used on a gift.");
         continue;
       }
       const pppDiscountGreaterCount = entries.reduce((acc, [permalink, discount]) => {
@@ -393,22 +394,16 @@ export const Checkout = ({
       }, 0);
       clearInput = true;
       if (pppDiscountGreaterCount === entries.length) {
-        errors.push(
-          about(
-            code,
-            "The offer code will not be applied because the purchasing power parity discount is greater than the offer code discount for all products.",
-          ),
-        );
+        report(errors, code, "Discount not applied. You already get a larger one for your country.");
         continue;
       }
       if (pppDiscountGreaterCount > 0)
-        warnings.push(
-          about(
-            code,
-            "The offer code will not be applied to some products for which the purchasing power parity discount is greater than the offer code discount.",
-          ),
+        report(
+          warnings,
+          code,
+          "Discount not applied to some products. They already have a larger one for your country.",
         );
-      if (discount.notice) warnings.push(about(code, discount.notice));
+      if (discount.notice) report(warnings, code, discount.notice);
       applied.push({ code, products: discount.products_data, fromUrl });
       for (const [permalink] of entries) coveredProducts.add(permalink);
     }
@@ -434,7 +429,9 @@ export const Checkout = ({
     if (clearInput) setNewDiscountCode("");
 
     // One showAlert, because the toast is a single slot: a second call replaces the first before it paints.
-    const messages = [...errors, ...warnings];
+    const messages = [...errors, ...warnings].map(([message, about]) =>
+      codes.length > 1 ? `${joinNames(about)}: ${message}` : message,
+    );
     if (messages.length > 0) showAlert(messages.join(" "), applied.length > 0 ? "warning" : "error");
 
     setLoadingDiscount(false);
