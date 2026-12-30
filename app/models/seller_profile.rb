@@ -27,6 +27,9 @@ class SellerProfile < ApplicationRecord
   end
 
   DEFAULT_BACKGROUND_COLOR = "#ffffff"
+  # Cache keys are scoped to a release, so an entry without an expiry outlives its release and
+  # holds memory until it is evicted.
+  CUSTOM_STYLES_CACHE_TTL = 2.hours
 
   belongs_to :seller, class_name: "User"
 
@@ -112,7 +115,7 @@ class SellerProfile < ApplicationRecord
   def custom_styles
     return "" unless custom_style_attributes_safe?
 
-    Rails.cache.fetch(custom_style_cache_name) do
+    Rails.cache.fetch(custom_style_cache_name, expires_in: CUSTOM_STYLES_CACHE_TTL) do
       component_path = File.read(Rails.root.join("app", "views", "layouts", "custom_styles", "styles.scss.erb"))
       sass = ERB.new(component_path).result(binding)
 

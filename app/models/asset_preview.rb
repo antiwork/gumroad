@@ -124,6 +124,9 @@ class AssetPreview < ApplicationRecord
   end
 
   IMAGE_PROCESSING_TIMEOUT_SECONDS = 30
+  # Cache keys are scoped to a release, so an entry without an expiry outlives its release and
+  # holds memory until it is evicted.
+  RETINA_URL_CACHE_TTL = 2.hours
 
   def retina_variant
     return unless file.attached?
@@ -141,7 +144,7 @@ class AssetPreview < ApplicationRecord
     url = Timeout.timeout(IMAGE_PROCESSING_TIMEOUT_SECONDS) do
       variant.processed.url
     end
-    Rails.cache.write("attachment_#{file.id}_retina_url", url)
+    Rails.cache.write(retina_url_cache_key, url, expires_in: RETINA_URL_CACHE_TTL)
     url
   rescue StandardError => e
     # Re-raise so ProcessAssetPreviewRetinaWorker's retries fire on transient failures.
@@ -367,7 +370,7 @@ class AssetPreview < ApplicationRecord
     if style == :retina
       variant = retina_variant
       if variant && variant_processed?(variant)
-        return Rails.cache.fetch("attachment_#{file.id}_retina_url") { variant.url }
+        return retina_url(variant)
       end
 
       enqueue_retina_variant_process
@@ -377,12 +380,12 @@ class AssetPreview < ApplicationRecord
       file.blob.variant_records.reset
       variant = retina_variant
       if variant && variant_processed?(variant)
-        Rails.cache.fetch("attachment_#{file.id}_retina_url") { variant.url }
+        retina_url(variant)
       else
-        Rails.cache.fetch("attachment_#{file.id}_original_url") { file.url }
+        file.url
       end
     else
-      Rails.cache.fetch("attachment_#{file.id}_#{style}_url") { file.url }
+      file.url
     end
   rescue
     file.url
@@ -454,6 +457,18 @@ class AssetPreview < ApplicationRecord
       file.analyze
     rescue JSON::ParserError
       @analysis_failed = true
+    end
+
+    # Preloaded variant rows already hold the storage key, and building the URL from it is cheaper
+    # than a cache read. The cache only saves the queries for the rows when they are not loaded.
+    def retina_url(variant)
+      return variant.url if variant.blob.variant_records.loaded?
+
+      Rails.cache.fetch(retina_url_cache_key, expires_in: RETINA_URL_CACHE_TTL) { variant.url }
+    end
+
+    def retina_url_cache_key
+      "attachment_#{file.id}_retina_url"
     end
 
     def video_poster_cache_key

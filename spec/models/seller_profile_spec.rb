@@ -227,6 +227,15 @@ describe SellerProfile do
       expect(subject.custom_styles).to include("--button-hover-offset: 0rem")
     end
 
+    it "expires cached CSS" do
+      subject.custom_styles
+      expect(Rails.cache.exist?(subject.custom_style_cache_name)).to eq(true)
+
+      travel_to(described_class::CUSTOM_STYLES_CACHE_TTL.from_now + 1.second) do
+        expect(Rails.cache.exist?(subject.custom_style_cache_name)).to eq(false)
+      end
+    end
+
     it "keeps cached CSS until the theme update commits" do
       subject.custom_styles
 
