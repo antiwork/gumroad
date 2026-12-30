@@ -229,8 +229,20 @@ class ContentModeration::Strategies::PromptStrategy
     also a community/support channel over there".
   RULES
 
-  MODEL = "gpt-4o-mini"
-  JUDGE_MODEL = "gpt-4o-mini"
+  MODEL = "gpt-6-luna"
+  JUDGE_MODEL = "gpt-6-luna"
+
+  # The model rejects a custom `temperature` with a 400 unless reasoning is off,
+  # and a low temperature is what keeps verdicts stable between samples.
+  REASONING_EFFORT = "none"
+
+  # 400 codes that mean our request is wrong for the model, whatever the content.
+  MISCONFIGURED_REQUEST_CODES = %w[model_not_found unsupported_parameter unsupported_value].freeze
+
+  # No verdict is possible until we change the model or its parameters.
+  ModelUnavailableError = Class.new(StandardError)
+  private_constant :ModelUnavailableError
+
   SUPPORTED_IMAGE_EXTENSIONS = %w[.png .jpg .jpeg .gif .webp].freeze
 
   # Images sent alongside the rules on each preset call. Kept small because
@@ -289,6 +301,10 @@ class ContentModeration::Strategies::PromptStrategy
   rescue Faraday::TimeoutError, Faraday::ConnectionFailed, Faraday::ServerError, Faraday::ParsingError, Net::ReadTimeout, Faraday::SSLError => e
     Rails.logger.warn("ContentModeration::PromptStrategy timeout: #{e.class} - #{e.message}")
     Result.new(status: "compliant", reasoning: [], audit_reasoning: [])
+  # A retired model fails every call until we deploy a fix. Passing would turn
+  # these checks off silently, and raising would be a server error for the seller.
+  rescue ModelUnavailableError
+    Result.new(status: "flagged", reasoning: [ContentModeration::Strategies::ClassifierStrategy::UNAVAILABLE_REASON], audit_reasoning: [])
   rescue StandardError => e
     Rails.logger.error("ContentModeration::PromptStrategy error: #{e.message}")
     raise
@@ -371,6 +387,7 @@ class ContentModeration::Strategies::PromptStrategy
           model: MODEL,
           messages: messages,
           response_format: { type: "json_object" },
+          reasoning_effort: REASONING_EFFORT,
           temperature: 0.1,
         }
       )
@@ -383,7 +400,11 @@ class ContentModeration::Strategies::PromptStrategy
         reasoning: parsed["reasoning"].to_s,
         images_sent: images_sent?(skip_images:),
       }
+    rescue Faraday::ResourceNotFound => e
+      report_model_unavailable!(e, stage: "preset:#{preset[:name]}")
     rescue Faraday::BadRequestError => e
+      report_model_unavailable!(e, stage: "preset:#{preset[:name]}") if misconfigured_request?(e)
+
       # OpenAI regularly fails to download some of our image URLs (signed
       # attachment URLs on files.gumroad.com are the usual culprit) and
       # responds 400 with code "invalid_image_url". It answers "invalid_image"
@@ -425,6 +446,7 @@ class ContentModeration::Strategies::PromptStrategy
             },
           ],
           response_format: { type: "json_object" },
+          reasoning_effort: REASONING_EFFORT,
           temperature: 0.0,
         }
       )
@@ -433,7 +455,11 @@ class ContentModeration::Strategies::PromptStrategy
       parsed = JSON.parse(content)
 
       !parsed["uncertain"]
+    rescue Faraday::ResourceNotFound => e
+      report_model_unavailable!(e, stage: "uncertainty_check")
     rescue Faraday::BadRequestError => e
+      report_model_unavailable!(e, stage: "uncertainty_check") if misconfigured_request?(e)
+
       notify_openai_rejection(e, stage: "uncertainty_check", images_sent: false)
       false
     rescue Faraday::TimeoutError, Faraday::ConnectionFailed, Faraday::ServerError, Faraday::ParsingError, Net::ReadTimeout, Faraday::SSLError => e
@@ -442,6 +468,25 @@ class ContentModeration::Strategies::PromptStrategy
     rescue StandardError => e
       Rails.logger.error("ContentModeration::PromptStrategy uncertainty check error: #{e.message}")
       raise
+    end
+
+    # OpenAI answers 404 for most retired models, but 400 with param "model" for some.
+    def misconfigured_request?(error)
+      payload = openai_error_payload(error)
+      return false unless payload.is_a?(Hash)
+
+      payload["param"] == "model" || MISCONFIGURED_REQUEST_CODES.include?(payload["code"])
+    end
+
+    def report_model_unavailable!(error, stage:)
+      ErrorNotifier.notify(
+        "ContentModeration::PromptStrategy model unavailable, publishes are being held",
+        stage:,
+        model: MODEL,
+        openai_error_code: openai_error_code(error),
+        openai_error_message: openai_error_message(error)[0, 1000],
+      )
+      raise ModelUnavailableError, openai_error_message(error)
     end
 
     def unusable_image_error?(error)
