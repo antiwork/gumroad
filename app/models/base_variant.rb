@@ -197,9 +197,9 @@ class BaseVariant < ApplicationRecord
   end
 
   # Where a new buyer of this printed copy can live: where the seller ships and, when Lulu prints it, where Lulu mails it.
-  def shippable_country_codes
+  def shippable_country_codes(quantity: 1)
     codes = owning_product.shippable_country_codes
-    current_lulu_edition ? codes & current_lulu_edition.shippable_country_codes : codes
+    current_lulu_edition ? codes & current_lulu_edition.shippable_country_codes(quantity:) : codes
   end
 
   def self.printed_editions_allowed?(product)

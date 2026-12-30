@@ -75,6 +75,7 @@ describe LuluEdition do
 
   it "ships to nobody before Lulu gave its rates" do
     expect(edition.shippable_country_codes).to eq(%w[US CA GB])
+    expect(edition.shippable_country_codes(quantity: 3)).to eq([])
     expect(create(:lulu_edition).shippable_country_codes).to eq([])
   end
 end

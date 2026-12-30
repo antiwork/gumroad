@@ -106,7 +106,7 @@ A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on 
 - The rates are saved for the 48 states, for Alaska, Hawaii and the military addresses, for Canada and for the UK. The ZIP code decides between the first two, because checkout asks for a new total when the ZIP code changes, and not when the state does.
 - Lulu's tax depends on the city. The rates are asked for a city with a high tax, so that we pay at most a few cents more than the buyer did.
 - The seller's shipping settings still say where the book ships. Lulu's rates say how much it costs, and leave out every other country. Without rates, for example while Lulu checks new pages, checkout refuses the printed copy and the ebook stays on sale.
-- More copies than Lulu mails in one parcel are refused, with a message that asks for fewer.
+- More copies than Lulu mails in one parcel are refused, with a message that asks for fewer. A bundle that holds too many copies for a country does not ship to that country.
 - Puerto Rico costs more than the other rates, and `MAIL` does not go to Guam. Checkout refuses the ZIP codes of all US territories, so the book does not ship there yet.
 
 ## Address and phone number

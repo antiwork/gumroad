@@ -45,7 +45,10 @@ class LuluEdition < ApplicationRecord
     rates[quantity - 1] if rates && quantity.positive?
   end
 
-  def shippable_country_codes = shipping_cents_by_destination ? Lulu::ShippingRates::COUNTRY_CODES : []
+  # Where this many copies can go in one parcel.
+  def shippable_country_codes(quantity: 1)
+    Lulu::ShippingRates::COUNTRY_CODES.select { shipping_cents_to(_1, quantity:) }
+  end
 
   def checking? = [interior_status, cover_status].include?("checking")
 

@@ -206,6 +206,18 @@ describe "Printed editions of a digital product" do
       expect(props[:shippable_country_codes]).to match_array(%w[US CA])
     end
 
+    it "does not offer a country where one bundle has more copies than Lulu mails in one parcel" do
+      edition.update!(shipping_cents_by_destination: edition.shipping_cents_by_destination.merge("CA" => [1302, 1535, 1768]))
+      bundle = create(:product, :bundle, user: product.user, price_cents: 5_000)
+      bundle.bundle_products.each(&:mark_deleted!)
+      create(:bundle_product, bundle:, product:, variant: paperback, quantity: 3)
+      bundle.reload
+
+      expect(bundle.buyer_country_codes).to eq(%w[CA])
+      sale = build(:purchase, link: bundle, seller: bundle.user, **address)
+      expect(errors_of(sale)).to eq(["The creator cannot ship the product to the country you have selected."])
+    end
+
     it "keeps a bundle that was sold shipping where it was sold" do
       bundle = create(:product, :bundle, user: product.user, price_cents: 5_000)
       bundle.bundle_products.each(&:mark_deleted!)
