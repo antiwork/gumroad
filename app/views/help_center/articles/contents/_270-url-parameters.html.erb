@@ -111,6 +111,15 @@
       <li><code>https://username.gumroad.com/l/product?wanted=true&amp;clear_cart=true</code></li>
     </ul>
   <% end %>
+  <% if Feature.active?(CheckoutPresenter::PRODUCT_LIST_LINES_FEATURE) %>
+    <h3 id="Add-several-products-with-one-link">Add several products with one link</h3>
+    <p>Start the link with your username, then repeat <code>product[]</code> for each product. Its value is the part after <code>/l/</code> in the product's URL.</p>
+    <p>To set a version or quantity for each product, repeat <code>variant[]</code> or <code>quantity[]</code> in the same order. Write one for every product, and leave it empty to use the default.</p>
+    <p>For example, this link adds two copies of the first product and the "Pro" version of the second:</p>
+    <ul>
+      <li><code>https://gumroad.com/checkout?username=yourname&amp;product[]=abcde&amp;quantity[]=2&amp;variant[]=&amp;product[]=fghij&amp;quantity[]=&amp;variant[]=Pro</code></li>
+    </ul>
+  <% end %>
   <h3 id="Using-more-than-one-URL-parameter-iD37j">Using more than one URL parameter</h3>
   <p>If you wish to auto-select a version for your customers and also take them directly to the shopping cart, you can easily do so by using both the "variant=" parameter and the "wanted=true" parameter. To work correctly, these parameters must be separated with an ampersand '&amp;' symbol and not another '?'. The '?' symbol is only used for the first parameter. </p>
   <br>

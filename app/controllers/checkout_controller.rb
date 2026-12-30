@@ -417,9 +417,22 @@ class CheckoutController < ApplicationController
         product: []
       )
       # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.
-      repeated = Rack::Utils.parse_query(request.query_string)["product"]
-      permitted[:product] = repeated if repeated.is_a?(Array)
+      query = Rack::Utils.parse_query(request.query_string)
+      permitted[:product] = query["product"] if query["product"].is_a?(Array)
+      permitted.merge!(listed_line_params(query)) if permitted[:product].is_a?(Array) && Feature.active?(CheckoutPresenter::PRODUCT_LIST_LINES_FEATURE)
       permitted
+    end
+
+    # `quantity[]=2&quantity[]=1`, or the same without brackets. Read off the query because Rails drops
+    # an entry with no `=`, which would move the later values to the wrong products.
+    def listed_line_params(query)
+      CheckoutPresenter::LIST_LINE_PARAMS.each_with_object({}) do |name, lists|
+        if query.key?("#{name}[]")
+          lists[name] = [query["#{name}[]"]].flatten
+        elsif query[name.to_s].is_a?(Array)
+          lists[name] = query[name.to_s]
+        end
+      end
     end
 
     def update_permitted_params

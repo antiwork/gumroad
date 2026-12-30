@@ -151,6 +151,71 @@ describe CheckoutPresenter do
         expect(single).to include(price: 9900, quantity: 4)
       end
 
+      context "with a list of values for each line" do
+        let(:versioned) { create(:product_with_digital_versions, user: seller) }
+        let(:versions) { versioned.alive_variants.in_order.to_a }
+
+        def lines(params)
+          @instance.checkout_props(params:, browser_guid:)[:add_products].map { [_1[:product][:permalink], _1[:option_id], _1[:quantity]&.to_i] }
+        end
+
+        it "gives each product its own version and quantity, by ID or by name" do
+          product = [permalinks.first, versioned.unique_permalink]
+
+          expect(lines(product:, quantity: ["2", "3"], option: ["", versions.second.external_id]))
+            .to eq([[permalinks.first, nil, 2], [versioned.unique_permalink, versions.second.external_id, 3]])
+          expect(lines(product:, variant: [nil, versions.second.name]))
+            .to eq([[permalinks.first, nil, nil], [versioned.unique_permalink, versions.second.external_id, nil]])
+        end
+
+        it "keeps the values with their products when a product is skipped" do
+          expect(lines(product: ["no-such-product", "", permalinks.first], quantity: ["7", "8", "2"])).to eq([[permalinks.first, nil, 2]])
+        end
+
+        it "ignores a list that does not match the products" do
+          expect(lines(product: permalinks.first(2), quantity: ["2"])).to eq(permalinks.first(2).map { [_1, nil, nil] })
+          expect(lines(product: [permalinks.first], quantity: ["2", "3"])).to eq([[permalinks.first, nil, nil]])
+        end
+
+        it "uses the default for a blank or invalid value" do
+          expect(lines(product: permalinks, quantity: ["0", "-3", "abc"])).to eq(permalinks.map { [_1, nil, nil] })
+          expect(lines(product: [versioned.unique_permalink], variant: ["No such version"])).to eq([[versioned.unique_permalink, versions.first.external_id, nil]])
+        end
+
+        it "adds two versions of one product, and one version named twice once" do
+          permalink = versioned.unique_permalink
+
+          expect(lines(product: [permalink, permalink], option: versions.first(2).map(&:external_id), quantity: ["1", "2"]))
+            .to eq([[permalink, versions.first.external_id, 1], [permalink, versions.second.external_id, 2]])
+          expect(lines(product: [permalink, permalink], option: ["", versions.first.external_id], quantity: ["4", "2"]))
+            .to eq([[permalink, versions.first.external_id, 4]])
+        end
+
+        it "adds one tier of a membership, because a cart holds one" do
+          membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
+          tiers = membership.tiers.to_a
+
+          expect(lines(product: [membership.unique_permalink] * 2, option: tiers.first(2).map(&:external_id)))
+            .to eq([[membership.unique_permalink, tiers.first.external_id, nil]])
+        end
+
+        it "still ignores a single price" do
+          pwyw = create(:product, user: seller, price_cents: 500, customizable_price: true)
+          params = { product: [pwyw.unique_permalink, permalinks.first], price: "9900", quantity: ["2", "1"] }
+
+          expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first).to include(price: 500, quantity: 2)
+        end
+
+        it "names the sold-out tier that the link asked for" do
+          membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
+          tier = membership.tiers.second
+          tier.update!(max_purchase_count: 0)
+
+          expect(@instance.sold_out_arrival_notice(params: { product: [permalinks.first, membership.unique_permalink], option: ["", tier.external_id] }))
+            .to eq(message: "#{membership.name} (#{tier.name}) is sold out.", url: membership.long_url)
+        end
+      end
+
       it "leaves out a membership with no open tier and names it in the notice" do
         membership = create(:membership_product, user: seller)
         membership.tiers.first.update!(max_purchase_count: 0)
