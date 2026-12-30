@@ -42,6 +42,28 @@ describe PaypalDisputeCase do
       .with("PAYERID123").and_return(double(success?: true, parsed_response: integration))
   end
 
+  describe "#deadline_close?" do
+    subject(:deadline_close) { described_class.new(dispute).deadline_close? }
+
+    { 1.day => true, 3.days => false }.each do |time_left, answer|
+      it "is #{answer} when PayPal asks and its deadline is #{time_left.inspect} away" do
+        allow(api).to receive(:fetch_dispute).and_return(live(seller_response_due_date: time_left.from_now.iso8601))
+        expect(deadline_close).to be(answer)
+      end
+    end
+
+    it "is false before PayPal asks" do
+      allow(api).to receive(:fetch_dispute).and_return(live(status: "UNDER_REVIEW", actions: [], evidences: nil, seller_response_due_date: nil))
+      expect(deadline_close).to be(false)
+    end
+
+    it "is false without reading the case when responding is switched off" do
+      Feature.deactivate(described_class::FEATURE_FLAG)
+      expect(api).not_to receive(:fetch_dispute)
+      expect(deadline_close).to be(false)
+    end
+  end
+
   describe "#can_respond?" do
     subject(:can_respond) { described_class.new(dispute).can_respond? }
 

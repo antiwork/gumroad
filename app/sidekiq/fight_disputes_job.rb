@@ -17,7 +17,9 @@ class FightDisputesJob
     # by CreateMissingDisputeEvidenceJob) never reaches window_open?. Exact comparison, not the
     # rounded hours: rounding closed this window up to 29 minutes before the real deadline.
     DisputeEvidence.seller_contacted.not_resolved.includes(:dispute).find_each do |dispute_evidence|
-      next if DisputeEvidence.window_open?(dispute_evidence.seller_contacted_at)
+      # A PayPal deadline can come before the window ends, so FightDisputeJob reads the live case.
+      next if DisputeEvidence.window_open?(dispute_evidence.seller_contacted_at) &&
+        dispute_evidence.dispute.charge_processor_id != PaypalChargeProcessor.charge_processor_id
       next if TERMINAL_DISPUTE_STATES.include?(dispute_evidence.dispute.state)
       FightDisputeJob.perform_async(dispute_evidence.dispute.id)
     end

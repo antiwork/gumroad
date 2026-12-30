@@ -378,6 +378,26 @@ describe FightDisputeJob do
         expect(dispute_evidence.reload.resolution).to eq(DisputeEvidence::RESOLUTION_SUBMITTED)
       end
 
+      it "waits for the end of the seller's window while PayPal's deadline is far" do
+        dispute_evidence.update!(seller_contacted_at: 1.hour.ago)
+        allow_any_instance_of(PaypalDisputeCase).to receive(:deadline_close?).and_return(false)
+        expect_any_instance_of(PaypalDisputeCase).not_to receive(:submit!)
+
+        described_class.new.perform(dispute.id)
+
+        expect(dispute_evidence.reload.resolved_at).to be_nil
+      end
+
+      it "sends before the seller's window ends when PayPal's deadline is close" do
+        dispute_evidence.update!(seller_contacted_at: 1.hour.ago)
+        allow_any_instance_of(PaypalDisputeCase).to receive(:deadline_close?).and_return(true)
+        expect_any_instance_of(PaypalDisputeCase).to receive(:submit!).with(dispute_evidence)
+
+        described_class.new.perform(dispute.id)
+
+        expect(dispute_evidence.reload.resolution).to eq(DisputeEvidence::RESOLUTION_SUBMITTED)
+      end
+
       it "leaves the evidence open until PayPal asks for it" do
         allow_any_instance_of(PaypalDisputeCase).to receive(:submit!).and_raise(PaypalDisputeCase::NotAskedError)
 
