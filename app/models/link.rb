@@ -1422,7 +1422,7 @@ class Link < ApplicationRecord
     if limit.zero?
       [PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED, "#{name} can't ship to this ZIP code. Try a different shipping address."]
     else
-      [PurchaseErrorCode::INVALID_QUANTITY, "This many printed copies can't ship in one order. Please lower the quantity to #{limit}."]
+      [PurchaseErrorCode::INVALID_QUANTITY, "Too many copies of #{name} to ship in one order. Please lower the quantity to #{limit}."]
     end
   end
 
