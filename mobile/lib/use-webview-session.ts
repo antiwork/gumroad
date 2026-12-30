@@ -71,7 +71,8 @@ export const useWebViewSession = (
     }
     if (accessToken === sessionTokenRef.current) return;
     if (refreshStartedRef.current) return;
-    if (!syncExternalToken) {
+    // A page that already shows keeps its token. A page opened by a link that started the app has none yet.
+    if (!syncExternalToken && sessionTokenRef.current !== null) {
       pendingExternalTokenRef.current = accessToken;
       return;
     }
