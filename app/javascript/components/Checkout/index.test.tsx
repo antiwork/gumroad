@@ -8,7 +8,12 @@ import { computeOfferDiscount } from "$app/data/offer_code";
 import type { CardProduct } from "$app/parsers/product";
 
 import { parseAppearance } from "$app/components/Checkout/appearance";
-import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
+import {
+  getDiscountedPrice,
+  type CartItem,
+  type CartState,
+  type Product as CartProduct,
+} from "$app/components/Checkout/cartState";
 import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { Checkout } from "$app/components/Checkout/index";
@@ -2612,7 +2617,7 @@ describe("Checkout link with several discount codes", () => {
     answers: Record<string, Awaited<ReturnType<typeof computeOfferDiscount>>>,
     { several = true, ...props }: Partial<React.ComponentProps<typeof Checkout>> & { several?: boolean } = {},
   ) => {
-    const updateCart = vi.fn();
+    const updateCart = vi.fn<(updated: Partial<CartState>) => void>();
     vi.mocked(showAlert).mockClear();
     vi.mocked(computeOfferDiscount).mockClear();
     vi.mocked(computeOfferDiscount).mockImplementation(({ code }) => Promise.resolve(answers[code] ?? refused));
@@ -2678,6 +2683,18 @@ describe("Checkout link with several discount codes", () => {
         { code: "ALL", products: { prod: percent(10), other: percent(10) }, fromUrl: true },
       ],
     });
+  });
+
+  it.each(["code=BIG&code=ALL", "code=ALL&code=BIG"])("uses the larger discount on each line for %s", async (query) => {
+    const { updateCart } = await open(query, {
+      BIG: covers({ prod: percent(50) }),
+      ALL: covers({ prod: percent(10), other: percent(10) }),
+    });
+    const updated = { ...cart, ...updateCart.mock.calls[0]?.[0] };
+    expect(updated.items.map((item) => getDiscountedPrice(updated, item))).toMatchObject([
+      { price: 500, discount: { code: "BIG" } },
+      { price: 900, discount: { code: "ALL" } },
+    ]);
   });
 
   it("asks once for a repeated code, skips an empty one and stops at ten", async () => {
