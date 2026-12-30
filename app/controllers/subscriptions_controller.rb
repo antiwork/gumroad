@@ -3,6 +3,7 @@
 class SubscriptionsController < ApplicationController
   include PageMeta::Product
   include MobileAppWebView
+  include SubscriptionManageAccess
 
   enable_mobile_app_web_view only: :manage
 
@@ -28,9 +29,9 @@ class SubscriptionsController < ApplicationController
   def unsubscribe_by_user
     @subscription.cancel!(by_seller: false)
     subscription_entity = @subscription.is_installment_plan ? "installment plan" : "membership"
-    redirect_to manage_subscription_path(@subscription.external_id), notice: "Your #{subscription_entity} has been cancelled."
+    redirect_to manage_subscription_path(@subscription.external_id, params.permit(:manage_session)), notice: "Your #{subscription_entity} has been cancelled."
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to manage_subscription_path(@subscription.external_id), alert: e.message
+    redirect_to manage_subscription_path(@subscription.external_id, params.permit(:manage_session)), alert: e.message
   end
 
   def manage
@@ -44,18 +45,24 @@ class SubscriptionsController < ApplicationController
               .subscription_manager_props(subscription: @subscription)
     return e404 if props.nil?
 
-    set_subscription_confirmed_redirect_cookie
+    manage_session = params[:manage_session] if @subscription.manage_session?(params[:manage_session])
+    if manage_session
+      # The page sends its session along with each request, because a cookie would outlive it. The
+      # address holds the session too, and the tags would send that to Google, Meta and TikTok.
+      disable_third_party_analytics!
+      set_analytics_meta_tags
+    else
+      set_subscription_confirmed_redirect_cookie
+    end
 
-    render inertia: "Subscriptions/Manage", props: props
+    render inertia: "Subscriptions/Manage", props: { **props, manage_session: }
   end
 
   private
     def check_can_manage
       (@subscription = Subscription.find_by_external_id(params[:id])) || e404
-      e404 if @subscription.ended?
-      e404 if @subscription.is_installment_plan? && @subscription.charges_completed?
-      cookie = cookies.encrypted[@subscription.cookie_key]
-      return if cookie.present? && ActiveSupport::SecurityUtils.secure_compare(cookie, @subscription.external_id)
+      e404 unless @subscription.manageable?
+      return if manages_subscription?(@subscription)
       return if user_signed_in? && logged_in_user.is_team_member?
       return if user_signed_in? && logged_in_user == @subscription.user
       return if user_signed_in? && gifter_user.present? && logged_in_user == gifter_user

@@ -10,6 +10,7 @@ export type UpdateSubscriptionPayload = {
   cardParams: AnyPaymentMethodParams | StripeErrorParams | null;
   recaptchaResponse: string | null;
   subscription_id: string;
+  manage_session: string | null;
   price_id?: string | undefined;
   variants: string[];
   quantity: number;
@@ -74,6 +75,8 @@ export const updateSubscription = async (
         : {}),
     };
   }
+  if (response.status === 404 && data.manage_session)
+    return { type: "error", message: "This page has expired. Open it again to make changes." };
   return { type: "error", message: "Sorry, something went wrong." };
 };
 type UpdateSubscriptionResponse =
