@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # Moves search from Elasticsearch to OpenSearch while the app keeps writing (gumroad-private#7043).
-# FollowJob copies every change from one cluster, the source, to the other, the target. Runs only
-# where OPENSEARCH_HOST is set. Remove all of it after the move.
+# FollowJob copies every change from one cluster, the source, to the other, the target. Then the
+# searches can move, and with WriteSwitch the writes. Remove all of it after the move.
 module SearchMigration
   HOSTS = { "elasticsearch" => "ELASTICSEARCH_HOST", "opensearch" => "OPENSEARCH_HOST" }.freeze
   CLIENTS = Concurrent::Map.new
@@ -13,9 +13,25 @@ module SearchMigration
       ENV["OPENSEARCH_HOST"].present? && Feature.active?(:search_migration)
     end
 
-    # The source and the target. Changes are copied `from` Elasticsearch, and the other way once
-    # OpenSearch gets the writes, so that search can go back.
-    def clients(from) = [from, *HOSTS.keys.without(from)].map { client(_1) }
+    # Where searches go. While the feature is on for a percentage of time, that share of them moves.
+    def searches_on = Feature.active?(:search_on_opensearch) ? "opensearch" : "elasticsearch"
+
+    # Where writes go, and which cluster is the source. WriteSwitch moves both.
+    def writes_on = $redis.get(RedisKey.search_migration_writes_on) || "elasticsearch"
+    def copies_from = $redis.get(RedisKey.search_migration_copies_from) || "elasticsearch"
+
+    def writes_on=(cluster)
+      $redis.set(RedisKey.search_migration_writes_on, cluster)
+    end
+
+    def copies_from=(cluster)
+      $redis.set(RedisKey.search_migration_copies_from, cluster)
+    end
+
+    # The source and the target.
+    def clients(from) = [from, other(from)].map { client(_1) }
+
+    def other(cluster) = HOSTS.keys.without(cluster).sole
 
     # Not EsClient: no page waits for these requests, so they get more time, and EsClient would
     # log the documents in development.

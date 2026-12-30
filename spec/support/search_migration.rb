@@ -15,6 +15,9 @@ RSpec.shared_context "with two search clusters" do
     recreate_model_index(ConfirmedFollowerEvent)
   end
 
+  # The next run prepares its indices with EsClient before it clears Redis.
+  after { $redis.del(RedisKey.search_migration_writes_on) }
+
   def index_audience_member(id, email:, **fields)
     EsClient.index(index: AudienceMember.index_name, id:, body: { seller_id: 1, email:, **fields })
   end
