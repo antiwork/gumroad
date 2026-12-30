@@ -11,7 +11,9 @@ export const OpenInAppButton = ({ iosAppUrl, androidAppUrl }: Props) => (
     <PopoverAnchor>
       <PopoverTrigger asChild>
         <Button>
-          {/* The short label keeps this button on one line with the one next to it on a phone. */}
+          {/* The label has to name Gumroad: the product can be an app itself, and "Get the app" would read as
+              that one. A phone has no room for the full label next to another button, and the popover's
+              title gives the full name there. */}
           <span>
             Get Gumroad<span className="max-sm:hidden"> app</span>
           </span>
