@@ -409,7 +409,8 @@ describe FailAbandonedPurchaseWorker, :vcr do
             expect(ChargeProcessor).to receive(:cancel_payment_intent!).and_call_original
             expect_any_instance_of(Purchase::MarkFailedService).to receive(:mark_items_failed).and_call_original
             expect(@membership_upgrade_purchase.reload.purchase_state).to eq("in_progress")
-            expect(@subscription.reload.original_purchase.variant_attributes).to eq [@new_tier]
+            expect(@subscription.reload.original_purchase.variant_attributes).to eq [@original_tier]
+            expect(@subscription.purchases.is_pending_replacement.sole.variant_attributes).to eq [@new_tier]
 
             described_class.new.perform(@membership_upgrade_purchase.id)
 
@@ -490,7 +491,7 @@ describe FailAbandonedPurchaseWorker, :vcr do
             expect(@membership_restart_purchase.reload.purchase_state).to eq("in_progress")
             expect(@subscription.reload.original_purchase.variant_attributes).to eq [@original_tier]
             expect(@subscription.is_resubscription_pending_confirmation?).to be true
-            expect(@subscription.alive?).to be true
+            expect(@subscription.alive?).to be false
 
             described_class.new.perform(@membership_restart_purchase.id)
 

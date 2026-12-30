@@ -420,7 +420,7 @@ class StripeChargeProcessor
                                        mandate_expected: false,
                                        processor_amount_cents: nil, processor_currency: nil,
                                        processor_gumroad_amount_cents: nil, stripe_fx_quote_id: nil, idempotency_key: nil,
-                                       seller: nil)
+                                       seller: nil, ask_buyer_when_bank_requires: false)
     should_setup_future_usage = setup_future_charges && !off_session # attempting to set up future usage during an off-session charge will result in an invalid request
     charge_amount_cents = processor_amount_cents || amount_cents
     charge_currency = processor_currency || Currency::USD
@@ -528,7 +528,7 @@ class StripeChargeProcessor
         # is the negative-proceeds case we must stop before submitting the PaymentIntent.
         StripeIntentChargeRouting.validate_seller_proceeds!(merchant_account:, amount_cents: charge_amount_cents, amount_for_gumroad_cents: charge_gumroad_amount_cents, currency: charge_currency, reference:)
         params[:application_fee_amount] = charge_gumroad_amount_cents
-        payment_intent = Stripe::PaymentIntent.create(params, stripe_options.merge(stripe_account: merchant_account.charge_processor_merchant_id))
+        stripe_options[:stripe_account] = merchant_account.charge_processor_merchant_id
       elsif merchant_account.user
         if merchant_account.charge_processor_merchant_id.blank?
           raise "Merchant Account #{merchant_account.external_id} assigned to user #{merchant_account.user.external_id} "\
@@ -545,14 +545,19 @@ class StripeChargeProcessor
           destination: merchant_account.charge_processor_merchant_id,
           amount: seller_transfer_amount_cents
         }
-        payment_intent = stripe_options.present? ? Stripe::PaymentIntent.create(params, stripe_options) : Stripe::PaymentIntent.create(params)
-      else
-        payment_intent = stripe_options.present? ? Stripe::PaymentIntent.create(params, stripe_options) : Stripe::PaymentIntent.create(params)
       end
 
-      payment_intent.confirm if payment_intent.status == StripeIntentStatus::REQUIRES_CONFIRMATION
+      payment_intent = create_payment_intent!(params, stripe_options, ask_buyer_when_bank_requires:)
+      next payment_intent if payment_intent.is_a?(StripeChargeIntent::Unconfirmed)
 
-      StripeChargeIntent.new(payment_intent:, merchant_account:)
+      begin
+        payment_intent.confirm if payment_intent.status == StripeIntentStatus::REQUIRES_CONFIRMATION
+        StripeChargeIntent.new(payment_intent:, merchant_account:)
+      rescue ChargeProcessorUnavailableError, Stripe::APIConnectionError, Stripe::APIError
+        raise unless ask_buyer_when_bank_requires && payment_intent.id.present?
+
+        StripeChargeIntent::Unconfirmed.new(payment_intent.id)
+      end
     end
   end
 
@@ -1725,7 +1730,10 @@ class StripeChargeProcessor
       event.type = stripe_event["type"] == "payment_intent.succeeded" ? ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED : ChargeEvent::TYPE_PAYMENT_INTENT_PROCESSING
 
       chargeable = Charge::Chargeable.find_by_stripe_event(event)
-      return unless chargeable.is_a?(Charge) && chargeable.client_confirmed?
+      membership_approval = event.type == ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED &&
+        chargeable.is_a?(Purchase) && chargeable.in_progress? && chargeable.membership_card_action &&
+        event.processor_payment_intent_id.present? && event.processor_payment_intent_id == chargeable.processor_payment_intent_id
+      return unless membership_approval || (chargeable.is_a?(Charge) && chargeable.client_confirmed?)
       return if ProcessedStripeEvent.processed?(stripe_event["id"])
     end
 
@@ -2142,6 +2150,28 @@ class StripeChargeProcessor
   end
 
   private
+    # Some banks refuse a charge made without the buyer, and ask for the buyer instead. When the buyer
+    # is on the page, confirm the same intent again with them present, so Stripe returns the bank's
+    # question (`requires_action`) and the browser can show it. No second intent can be charged.
+    def create_payment_intent!(params, stripe_options, ask_buyer_when_bank_requires:)
+      stripe_options.present? ? Stripe::PaymentIntent.create(params, stripe_options) : Stripe::PaymentIntent.create(params)
+    rescue Stripe::CardError => e
+      raise unless ask_buyer_when_bank_requires && params[:off_session] && e.code == PurchaseErrorCode::AUTHENTICATION_REQUIRED
+
+      payment_intent_id = e.json_body.dig(:error, :payment_intent, :id)
+      payment_method_id = params[:payment_method] || e.json_body.dig(:error, :payment_method, :id)
+      raise if payment_intent_id.blank? || payment_method_id.blank?
+
+      begin
+        Stripe::PaymentIntent.confirm(payment_intent_id,
+                                      { payment_method: payment_method_id, off_session: false },
+                                      stripe_options.except(:idempotency_key))
+      rescue Stripe::APIConnectionError, Stripe::APIError
+        # Stripe may already have charged the card. Keep the intent for the webhook and status sync.
+        StripeChargeIntent::Unconfirmed.new(payment_intent_id)
+      end
+    end
+
     # Request params are user-controlled: a nested or repeated param (`stripe_token[]=x`,
     # `product_permalink[a]=b`) arrives as an Array or Parameters, where Stripe's client and
     # `Link.find_by` raise TypeError. Only a String carries a token, id or permalink, so

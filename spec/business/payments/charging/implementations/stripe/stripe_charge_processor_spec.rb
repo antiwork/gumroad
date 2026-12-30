@@ -1414,6 +1414,86 @@ describe StripeChargeProcessor, :vcr do
       end
     end
 
+    describe "asking the buyer when the bank refuses a charge made without them" do
+      let(:chargeable) do
+        instance_double(
+          StripeChargeablePaymentMethod,
+          prepare!: true,
+          country: "US",
+          requires_mandate?: false,
+          stripe_charge_params: { customer: "cus_1", payment_method: "pm_1" }
+        )
+      end
+      let(:asking_intent) { Stripe::PaymentIntent.construct_from(id: "pi_1", status: "requires_action", client_secret: "pi_1_secret", next_action: { type: "use_stripe_sdk" }) }
+
+      def stub_refusal(code)
+        error = Stripe::CardError.new("Refused", nil, code:, json_body: { error: { code:, payment_intent: { id: "pi_1" } } })
+        allow(Stripe::PaymentIntent).to receive(:create).and_raise(error)
+      end
+
+      def charge(account: merchant_account, **options)
+        subject.create_payment_intent_or_charge!(account, chargeable, 1_00, 30, "reference", "test description", off_session: true, **options)
+      end
+
+      it "confirms the same intent with the buyer present" do
+        stub_refusal("authentication_required")
+        expect(Stripe::PaymentIntent).to receive(:confirm)
+          .with("pi_1", { payment_method: "pm_1", off_session: false }, {}).and_return(asking_intent)
+
+        charge_intent = charge(ask_buyer_when_bank_requires: true)
+
+        expect(charge_intent.id).to eq("pi_1")
+        expect(charge_intent.requires_action?).to eq(true)
+        expect(charge_intent.client_secret).to eq("pi_1_secret")
+      end
+
+      it "confirms on the seller's own Stripe account for a direct charge" do
+        account = create(:merchant_account_stripe_connect)
+        stub_refusal("authentication_required")
+        expect(Stripe::PaymentIntent).to receive(:confirm)
+          .with("pi_1", { payment_method: "pm_1", off_session: false }, { stripe_account: account.charge_processor_merchant_id })
+          .and_return(asking_intent)
+
+        expect(charge(account:, ask_buyer_when_bank_requires: true).requires_action?).to eq(true)
+      end
+
+      it "keeps the intent when Stripe confirms but the charge lookup fails" do
+        stub_refusal("authentication_required")
+        intent = Stripe::PaymentIntent.construct_from(id: "pi_1", status: "succeeded", latest_charge: "ch_1")
+        allow(Stripe::PaymentIntent).to receive(:confirm).and_return(intent)
+        allow_any_instance_of(StripeChargeProcessor).to receive(:get_charge).and_raise(ChargeProcessorUnavailableError)
+
+        result = charge(ask_buyer_when_bank_requires: true)
+
+        expect(result.id).to eq("pi_1")
+        expect(result).to be_a(StripeChargeIntent::Unconfirmed)
+        expect(result).not_to be_succeeded
+      end
+
+      it "keeps the refusal when the buyer cannot be asked" do
+        stub_refusal("authentication_required")
+        expect(Stripe::PaymentIntent).not_to receive(:confirm)
+
+        expect { charge }.to raise_error(ChargeProcessorCardError) { |error| expect(error.error_code).to eq("authentication_required") }
+      end
+
+      it "keeps a refusal for another reason" do
+        stub_refusal("expired_card")
+        expect(Stripe::PaymentIntent).not_to receive(:confirm)
+
+        expect { charge(ask_buyer_when_bank_requires: true) }.to raise_error(ChargeProcessorCardError)
+      end
+
+      it "reports a refusal of the second confirmation" do
+        stub_refusal("authentication_required")
+        allow(Stripe::PaymentIntent).to receive(:confirm)
+          .and_raise(Stripe::CardError.new("Declined", nil, code: "card_declined", json_body: { error: { code: "card_declined", decline_code: "do_not_honor" } }))
+
+        expect { charge(ask_buyer_when_bank_requires: true) }
+          .to raise_error(ChargeProcessorCardError) { |error| expect(error.error_code).to eq("card_declined_do_not_honor") }
+      end
+    end
+
     describe "3DS challenge on customer-present charges" do
       let(:chargeable) do
         instance_double(

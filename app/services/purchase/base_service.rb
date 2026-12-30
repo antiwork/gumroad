@@ -106,15 +106,68 @@ class Purchase::BaseService
 
       subscription = purchase.subscription
       if subscription&.is_resubscription_pending_confirmation?
-        subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false)
+        restore_previous_original_purchase(subscription) if purchase.previous_original_purchase_id.present?
+        subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if subscription.alive?(include_pending_cancellation: false)
         subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
+      elsif subscription.present?
+        restore_previous_original_purchase(subscription)
+        if purchase.is_upgrade_purchase? || purchase.pending_membership_purchase_id.present?
+          subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id)
+        end
+      end
+    end
+
+    # Puts the member back on the plan from before a change that was not paid.
+    def restore_previous_original_purchase(subscription)
+      if purchase.approved_membership_purchase_id.present?
+        approved = subscription.purchases.find(purchase.approved_membership_purchase_id)
+        current = approved == subscription.reload_original_purchase
+        # Deactivate before the first plan save so the inventory callbacks see the released seat.
+        if current && purchase.reactivated_membership && subscription.alive?
+          subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false)
+        elsif current && purchase.replaced_membership_cancellation.present?
+          subscription.restore_membership_cancellation!(purchase.replaced_membership_cancellation)
+        end
+        if approved.id != purchase.previous_original_purchase_id
+          approved.is_access_revoked = true
+          approved.save!(validate: false)
+          approved.url_redirect&.destroy!
+        end
+        return unless current
+      end
+      if purchase.replaced_plan_change_ids.present?
+        subscription.subscription_plan_changes.not_applied.where(id: purchase.replaced_plan_change_ids).update_all(deleted_at: nil)
+      end
+      if purchase.pending_membership_purchase_id.present?
+        # The paid plan stayed current. Only the reservation needs to be released.
+        subscription.release_pending_plan!(purchase)
+        return
+      end
+
+      previous_original_purchase = if purchase.previous_original_purchase_id.present?
+        subscription.purchases.find(purchase.previous_original_purchase_id)
       elsif purchase.is_upgrade_purchase?
-        new_original_purchase = subscription.original_purchase
-        previous_original_purchase = subscription.purchases.is_archived_original_subscription_purchase.last
-        new_original_purchase.update_flag!(:is_archived_original_subscription_purchase, true, true)
-        previous_original_purchase.update_flag!(:is_archived_original_subscription_purchase, false, true)
+        # Charges from before the id was recorded.
+        subscription.purchases.is_archived_original_subscription_purchase.last
+      end
+      new_original_purchase = approved || subscription.original_purchase
+      return if previous_original_purchase.nil? || previous_original_purchase == new_original_purchase
+
+      Purchase.transaction do
+        # Both saves must run the inventory callbacks to return the seat to the paid tier.
+        new_original_purchase.is_archived_original_subscription_purchase = true
+        new_original_purchase.save!(validate: false)
+        previous_original_purchase.is_archived_original_subscription_purchase = false
+        previous_original_purchase.save!(validate: false)
+        new_original_purchase.license&.update!(purchase_id: previous_original_purchase.id)
+        new_original_purchase.email_infos.each { |email_info| email_info.update!(purchase_id: previous_original_purchase.id) }
+        Comment.where(purchase: new_original_purchase).update_all(purchase_id: previous_original_purchase.id)
         subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
-        subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id)
+        if approved
+          subscription.reload_original_purchase
+          subscription.send_membership_plan_change_webhook(approved, previous_original_purchase, upgrade: !purchase.is_upgrade_purchase?, effective_as_of: Time.current)
+          after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id, approved.id) } if subscription.alive?
+        end
       end
     end
 

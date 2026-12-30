@@ -120,7 +120,17 @@ module Purchase::ChargeEventsHandler
     return finalize_client_confirmed_charge!(event) if event.type == ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED && client_confirmed_charge?
 
     charged_purchases.each do |purchase|
-      next unless purchase.in_progress? && purchase.is_an_async_off_session_charge_in_india?
+      next unless purchase.in_progress?
+      if purchase.membership_card_action
+        # The buyer can close the page after approval. Use the same lock as browser confirmation.
+        if event.processor_payment_intent_id.present? && event.processor_payment_intent_id == purchase.processor_payment_intent_id
+          result = Purchase::ConfirmService.new(purchase:, params: {}).perform
+          # Leave the event unprocessed so a retry can finish the charge.
+          raise ChargeProcessorUnavailableError, result if result == Purchase::ConfirmService::PAYMENT_PENDING_MESSAGE
+        end
+        next
+      end
+      next unless purchase.is_an_async_off_session_charge_in_india?
 
       stripe_charge = ChargeProcessor.get_charge(StripeChargeProcessor.charge_processor_id,
                                                  event.charge_id,
@@ -177,7 +187,24 @@ module Purchase::ChargeEventsHandler
 
     stripe_error_code = event.extras.try(:[], "stripe_error_code")
     charged_purchases.each do |purchase|
-      if purchase.in_progress? && purchase.is_an_async_off_session_charge_in_india?
+      next unless purchase.in_progress?
+      if purchase.membership_card_action
+        next unless event.processor_payment_intent_id.present? && event.processor_payment_intent_id == purchase.processor_payment_intent_id
+
+        # The first attempt can fail before the same intent asks the buyer to approve it.
+        intent = ChargeProcessor.get_charge_intent(purchase.merchant_account, event.processor_payment_intent_id)
+        if intent&.canceled? || intent&.requires_payment_method?
+          purchase.with_lock do
+            next unless purchase.in_progress?
+            purchase.stripe_error_code = stripe_error_code if stripe_error_code.present?
+            if intent.canceled?
+              Purchase::MarkFailedService.new(purchase).perform
+            else
+              purchase.cancel_charge_intent
+            end
+          end
+        end
+      elsif purchase.is_an_async_off_session_charge_in_india?
         purchase.stripe_error_code = stripe_error_code if stripe_error_code.present?
         if purchase.subscription.present?
           purchase.subscription.handle_purchase_failure(purchase)

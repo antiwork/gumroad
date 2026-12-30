@@ -133,6 +133,18 @@ class Purchase < ApplicationRecord
   # not pay, in USD cents, and its rate.
   attr_json_data_accessor :business_tax_removed_cents, default: 0
   attr_json_data_accessor :business_tax_removed_rate
+  # Membership change charges only: the original purchase from before the change, so a payment that
+  # fails later can put the member back on it.
+  attr_json_data_accessor :previous_original_purchase_id
+  attr_json_data_accessor :membership_card_action
+  attr_json_data_accessor :reauthorize_mandate_on_restart
+  attr_json_data_accessor :pending_membership_purchase_id
+  attr_json_data_accessor :pending_inventory_overlap
+  attr_json_data_accessor :approved_membership_purchase_id
+  attr_json_data_accessor :reactivated_membership
+  attr_json_data_accessor :membership_change_canceled_before_approval
+  attr_json_data_accessor :replaced_membership_cancellation
+  attr_json_data_accessor :replaced_plan_change_ids
 
   CAN_CONTACT_REASON_BUYER_UNSUBSCRIBE = "buyer_unsubscribe"
   CAN_CONTACT_REASON_SPAM_REPORT = "spam_report"
@@ -283,25 +295,25 @@ class Purchase < ApplicationRecord
     before_transition in_progress: any, do: :zip_code_from_geoip
 
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful test_successful], :do => :create_artifacts_and_send_receipt!, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], :do => :schedule_subscription_jobs, if: lambda { |purchase|
-      purchase.link.is_recurring_billing && !purchase.not_charged_and_not_free_trial?
+      purchase.link.is_recurring_billing && !purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_rental_expiration_reminder_emails, if: lambda { |purchase|
       purchase.is_rental
     }
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_workflow_jobs, if: lambda { |purchase|
-      purchase.seller.has_workflows? && !purchase.not_charged_and_not_free_trial?
+      purchase.seller.has_workflows? && !purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged test_successful], :do => :notify_seller!, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], do: :notify_affiliate!, if: lambda { |purchase|
-      purchase.affiliate.present? && !purchase.not_charged_and_not_free_trial?
+      purchase.affiliate.present? && !purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], do: :create_product_affiliate, if: lambda { |purchase|
-      purchase.affiliate.present? && purchase.affiliate.global? && !purchase.not_charged_and_not_free_trial?
+      purchase.affiliate.present? && purchase.affiliate.global? && !purchase.skip_fulfillment?
     }
     after_transition any => :failed, :do => :ban_fraudulent_buyer_browser_guid!
     after_transition any => :failed, :do => :ban_card_testers!
@@ -316,17 +328,17 @@ class Purchase < ApplicationRecord
 
     after_transition any => %i[preorder_authorization_successful successful not_charged preorder_concluded_unsuccessfully], :do => :queue_product_cache_invalidation
     after_transition any => %i[successful preorder_authorization_successful], :do => :touch_variants_if_limited_quantity, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged preorder_authorization_successful], :do => :update_product_search_index!, unless: lambda { |purchase|
-      purchase.not_charged_and_not_free_trial?
+      purchase.skip_fulfillment?
     }
     after_transition any => %i[successful not_charged], do: :delete_failed_purchases_count
     after_transition any => %i[successful gift_receiver_purchase_successful not_charged], do: :transcode_product_videos, if: lambda { |purchase|
-      purchase.link.transcode_videos_on_purchase? && !purchase.not_charged_and_not_free_trial? }
+      purchase.link.transcode_videos_on_purchase? && !purchase.skip_fulfillment? }
     after_transition any => %i[successful gift_receiver_purchase_successful preorder_authorization_successful
                                test_successful test_preorder_successful not_charged], :do => :send_notification_webhook, unless: lambda { |purchase|
-                                                                                                                                   purchase.not_charged_and_not_free_trial?
+                                                                                                                                   purchase.skip_fulfillment?
                                                                                                                                  }
     after_transition any => :successful, :do => :block_fraudulent_free_purchases!
     after_transition any => :successful, :do => :hold_for_young_account_basket!
@@ -516,13 +528,14 @@ class Purchase < ApplicationRecord
     archived_original_bit = flag_mapping["flags"][:is_archived_original_subscription_purchase]
 
     return false if raw_flags & additional_contribution_bit != 0
-    return false if raw_flags & archived_original_bit != 0
+    reserved = raw_flags & flag_mapping["flags"][:is_pending_replacement] != 0
+    return false if raw_flags & archived_original_bit != 0 && !reserved
 
     if subscription_id.present?
       is_original = raw_flags & original_sub_bit != 0
       is_gift_receiver = raw_flags & gift_receiver_bit != 0
       return false unless is_original || is_gift_receiver
-      return false if subscription_deactivated_at.present?
+      return false if subscription_deactivated_at.present? && !reserved
     end
 
     true
@@ -566,6 +579,15 @@ class Purchase < ApplicationRecord
     if link_id.present?
       Link.where(id: link_id).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{delta}")
     end
+    adjust_inventory_overlap(pending_inventory_overlap, -1) if is_pending_replacement?
+  end
+
+  def adjust_inventory_overlap(overlap, direction)
+    return unless overlap
+
+    delta = direction * overlap.fetch("seats").to_i
+    BaseVariant.where(id: overlap.fetch("variants")).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{delta}")
+    Link.where(id: link_id).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{delta}")
   end
 
   def snapshot_inventory_pre_save_state
@@ -573,9 +595,11 @@ class Purchase < ApplicationRecord
     return if @inventory_pre_save_snapshot
 
     prev_subscription_id = subscription_id_in_database
+    was_pending = flags_in_database.to_i & Purchase.flag_mapping["flags"][:is_pending_replacement] != 0
     @inventory_pre_save_snapshot = {
       purchase_state: purchase_state_in_database,
       flags: flags_in_database,
+      overlap: (json_data_in_database&.dig("pending_inventory_overlap") if was_pending),
       subscription_id: prev_subscription_id,
       quantity: quantity_in_database,
       subscription_deactivated_at: prev_subscription_id.present? ? Subscription.where(id: prev_subscription_id).pick(:deactivated_at) : nil,
@@ -598,7 +622,7 @@ class Purchase < ApplicationRecord
     return unless snapshot
     # Compare with the snapshot, not previous_changes: a second save or a reload in the
     # same transaction replaces previous_changes, and the state change would go uncounted.
-    current = { purchase_state:, flags:, subscription_id:, quantity: }
+    current = { purchase_state:, flags:, subscription_id:, quantity:, overlap: (pending_inventory_overlap if is_pending_replacement?) }
     return if snapshot.slice(*current.keys) == current
 
     before_counted = Purchase.counts_towards_inventory_for?(
@@ -618,6 +642,9 @@ class Purchase < ApplicationRecord
     )
     after_qty = after_counted ? quantity.to_i : 0
 
+    # Approval changes the overlap even when the reservation and the final purchase have the same quantity.
+    adjust_inventory_overlap(snapshot[:overlap], 1) if before_counted && snapshot[:overlap]
+    adjust_inventory_overlap(pending_inventory_overlap, -1) if after_counted && is_pending_replacement?
     delta = after_qty - before_qty
     return if delta.zero?
 
@@ -642,6 +669,7 @@ class Purchase < ApplicationRecord
     return if Purchase.skip_inventory_counter_callbacks?
     return if @inventory_new_in_txn
     return unless @inventory_was_counting_before_destroy
+    adjust_inventory_overlap(pending_inventory_overlap, 1) if is_pending_replacement?
     delta = -@inventory_quantity_before_destroy.to_i
     return if delta.zero?
     variant_ids = @inventory_variant_ids_before_destroy || []
@@ -726,6 +754,8 @@ class Purchase < ApplicationRecord
             # The buyer of a fixed-length membership chose to keep renewing past its length, so
             # its subscription is created without a charge limit.
             40 => :renews_after_duration,
+            # Reserve inventory for the requested tier without granting its content.
+            41 => :is_pending_replacement,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -741,7 +771,7 @@ class Purchase < ApplicationRecord
                 :submitted_pre_discount_price_cents, :once_per_cart_discount_allocation, :offer_code_cart_quantity,
                 :buyer_currency_quote_canonical_components, :confirmed_duplicate_purchase,
                 :eur_native_usd_transfer_merchant_account, :purchasing_power_parity_country,
-                :tax_inclusive_pricing_at_restart
+                :tax_inclusive_pricing_at_restart, :ask_buyer_when_bank_requires, :is_membership_restart
 
   delegate :email, :name, to: :seller, prefix: "seller"
   delegate :name, to: :link, prefix: "link", allow_nil: true
@@ -972,8 +1002,7 @@ class Purchase < ApplicationRecord
       .left_joins(:subscription)
       .not_subscription_or_original_purchase
       .not_additional_contribution
-      .not_is_archived_original_subscription_purchase
-      .where(subscription: { deactivated_at: nil })
+      .merge(not_is_archived_original_subscription_purchase.where(subscription: { deactivated_at: nil }).or(is_pending_replacement))
   }
   scope :offer_code_statistics, lambda {
     where(purchase_state: NON_GIFT_SUCCESS_STATES)
@@ -1791,6 +1820,11 @@ class Purchase < ApplicationRecord
   # arrived yet; a finalization job completes the purchase once it does.
   # Client-confirm deferral can persist the PaymentIntent without a Charge id yet.
   def pending_processor_settlement?
+    # The intent exists before approval. After reload, the saved marker replaces the in-memory intent.
+    if previous_original_purchase_id.present? && stripe_transaction_id.blank?
+      return false if membership_card_action || waiting_for_card_confirmation?
+    end
+
     in_progress? && processor_settlement_deferrable? && flow_of_funds.blank? && charged_at_processor?
   end
 
@@ -2834,12 +2868,22 @@ class Purchase < ApplicationRecord
       end
     end
 
-    unless charge_intent.succeeded? || charge_intent.requires_action? || (charge_intent.is_a?(StripeChargeIntent) && charge_intent.processing?)
+    unless charge_intent.succeeded? || waiting_for_card_confirmation? || (charge_intent.is_a?(StripeChargeIntent) && charge_intent.processing?)
       errors.add :base, "Sorry, something went wrong."
     end
   end
 
+  def waiting_for_card_confirmation?
+    charge_intent&.requires_action? || charge_intent.is_a?(StripeChargeIntent::Unconfirmed)
+  end
+
   def processor_payment_intent_id = processor_payment_intent&.intent_id
+
+  def membership_payment_reversed?
+    return false unless membership_card_action && charge_intent&.succeeded?
+
+    charge_intent.charge.refunded || charge_intent.charge.disputed
+  end
 
   def confirm_charge_intent!
     return if processor_payment_intent_id.blank?
@@ -2847,6 +2891,9 @@ class Purchase < ApplicationRecord
     self.charge_intent = ChargeProcessor.confirm_payment_intent!(merchant_account, processor_payment_intent_id)
 
     if charge_intent.succeeded?
+      # Stripe can deliver the success event after the charge has been reversed.
+      return if membership_payment_reversed?
+
       # Presentment and seller-held Stripe charges may not have settlement data yet right after an
       # SCA confirmation; defer like the create path does instead of crashing on a blank
       # flow of funds. FinalizeBuyerPresentmentChargeJob completes the purchase later.
@@ -4322,6 +4369,11 @@ class Purchase < ApplicationRecord
   # subscription purchases).
   def not_charged_and_not_free_trial?
     not_charged? && !is_free_trial_purchase?
+  end
+
+  # A canceled change still needs a successful charge for the refund, but must never deliver the new tier.
+  def skip_fulfillment?
+    not_charged_and_not_free_trial? || membership_change_canceled_before_approval
   end
 
   def country_or_from_ip_address
@@ -6011,6 +6063,7 @@ class Purchase < ApplicationRecord
                                                                          mandate_options:,
                                                                          mandate_expected:,
                                                                          seller:,
+                                                                         ask_buyer_when_bank_requires: ask_buyer_when_bank_requires == true,
                                                                          **presentment_args)
 
         if charge_intent.id.present?
@@ -6656,6 +6709,8 @@ class Purchase < ApplicationRecord
     def validate_subscription
       return unless is_recurring_subscription_charge
       return if subscription.alive?
+      # Only the buyer's restart charge can run before the membership becomes active.
+      return if is_membership_restart && previous_original_purchase_id.present?
 
       self.error_code = PurchaseErrorCode::SUBSCRIPTION_INACTIVE
       errors.add :base, "This subscription has been canceled."

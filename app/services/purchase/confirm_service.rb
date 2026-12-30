@@ -4,6 +4,8 @@
 class Purchase::ConfirmService < Purchase::BaseService
   # Long enough for the first confirm's Stripe call and success hooks.
   LOCK_ACQUISITION_TIMEOUT = 20
+  MEMBERSHIP_CHANGE_CANCELED_MESSAGE = "Your membership change was canceled before the bank approved the payment. We will refund the charge."
+  PAYMENT_PENDING_MESSAGE = "We are still checking your payment. Please wait before trying again."
   COMPLETED_STATES = %w[successful not_charged preorder_authorization_successful].freeze
   private_constant :LOCK_ACQUISITION_TIMEOUT, :COMPLETED_STATES
 
@@ -22,7 +24,8 @@ class Purchase::ConfirmService < Purchase::BaseService
     lock = SuoSemaphore.purchase_confirmation(purchase.id, acquisition_timeout: LOCK_ACQUISITION_TIMEOUT)
     token = lock.lock
     reload_if_state_changed
-    confirm
+    result = confirm
+    purchase.membership_change_canceled_before_approval ? MEMBERSHIP_CHANGE_CANCELED_MESSAGE : result
   ensure
     lock&.unlock(token) if token
   end
@@ -42,10 +45,19 @@ class Purchase::ConfirmService < Purchase::BaseService
         return
       end
 
-      # In the purchase has changed its state and is no longer in_progress, we can't confirm it.
+      # The failure webhook can finish before the browser reports the bank's refusal.
+      if purchase.failed? && purchase.membership_card_action
+        codes = [purchase.stripe_error_code, CardParamsHelper.check_for_errors(params)&.card_error_code]
+        return PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE if codes.intersect?(PurchaseErrorCode::BANK_DID_NOT_APPROVE_ERROR_CODES)
+      end
+
+      # If the purchase has changed its state and is no longer in_progress, we can't confirm it.
       # Example 1: the time to complete SCA has expired and we have marked this purchase as failed in the background.
       # Example 2: user has purchased the same product in another tab and we canceled this purchase as potential duplicate.
       return "There is a temporary problem, please try again (your card was not charged)." unless purchase.in_progress?
+
+      # The first confirmation already announced this change. The settlement job finishes the purchase.
+      return if purchase.previous_original_purchase_id.present? && purchase.pending_processor_settlement?
 
       error_message = check_for_card_handling_error
       return error_message if error_message.present?
@@ -105,13 +117,26 @@ class Purchase::ConfirmService < Purchase::BaseService
         return
       end
 
+      if purchase.membership_payment_reversed?
+        handle_purchase_failure
+        return "The payment was refunded or disputed. Your membership has not changed."
+      end
+
       if purchase.errors.present?
+        # A failed lookup can follow a successful charge. Let status sync resolve the payment.
+        if purchase.previous_original_purchase_id.present? && purchase.processor_payment_intent_id.present? &&
+           (purchase.error_code.in?([PurchaseErrorCode::STRIPE_UNAVAILABLE, PurchaseErrorCode::PROCESSOR_INVALID_REQUEST]) ||
+             purchase.charge_intent&.succeeded? || purchase.charge_intent&.processing?)
+          return PAYMENT_PENDING_MESSAGE
+        end
+
         error_message = purchase.errors.full_messages[0]
         handle_purchase_failure
         return error_message
       end
 
       if purchase.pending_buyer_presentment_settlement?
+        purchase.subscription.complete_pending_plan_change!(purchase) if purchase.previous_original_purchase_id.present?
         # The card was charged but Stripe settlement data is not available yet; leave the
         # purchase in_progress and let the finalization job book balances and send the
         # receipt once real settlement data exists. Standalone confirms (subscription
@@ -124,22 +149,32 @@ class Purchase::ConfirmService < Purchase::BaseService
         return
       end
 
-      if purchase.is_upgrade_purchase? || purchase.subscription&.is_resubscription_pending_confirmation?
+      if membership_change_charge?
+        pending_plan_change = purchase.pending_membership_purchase_id.present?
         purchase.subscription.handle_purchase_success(purchase)
-        if purchase.subscription.is_resubscription_pending_confirmation?
-          purchase.subscription.send_restart_notifications!
-          purchase.subscription.log_indian_card_mandate_restart
-          purchase.subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
-        end
-        UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id)
+        return if purchase.membership_change_canceled_before_approval
+
+        purchase.subscription.complete_pending_restart!(purchase)
+        UpdateIntegrationsOnTierChangeWorker.perform_async(purchase.subscription.id, purchase.previous_original_purchase_id) unless pending_plan_change
       else
         handle_purchase_success
       end
       nil
     end
 
+    # Charges from Subscription::UpdaterService: upgrades, restarts and overdue payments.
+    def membership_change_charge?
+      purchase.is_upgrade_purchase? ||
+        purchase.previous_original_purchase_id.present? ||
+        purchase.subscription&.is_resubscription_pending_confirmation?
+    end
+
     def reload_if_state_changed
-      purchase.reload if stored_purchase_state != purchase.purchase_state
+      # A concurrent confirmation can save the charge ID without changing the purchase state.
+      state, charge_id = ApplicationRecord.connected_to(role: :writing) do
+        Purchase.where(id: purchase.id).pick(:purchase_state, :stripe_transaction_id)
+      end
+      purchase.reload if state != purchase.purchase_state || (purchase.previous_original_purchase_id.present? && charge_id != purchase.stripe_transaction_id)
     end
 
     # Only a completed state replaces this copy, which can carry charge data that is not saved yet.
@@ -159,10 +194,19 @@ class Purchase::ConfirmService < Purchase::BaseService
       card_data_handling_error = CardParamsHelper.check_for_errors(params)
       if card_data_handling_error.present?
         purchase.stripe_error_code = card_data_handling_error.card_error_code
-        handle_purchase_failure
         report_subscription_browser_error if purchase.subscription.present?
+        if purchase.previous_original_purchase_id.present? && purchase.processor_payment_intent_id.present?
+          # The browser can lose the response after the bank has approved the payment.
+          return PAYMENT_PENDING_MESSAGE unless purchase.cancel_charge_intent
+        else
+          handle_purchase_failure
+        end
 
-        PurchaseErrorCode.customer_error_message(card_data_handling_error.error_message)
+        if purchase.subscription.present? && purchase.stripe_error_code.in?(PurchaseErrorCode::BANK_DID_NOT_APPROVE_ERROR_CODES)
+          PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE
+        else
+          PurchaseErrorCode.customer_error_message(card_data_handling_error.error_message)
+        end
       end
     end
 

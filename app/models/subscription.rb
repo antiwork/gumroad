@@ -99,6 +99,7 @@ class Subscription < ApplicationRecord
   after_save :create_interruption_event, if: -> { deactivated_at_previously_changed? }
   after_create :create_interruption_event, if: -> { deactivated_at.present? } # needed in addition to the `after_save`. See https://github.com/gumroad/web/pull/26305#discussion_r1336425626
   after_save :sync_inventory_counter_caches_for_purchases, if: -> { saved_change_to_deactivated_at? }
+  after_update :cancel_pending_membership_changes, if: -> { (saved_change_to_deactivated_at? && deactivated?) || saved_change_to_cancelled_at?(from: nil) }
   after_commit :send_ended_notification_webhook, if: Proc.new { |subscription|
     subscription.deactivated_at.present? &&
       subscription.deactivated_at_previously_changed? &&
@@ -462,7 +463,7 @@ class Subscription < ApplicationRecord
       elsif purchase.pending_buyer_presentment_settlement?
         # FinalizeBuyerPresentmentPurchaseJob completes the renewal once Stripe settles it.
         nil
-      elsif purchase.in_progress? && purchase.charge_intent.is_a?(StripeChargeIntent) && (purchase.charge_intent&.processing? || purchase.charge_intent.requires_action?)
+      elsif purchase.in_progress? && purchase.pending_stripe_intent?
         # For recurring charges on Indian cards, the charge goes into processing state for 26 hours.
         # We'll receive a webhook once the charge succeeds/fails, and we'll transition the purchase
         # to terminal (successful/failed) state when we receive that webhook.
@@ -482,8 +483,138 @@ class Subscription < ApplicationRecord
     end
   end
 
+  # Keep the paid plan current for every reader until the bank confirms the change.
+  def hold_plan_access!(charge, plan, paid_plan, paid_price:)
+    charge.update!(pending_membership_purchase_id: plan.id)
+    # Both versions need seats, but the product and any shared versions count the member only once.
+    paid_ids = paid_plan.variant_attribute_ids
+    requested_ids = plan.variant_attribute_ids
+    reserve = deactivated? || plan.quantity > paid_plan.quantity || (requested_ids - paid_ids).any?
+    if reserve && !deactivated?
+      plan.pending_inventory_overlap = { "seats" => [plan.quantity, paid_plan.quantity].min, "variants" => requested_ids & paid_ids }
+    end
+    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: reserve)
+    plan.url_redirect&.destroy!
+    paid_plan.price ||= paid_price
+    paid_plan.is_archived_original_subscription_purchase = false
+    paid_plan.save!(validate: false)
+    last_payment_option.update!(price: paid_price)
+    move_membership_records(plan, paid_plan)
+    reload_original_purchase
+  end
+
+  def record_restart_state(charge)
+    if deactivated?
+      charge.reactivated_membership = true
+    elsif cancelled_at.present?
+      charge.replaced_membership_cancellation = slice(:cancelled_at, :user_requested_cancellation_at, :cancelled_by_buyer, :cancelled_by_admin)
+    end
+  end
+
+  def complete_pending_restart!(charge)
+    return unless is_resubscription_pending_confirmation?
+
+    with_lock do
+      next unless is_resubscription_pending_confirmation?
+
+      record_restart_state(charge)
+      resubscribe! unless alive?(include_pending_cancellation: false)
+      update!(is_resubscription_pending_confirmation: false)
+      require_indian_card_mandate_reauthorization!(notify_buyer: false) if charge.reauthorize_mandate_on_restart
+      send_restart_notifications!
+      log_indian_card_mandate_restart
+    end
+  end
+
+  def restore_membership_cancellation!(cancellation)
+    with_lock do
+      next unless alive?(include_pending_cancellation: false)
+
+      assign_attributes(cancellation.slice("cancelled_at", "user_requested_cancellation_at", "cancelled_by_buyer", "cancelled_by_admin"))
+      cancelled_at.future? ? save! : deactivate!
+      send_cancelled_notification_webhook
+    end
+  end
+
+  def release_pending_plan!(charge)
+    plan = purchases.is_pending_replacement.lock.find_by(id: charge.pending_membership_purchase_id)
+    return unless plan
+
+    plan.is_pending_replacement = false
+    plan.pending_inventory_overlap = nil
+    plan.save!(validate: false)
+  end
+
+  def complete_pending_plan_change!(charge)
+    return unless charge.previous_original_purchase_id.present?
+    return if charge.approved_membership_purchase_id || charge.membership_change_canceled_before_approval
+
+    transaction do
+      if charge.membership_card_action
+        lock!
+        # A cancellation can reach Stripe after the bank has already taken the payment.
+        if (deactivated? || !alive?(include_pending_cancellation: false)) && !is_resubscription_pending_confirmation?
+          release_pending_plan!(charge)
+          subscription_plan_changes.not_applied.where(id: charge.replaced_plan_change_ids).update_all(deleted_at: nil) if charge.replaced_plan_change_ids.present?
+          charge.update!(membership_change_canceled_before_approval: true, is_access_revoked: true, pending_membership_purchase_id: nil)
+          next
+        end
+      end
+
+      unless charge.pending_membership_purchase_id
+        complete_pending_restart!(charge)
+        charge.update!(approved_membership_purchase_id: original_purchase.id) if charge.membership_card_action
+        next
+      end
+
+      plan = purchases.is_pending_replacement.or(purchases.is_archived_original_subscription_purchase).lock.find_by(id: charge.pending_membership_purchase_id)
+      return unless plan
+
+      paid_plan = purchases.find(charge.previous_original_purchase_id)
+      if plan != paid_plan
+        paid_plan.is_archived_original_subscription_purchase = true
+        paid_plan.save!(validate: false)
+        plan.is_archived_original_subscription_purchase = false
+        plan.is_access_revoked = false
+        plan.save!(validate: false)
+        last_payment_option.update!(price: plan.price)
+        reload_original_purchase
+        plan.create_url_redirect!
+        move_membership_records(paid_plan, plan)
+      end
+
+      # The restart must see the reservation so it does not count the same seat twice.
+      complete_pending_restart!(charge)
+      plan.is_pending_replacement = false
+      plan.pending_inventory_overlap = nil
+      plan.save!(validate: false)
+      charge.approved_membership_purchase_id = plan.id
+      charge.pending_membership_purchase_id = nil
+      charge.save!(validate: false)
+      if plan != paid_plan
+        plan.schedule_workflows_for_variants(excluded_variants: paid_plan.variant_attributes)
+        send_membership_plan_change_webhook(paid_plan, plan, upgrade: charge.is_upgrade_purchase?, effective_as_of: Time.current)
+      end
+      after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id, paid_plan.id) }
+    end
+  end
+
   def handle_purchase_success(purchase, succeeded_at: nil)
+    complete_pending_plan_change!(purchase)
+    if purchase.membership_card_action && purchase.is_an_async_off_session_charge_in_india? && Time.current > purchase.created_at + 1.hour
+      succeeded_at ||= purchase.created_at
+    end
     purchase.succeeded_at = succeeded_at if succeeded_at.present?
+    if purchase.membership_change_canceled_before_approval
+      # Commit the payment only after Sidekiq accepts the refund. A retry sees the saved cancellation.
+      purchase.transaction(requires_new: true) do
+        next if purchase.update_balance_and_mark_successful! == false
+
+        raise "Could not queue the membership refund" unless RefundCanceledMembershipChangeJob.perform_in(10.seconds, purchase.id)
+      end
+      return
+    end
+
     finished_elsewhere = purchase.update_balance_and_mark_successful! == false
     original_purchase.update!(should_exclude_product_review: false) if original_purchase.should_exclude_product_review?
     self.stripe_mandate_id = nil if credit_card_id != purchase.credit_card_id
@@ -1327,7 +1458,7 @@ class Subscription < ApplicationRecord
     Feature.active?(:membership_renewal_reminders, seller)
   end
 
-  def unsubscribe_and_fail!(preserve_access_for_mandate_failure: true)
+  def unsubscribe_and_fail!(preserve_access_for_mandate_failure: true, only_if_overdue: false)
     if preserve_access_for_mandate_failure && india_card_mandate_reliability_enabled? && !renewal_disabled_due_to_indian_card_mandate?
       card_id = credit_card_to_charge&.id
       current_period_started_at = end_time_of_last_paid_period || created_at
@@ -1357,6 +1488,11 @@ class Subscription < ApplicationRecord
     end
 
     with_lock do
+      # An update can commit while the cancellation job waits for this lock.
+      if only_if_overdue
+        return unless alive?(include_pending_cancellation: false) && overdue_for_charge?
+        return :payment_pending if purchases.in_progress.any?(&:membership_card_action)
+      end
       return if failed_at.present?
       if preserve_access_for_mandate_failure && india_card_mandate_reliability_enabled?
         return if renewal_disabled_due_to_indian_card_mandate?
@@ -1410,6 +1546,8 @@ class Subscription < ApplicationRecord
   end
 
   def deactivate!
+    # A later cancellation supersedes a restart that still needs bank approval.
+    self.is_resubscription_pending_confirmation = false if is_resubscription_pending_confirmation?
     self.deactivated_at = Time.current
     save!
     original_purchase&.schedule_audience_member_refresh
@@ -1576,14 +1714,7 @@ class Subscription < ApplicationRecord
       new_purchase.prepare_for_charge!
       raise Subscription::UpdateFailed, new_purchase.errors.full_messages.first if new_purchase.errors.present?
 
-      # update email infos once new_purchase is successfully saved
-      email_infos = original_purchase.email_infos
-      email_infos.each { |email| email.update!(purchase_id: new_purchase.id) }
-
-      original_purchase.license&.update!(purchase_id: new_purchase.id)
-
-      # update the purchase associated with comments
-      Comment.where(purchase: original_purchase).update_all(purchase_id: new_purchase.id)
+      move_membership_records(original_purchase, new_purchase)
 
       # new original subscription purchase will never be charged and should not
       # be treated as a 'successful' purchase in most instances
@@ -1970,6 +2101,30 @@ class Subscription < ApplicationRecord
     subscription_events.create!(event_type:, occurred_at: deactivated_at || Time.current)
   end
 
+  def send_membership_plan_change_webhook(old_plan, new_plan, upgrade:, effective_as_of:)
+    return unless link.is_tiered_membership?
+    default_tier = link.default_tier
+    old_tier = old_plan.tier || default_tier
+    new_tier = new_plan.tier || default_tier
+    new_recurrence = new_plan.price&.recurrence || recurrence
+    old_recurrence = old_plan.price&.recurrence || new_recurrence
+    price_chosen_by_buyer_changed = new_tier.customizable_price? && old_plan.displayed_price_cents != new_plan.displayed_price_cents
+    return if old_tier == new_tier && old_recurrence == new_recurrence && old_plan.quantity == new_plan.quantity && !price_chosen_by_buyer_changed
+
+    send_updated_notifification_webhook(
+      plan_change_type: upgrade ? "upgrade" : "downgrade",
+      effective_as_of:,
+      old_recurrence:,
+      new_recurrence:,
+      old_tier:,
+      new_tier:,
+      old_price: old_plan.displayed_price_cents,
+      new_price: new_plan.displayed_price_cents,
+      old_quantity: old_plan.quantity,
+      new_quantity: new_plan.quantity,
+    )
+  end
+
   def send_updated_notifification_webhook(plan_change_type:, old_recurrence:, new_recurrence:, old_tier:, new_tier:, old_price:, new_price:, effective_as_of:, old_quantity:, new_quantity:)
     return unless plan_change_type.in?(["upgrade", "downgrade"])
 
@@ -2133,6 +2288,12 @@ class Subscription < ApplicationRecord
   end
 
   private
+    def move_membership_records(from, to)
+      from.license&.update!(purchase_id: to.id)
+      from.email_infos.each { |email_info| email_info.update!(purchase_id: to.id) }
+      Comment.where(purchase: from).update_all(purchase_id: to.id)
+    end
+
     # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
     def manage_session_scope = "manage_#{cookie_key}"
 
@@ -2389,6 +2550,21 @@ class Subscription < ApplicationRecord
       original_purchase&.schedule_audience_member_refresh
     end
 
+    def cancel_pending_membership_changes
+      # Capture the IDs now so a later restart cannot lose its own payment.
+      purchases.in_progress.select(&:membership_card_action).each do |payment|
+        after_commit do
+          payment.with_lock do
+            next unless payment.in_progress? && !payment.pending_processor_settlement? && !payment.approved_membership_purchase_id
+
+            unless payment.cancel_charge_intent
+              after_commit { ReconcileMembershipPaymentJob.perform_async(payment.id) }
+            end
+          end
+        end
+      end
+    end
+
     def sync_inventory_counter_caches_for_purchases
       previous_deactivated_at, new_deactivated_at = saved_change_to_deactivated_at
       sign = if previous_deactivated_at.nil? && new_deactivated_at.present?
@@ -2400,6 +2576,16 @@ class Subscription < ApplicationRecord
       end
       return if sign.zero?
 
+      # Once the paid plan releases its seats, the pending plan must hold them in full.
+      if sign.negative?
+        purchases.is_pending_replacement.each do |plan|
+          next unless plan.pending_inventory_overlap
+
+          plan.pending_inventory_overlap = nil
+          plan.save!(validate: false)
+        end
+      end
+
       flag = Purchase.flag_mapping["flags"]
       counting_states_sql = Purchase::COUNTS_TOWARDS_INVENTORY_STATES.map { |s| ActiveRecord::Base.connection.quote(s) }.join(",")
       pending_ids = Purchase.inventory_pending_create_commit_ids.to_a
@@ -2408,7 +2594,7 @@ class Subscription < ApplicationRecord
         p.subscription_id = #{id.to_i}
         AND p.purchase_state IN (#{counting_states_sql})
         AND (p.flags IS NULL OR p.flags & #{flag[:is_additional_contribution]} = 0)
-        AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0)
+        AND (p.flags & #{flag[:is_archived_original_subscription_purchase]} = 0 AND p.flags & #{flag[:is_pending_replacement]} = 0)
         AND (p.flags & #{flag[:is_original_subscription_purchase]} != 0 OR p.flags & #{flag[:is_gift_receiver_purchase]} != 0)
         #{pending_clause}
       SQL
