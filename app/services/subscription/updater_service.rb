@@ -61,7 +61,8 @@ class Subscription::UpdaterService
 
     error_message = validate_params
     return { success: false, error_message: } if error_message.present?
-    return { success: false, error_message: BANK_STILL_ASKING_MESSAGE } if bank_still_asking?
+    error_message = pending_change_message
+    return { success: false, error_message: } if error_message.present?
 
     # Store existing, pre-updated values
     self.original_purchase = subscription.original_purchase
@@ -140,7 +141,8 @@ class Subscription::UpdaterService
       ActiveRecord::Base.transaction do
         # A slow processor call can outlast the Redis lock. Check again under the database lock.
         current = Subscription.lock.find(subscription.id)
-        raise Subscription::UpdateFailed, BANK_STILL_ASKING_MESSAGE if bank_still_asking?(lock: true)
+        pending_message = pending_change_message(lock: true)
+        raise Subscription::UpdateFailed, pending_message if pending_message
         if current.original_purchase != original_purchase || current.price != original_price ||
            is_resubscribing != !current.alive?(include_pending_cancellation: false)
           raise Subscription::UpdateFailed, "Your membership has changed. Refresh the page and try again."
@@ -948,11 +950,13 @@ class Subscription::UpdaterService
       Feature.active?(:membership_card_action, product.user)
     end
 
-    # The pending plan is unpaid even if the seller turns off the feature while the bank waits.
-    def bank_still_asking?(lock: false)
-      subscription.purchases.in_progress.lock(lock).any? do |purchase|
-        purchase.previous_original_purchase_id.present? && !purchase.pending_buyer_presentment_settlement?
-      end
+    # A reversal can still restore the old plan until settlement finishes.
+    def pending_change_message(lock: false)
+      purchase = subscription.purchases.in_progress.lock(lock).find { _1.previous_original_purchase_id.present? }
+      return unless purchase
+      return BANK_STILL_ASKING_MESSAGE unless purchase.pending_processor_settlement?
+
+      "Your last payment is still processing. Wait for it to finish before changing your membership again."
     end
 
     def should_charge_user?

@@ -267,6 +267,10 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(Purchase::ConfirmService.new(purchase: retry_purchase, params: {}).perform).to be_nil
       expect(plan_change_notifications.size).to eq(1)
       expect(pending_purchase).to eq(retry_purchase)
+      expect(change_plan(tier: @original_tier, tier_price: @original_tier_quarterly_price, upgrade_price: 0)).to eq(
+        success: false, error_message: "Your last payment is still processing. Wait for it to finish before changing your membership again."
+      )
+      expect(@subscription.reload.subscription_plan_changes.alive).to be_empty
       plan = @subscription.reload.original_purchase
       expect(plan.url_redirect).to be_present
       UpdateIntegrationsOnTierChangeWorker.clear
