@@ -491,7 +491,7 @@ describe FailAbandonedPurchaseWorker, :vcr do
             expect(@membership_restart_purchase.reload.purchase_state).to eq("in_progress")
             expect(@subscription.reload.original_purchase.variant_attributes).to eq [@original_tier]
             expect(@subscription.is_resubscription_pending_confirmation?).to be true
-            expect(@subscription.alive?).to be true
+            expect(@subscription.alive?).to be false
 
             described_class.new.perform(@membership_restart_purchase.id)
 

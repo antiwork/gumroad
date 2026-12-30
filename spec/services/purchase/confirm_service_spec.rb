@@ -346,7 +346,7 @@ describe Purchase::ConfirmService, :vcr do
         @subscription.update_flag!(:renewal_disabled_due_to_indian_card_mandate, true, true)
         expect(@membership_restart_purchase.purchase_state).to eq("in_progress")
         expect(@subscription.reload.is_resubscription_pending_confirmation?).to be true
-        expect(@subscription.alive?).to be(true)
+        expect(@subscription.alive?).to be(false)
         expect(@subscription).not_to receive(:send_restart_notifications!)
         expect(@subscription).to receive(:unsubscribe_and_fail!)
           .with(preserve_access_for_mandate_failure: false)
@@ -519,7 +519,7 @@ describe Purchase::ConfirmService, :vcr do
       it "marks the purchase as successful and sends membership restart notifications" do
         expect(@membership_restart_purchase.purchase_state).to eq("in_progress")
         expect(@subscription.reload.is_resubscription_pending_confirmation?).to be true
-        expect(@subscription.alive?).to be(true)
+        expect(@subscription.alive?).to be(false)
         allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!).and_return true
         expect(@subscription).to receive(:send_restart_notifications!)
         expect(@subscription).to receive(:log_indian_card_mandate_restart)

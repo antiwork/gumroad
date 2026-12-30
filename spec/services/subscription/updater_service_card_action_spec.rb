@@ -315,6 +315,9 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       travel_to(@originally_subscribed_at + 4.months)
       change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
       expect(@subscription.reload).to be_is_resubscription_pending_confirmation
+      expect(@subscription).not_to be_alive
+      expect(@subscription.subscription_mobile_json_data).to be_nil
+      expect(ActivateIntegrationsWorker.jobs).to be_empty
       allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
       allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!) { |purchase| purchase.update!(stripe_transaction_id: "ch_late_restart") }
       expect_any_instance_of(Subscription).to receive(:send_restart_notifications!).once
@@ -332,6 +335,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
       result = change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
       expect(result[:requires_card_action]).to eq(true)
+      expect(@subscription.reload).not_to be_alive
       refuse_in_browser
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)

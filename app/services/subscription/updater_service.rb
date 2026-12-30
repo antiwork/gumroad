@@ -138,6 +138,10 @@ class Subscription::UpdaterService
 
     begin
       ActiveRecord::Base.transaction do
+        # A slow processor call can outlast the Redis lock. Check again under the database lock.
+        Subscription.lock.find(subscription.id)
+        raise Subscription::UpdateFailed, BANK_STILL_ASKING_MESSAGE if bank_still_asking?(lock: true)
+
         # Update subscription contact info
         if params[:contact_info].present?
           params[:contact_info][:country] = ISO3166::Country[params[:contact_info][:country]]&.common_name if params[:contact_info].key?(:country)
@@ -267,7 +271,7 @@ class Subscription::UpdaterService
         if is_resubscribing
           check_restart_inventory! if subscription.deactivated? && product.is_legacy_subscription?
           raise Subscription::UpdateFailed, "Your call time has been booked by someone else, so this plan can't be restarted." if original_call&.resold?
-          subscription.resubscribe!
+          subscription.resubscribe! unless should_charge_user?
         end
 
         if saved_card_mandate_terms_changed && !should_charge_user?
@@ -293,6 +297,13 @@ class Subscription::UpdaterService
           # Charge user if necessary
           if should_charge_user?
             result = charge_user!
+            if is_resubscribing && result[:success]
+              if result[:requires_card_action]
+                subscription.update_flag!(:is_resubscription_pending_confirmation, true, true)
+              else
+                subscription.resubscribe!
+              end
+            end
             record_mandate_presentment_after_charge! if result[:success]
             if saved_card_mandate_terms_changed && result[:success]
               subscription.require_indian_card_mandate_reauthorization!(notify_buyer: false)
@@ -314,8 +325,6 @@ class Subscription::UpdaterService
     if pre_resumed && !result[:success] && subscription.reload.overdue_for_charge?
       RecurringChargeWorker.perform_async(subscription.id)
     end
-
-    subscription.update_flag!(:is_resubscription_pending_confirmation, true, true) if is_resubscribing && result[:requires_card_action]
 
     if apply_plan_change_immediately? && !same_variants? && result[:success] && !result[:requires_card_action]
       UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id)
@@ -923,8 +932,8 @@ class Subscription::UpdaterService
     end
 
     # The pending plan is unpaid even if the seller turns off the feature while the bank waits.
-    def bank_still_asking?
-      subscription.purchases.in_progress.any? do |purchase|
+    def bank_still_asking?(lock: false)
+      subscription.purchases.in_progress.lock(lock).any? do |purchase|
         purchase.previous_original_purchase_id.present? && !purchase.pending_buyer_presentment_settlement?
       end
     end

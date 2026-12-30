@@ -503,7 +503,7 @@ describe Subscription::UpdaterService, :vcr do
               ).perform
 
               expect(@subscription.reload.purchases.in_progress.not_is_original_subscription_purchase.count).to eq(1)
-              expect(@subscription.alive?).to be true
+              expect(@subscription.alive?).to be false
               expect(@subscription.is_resubscription_pending_confirmation?).to be true
               expect(@subscription.credit_card.last_four_digits).to eq("0123")
 

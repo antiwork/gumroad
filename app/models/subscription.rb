@@ -501,6 +501,7 @@ class Subscription < ApplicationRecord
     with_lock do
       next unless is_resubscription_pending_confirmation?
 
+      resubscribe! unless alive?(include_pending_cancellation: false)
       update_flag!(:is_resubscription_pending_confirmation, false, true)
       send_restart_notifications!
       log_indian_card_mandate_restart
@@ -530,7 +531,7 @@ class Subscription < ApplicationRecord
       charge.save!(validate: false)
       complete_pending_restart!
       announce_membership_plan_change(charge, paid_plan, plan)
-      UpdateIntegrationsOnTierChangeWorker.perform_async(id)
+      after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id) }
     end
   end
 
