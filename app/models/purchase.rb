@@ -6450,7 +6450,7 @@ class Purchase < ApplicationRecord
       elsif is_preorder_charge?
         preorder.authorization_purchase.shipping_cents
       else
-        link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate: locked_rate)
+        link.shipping_cents_to(shipping_country_code, quantity:, printed_edition: printed_edition?, rate: locked_rate, versions: variant_attributes, zip_code:)
       end
     end
 
@@ -6471,18 +6471,25 @@ class Purchase < ApplicationRecord
       return if later_installment_of_printed_edition?
 
       country_code = shipping_country_code
+      new_sale = !does_not_count_towards_max_purchases
       if Compliance::Countries.blocked_location?(alpha2: country_code, subdivision_code: state)
         self.error_code = PurchaseErrorCode::BLOCKED_SHIPPING_COUNTRY
         errors.add :base, "The creator cannot ship the product to the country you have selected."
-      elsif !Product::Shipping.supported_country?(country_code) && !does_not_count_towards_max_purchases
+      elsif !Product::Shipping.supported_country?(country_code) && new_sale
         # Only new sales are held to the supported countries. Follow-on charges for a sale already
         # made (renewals, preorder charges, plan changes, later installments, commission
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
-      elsif !link.ships_to?(country_code, printed_edition: printed_edition?)
+      elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: variant_attributes, new_sale:)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."
+      elsif new_sale && printed_edition?
+        error = link.lulu_shipping_error(country_code, versions: variant_attributes, quantity:, zip_code:)
+        if error
+          self.error_code, message = error
+          errors.add :base, message
+        end
       end
     end
 

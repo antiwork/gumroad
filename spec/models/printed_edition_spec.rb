@@ -26,6 +26,17 @@ describe "Printed editions of a digital product" do
     expect(purchase_of(ebook)).to be_valid
   end
 
+  it "validates shipping without looking up a second exchange rate" do
+    purchase = purchase_of(paperback, **address)
+    product.update_columns(price_currency_type: "eur")
+    purchase.send(:calculate_shipping, locked_rate: "0.5")
+    expect_any_instance_of(ShippingDestination).not_to receive(:calculate_shipping_rate)
+
+    purchase.send(:validate_shipping)
+
+    expect(purchase.errors).to be_empty
+  end
+
   it "tells checkout which option ships" do
     expect(paperback.to_option[:requires_shipping]).to eq(true)
     expect(ebook.to_option).to_not have_key(:requires_shipping)
@@ -118,6 +129,129 @@ describe "Printed editions of a digital product" do
     expect(purchase).to be_successful
     expect(purchase.shipping_information[:street_address]).to eq("1 Main St")
     expect(purchase.shipment).to be_persisted
+  end
+
+  describe "a version that Lulu prints" do
+    before do
+      Feature.activate_user(:lulu_printing, product.user)
+      product.shipping_destinations << create(:shipping_destination, country_code: "CA", one_item_rate_cents: 5_00)
+      product.shipping_destinations << create(:shipping_destination, country_code: "DE", one_item_rate_cents: 5_00)
+      allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+        "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+      )
+    end
+
+    let!(:edition) { create(:lulu_edition, :passed, base_variant: paperback) }
+
+    def shipping_of(**attributes)
+      purchase_of(paperback, **address, **attributes).tap { _1.send(:calculate_shipping) }.shipping_cents
+    end
+
+    def errors_of(purchase) = purchase.tap { _1.send(:validate_shipping) }.errors.full_messages
+
+    it "charges Lulu's rate in place of the seller's" do
+      expect([shipping_of, shipping_of(quantity: 2)]).to eq([629, 767])
+      expect(shipping_of(state: "AK", zip_code: "99501")).to eq(823)
+      expect(shipping_of(country: "Canada", state: "ON", zip_code: "M5V 2T6")).to eq(1302)
+    end
+
+    it "refuses two printed versions when checkout can quote only one" do
+      extra = create(:variant, variant_category: create(:variant_category, link: product), is_printed_edition: true)
+      create(:lulu_edition, :passed, base_variant: extra)
+      purchase = purchase_of(paperback, **address, variant_attributes: [paperback, extra])
+
+      expect(product.shipping_cents_to("US", quantity: 1, printed_edition: true, versions: [paperback, extra])).to be_nil
+      expect(errors_of(purchase)).to eq(["Choose one printed version of this product."])
+    end
+
+    it "charges it in US dollars for a product in another currency" do
+      product.update_columns(price_currency_type: "eur")
+
+      expect(product.reload.shipping_cents_to("US", quantity: 1, printed_edition: true, rate: "0.5", versions: [paperback])).to eq(629)
+    end
+
+    it "charges the seller's rate when Lulu does not print the version" do
+      Feature.deactivate_user(:lulu_printing, product.user)
+      expect(shipping_of).to eq(500)
+
+      Feature.activate_user(:lulu_printing, product.user)
+      hardcover = create(:variant, variant_category: category, name: "Hardcover", is_printed_edition: true)
+      own = purchase_of(hardcover, **address)
+      own.send(:calculate_shipping)
+      expect(own.shipping_cents).to eq(500)
+    end
+
+    it "ships only where both the seller and Lulu ship" do
+      expect(paperback.to_option[:shippable_country_codes]).to match_array(%w[US CA])
+      expect(ebook.to_option).to_not have_key(:shippable_country_codes)
+      expect(product.shippable_country_codes).to match_array(%w[US CA DE])
+
+      expect(errors_of(purchase_of(paperback, **address))).to eq([])
+      ["Germany", "United Kingdom"].each do |country|
+        expect(errors_of(purchase_of(paperback, **address, country:))).to eq(["The creator cannot ship the product to the country you have selected."])
+      end
+    end
+
+    it "refuses a US territory" do
+      expect(errors_of(purchase_of(paperback, **address, state: "PR", zip_code: "00901"))).to eq(["#{product.name} can't ship to this ZIP code. Try a different shipping address."])
+    end
+
+    it "refuses more copies than Lulu mails in one parcel" do
+      purchase = purchase_of(paperback, **address, quantity: 3)
+
+      expect(errors_of(purchase)).to eq(["Too many copies of #{product.name} to ship in one order. Please lower the quantity to 2."])
+      expect(purchase.error_code).to eq(PurchaseErrorCode::INVALID_QUANTITY)
+    end
+
+    it "refuses a new sale without rates, but not the recipient's half of a gift that was paid" do
+      edition.update!(shipping_cents_by_destination: nil)
+
+      expect(errors_of(purchase_of(paperback, **address))).to eq(["The creator cannot ship the product to the country you have selected."])
+      expect(errors_of(purchase_of(paperback, **address, is_gift_receiver_purchase: true))).to eq([])
+      expect { product.enforce_shipping_destinations_presence! }.to_not raise_error
+    end
+
+    it "charges Lulu's rate for all its copies in a bundle, and narrows where the bundle ships" do
+      bundle = create(:product, :bundle, user: product.user, price_cents: 5_000)
+      bundle.bundle_products.each(&:mark_deleted!)
+      create(:bundle_product, bundle:, product:, variant: paperback, quantity: 2)
+      bundle.reload
+
+      expect(bundle.shipping_cents_to("US", quantity: 1, printed_edition: true, zip_code: "99501")).to eq(983)
+      expect(bundle.shipping_cents_to("US", quantity: 2, printed_edition: true)).to be_nil
+      expect(bundle.ships_to?("DE", printed_edition: true)).to eq(false)
+      expect(bundle.buyer_country_codes).to match_array(%w[US CA])
+      expect(bundle.shippable_country_codes).to match_array(%w[US CA DE])
+      props = CheckoutPresenter.new(logged_in_user: nil, ip: nil).checkout_product(bundle, bundle.cart_item({}), {})[:product]
+      expect(props[:shippable_country_codes]).to match_array(%w[US CA])
+    end
+
+    it "does not offer a country where one bundle has more copies than Lulu mails in one parcel" do
+      edition.update!(shipping_cents_by_destination: edition.shipping_cents_by_destination.merge("CA" => [1302, 1535, 1768]))
+      bundle = create(:product, :bundle, user: product.user, price_cents: 5_000)
+      bundle.bundle_products.each(&:mark_deleted!)
+      create(:bundle_product, bundle:, product:, variant: paperback, quantity: 3)
+      bundle.reload
+
+      expect(bundle.buyer_country_codes).to eq(%w[CA])
+      sale = build(:purchase, link: bundle, seller: bundle.user, **address)
+      expect(errors_of(sale)).to eq(["The creator cannot ship the product to the country you have selected."])
+    end
+
+    it "keeps a bundle that was sold shipping where it was sold" do
+      bundle = create(:product, :bundle, user: product.user, price_cents: 5_000)
+      bundle.bundle_products.each(&:mark_deleted!)
+      create(:bundle_product, bundle:, product:, variant: paperback)
+      bundle.reload
+      edition.update!(shipping_cents_by_destination: nil)
+      sale = ->(**attributes) { build(:purchase, link: bundle, seller: bundle.user, **address, **attributes) }
+
+      expect(errors_of(sale.call)).to eq(["The creator cannot ship the product to the country you have selected."])
+      expect(errors_of(sale.call(is_gift_receiver_purchase: true))).to eq([])
+      codes = ->(**options) { CheckoutPresenter.new(logged_in_user: nil, ip: nil).send(:product_common, bundle, recommended_by: nil, **options)[:shippable_country_codes] }
+      expect(codes.call).to eq([])
+      expect(codes.call(restrict_shipping_countries: false)).to match_array(%w[US CA DE])
+    end
   end
 
   describe "the rules of a physical product" do

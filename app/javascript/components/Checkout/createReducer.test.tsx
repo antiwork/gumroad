@@ -8,7 +8,10 @@ import { cast } from "$app/utils/cast";
 import { createReducer, type CheckoutPaymentConfig } from "$app/components/Checkout/payment";
 
 const getSurcharges = vi.hoisted(() => vi.fn());
-vi.mock("$app/data/customer_surcharge", () => ({ getSurcharges }));
+vi.mock("$app/data/customer_surcharge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/data/customer_surcharge")>()),
+  getSurcharges,
+}));
 
 const showAlert = vi.hoisted(() => vi.fn());
 const dismissAlert = vi.hoisted(() => vi.fn());

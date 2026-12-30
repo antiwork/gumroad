@@ -66,7 +66,7 @@ class Lulu::CheckEditionService
         "page_count" => page_count,
         "cover_width_points" => dimensions["width"],
         "cover_height_points" => dimensions["height"],
-        "cost_cents_by_country" => Lulu::LowestPrice.quote_costs(edition, page_count),
+        **Lulu::ShippingRates.new(edition, page_count:).quote,
         "cover_status" => edition.cover_url && "checking",
         "check_started_at" => Time.current
       )

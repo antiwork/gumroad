@@ -16,8 +16,9 @@ class Lulu::CostQuoteService
   PLACEHOLDER_STREET = "Not provided"
   PLACEHOLDER_PHONE_NUMBER = "+1 202 555 0100"
 
-  def initialize(product:, pod_package_id:, page_count:, quantity:, country_code:, city:, postcode:, state_code: nil, shipping_level: CHEAPEST_SHIPPING_LEVEL)
+  def initialize(product:, pod_package_id:, page_count:, quantity:, country_code:, city:, postcode:, state_code: nil, shipping_level: CHEAPEST_SHIPPING_LEVEL, api: Lulu::Api.new)
     @product = product
+    @api = api
     @line_item = { pod_package_id:, page_count:, quantity: }
     # Lulu gives its reason for a country that is missing, but answers 500 to one that is null.
     @shipping_address = { street1: PLACEHOLDER_STREET, city:, state_code:, postcode:, country_code:, phone_number: PLACEHOLDER_PHONE_NUMBER }.compact
@@ -28,11 +29,11 @@ class Lulu::CostQuoteService
   def perform
     return unless Lulu.enabled_for?(product)
 
-    build_quote(Lulu::Api.new.cost_calculation(line_items: [line_item], shipping_address:, shipping_option: shipping_level))
+    build_quote(api.cost_calculation(line_items: [line_item], shipping_address:, shipping_option: shipping_level))
   end
 
   private
-    attr_reader :product, :line_item, :shipping_address, :shipping_level
+    attr_reader :product, :api, :line_item, :shipping_address, :shipping_level
 
     # A cost that we do not know, such as a new kind of fee, breaks the sum. Then there is no quote, instead of one that is too low.
     def build_quote(calculation)

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000009) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000010) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1495,6 +1495,7 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000009) do
     t.json "cost_cents_by_country"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.json "shipping_cents_by_destination"
     t.index ["base_variant_id"], name: "index_lulu_editions_on_base_variant_id", unique: true
   end
 

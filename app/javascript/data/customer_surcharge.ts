@@ -132,6 +132,8 @@ export type SurchargesResponse = {
   available_buyer_currencies?: { code: string; label: string }[] | undefined;
 };
 
+export class ShippingUnavailableError extends ResponseError {}
+
 export const getSurcharges = async (data: GetSurchargesRequest, abortSignal?: AbortSignal) => {
   const startedAt = Date.now();
   const response = await request({
@@ -141,6 +143,10 @@ export const getSurcharges = async (data: GetSurchargesRequest, abortSignal?: Ab
     abortSignal,
     data,
   });
+  if (response.status === 422) {
+    const error = cast<{ shipping_error?: string } | null>(await response.json().catch(() => null));
+    if (error?.shipping_error) throw new ShippingUnavailableError(error.shipping_error);
+  }
   if (!response.ok) throw new ResponseError();
   const result = cast<SurchargesResponse>(await response.json());
   const serverTime = Date.parse(response.headers.get("Date") ?? "");

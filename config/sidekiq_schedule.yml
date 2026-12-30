@@ -513,6 +513,10 @@ reindex_recommendable_products:
 recalculate_recent_wishlist_follower_count:
   cron: "0 15 * * 6" # UTC 15:00 SAT
   class: RecalculateRecentWishlistFollowerCountJob
+refresh_lulu_shipping_rates:
+  cron: "30 9 * * 0" # UTC 09:30 SUN
+  class: RefreshLuluShippingRatesJob
+  description: Asks Lulu again what it costs to print and ship each book that it prints
 update_tax_rate_cache_for_product_edit:
   cron: "0 15  * * 1"
   class: BuildTaxRateCacheWorker
