@@ -14,6 +14,8 @@ class Api::V2::EmailsController < Api::V2::BaseController
     "follower" => Installment::FOLLOWER_TYPE,
     "product" => Installment::PRODUCT_TYPE,
   }.freeze
+  FILTERS_UNAVAILABLE_MESSAGE = "Audience filters are not available in the API yet."
+  CHANNELS_UNAVAILABLE_MESSAGE = "send_emails and shown_on_profile are not available in the API yet."
 
   def index
     installments = filter_installments_by_type(scoped_installments)
@@ -51,9 +53,15 @@ class Api::V2::EmailsController < Api::V2::BaseController
     product_link_id = product_link_id_for(installment_type)
     return if performed?
 
+    filters = audience_filters_for(installment_type)
+    return if performed?
+
+    channels = channels_for(installment_type)
+    return if performed?
+
     service = SaveInstallmentService.new(
       seller: current_seller,
-      params: service_params_for_create(installment_type:, product_link_id:),
+      params: service_params_for_create(installment_type:, product_link_id:, filters:, channels:),
       installment: nil,
       preview_email_recipient: current_seller
     )
@@ -212,7 +220,36 @@ class Api::V2::EmailsController < Api::V2::BaseController
       product.unique_permalink
     end
 
-    def service_params_for_create(installment_type:, product_link_id:)
+    def audience_filters_for(installment_type)
+      filter_params = EmailAudienceFilterParams.new(seller: current_seller, installment_type:, params:)
+      return {} unless filter_params.any?
+      return installment_creation_error(FILTERS_UNAVAILABLE_MESSAGE) unless audience_filters_enabled?
+
+      filter_params.attributes || installment_creation_error(filter_params.error)
+    end
+
+    def channels_for(installment_type)
+      unclear_param = %i[send_emails shown_on_profile].find { params[_1].present? && %w[true false 1 0].exclude?(params[_1].to_s.downcase) }
+      return installment_creation_error("#{unclear_param} must be true or false.") if unclear_param
+
+      send_emails = boolean_param(:send_emails) != false
+      shown_on_profile = boolean_param(:shown_on_profile) == true
+      return { send_emails:, shown_on_profile:, shown_in_profile_sections: [] } if send_emails && !shown_on_profile
+
+      return installment_creation_error(CHANNELS_UNAVAILABLE_MESSAGE) unless audience_filters_enabled?
+      if shown_on_profile && installment_type != Installment::AUDIENCE_TYPE
+        return installment_creation_error("shown_on_profile is only available for audience: all.")
+      end
+
+      sections = shown_on_profile ? current_seller.seller_profile_posts_sections.filter_map { _1.external_id if _1.add_new_posts } : []
+      { send_emails:, shown_on_profile:, shown_in_profile_sections: sections }
+    end
+
+    def audience_filters_enabled?
+      Feature.active?(:emails_api_audience_filters, current_seller)
+    end
+
+    def service_params_for_create(installment_type:, product_link_id:, filters:, channels:)
       ActionController::Parameters.new(
         installment: {
           name: params[:subject],
@@ -220,9 +257,8 @@ class Api::V2::EmailsController < Api::V2::BaseController
           installment_type:,
           link_id: product_link_id,
           bought_products: (installment_type == Installment::PRODUCT_TYPE ? [product_link_id] : []),
-          send_emails: true,
-          shown_on_profile: false,
-          shown_in_profile_sections: [],
+          **filters,
+          **channels,
         },
         publish: ("true" if publish_requested?)
       )
@@ -230,7 +266,7 @@ class Api::V2::EmailsController < Api::V2::BaseController
 
     def service_params_for_publish(installment)
       service_params = {
-        installment: installment_service_attributes(installment),
+        installment: installment_service_attributes(installment).merge(send_emails: true),
         publish: "true",
       }
       if installment.variant_type? && installment.base_variant.present?
@@ -265,7 +301,8 @@ class Api::V2::EmailsController < Api::V2::BaseController
         active_customers_only: installment.active_customers_only,
         minimum_license_uses: installment.minimum_license_uses,
         shown_on_profile: installment.shown_on_profile?,
-        send_emails: true,
+        # Keep a profile-only post profile-only; with no channel at all it could not be saved.
+        send_emails: installment.send_emails? || !installment.shown_on_profile?,
         allow_comments: installment.allow_comments?,
         bought_products: bought_products_for_publish(installment),
         bought_variants: bought_variants_for_publish(installment),
@@ -336,6 +373,9 @@ class Api::V2::EmailsController < Api::V2::BaseController
     end
 
     def success_with_email(installment = nil)
+      if installment && boolean_param(:include_audience_count)
+        installment = installment.as_json_for_api(include_audience_count: true)
+      end
       success_with_object(:email, installment)
     end
 
