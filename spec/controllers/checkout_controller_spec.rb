@@ -409,6 +409,14 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:checkout][:clear_cart]).to be(false)
     end
 
+    it "prefills the name and country a link gives" do
+      Feature.activate(:checkout_link_buyer_prefill)
+
+      get :show, params: { full_name: "Jane Doe", country: "de" }
+
+      expect(inertia.props[:checkout]).to include(full_name: "Jane Doe", country: "DE")
+    end
+
     it "skips what a product list cannot add" do
       product = create(:product, user: seller)
 

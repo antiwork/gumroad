@@ -3,6 +3,7 @@
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
   CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
+  BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
   PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
@@ -60,7 +61,7 @@ class CheckoutPresenter
       default_tip_option: TipOptionsService.get_default_tip_option,
     }
 
-    props
+    props.merge(link_buyer_props(params, props))
   end
 
   # Which Stripe checkout surface this cart gets (CardElement, server-confirm Payment Element,
@@ -619,6 +620,20 @@ class CheckoutPresenter
       return unless wishlist_product.variant_available?
 
       wishlist_product
+    end
+
+    # What the link says about the buyer, in place of what their account or location says.
+    def link_buyer_props(params, props)
+      return {} unless Feature.active?(BUYER_PREFILL_LINK_FEATURE)
+
+      full_name = params[:full_name].to_s.strip.presence
+      country = params[:country].to_s.strip.upcase
+      link_props = { full_name: }.compact
+      return link_props if country == props[:country] || !props[:countries].key?(country)
+
+      # The rest of the address belongs to the country it replaces. Canada starts on its first
+      # province, as when the buyer picks it from the list.
+      link_props.merge(country:, state: (props[:ca_provinces].first if country == Compliance::Countries::CAN.alpha2), address: nil)
     end
 
     def checkout_common

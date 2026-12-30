@@ -1489,3 +1489,31 @@ describe("checkout in a frame on the seller's site", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
+
+describe("a link that names the buyer", () => {
+  it("quotes and orders with the name and country from the link", async () => {
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.props = {
+      ...mocks.props,
+      checkout_payment: config(false),
+      checkout: {
+        ...cast<Record<string, unknown>>(mocks.props.checkout),
+        countries: { US: "United States", DE: "Germany" },
+        full_name: "Jane Doe",
+        country: "DE",
+        state: null,
+        address: null,
+      },
+    };
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(mocks.surcharges).toHaveBeenCalledWith(expect.objectContaining({ country: "DE" }), expect.anything());
+    expect(mocks.order).toHaveBeenCalledWith(
+      expect.objectContaining({ fullName: "Jane Doe", taxCountryElection: "DE", shippingInfo: null }),
+      expect.anything(),
+    );
+  });
+});

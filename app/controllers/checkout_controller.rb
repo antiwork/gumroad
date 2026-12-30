@@ -413,7 +413,7 @@ class CheckoutController < ApplicationController
         :username, :product, :wishlist, :gift_wishlist_product,
         :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
         :option, :rent, :recurrence, :pay_in_installments, :renews_after_duration, :price, :quantity,
-        :call_start_time, :force_new_subscription, :clear_cart,
+        :call_start_time, :force_new_subscription, :clear_cart, :full_name, :country,
         product: []
       )
       # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.

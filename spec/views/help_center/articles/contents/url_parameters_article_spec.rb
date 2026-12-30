@@ -14,6 +14,15 @@ describe "help center article about URL parameters", type: :view do
     expect(rendered).to include("Start with an empty cart", "clear_cart=true")
   end
 
+  it "lists the full name and country parameters only once the feature is on for everyone" do
+    render(partial:)
+    expect(rendered).not_to include("full_name", "?country=")
+
+    Feature.activate(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE)
+    render(partial:)
+    expect(rendered).to include("?full_name=", "?country=")
+  end
+
   it "explains a quantity and version per product only once the feature is on for everyone" do
     render(partial:)
     expect(rendered).to include("ignores parameters for quantity")

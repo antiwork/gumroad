@@ -397,6 +397,21 @@ describe "Checkout cart", :js, type: :system do
         expect(page).to_not have_cart_item(saved_product.name)
       end
 
+      it "prefills the name and country a product link gives, from the product page too" do
+        Feature.activate(:checkout_link_buyer_prefill)
+        query = { full_name: "Jane Doe", country: "de", email: "jane@example.com" }.to_query
+
+        visit "#{@product.long_url}?wanted=true&#{query}"
+        expect(page).to have_field("Email address", with: "jane@example.com")
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_select("Country", selected: "Germany")
+
+        visit "#{@product.long_url}?#{query}"
+        add_to_cart(@product)
+        expect(page).to have_field("Full name", with: "Jane Doe")
+        expect(page).to have_select("Country", selected: "Germany")
+      end
+
       describe "when adding products to the cart" do
         let(:buyer) { create(:buyer_user) }
         let(:seller) { create(:named_seller, name: "John Doe") }

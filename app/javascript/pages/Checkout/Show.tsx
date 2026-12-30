@@ -140,6 +140,8 @@ type CheckoutIndexPageProps = {
     country: string | null;
     default_tip_option: number;
     discover_url: string;
+    // Only when the link names the buyer.
+    full_name?: string;
     gift: Gift | null;
     max_allowed_cart_products: number;
     paypal_client_id: string;
@@ -225,6 +227,7 @@ const CheckoutIndexPage = () => {
       country,
       state: addressState,
       address,
+      full_name,
       clear_cart,
       add_products,
       gift,
@@ -246,7 +249,7 @@ const CheckoutIndexPage = () => {
 
   const user = useLoggedInUser();
   const email = user?.email ?? props.cart?.email ?? "";
-  const fullName = user?.name ?? "";
+  const fullName = full_name ?? user?.name ?? "";
 
   // Build the initial cart exactly once.
   //

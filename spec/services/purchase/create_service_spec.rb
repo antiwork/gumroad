@@ -2101,6 +2101,24 @@ describe Purchase::CreateService, :vcr do
       expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, JSON.parse(params[:purchase][:url_parameters]))
     end
 
+    it "leaves out the buyer's name and country while a link can prefill them" do
+      params[:purchase][:url_parameters] = { full_name: "Jane Doe", country: "DE", source: "ad" }.to_json
+
+      Feature.activate(:checkout_link_buyer_prefill)
+      purchase, _ = Purchase::CreateService.new(product:, params:).perform
+
+      expect(purchase.url_parameters).to eq("source" => "ad")
+      expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(purchase.id, { "source" => "ad" })
+    end
+
+    it "keeps a seller's own full_name and country parameters while the feature is off" do
+      params[:purchase][:url_parameters] = { full_name: "Jane Doe", country: "DE" }.to_json
+
+      purchase, _ = Purchase::CreateService.new(product:, params:).perform
+
+      expect(purchase.url_parameters).to eq("full_name" => "Jane Doe", "country" => "DE")
+    end
+
     it "allows purchase even when 'url_parameters' contains an invalid json string" do
       params[:purchase][:url_parameters] = "{{"
 

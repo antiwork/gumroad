@@ -51,6 +51,16 @@
         <td>Email</td>
         <td>?email=</td>
       </tr>
+      <% if Feature.active?(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE) %>
+        <tr>
+          <td>Full name</td>
+          <td>?full_name=</td>
+        </tr>
+        <tr>
+          <td>Country (two-letter code, like US or DE)</td>
+          <td>?country=</td>
+        </tr>
+      <% end %>
       <tr>
         <td>Pay-what-you-want price</td>
         <td>?price=</td>
