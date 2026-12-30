@@ -63,7 +63,7 @@ class RequestAffiliateCrossSellService
       affiliate_basis_points: basis_points,
       name: seller.display_name.truncate(User::MAX_LENGTH_NAME),
       email: seller.email,
-      promotion_text: "Wants to offer #{product.name} as an upsell. If you approve, they become an affiliate for this product. They earn #{Upsell.commission_percentage(basis_points)}% on each sale from their checkout or affiliate link.",
+      promotion_text: "Wants to offer #{product.name} as an upsell. If you approve, they become an affiliate for this product. They earn #{Upsell.commission_percentage(basis_points)}% when someone buys it at their checkout or through their affiliate link.",
     )
     @error = @request.errors.full_messages.to_sentence if @request.errors.any?
   end
