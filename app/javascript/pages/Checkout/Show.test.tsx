@@ -540,7 +540,7 @@ describe("queued offers", () => {
                     product_id: "add-on",
                     name: "",
                     thumbnail_url: null,
-                    native_type: "digital",
+                    native_type: "digital" as const,
                     url: "",
                     quantity: 1,
                     variant: null,
