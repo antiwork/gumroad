@@ -54,6 +54,9 @@ describe Lulu::ShippingRates do
         calculation(shipping: "5.69", tax: "0.60")
       end
 
+      initial_rates = described_class.new(edition).quote
+      expect(initial_rates.fetch("shipping_cents_by_destination").keys).to match_array(%w[US US_REMOTE GB])
+
       RefreshLuluShippingRatesJob.new.perform(edition.id)
 
       expect(edition.reload.shippable_country_codes).to match_array(%w[US GB])
@@ -66,6 +69,7 @@ describe Lulu::ShippingRates do
       allow(api).to receive(:cost_calculation).and_raise(Lulu::Api::InvalidRequest, "No shipping option found")
 
       expect { described_class.new(edition).quote }.to raise_error(Lulu::Api::InvalidRequest)
+      expect(described_class.new(edition).quote(allow_empty: true)["shipping_cents_by_destination"]).to be_empty
     end
 
     it "raises when Lulu is down, instead of saving fewer quantities" do

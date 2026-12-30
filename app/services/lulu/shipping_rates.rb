@@ -37,17 +37,19 @@ class Lulu::ShippingRates
     @page_count = page_count
   end
 
-  # A new edition must pass every destination. A refresh must stop selling a withdrawn route.
-  def quote(allow_missing_destinations: false)
+  # A new edition needs one route. A refresh may have to remove the last one.
+  def quote(allow_empty: false)
     quotes = ADDRESSES.transform_values do |address|
       quotes_to(address)
     rescue Lulu::Api::InvalidRequest => e
-      raise unless allow_missing_destinations && e.message.include?("No shipping option found")
+      raise unless e.message.include?("No shipping option found")
 
       nil
     end.compact
     # Buyers can select the US only when a mainland rate exists.
     quotes.delete("US_REMOTE") unless quotes.key?("US")
+    raise Lulu::Api::InvalidRequest, "No shipping option found" if quotes.empty? && !allow_empty
+
     {
       "cost_cents_by_country" => quotes.transform_values { _1.first.total_without_shipping_cents },
       "shipping_cents_by_destination" => quotes.transform_values { |by_quantity| by_quantity.map { _1.shipping_cents + _1.shipping_tax_cents } },
