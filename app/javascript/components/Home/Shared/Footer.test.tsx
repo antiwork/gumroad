@@ -27,6 +27,7 @@ beforeEach(() => {
     terms_path: () => "/terms",
     privacy_path: () => "/privacy",
     sell_3d_path: () => "/sell/3d",
+    saas_path: () => "/saas",
     alternative_path: (competitor: string) => `/${competitor}-alternative`,
   });
 });
@@ -44,6 +45,12 @@ it("links to the 3D creator page", () => {
   render(<HomeFooter />);
 
   expect(screen.getByRole("link", { name: "Sell 3D models" }).getAttribute("href")).toBe("/sell/3d");
+});
+
+it("links to the SaaS page", () => {
+  render(<HomeFooter />);
+
+  expect(screen.getByRole("link", { name: "Sell SaaS" }).getAttribute("href")).toBe("/saas");
 });
 
 it("names the newsletter controls and the five social destinations", () => {
