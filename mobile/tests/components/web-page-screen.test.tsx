@@ -141,6 +141,17 @@ describe("WebPageScreen", () => {
     expect(mockShareFile).toHaveBeenCalledWith("file:///web-downloads/affiliates.csv");
   });
 
+  it("does not start the same download again while it runs", async () => {
+    const url = "https://example.com/affiliates/export";
+    expect(shouldStart(url)).toBe(true);
+    download(url);
+    expect(shouldStart(url)).toBe(false);
+    expect(mockSafeOpenURL).not.toHaveBeenCalled();
+
+    await postFile({ name: "affiliates.csv", data: "YSxi" });
+    expect(shouldStart(url)).toBe(true);
+  });
+
   it("says so when the page cannot fetch the file", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     download("https://example.com/affiliates/export");

@@ -91,7 +91,7 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
   );
 
   const mainUrlRef = useRef(url);
-  const isDownloadingRef = useRef(false);
+  const downloadingUrlRef = useRef<string | null>(null);
 
   // Going back first retraces the steps taken inside the page, then leaves the screen. Any other navigation, such as a
   // deep link or signing out, leaves at once: it runs again after the render that stops holding the screen.
@@ -130,8 +130,8 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
         return;
       }
       if (message.type === "settingsCanUpdate") setCanSave(Boolean(message.canUpdate));
-      if (message.type === "fileDownloaded" && isDownloadingRef.current) {
-        isDownloadingRef.current = false;
+      if (message.type === "fileDownloaded" && downloadingUrlRef.current !== null) {
+        downloadingUrlRef.current = null;
         void handlePageFile({ name: message.name ?? "", data: message.data ?? null });
       }
     },
@@ -156,6 +156,8 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
   const handleShouldStartLoadWithRequest = useCallback(
     (request: { url: string; mainDocumentURL?: string }) => {
       if (request.mainDocumentURL && request.url !== request.mainDocumentURL) return true;
+      // Starting a navigation cancels the page's running fetch, so a second tap on the same file must not start one.
+      if (request.url === downloadingUrlRef.current) return false;
       if (handleAuthenticationNavigation(request.url)) return false;
       if (request.url === url || isWebViewInternalUrl(request.url)) return true;
       const nativeScreen = nativeScreenForWebViewUrl(request.url);
@@ -191,14 +193,14 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
       safeOpenURL(downloadUrl);
       return;
     }
-    if (isDownloadingRef.current) return;
-    isDownloadingRef.current = true;
+    if (downloadingUrlRef.current !== null) return;
+    downloadingUrlRef.current = downloadUrl;
     webViewRef.current?.injectJavaScript(fetchFileScript(downloadUrl));
   }, []);
 
   const resetPage = useCallback(() => {
     mainUrlRef.current = url;
-    isDownloadingRef.current = false;
+    downloadingUrlRef.current = null;
     setCanSave(false);
     setCanGoBack(false);
     setHasLoaded(false);
