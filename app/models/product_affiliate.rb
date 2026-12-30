@@ -5,6 +5,9 @@ class ProductAffiliate < ApplicationRecord
 
   WORKFLOW_SCHEDULE_DISPATCH_LEASE = 15.minutes
 
+  # The unique index that enforces one assignment per affiliate and product.
+  UNIQUE_ASSIGNMENT_INDEX = "index_affiliates_links_on_affiliate_id_and_link_id"
+
   include FlagShihTzu
 
   self.table_name = "affiliates_links"
@@ -41,13 +44,24 @@ class ProductAffiliate < ApplicationRecord
     transaction do
       product.lock!
       affiliate.with_lock do
-        return false if assignments.lock.exists?
+        # Re-read by primary key as a locking read: a locking read of a missing
+        # (affiliate_id, link_id) pair takes a gap lock on the unique index that deadlocks
+        # two inserts at its tail (Sentry GUMROAD-2KB). A primary key read locks only the
+        # row it finds. The product and affiliate rows are already locked here, and a row
+        # committed after this transaction's snapshot is caught by the unique index below.
+        if (locked_assignment_id = assignments.pick(:id))
+          current_assignment = where(id: locked_assignment_id, affiliate_id: affiliate.id, link_id: product.id)
+          return false if current_assignment.lock("LOCK IN SHARE MODE").exists?
+        end
 
         assignment = new(affiliate:, product:)
         assignment.send(:save_with_assignment_lock!)
         true
       end
     end
+  rescue ActiveRecord::RecordNotUnique => e
+    raise unless e.message.include?(UNIQUE_ASSIGNMENT_INDEX)
+    false
   end
 
   def affiliate_percentage
@@ -126,13 +140,25 @@ class ProductAffiliate < ApplicationRecord
       return yield if affiliate_id.nil? || link_id.nil?
 
       lock_assignment_rows
-      affiliate_is_unique_for_product(lock: true)
-      if errors.of_kind?(:affiliate, :taken)
-        affiliate.errors.add(:base, errors.full_messages_for(:affiliate).first)
-        raise ActiveRecord::RecordInvalid, self
-      end
+      affiliate_is_unique_for_product
+      raise_affiliate_taken if errors.of_kind?(:affiliate, :taken)
 
-      yield
+      begin
+        yield
+      rescue ActiveRecord::RecordNotUnique => e
+        # The check above is a plain read, so under REPEATABLE READ it can miss a row a
+        # concurrent writer committed after this transaction's snapshot. The unique index
+        # still refuses the duplicate; report it as the ordinary validation error.
+        raise unless e.message.include?(UNIQUE_ASSIGNMENT_INDEX)
+
+        errors.add(:affiliate, :taken)
+        raise_affiliate_taken
+      end
+    end
+
+    def raise_affiliate_taken
+      affiliate.errors.add(:base, errors.full_messages_for(:affiliate).first)
+      raise ActiveRecord::RecordInvalid, self
     end
 
     def lock_assignment_rows
@@ -144,13 +170,18 @@ class ProductAffiliate < ApplicationRecord
       Affiliate.where(id: affiliate_id).lock.load
     end
 
-    def affiliate_is_unique_for_product(lock: false)
+    # A plain read, never `.lock`: the product and affiliate rows are already locked
+    # (lock_assignment_rows), which serializes every write of this assignment, and a
+    # locking read of a missing pair takes a gap lock on the unique index. Two writers
+    # inserting near the end of that index each held that gap lock and then deadlocked
+    # on the INSERT (Sentry GUMROAD-2KB). The unique index still enforces the rule
+    # (see serialize_assignment and .create_if_missing!).
+    def affiliate_is_unique_for_product
       return if affiliate_id.nil? || link_id.nil?
-      return if @assignment_lock_held && !lock
+      return if @assignment_lock_held
 
       matching_assignments = ProductAffiliate.where(affiliate_id:, link_id:)
       matching_assignments = matching_assignments.where.not(id:) if persisted?
-      matching_assignments = matching_assignments.lock if lock
       errors.add(:affiliate, :taken) if matching_assignments.exists?
     end
 

@@ -53,7 +53,7 @@ describe ProductAffiliate do
         end.to raise_error(ActiveRecord::RecordNotUnique)
       end
 
-      it "locks the product and affiliate before the final duplicate check and insert" do
+      it "locks the product and affiliate before the duplicate check and insert" do
         affiliate = create(:direct_affiliate)
         product = create(:product, user: affiliate.seller)
         queries = []
@@ -77,16 +77,18 @@ describe ProductAffiliate do
         expect(duplicate_check_index).to be < insert_index
       end
 
-      it "copies a late duplicate error to an autosave owner" do
+      it "copies a duplicate rejected by the unique index to an autosave owner" do
         collaborator = create(:collaborator)
         product = create(:product, user: collaborator.seller)
+        now = Time.current
+        # A row that committed after the plain duplicate read, so only the unique index sees it.
+        ProductAffiliate.insert_all!([{ affiliate_id: collaborator.id, link_id: product.id, affiliate_basis_points: 10_00, created_at: now, updated_at: now }])
         product_affiliate = collaborator.product_affiliates.build(product:, affiliate_basis_points: 10_00)
-        allow(product_affiliate).to receive(:affiliate_is_unique_for_product) do |lock: false|
-          product_affiliate.errors.add(:affiliate, :taken) if lock
-        end
+        allow(product_affiliate).to receive(:affiliate_is_unique_for_product)
 
         expect(collaborator.save).to eq(false)
         expect(collaborator.errors[:base]).to include("Affiliate has already been taken")
+        expect(ProductAffiliate.where(affiliate_id: collaborator.id, link_id: product.id).count).to eq(1)
       end
     end
 
