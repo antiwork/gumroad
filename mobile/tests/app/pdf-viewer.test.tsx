@@ -244,7 +244,7 @@ describe("PdfViewerScreen", () => {
     });
 
     expect(screen.getByText("Try again")).toBeTruthy();
-    expect(screen.getByText(/Unable to load this PDF/)).toBeTruthy();
+    expect(screen.getByText(/This PDF didn't load/)).toBeTruthy();
     expect(screen.queryByTestId("pdf-component")).toBeNull();
   });
 
@@ -284,7 +284,7 @@ describe("PdfViewerScreen", () => {
     renderWithProviders();
 
     await waitFor(() => expect(screen.getByText("Try again")).toBeTruthy());
-    expect(screen.getByText(/Unable to load this PDF/)).toBeTruthy();
+    expect(screen.getByText(/This PDF didn't load/)).toBeTruthy();
     expect(screen.queryByTestId("pdf-component")).toBeNull();
   });
 
@@ -298,7 +298,7 @@ describe("PdfViewerScreen", () => {
 
     await waitFor(() => expect(screen.getByText(/isn't available in the app/)).toBeTruthy());
     expect(screen.queryByText("Try again")).toBeNull();
-    expect(screen.queryByText(/temporarily unavailable/)).toBeNull();
+    expect(screen.queryByText(/This PDF didn't load/)).toBeNull();
   });
 
   it("ignores stale retry failures after a newer retry succeeds", async () => {
@@ -332,7 +332,7 @@ describe("PdfViewerScreen", () => {
       slowFailure.reject(new Error("Stale retry failure"));
     });
 
-    expect(screen.queryByText(/Unable to load this PDF/)).toBeNull();
+    expect(screen.queryByText(/This PDF didn't load/)).toBeNull();
     expect(screen.getByTestId("pdf-component")).toBeTruthy();
   });
 

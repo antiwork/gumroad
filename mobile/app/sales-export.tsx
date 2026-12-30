@@ -159,7 +159,7 @@ export default function SalesExportScreen() {
       {!showsPage && (
         <View className="absolute inset-0 items-center justify-center gap-2 px-8">
           <Text className="text-center text-lg font-bold">All your sales in one file</Text>
-          <Text className="text-center text-muted">Download the CSV to save it or open it in another app.</Text>
+          <Text className="text-center text-muted">Save it or open it in another app.</Text>
         </View>
       )}
       <StyledWebView

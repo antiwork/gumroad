@@ -258,7 +258,7 @@ export const PdfNavigationSheet = ({
         ) : downloadError ? (
           <ListMessage
             className="flex-1 justify-center"
-            title="Unable to load page thumbnails."
+            title="The page previews didn't load"
             action={{ label: "Try again", onPress: downloadPdf }}
           />
         ) : cachedUri && containerWidth > 0 ? (

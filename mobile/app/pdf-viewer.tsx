@@ -197,8 +197,8 @@ export default function PdfViewerScreen() {
       ) : pdfError || downloadError ? (
         <ListMessage
           className="flex-1 justify-center"
-          title="Unable to load this PDF"
-          description="The file may be temporarily unavailable."
+          title="This PDF didn't load"
+          description="Check your connection and try again."
           action={{
             label: "Try again",
             onPress: () => {

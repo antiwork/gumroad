@@ -16,7 +16,7 @@ import {
   purchaseTokenFromUrl,
 } from "@/lib/webview-url";
 import * as Sentry from "@sentry/react-native";
-import { type NavigationAction, Stack, useNavigation, usePreventRemove, useRouter } from "expo-router";
+import { type NavigationAction, Stack, useFocusEffect, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Platform, View } from "react-native";
 import { WebView as BaseWebView, WebViewMessageEvent } from "react-native-webview";
@@ -92,6 +92,7 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
 
   const mainUrlRef = useRef(url);
   const downloadingUrlRef = useRef<string | null>(null);
+  const reloadOnReturnRef = useRef(false);
 
   // Going back first retraces the steps taken inside the page, then leaves the screen. Any other navigation, such as a
   // deep link or signing out, leaves at once: it runs again after the render that stops holding the screen.
@@ -162,6 +163,8 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
       if (request.url === url || isWebViewInternalUrl(request.url)) return true;
       const nativeScreen = nativeScreenForWebViewUrl(request.url);
       if (nativeScreen !== null && nativeScreen !== path) {
+        // That screen can change what this page shows. A reload would drop changes that are not saved yet.
+        reloadOnReturnRef.current = !canSave;
         router.push(nativeScreen);
         return false;
       }
@@ -170,7 +173,7 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
       safeOpenURL(request.url);
       return false;
     },
-    [handleAuthenticationNavigation, openPurchase, path, router, url],
+    [canSave, handleAuthenticationNavigation, openPurchase, path, router, url],
   );
 
   const handleOpenWindow = useCallback(
@@ -238,6 +241,15 @@ export const WebPageScreen = ({ title, path, hasSave = false }: { title: string;
   );
 
   useEffect(resetPage, [resetPage]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!reloadOnReturnRef.current) return;
+      reloadOnReturnRef.current = false;
+      setHasError(false);
+      webViewRef.current?.reload();
+    }, []),
+  );
 
   if (isLoading || url === null) {
     return (

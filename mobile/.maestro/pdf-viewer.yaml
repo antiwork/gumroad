@@ -39,4 +39,4 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: Page 2 of 3
     timeout: 10000
-- assertNotVisible: Unable to load this PDF
+- assertNotVisible: This PDF didn't load

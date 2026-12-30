@@ -9,6 +9,8 @@ const mockDismissTo = jest.fn();
 const mockGetState = jest.fn();
 const mockGoBack = jest.fn();
 const mockInjectJavaScript = jest.fn();
+const mockReload = jest.fn();
+const mockFocusCallbacks = new Set<() => void>();
 const mockUsePreventRemove = jest.fn();
 const mockWrite = jest.fn();
 const mockShareFile = jest.fn();
@@ -26,6 +28,7 @@ jest.mock("expo-router", () => ({
   Stack: {
     Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) => options?.headerRight?.() ?? null,
   },
+  useFocusEffect: (callback: () => void) => void mockFocusCallbacks.add(callback),
   useNavigation: () => ({ dispatch: mockDispatch, getState: mockGetState }),
   usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args),
   useRouter: () => ({ push: mockPush, dismissTo: mockDismissTo }),
@@ -35,7 +38,11 @@ jest.mock("react-native-webview", () => {
   const { View } = jest.requireActual("react-native");
   return {
     WebView: React.forwardRef(function MockWebView(props: Record<string, unknown>, ref: unknown) {
-      React.useImperativeHandle(ref, () => ({ goBack: mockGoBack, injectJavaScript: mockInjectJavaScript }));
+      React.useImperativeHandle(ref, () => ({
+        goBack: mockGoBack,
+        injectJavaScript: mockInjectJavaScript,
+        reload: mockReload,
+      }));
       return React.createElement(View, { testID: "webview", ...props });
     }),
   };
@@ -50,6 +57,7 @@ const lastPreventRemove = () =>
 describe("WebPageScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFocusCallbacks.clear();
     render(<WebPageScreen title="Discounts" path="/checkout/discounts" />);
   });
 
@@ -81,6 +89,28 @@ describe("WebPageScreen", () => {
   it("opens the native screen when the page links to one", () => {
     expect(shouldStart("https://example.com/settings/payments")).toBe(false);
     expect(mockPush).toHaveBeenCalledWith("/settings/payments");
+  });
+
+  it("reloads the page after a visit to the native screen it opened", () => {
+    const focus = () => act(() => mockFocusCallbacks.forEach((callback) => callback()));
+    focus();
+    expect(mockReload).not.toHaveBeenCalled();
+
+    shouldStart("https://example.com/settings/payments");
+    focus();
+    focus();
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps changes that are not saved yet after a visit to the native screen", () => {
+    act(() =>
+      webView().props.onMessage({
+        nativeEvent: { data: JSON.stringify({ type: "settingsCanUpdate", canUpdate: true }) },
+      }),
+    );
+    shouldStart("https://example.com/settings/payments");
+    act(() => mockFocusCallbacks.forEach((callback) => callback()));
+    expect(mockReload).not.toHaveBeenCalled();
   });
 
   it("shows the content of a purchase on its own screen", () => {
