@@ -107,7 +107,7 @@ class Purchase::BaseService
       subscription = purchase.subscription
       if subscription&.is_resubscription_pending_confirmation?
         restore_previous_original_purchase(subscription) if purchase.previous_original_purchase_id.present?
-        subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false)
+        subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if subscription.alive?
         subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
       elsif subscription.present?
         restore_previous_original_purchase(subscription)

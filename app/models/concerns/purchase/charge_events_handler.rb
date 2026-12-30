@@ -124,7 +124,9 @@ module Purchase::ChargeEventsHandler
       if event.type == ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED && purchase.membership_card_action
         # The buyer can close the page after approval. Use the same lock as browser confirmation.
         if event.processor_payment_intent_id.present? && event.processor_payment_intent_id == purchase.processor_payment_intent_id
-          Purchase::ConfirmService.new(purchase:, params: {}).perform
+          result = Purchase::ConfirmService.new(purchase:, params: {}).perform
+          # Leave the event unprocessed so a retry can finish the charge.
+          raise ChargeProcessorUnavailableError, result if result == Purchase::ConfirmService::PAYMENT_PENDING_MESSAGE
         end
         next
       end

@@ -804,7 +804,7 @@ class Subscription::UpdaterService
         authenticated_offer_code_buyer: logged_in_user,
       )
 
-      subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if is_resubscribing && !(upgrade_purchase.successful? ||
+      subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false) if is_resubscribing && subscription.alive? && !(upgrade_purchase.successful? ||
           upgrade_purchase.pending_buyer_presentment_settlement? ||
           (upgrade_purchase.in_progress? && upgrade_purchase.charge_intent&.requires_action?))
       error_message = upgrade_purchase.errors.full_messages.first || upgrade_purchase.error_code

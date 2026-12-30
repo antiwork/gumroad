@@ -124,6 +124,34 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
     end
 
+    it "lets Stripe redeliver the approval if the charge lookup fails",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      charge = pending_purchase
+      event = {
+        id: "evt_approval_retry", type: "payment_intent.succeeded", created: Time.current.to_i,
+        data: { object: { object: "payment_intent", id: charge.processor_payment_intent_id, latest_charge: "ch_approved", metadata: { purchase: charge.external_id } } }
+      }
+      allow(ChargeProcessor).to receive(:confirm_payment_intent!).and_raise(ChargeProcessorUnavailableError)
+      expect { StripeEventHandler.new(event).handle_stripe_event }.to raise_error(ChargeProcessorUnavailableError)
+      expect(ProcessedStripeEvent.processed?(event[:id])).to be(false)
+      expect(charge.reload).to be_in_progress
+    end
+
+    it "releases the new tier if the charge was refunded before approval reached Gumroad",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      seats = @new_tier.reload.sales_count_for_inventory_cache
+      change_plan
+      charge = pending_purchase
+      refunded_charge = double(status: "succeeded", refunded: true)
+      allow(ChargeProcessor).to receive(:get_or_search_charge).with(charge).and_return(refunded_charge)
+      allow(ChargeProcessor).to receive(:get_charge_intent).and_return(instance_double(StripeChargeIntent, canceled?: false, succeeded?: true))
+      expect(charge.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+      expect(charge.reload).to be_failed
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+    end
+
     it "applies the paid tier when the browser closes after approval",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       change_plan
@@ -408,8 +436,13 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       result = change_plan(upgrade_price: @new_tier_quarterly_price.price_cents)
       expect(result[:requires_card_action]).to eq(true)
       expect(@subscription.reload).not_to be_alive
+      ended_at = @subscription.deactivated_at
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats + 1)
-      refuse_in_browser
+      travel 2.minutes do
+        refuse_in_browser
+      end
+      expect(@subscription.reload.deactivated_at).to eq(ended_at)
+      expect(@subscription.failed_at).to be_nil
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)

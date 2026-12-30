@@ -180,6 +180,7 @@ class Purchase::SyncStatusWithChargeProcessorService
     # A missing charge does not mean a buyer can no longer approve the intent.
     def fail_unpaid_purchase
       return purchase.mark_failed! unless membership_change_intent?
+      return Purchase::MarkFailedService.new(purchase).perform if charge_outcome.in?([:refunded, :disputed])
 
       intent = ChargeProcessor.get_charge_intent(purchase.merchant_account, purchase.processor_payment_intent_id)
       if intent&.canceled?

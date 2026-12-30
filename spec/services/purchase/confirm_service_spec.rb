@@ -350,9 +350,7 @@ describe Purchase::ConfirmService, :vcr do
         expect(@subscription.reload.is_resubscription_pending_confirmation?).to be true
         expect(@subscription.alive?).to be(false)
         expect(@subscription).not_to receive(:send_restart_notifications!)
-        expect(@subscription).to receive(:unsubscribe_and_fail!)
-          .with(preserve_access_for_mandate_failure: false)
-          .and_call_original
+        expect(@subscription).not_to receive(:unsubscribe_and_fail!)
         expect_any_instance_of(Purchase::BaseService).to receive(:mark_items_failed).and_call_original
 
         params = {
