@@ -130,6 +130,15 @@ describe("DownloadScreen", () => {
     expect(mockSafeOpenURL).not.toHaveBeenCalled();
   });
 
+  it("opens a membership page in the browser, where the buyer can pay for another plan", () => {
+    render(<DownloadScreen />);
+    const membershipUrl = "https://example.com/subscriptions/abc/manage";
+
+    expect(getShouldStart()({ url: membershipUrl, navigationType: "click" })).toBe(false);
+    expect(mockSafeOpenURL).toHaveBeenCalledTimes(1);
+    expect(mockSafeOpenURL).toHaveBeenCalledWith(membershipUrl);
+  });
+
   it("opens a build's player page in the app's own player screen", () => {
     render(<DownloadScreen />);
     const shouldStart = getShouldStart();

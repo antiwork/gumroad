@@ -36,6 +36,7 @@ type ProductLevelSupportEmail = {
 };
 
 type MainPageProps = {
+  is_mobile_app_web_view?: boolean;
   settings_pages: SettingPage[];
   is_form_disabled: boolean;
   invalidate_active_sessions: boolean;
@@ -86,6 +87,7 @@ type MainPageProps = {
 
 export default function MainPage() {
   const props = cast<MainPageProps>(usePage().props);
+  const isMobileAppWebView = Boolean(props.is_mobile_app_web_view);
   const uid = React.useId();
   const { rootDomain, scheme } = useDomains();
   const loggedInUser = useLoggedInUser();
@@ -206,15 +208,22 @@ export default function MainPage() {
               <h2>Notifications</h2>
               <div>
                 Depending on your preferences, you can choose whether to receive mobile notifications or email
-                notifications. If you want to get notifications on a mobile device, install the Gumroad app over on the{" "}
-                <a href={props.ios_app_store_url} target="_blank" rel="noopener noreferrer">
-                  App Store
-                </a>{" "}
-                or{" "}
-                <a href={props.android_app_store_url} target="_blank" rel="noopener noreferrer">
-                  Play Store
-                </a>
-                .
+                notifications.
+                {/* The stores do not want another store named in an app, and the reader has the app already. */}
+                {isMobileAppWebView ? null : (
+                  <>
+                    {" "}
+                    If you want to get notifications on a mobile device, install the Gumroad app over on the{" "}
+                    <a href={props.ios_app_store_url} target="_blank" rel="noopener noreferrer">
+                      App Store
+                    </a>{" "}
+                    or{" "}
+                    <a href={props.android_app_store_url} target="_blank" rel="noopener noreferrer">
+                      Play Store
+                    </a>
+                    .
+                  </>
+                )}
               </div>
             </>
           }

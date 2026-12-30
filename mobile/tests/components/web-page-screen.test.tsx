@@ -70,6 +70,7 @@ describe("WebPageScreen", () => {
       "https://example.com/l/brushes",
       "https://example.com/discover",
       "https://example.com/checkout",
+      "https://example.com/subscriptions/abc/manage",
     ]) {
       expect(shouldStart(url)).toBe(false);
       expect(mockSafeOpenURL).toHaveBeenLastCalledWith(url);

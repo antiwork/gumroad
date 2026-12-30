@@ -62,7 +62,7 @@ describe("isWebBuildContentPageUrl", () => {
 });
 
 describe("isStorefrontUrl", () => {
-  it.each(["/", "/discover", "/l/abc", "/checkout", "/checkout/returns", "/pricing"])(
+  it.each(["/", "/discover", "/l/abc", "/checkout", "/checkout/returns", "/pricing", "/subscriptions/abc/manage"])(
     "finds a page that sells: %s",
     (path) => expect(isStorefrontUrl(`https://example.com${path}`)).toBe(true),
   );

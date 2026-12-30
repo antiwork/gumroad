@@ -3,6 +3,7 @@ import {
   isPurchasePageId,
   isWebPageId,
   isWebPageShown,
+  membershipUrl,
   PURCHASE_PAGES,
   WEB_PAGES,
   type WebPageId,
@@ -42,5 +43,6 @@ describe("web pages", () => {
     expect(PURCHASE_PAGES.receipt.path({ id: "a/b==", email: "mira+zines@example.com" })).toBe(
       "/purchases/a%2Fb%3D%3D/receipt?email=mira%2Bzines%40example.com",
     );
+    expect(membershipUrl("a/b==")).toBe("https://example.com/subscriptions/a%2Fb%3D%3D/manage");
   });
 });

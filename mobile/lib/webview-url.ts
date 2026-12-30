@@ -21,13 +21,15 @@ export const nativeScreenForWebViewUrl = (url: string) => {
   return normalized === null ? null : (nativeSettingsScreens[normalized] ?? null);
 };
 
-// Pages that sell. The app stores do not let an app sell digital products in a web view, so these open in the browser.
-const storefrontPath = /^\/($|(l|discover|pricing|subscribe|coffee|features|blog|help)(\/|$)|checkout(\/returns)?$)/;
+// Pages that sell, with the page of a membership, where a buyer can move to a dearer plan. The app stores do not let an
+// app sell digital products in a web view, so these open in the browser.
+const storefrontPath =
+  /^\/($|(l|discover|pricing|subscribe|subscriptions|coffee|features|blog|help)(\/|$)|checkout(\/returns)?$)/;
 
 export const isStorefrontUrl = (url: string) => storefrontPath.test(gumroadPathname(url) ?? "");
 
 const signedInPath =
-  /^\/(dashboard|settings|products|bundles|emails|posts|workflows|followers|affiliates|collaborators|communities|customers|library|pages|payouts|wishlists|reviews|purchases|subscriptions|oauth\/applications|checkout\/(discounts|upsells|form|flash_sale))(\/|$)/;
+  /^\/(dashboard|settings|products|bundles|emails|posts|workflows|followers|affiliates|collaborators|communities|customers|library|pages|payouts|wishlists|reviews|purchases|oauth\/applications|checkout\/(discounts|upsells|form|flash_sale))(\/|$)/;
 
 /** Pages that only work with a session, which the browser of the phone may not have. */
 export const isSignedInPageUrl = (url: string) => signedInPath.test(gumroadPathname(url) ?? "");

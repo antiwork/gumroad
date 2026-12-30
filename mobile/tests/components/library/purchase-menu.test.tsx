@@ -8,8 +8,10 @@ import { Platform } from "react-native";
 const originalPlatform = Platform.OS;
 const mockPush = jest.fn();
 const mockRequestAPI = jest.fn();
+const mockSafeOpenURL = jest.fn();
 
 jest.mock("@/lib/auth-context", () => ({ useAuth: () => ({ accessToken: "token" }) }));
+jest.mock("@/lib/open-url", () => ({ safeOpenURL: (url: string) => mockSafeOpenURL(url) }));
 jest.mock("@/lib/request", () => ({
   ...jest.requireActual("@/lib/request"),
   requestAPI: (path: string) => mockRequestAPI(path),
@@ -66,6 +68,7 @@ describe("PurchaseMenu", () => {
   beforeEach(() => {
     mockPush.mockClear();
     mockRequestAPI.mockReset();
+    mockSafeOpenURL.mockClear();
   });
 
   afterEach(() => {
@@ -73,16 +76,14 @@ describe("PurchaseMenu", () => {
     jest.useRealTimers();
   });
 
-  it("asks for the email and the membership when the purchase comes without them", async () => {
+  it("asks for the membership when the purchase comes without it, and opens it in the browser", async () => {
     mockRequestAPI.mockResolvedValue({ product: { ...purchase, subscription_data: { id: "sub" } } });
     render(<PurchaseMenu purchase={{ ...purchase, purchase_email: undefined }} />);
 
     fireEvent.press(await screen.findByText("Manage membership"));
     expect(mockRequestAPI).toHaveBeenCalledWith("mobile/purchases/purchase_attributes/abc");
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/web/[page]",
-      params: { page: "membership", id: "sub", email: "mira@example.com" },
-    });
+    expect(mockSafeOpenURL).toHaveBeenCalledWith("https://example.com/subscriptions/sub/manage");
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it.each(["ios", "android"] as const)(
@@ -151,10 +152,8 @@ describe("PurchaseMenu", () => {
 
     rerender(<PurchaseMenu purchase={{ ...purchase, subscription_data: { id: "sub" } }} />);
     fireEvent.press(screen.getByText("Manage membership"));
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: "/web/[page]",
-      params: { page: "membership", id: "sub", email: "mira@example.com" },
-    });
+    expect(mockSafeOpenURL).toHaveBeenCalledWith("https://example.com/subscriptions/sub/manage");
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("shows nothing without the ID of the purchase", () => {

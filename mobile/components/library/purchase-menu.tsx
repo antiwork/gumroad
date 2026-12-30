@@ -1,7 +1,8 @@
 import { HeaderButton } from "@/components/header-button";
 import { LineIcon } from "@/components/icon";
 import { type Purchase, useOwnedPurchase } from "@/components/library/use-purchases";
-import type { PurchasePageId } from "@/lib/web-pages";
+import { safeOpenURL } from "@/lib/open-url";
+import { membershipUrl, type PurchasePageId } from "@/lib/web-pages";
 import { MenuView, type MenuComponentRef } from "@expo/ui/community/menu";
 import { Stack, useRouter } from "expo-router";
 import { useRef } from "react";
@@ -40,7 +41,7 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
           {
             id: "membership",
             label: "Manage membership",
-            onPress: () => openPurchasePage("membership", subscription.id),
+            onPress: () => safeOpenURL(membershipUrl(subscription.id)),
           },
         ]
       : []),

@@ -20,7 +20,7 @@ import { safeOpenURL } from "@/lib/open-url";
 import { shareFile } from "@/lib/share";
 import { useWebViewSession } from "@/lib/use-webview-session";
 import { WEBVIEW_STALL_TIMEOUT_MS } from "@/lib/webview-stall";
-import { buildAuthenticatedWebViewUrl, isWebBuildPlayerUrl, webReaderUrl } from "@/lib/webview-url";
+import { buildAuthenticatedWebViewUrl, isStorefrontUrl, isWebBuildPlayerUrl, webReaderUrl } from "@/lib/webview-url";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Sentry from "@sentry/react-native";
@@ -161,6 +161,10 @@ export default function DownloadScreen() {
       if (handleAuthenticationNavigation(request.url)) return false;
       if (isWebBuildPlayerUrl(request.url, token)) {
         router.push({ pathname: "/web-build-player", params: { token, title: purchase?.name ?? "" } });
+        return false;
+      }
+      if (isStorefrontUrl(request.url)) {
+        safeOpenURL(request.url);
         return false;
       }
       if (

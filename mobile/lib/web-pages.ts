@@ -1,4 +1,5 @@
 import type { LineIconName } from "@/components/icon";
+import { env } from "@/lib/env";
 
 interface WebPage {
   title: string;
@@ -221,10 +222,6 @@ export const PURCHASE_PAGES = {
     path: ({ id, email }: PurchasePageParams) =>
       `/purchases/${encodeURIComponent(id)}/invoice/new?email=${encodeURIComponent(email)}`,
   },
-  membership: {
-    title: "Membership",
-    path: ({ id }: PurchasePageParams) => `/subscriptions/${encodeURIComponent(id)}/manage`,
-  },
 };
 
 interface PurchasePageParams {
@@ -235,3 +232,7 @@ interface PurchasePageParams {
 export type PurchasePageId = keyof typeof PURCHASE_PAGES;
 
 export const isPurchasePageId = (id: string): id is PurchasePageId => Object.hasOwn(PURCHASE_PAGES, id);
+
+/** Opens in the browser and not in the app, because a buyer can pay for another plan there. */
+export const membershipUrl = (id: string) =>
+  new URL(`/subscriptions/${encodeURIComponent(id)}/manage`, env.EXPO_PUBLIC_GUMROAD_URL).toString();
