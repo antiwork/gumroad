@@ -12,7 +12,6 @@ import { assertResponseError } from "$app/utils/request";
 import { Button, NavigationButton } from "$app/components/Button";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
-import { NavigationButtonInertia } from "$app/components/NavigationButton";
 import {
   type BankAccount,
   type CurrentPayoutsDataAndPaymentMethodWithUserPayable,
@@ -604,11 +603,12 @@ export default function PayoutsIndex() {
   if (!loggedInUser) return null;
 
   const canOpenSettings = loggedInUser.policies.settings_payments_user.show;
+  // A plain link, because the mobile app only sees full page loads. It then opens its own screen, which has the Save button.
   const settingsAction = canOpenSettings ? (
-    <NavigationButtonInertia href={Routes.settings_payments_path()}>
+    <NavigationButton href={Routes.settings_payments_path()}>
       <Cog pack="filled" className="size-5" />
       Settings
-    </NavigationButtonInertia>
+    </NavigationButton>
   ) : null;
 
   const bulkExportAction = loggedInUser.policies.balance.export ? <ExportPayoutsPopover /> : null;
