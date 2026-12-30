@@ -40,7 +40,7 @@ export const useHoldsBackReady = (loading: boolean) => {
   }, [loading, setLoadingParts]);
 };
 
-// Stripe says that its fields are ready a moment before they take up their space.
+// How long the height has to stay the same before the form counts as complete.
 const SETTLED_AFTER_MS = 150;
 
 export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode }) => {
@@ -60,7 +60,11 @@ export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode 
   }, [loadingParts, height]);
   // The whole form is there in its last size, so the page around can show it in one step.
   React.useEffect(() => {
-    if (ready) tellParent({ type: "ready" });
+    if (!ready || !ref.current) return;
+    // Chrome can stop painting the frame while Stripe loads. The observer is then late with the last height.
+    const lastHeight = ref.current.clientHeight;
+    if (lastHeight !== height) tellParent({ type: "height", height: lastHeight });
+    tellParent({ type: "ready" });
   }, [ready]);
 
   return (
