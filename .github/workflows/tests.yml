@@ -1503,7 +1503,7 @@ jobs:
         if: steps.specs.outputs.run == 'true' && matrix.ci_node_index == 0 && contains(steps.specs.outputs.files_csv, 'search_migration')
         run: |
           curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$ELASTICSEARCH_HOST/_cluster/health?wait_for_status=yellow"
-          bundle exec rspec spec/services/search_migration spec/sidekiq/search_migration
+          bundle exec rspec spec/lib/search_migration_client_spec.rb spec/services/search_migration spec/sidekiq/search_migration
         env:
           ELASTICSEARCH_HOST: http://localhost:9200
           OPENSEARCH_HOST: http://localhost:9201

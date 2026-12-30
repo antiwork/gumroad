@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 unless ENV["LOG_ES"] == "true"
-  EsClient.transport.logger = Logger.new(File::NULL)
+  [EsClient, EsClient.try(:opensearch)].compact.each { _1.transport.logger = Logger.new(File::NULL) }
 end
 
 module Elasticsearch::API::Actions

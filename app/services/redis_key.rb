@@ -195,5 +195,7 @@ class RedisKey
     # HASH of "<source index uuid>/<target index uuid>/<shard>" => number of the last change copied.
     def search_migration_checkpoints = "search_migration:checkpoints"
     def search_migration_parallel_copies = "search_migration:parallel_copies"
+    def search_migration_writes_on = "search_migration:writes_on"
+    def search_migration_copies_from = "search_migration:copies_from"
   end
 end
