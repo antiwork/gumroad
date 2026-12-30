@@ -562,6 +562,7 @@ export const SUBSCRIBER_FIELDS: FieldDefinition[] = [
     type: "number | null",
     description: "Number of charges made for this subscription",
   },
+  { name: "quantity", type: "number", description: "Number of units, such as seats, that the subscription pays for" },
   {
     name: "recurrence",
     type: "string",
@@ -583,6 +584,32 @@ export const SUBSCRIBER_FIELDS: FieldDefinition[] = [
       'Subscription status: "alive", "payment_method_update_required", "pending_cancellation", "pending_failure", "failed_payment", "fixed_subscription_period_ended", or "cancelled"',
   },
 ];
+
+export const SUBSCRIBER_SCHEDULED_CHANGE_FIELD: FieldDefinition = {
+  name: "scheduled_change",
+  type: "object | null",
+  description:
+    "A change the subscriber made that starts with the next charge, such as a cheaper tier or a lower quantity. Null when there is none or the subscription is cancelled",
+  children: [
+    {
+      name: "effective_as_of",
+      type: "string",
+      description: "ISO 8601 timestamp at which the change will go into effect",
+    },
+    {
+      name: "tier",
+      type: "object | null",
+      description: "Tier after the change",
+      children: [
+        { name: "id", type: "string", description: "Unique identifier of the tier" },
+        { name: "name", type: "string", description: "Name of the tier" },
+      ],
+    },
+    { name: "recurrence", type: "string", description: "Subscription duration after the change" },
+    { name: "price_cents", type: "number", description: "Price of each charge after the change, in cents" },
+    { name: "quantity", type: "number", description: "Number of units after the change" },
+  ],
+};
 
 export const LICENSE_PURCHASE_FIELDS: FieldDefinition[] = [
   { name: "seller_id", type: "string", description: "Unique identifier of the seller" },
