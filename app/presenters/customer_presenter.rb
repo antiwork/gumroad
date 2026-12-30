@@ -47,8 +47,8 @@ class CustomerPresenter
         {
           address: purchase.shipping_information,
           price: purchase.formatted_shipping_amount,
-          # Address collection can stay on; the clerk is physical-only.
-          tracking: purchase.link.is_physical? ?
+          # A digital product can ask for an address too; only a parcel has tracking.
+          tracking: purchase.ships_physical_good? ?
             purchase.shipment.present? ?
               {
                 shipped: purchase.shipment.shipped?,
@@ -79,7 +79,7 @@ class CustomerPresenter
           { type: "fixed", cents: offer_code.amount_cents, code: offer_code.code } :
           { type: "percent", percents: offer_code.amount_percentage, code: offer_code.code }
         : nil,
-      upsell: purchase.upsell_purchase&.upsell&.name,
+      upsell: purchase.seller_upsell_purchase&.upsell&.name,
       subscription: purchase.subscription.present? ?
         {
           id: purchase.subscription.external_id,

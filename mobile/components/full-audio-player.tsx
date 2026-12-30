@@ -203,7 +203,7 @@ export const FullAudioPlayer = ({ visible, onClose }: { visible: boolean; onClos
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen">
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View className="flex-1 bg-background" style={{ paddingTop: top, paddingBottom: bottom }}>
         <View className="flex-row items-center justify-between px-4 py-2">
           <TouchableOpacity

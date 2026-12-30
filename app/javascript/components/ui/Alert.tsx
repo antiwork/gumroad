@@ -44,7 +44,13 @@ export interface AlertProps extends React.HTMLProps<HTMLDivElement> {
 
 export const Alert = React.forwardRef<HTMLDivElement, AlertProps>(
   ({ className, children, role = "alert", variant, ...props }, ref) => (
-    <div ref={ref} role={role} className={classNames(alertVariants({ variant }), className)} {...props}>
+    <div
+      ref={ref}
+      data-slot="alert"
+      role={role}
+      className={classNames(alertVariants({ variant }), className)}
+      {...props}
+    >
       {variant && variant !== "accent"
         ? (() => {
             const AlertIcon = alertIcons[variant];

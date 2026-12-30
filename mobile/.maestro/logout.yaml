@@ -8,9 +8,9 @@ appId: ${APP_ID}
 - tapOn: Library
 - tapOn: Settings
 - extendedWaitUntil:
-    visible: Logout
+    visible: Log out
     timeout: 10000
-- tapOn: Logout
+- tapOn: Log out
 - extendedWaitUntil:
     visible: Sign in with Gumroad
     timeout: 15000

@@ -6,7 +6,7 @@ export type HeightMessage = { type: "height"; height: number };
 export const isHeightMessage = (data: unknown): data is HeightMessage =>
   hasType(data, "height") && isNumber(data.height);
 
-type ScrollIntoViewMessage = { type: "scroll-into-view"; top: number; bottom: number };
+export type ScrollIntoViewMessage = { type: "scroll-into-view"; top: number; bottom: number };
 
 export const isScrollIntoViewMessage = (data: unknown): data is ScrollIntoViewMessage =>
   hasType(data, "scroll-into-view") && isNumber(data.top) && isNumber(data.bottom);
@@ -22,8 +22,9 @@ export const scrollFramePartIntoView = (
   const frameTop = iframe.getBoundingClientRect().top;
   const above = frameTop + top - SCROLL_MARGIN;
   const below = frameTop + bottom + SCROLL_MARGIN - window.innerHeight;
-  if (frameTop + top < 0) scroller.scrollBy({ top: above });
-  else if (frameTop + bottom > window.innerHeight) scroller.scrollBy({ top: Math.min(above, below) });
+  if (frameTop + top < 0) scroller.scrollBy({ top: above, behavior: "smooth" });
+  else if (frameTop + bottom > window.innerHeight)
+    scroller.scrollBy({ top: Math.min(above, below), behavior: "smooth" });
 };
 
 type TranslationsMessage = { type: "translations"; translations: Record<string, string> };

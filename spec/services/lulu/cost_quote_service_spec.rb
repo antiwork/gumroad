@@ -18,6 +18,7 @@ describe Lulu::CostQuoteService, vcr: { match_requests_on: %i[method uri body] }
     quote = described_class.new(**arguments).perform
 
     expect(quote).to have_attributes(print_cents: 699, shipping_cents: 569, fees_cents: 75, tax_cents: 82, total_cents: 1425)
+    expect(quote.total_without_shipping_cents).to eq(1425 - 569 - 35)
   end
 
   it "returns what Lulu charges for several hardcovers to a country without states" do
@@ -63,7 +64,7 @@ describe Lulu::CostQuoteService, vcr: { match_requests_on: %i[method uri body] }
       {
         "currency" => "USD",
         "line_item_costs" => [{ "total_cost_excl_tax" => "6.99" }],
-        "shipping_cost" => { "total_cost_excl_tax" => "5.69" },
+        "shipping_cost" => { "total_cost_excl_tax" => "5.69", "total_tax" => "0.34" },
         "fulfillment_cost" => { "total_cost_excl_tax" => "0.75" },
         "total_tax" => "0.82",
         "total_cost_incl_tax" => "14.25",

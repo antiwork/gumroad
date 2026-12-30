@@ -29,6 +29,48 @@ describe Serr::SellerRecords do
     create(:user).tap { |user| create(:user_compliance_info, user:, country:, created_at: before_period, **attributes) }
   end
 
+  it "uses the personal details a connected seller supplies after the period without changing the historical record" do
+    user = create(:user, payment_address: nil)
+    original = create(:user_compliance_info_empty, user:, country: "Australia", created_at: before_period)
+    create(:merchant_account_stripe_connect, user:, country: "AU", created_at: before_period)
+    sale(created_at: Time.utc(2024, 10, 1), link: create(:product, user:))
+    before = records.sole
+    expect(before.first_name).to be_blank
+
+    params = {
+      first_name: "Example", last_name: "Seller", country: "AU", state: "NSW", city: "Sydney", zip_code: "2000",
+      street_address: "1 Example Street", phone: "+61412345678", dob_year: 1980, dob_month: 1, dob_day: 1
+    }
+    expect(UpdateUserComplianceInfo.new(user:, compliance_params: params.with_indifferent_access).process).to include(success: true)
+
+    record = records.sole
+    expect(record).to have_attributes(first_name: "Example", last_name: "Seller", birthday: Date.new(1980, 1, 1),
+                                      financial_account: before.financial_account, transactions: before.transactions)
+    expect(record.phone.mobile).to eq("0412345678")
+    expect(record.address).to have_attributes(line1: "1 Example Street", locality: "Sydney", postcode: "2000", country_code: "au")
+    expect(original.reload.first_name).to be_blank
+  end
+
+  it "keeps historical contact details and never combines conflicting addresses or identities" do
+    seller_ids = [{}, { first_name: "Other" }, { is_business: true }, { country: "United States" }].map do |changes|
+      user = create(:user)
+      create(:user_compliance_info_empty, user:, country: "Australia", first_name: "Ann", city: "Sydney", telephone_number: "0412345678",
+                                          created_at: before_period, deleted_at: Time.utc(2025, 3, 1))
+      create(:user_compliance_info, user:, country: "Australia", first_name: "Ann", last_name: "Lee", city: "Perth",
+                                    created_at: Time.utc(2025, 3, 1), **changes)
+      sale(created_at: Time.utc(2024, 8, 1), link: create(:product, user:))
+      user.external_id
+    end
+
+    reported = records.index_by(&:id)
+    matching = reported.fetch(seller_ids.first)
+    expect(matching.last_name).to eq("Lee")
+    expect(matching.phone.mobile).to eq("0412345678")
+    expect(matching.address.locality).to eq("Sydney")
+    expect(matching.address.line1).to be_blank
+    seller_ids.drop(1).each { |id| expect(reported.fetch(id).last_name).to be_blank }
+  end
+
   it "reports an Australian seller once per quarter with sales, net of refunds and converted to AUD" do
     first = sale(created_at: Time.utc(2024, 8, 1))
     refunded = sale(created_at: Time.utc(2024, 8, 2))
@@ -151,6 +193,101 @@ describe Serr::SellerRecords do
     sale(created_at: Time.utc(2024, 7, 2), link: create(:product, user: smaller), price_cents: 20_000_000)
 
     expect(records.map(&:id)).to eq([smaller.external_id])
+  end
+
+  describe "the payout account" do
+    let(:connected_seller) { seller_in("Australia", phone: "+61 412 345 678").tap { _1.update!(payment_address: nil) } }
+
+    def connect_stripe(user, merchant_id, **attributes)
+      create(:merchant_account_stripe_connect, user:, country: "AU", charge_processor_merchant_id: merchant_id, created_at: before_period, **attributes)
+    end
+
+    def stripe_payout(user, account_id, **attributes)
+      create(:payment_completed, user:, processor: PayoutProcessorType::STRIPE, stripe_transfer_id: "po_1",
+                                 stripe_connect_account_id: account_id, created_at: Time.utc(2024, 9, 1), **attributes)
+    end
+
+    def account_of(user)
+      sale(created_at: Time.utc(2024, 8, 1), link: create(:product, user:))
+      records.find { _1.id == user.external_id }.financial_account
+    end
+
+    it "is the seller's connected Stripe account when Gumroad made no payout, so the record is complete" do
+      connect_stripe(connected_seller, "acct_connected")
+
+      account = account_of(connected_seller)
+
+      expect(account).to have_attributes(kind: :online, account_identifier: "acct_connected")
+      builder = Serr::ReportBuilder.new(platform: nil, period_start:, period_end: Date.new(2024, 12, 31))
+      expect(builder.missing_fields(records.find { _1.id == connected_seller.external_id })).not_to include("payout account")
+    end
+
+    it "is the connected account live in the period, not one removed before it or added after it" do
+      connect_stripe(connected_seller, "acct_removed", created_at: Time.utc(2024, 1, 1), deleted_at: before_period)
+      connect_stripe(connected_seller, "acct_live", deleted_at: Time.utc(2025, 2, 1))
+      connect_stripe(connected_seller, "acct_later", created_at: Time.utc(2025, 3, 1))
+
+      expect(account_of(connected_seller).account_identifier).to eq("acct_live")
+    end
+
+    it "stays missing when the only Stripe account is one Gumroad manages" do
+      create(:merchant_account, user: connected_seller, country: "AU", created_at: before_period)
+
+      expect(account_of(connected_seller)).to be_nil
+    end
+
+    it "is the bank account a payout went to, not the Stripe account Gumroad manages for it" do
+      create(:merchant_account, user: seller, country: "AU", charge_processor_merchant_id: "acct_managed", created_at: before_period)
+      bank_account = seller.active_bank_account
+      stripe_payout(seller, "acct_managed", bank_account:)
+
+      expect(account_of(seller)).to have_attributes(kind: :domestic, bank_identifier: bank_account.routing_number)
+    end
+
+    it "is the connected account a payout went to, also when the seller has a bank account" do
+      connect_stripe(seller, "acct_connected")
+      stripe_payout(seller, "acct_connected", bank_account: seller.active_bank_account)
+
+      expect(account_of(seller)).to have_attributes(kind: :online, account_identifier: "acct_connected")
+    end
+
+    it "is the connected account when its sales came after the last bank payout" do
+      connected = connect_stripe(seller, "acct_connected")
+      stripe_payout(seller, "acct_managed", bank_account: seller.active_bank_account, created_at: Time.utc(2024, 3, 1))
+      sale(created_at: Time.utc(2024, 10, 1), merchant_account: connected)
+
+      expect(account_of(seller)).to have_attributes(kind: :online, account_identifier: "acct_connected")
+    end
+
+    it "is the connected account when its sales came after the last PayPal payout" do
+      connected = connect_stripe(connected_seller, "acct_connected")
+      create(:payment_completed, user: connected_seller, payment_address: "old@example.com", created_at: Time.utc(2024, 3, 1))
+      sale(created_at: Time.utc(2024, 10, 1), link: create(:product, user: connected_seller), merchant_account: connected)
+
+      expect(account_of(connected_seller).account_identifier).to eq("acct_connected")
+    end
+
+    it "is the bank account on file when nothing was paid out and the connected account took no sale" do
+      connect_stripe(seller, "acct_unused")
+
+      expect(account_of(seller).kind).to eq(:domestic)
+    end
+
+    it "is the connected account when its sales are the only payments, also with a bank account on file" do
+      connected = connect_stripe(seller, "acct_connected")
+      sale(created_at: Time.utc(2024, 10, 1), merchant_account: connected)
+
+      expect(account_of(seller).account_identifier).to eq("acct_connected")
+    end
+
+    it "is the bank account when a payout to it came after the last sale on the connected account" do
+      connected = connect_stripe(seller, "acct_connected", deleted_at: Time.utc(2024, 8, 15))
+      sale(created_at: Time.utc(2024, 8, 1), merchant_account: connected)
+      stripe_payout(seller, "acct_managed", bank_account: seller.active_bank_account, created_at: Time.utc(2024, 11, 1))
+      sale(created_at: Time.utc(2025, 1, 5), merchant_account: connected)
+
+      expect(account_of(seller).kind).to eq(:domestic)
+    end
   end
 
   it "refuses to run without a rate for every quarter" do

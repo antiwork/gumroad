@@ -425,6 +425,7 @@ export const prepareFutureCharges = async <
         products: data.products.map((product) => ({
           price: product.price,
           subscription_id: product.subscription_id,
+          manage_session: product.manage_session,
           permalink: product.permalink,
           force_new_subscription: product.forceNewSubscription ?? false,
           ...product.subscriptionPlan,

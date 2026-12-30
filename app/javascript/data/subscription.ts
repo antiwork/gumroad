@@ -11,6 +11,7 @@ export type UpdateSubscriptionPayload = {
   recaptchaResponse: string | null;
   recaptchaPass?: string | null;
   subscription_id: string;
+  manage_session: string | null;
   price_id?: string | undefined;
   variants: string[];
   quantity: number;
@@ -28,6 +29,8 @@ export type UpdateSubscriptionPayload = {
   perceived_upgrade_price_cents: number;
   // for PWYW tier
   price_range?: number | undefined;
+  // Takes back a change that waits for the next renewal.
+  keep_current_plan?: boolean;
 };
 
 export const updateSubscription = async (
@@ -35,7 +38,7 @@ export const updateSubscription = async (
 ): Promise<
   | { type: "done"; message: string; next: string | null }
   | { type: "recaptcha-required" }
-  | { type: "error"; message: string; restartAtCheckoutUrl?: string }
+  | { type: "error"; message: string; restartAtCheckoutUrl?: string; expired?: boolean }
   | {
       type: "requires_card_action";
       client_secret: string;
@@ -78,6 +81,8 @@ export const updateSubscription = async (
         : {}),
     };
   }
+  if (response.status === 404 && data.manage_session)
+    return { type: "error", message: "This page has expired. Open it again to make changes.", expired: true };
   return { type: "error", message: "Sorry, something went wrong." };
 };
 type UpdateSubscriptionResponse =

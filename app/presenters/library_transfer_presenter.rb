@@ -73,7 +73,7 @@ class LibraryTransferPresenter
         {
           name: subscription.link.name,
           price: formatted_price_in_currency_with_recurrence(
-            price_cents,
+            subscription.original_purchase.later_charge_cents_for(price_cents),
             subscription.link.price_currency_type,
             subscription.recurrence,
             subscription.charge_occurrence_count

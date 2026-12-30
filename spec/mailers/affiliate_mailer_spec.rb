@@ -258,6 +258,40 @@ describe AffiliateMailer do
     end
   end
 
+  describe "the seller's copy of affiliate and collaborator emails" do
+    let(:seller) { create(:named_user, support_email: "help@example.com") }
+    let(:direct_affiliate) { create(:direct_affiliate, seller:) }
+    let(:collaborator) { create(:collaborator, seller:) }
+    let(:mails) do
+      create(:product_affiliate, product: create(:product, user: seller), affiliate: direct_affiliate)
+
+      {
+        direct_affiliate_invitation: direct_affiliate,
+        direct_affiliate_removal: direct_affiliate,
+        collaborator_creation: collaborator,
+        collaborator_update: collaborator,
+        collaboration_ended_by_seller: collaborator,
+        collaborator_invited: collaborator,
+      }.map { |action, affiliate| [action, AffiliateMailer.public_send(action, affiliate.id)] }
+    end
+
+    it "goes to the support email and leaves the account email out" do
+      mails.each { |action, mail| expect(mail.cc).to eq(["help@example.com"]), action.to_s }
+    end
+
+    it "goes to the account email when no support email is set" do
+      seller.update!(support_email: nil)
+
+      mails.each { |action, mail| expect(mail.cc).to eq([seller.form_email]), action.to_s }
+    end
+
+    it "goes to the account email when the saved support email is invalid" do
+      seller.update_column(:support_email, "not an email")
+
+      mails.each { |action, mail| expect(mail.cc).to eq([seller.form_email]), action.to_s }
+    end
+  end
+
   describe "#direct_affiliate_removal" do
     it "sends email to affiliate" do
       seller = create(:named_user)
@@ -272,14 +306,14 @@ describe AffiliateMailer do
   end
 
   describe "#direct_affiliate_removal_by_affiliate_user" do
-    it "sends email to the seller and copies the affiliate" do
-      seller = create(:user, name: "Seller")
+    it "sends email to the seller only" do
+      seller = create(:user, name: "Seller", support_email: "help@example.com")
       affiliate_user = create(:user, name: "Affiliate User")
       direct_affiliate = create(:direct_affiliate, seller:, affiliate_user:)
 
       mail = AffiliateMailer.direct_affiliate_removal_by_affiliate_user(direct_affiliate.id)
       expect(mail.to).to eq([seller.form_email])
-      expect(mail.cc).to eq([affiliate_user.form_email])
+      expect(mail.cc).to be_blank
       expect(mail.subject).to eq("Affiliate User has left your affiliate program")
       expect(mail.body.encoded).to include("Affiliate User has removed themselves from your affiliate program.")
     end
@@ -292,14 +326,14 @@ describe AffiliateMailer do
   end
 
   describe "#collaboration_ended_by_affiliate_user" do
-    it "sends email to seller" do
-      seller = create(:user, name: "Seller")
+    it "sends email to seller only" do
+      seller = create(:user, name: "Seller", support_email: "help@example.com")
       affiliate_user = create(:user, name: "Affiliate User")
       collaborator = create(:collaborator, seller:, affiliate_user:)
 
       mail = AffiliateMailer.collaboration_ended_by_affiliate_user(collaborator.id)
       expect(mail.to).to eq([seller.form_email])
-      expect(mail.cc).to eq([affiliate_user.form_email])
+      expect(mail.cc).to be_blank
       expect(mail.subject).to include("Affiliate User has ended your collaboration")
       expect(mail.body.encoded).to include("Affiliate User has ended your collaboration. They no longer have access to your product(s), or future earnings.")
     end

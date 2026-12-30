@@ -207,6 +207,7 @@ export type CheckoutPaymentConfig =
 export type Product = {
   permalink: string;
   uid?: string | undefined;
+  optionId?: string | null;
   name: string;
   creator: Creator;
   quantity: number;
@@ -253,6 +254,7 @@ export type Product = {
   withdrawalConsent?: WithdrawalConsentTerms | null;
   recurrence: RecurrenceId | null;
   subscription_id?: string;
+  manage_session?: string | null;
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
@@ -718,7 +720,7 @@ export function canUsePaypalOneTimeOrder(state: State): boolean {
   if (state.surcharges.type !== "loaded") return false;
   // The order charges the product's price and nothing else. Sales tax is split between Gumroad
   // and the seller by the purchase, so a taxed sale keeps the agreement flow.
-  if (state.surcharges.result.tax_cents > 0) return false;
+  if (state.surcharges.result.tax_cents > 0 || state.surcharges.result.tax_included_cents > 0) return false;
   const total = getChargeTodayPrice(state);
   // A free cart has nothing to charge and keeps the flow it has today.
   return total !== null && total > 0 && total === product.price;
@@ -1137,12 +1139,13 @@ function getDirectListedPaymentElementAmount(state: State) {
     return directListedAllocations.reduce((sum, allocation) => sum + allocation.total_cents, 0);
 
   const taxUsd = state.surcharges.result.tax_cents;
+  const removedTaxUsd = state.surcharges.result.tax_removed_cents ?? 0;
   const shippingUsd = state.surcharges.result.shipping_rate_cents;
   // Charge time converts each purchase's tax and shipping separately, so converting the USD
   // aggregate once here can disagree by a cent on a multi-line cart. Both listed lanes ask for
   // per-line allocations (see loadSurcharges); until they arrive, mount nothing rather than an
   // amount the deferred intent will not match.
-  if (taxUsd !== 0 || shippingUsd !== 0) return null;
+  if (taxUsd !== 0 || removedTaxUsd !== 0 || shippingUsd !== 0) return null;
 
   const linePrices = getListedLinePrices(state);
   const lineTotal = linePrices.reduce<number>((sum, line) => sum + line.price, 0);
@@ -1504,9 +1507,13 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
         return {
           permalink: item.permalink,
           uid: item.uid,
+          option_id: item.optionId,
           quantity: item.quantity,
           price: item.hasFreeTrial && !isGift ? 0 : Math.round(item.price + tipCents),
           tip_cents: tipCents,
+          ...(item.listedChargePriceCents && !(item.hasFreeTrial && !isGift)
+            ? { listed_line_price_cents: Math.round(item.listedChargePriceCents) }
+            : {}),
           ...(paymentElementDirectListedCurrency && listedPriceCents != null
             ? { listed_price_cents: listedPriceCents }
             : {}),
@@ -2313,7 +2320,10 @@ export function createReducer(initial: {
   useRunOnce(() => {
     const url = new URL(window.location.href);
     if (url.pathname.startsWith(Routes.checkout_path())) return;
-    const searchParams = new URLSearchParams([...url.searchParams].filter(([key]) => key === "_gl"));
+    // The manage page needs its session to open again, after a change or a reload, and in a frame it is another page.
+    const searchParams = new URLSearchParams(
+      [...url.searchParams].filter(([key]) => ["_gl", "manage_session", "embed"].includes(key)),
+    );
     url.search = searchParams.toString();
     // TODO (sm17p) Replace with Inertia's router.replace once subscription manager page is migrated to Inertia
     // then remove the checkout-path early return above so this runs on checkout too.

@@ -173,26 +173,26 @@ describe("Index", () => {
 
   it("restores the saved tab for non-creators", async () => {
     mockUseAuth.mockReturnValue({ isLoading: false, isAuthenticated: true, isCreator: false, accessToken: "t" });
-    mockGetSavedTab.mockResolvedValue("agent");
+    mockGetSavedTab.mockResolvedValue("library");
     render(<Index />);
 
     await act(async () => {
       await flushRaf();
     });
 
-    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/agent");
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/library");
   });
 
   it("restores the saved tab on subsequent launches", async () => {
     mockUseAuth.mockReturnValue({ isLoading: false, isAuthenticated: true, isCreator: true, accessToken: "t" });
-    mockGetSavedTab.mockResolvedValue("agent");
+    mockGetSavedTab.mockResolvedValue("library");
     render(<Index />);
 
     await act(async () => {
       await flushRaf();
     });
 
-    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/agent");
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/library");
     expect(mockRequestAPI).not.toHaveBeenCalled();
   });
 
@@ -244,7 +244,7 @@ describe("Index", () => {
 
   it("uses the saved tab as the back target for creators launched via notification", async () => {
     mockUseAuth.mockReturnValue({ isLoading: false, isAuthenticated: true, isCreator: true, accessToken: "t" });
-    mockGetSavedTab.mockResolvedValue("agent");
+    mockGetSavedTab.mockResolvedValue("library");
     mockGetLastNotificationResponseAsync.mockResolvedValue({
       notification: {
         request: {
@@ -260,7 +260,7 @@ describe("Index", () => {
       await flushRaf();
     });
 
-    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/agent");
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/library");
     expect(mockPush).toHaveBeenCalledWith("/post/xyz");
   });
 

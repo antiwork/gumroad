@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
+import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
 
@@ -121,5 +123,29 @@ describe("GiftForm", () => {
       type: "set-value",
       gift: { type: "normal", email: "giftee@example.com", note: "", hideGifter: true },
     });
+  });
+
+  it("says what is wrong with the recipient's email only in the look of the page around the checkout", () => {
+    const withoutEmail = state({
+      gift: { type: "normal", email: "", note: "", hideGifter: false },
+      status: { type: "input", errors: new Set(["gift"]) },
+    });
+    const form = (appearance: unknown) => (
+      <CheckoutThemeProvider
+        value={{ theme: null, stripe_fonts_css_source: "", appearance: parseAppearance(appearance) }}
+      >
+        <StateContext.Provider value={[withoutEmail, vi.fn()]}>
+          <GiftForm isMembership={false} />
+        </StateContext.Provider>
+      </CheckoutThemeProvider>
+    );
+    const { rerender } = render(form(null));
+    expect(screen.getByLabelText("Recipient email").hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText("Enter a valid email address.")).toBeNull();
+
+    rerender(form({}));
+    expect(screen.getByLabelText("Recipient email").getAttribute("aria-describedby")).toBe(
+      screen.getByText("Enter a valid email address.").id,
+    );
   });
 });

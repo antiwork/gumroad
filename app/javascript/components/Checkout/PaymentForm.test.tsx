@@ -5,7 +5,10 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type CardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
+import { cast } from "$app/utils/cast";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
+import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import {
   PayRecapContext,
   type PayRecap,
@@ -26,11 +29,13 @@ const paymentElementInputRender = vi.hoisted<{
   controller: PaymentElementController | null;
   setupFutureUsage: "off_session" | undefined;
   walletsEnabled: boolean | undefined;
+  tabs: boolean | undefined;
   onChange: ((evt: { value: { type: string } }) => void) | undefined;
 }>(() => ({
   controller: null,
   setupFutureUsage: undefined,
   walletsEnabled: undefined,
+  tabs: undefined,
   onChange: undefined,
 }));
 
@@ -95,11 +100,13 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
   PaymentElementInput: ({
     setupFutureUsage,
     walletsEnabled,
+    tabs,
     onReady,
     onChange,
   }: {
     setupFutureUsage?: "off_session" | undefined;
     walletsEnabled: boolean;
+    tabs?: boolean;
     onReady: (controller: PaymentElementController | null) => void;
     onChange?: (evt: { value: { type: string } }) => void;
   }) => {
@@ -108,6 +115,7 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
     }, [onReady]);
     paymentElementInputRender.setupFutureUsage = setupFutureUsage;
     paymentElementInputRender.walletsEnabled = walletsEnabled;
+    paymentElementInputRender.tabs = tabs;
     paymentElementInputRender.onChange = onChange;
     return null;
   },
@@ -218,12 +226,20 @@ const state = (overrides: Partial<State> = {}): State => ({
   ...overrides,
 });
 
-const renderPaymentForm = (checkoutState: State, props: React.ComponentProps<typeof PaymentForm> = {}) => {
+const renderPaymentForm = (
+  checkoutState: State,
+  props: React.ComponentProps<typeof PaymentForm> = {},
+  appearance: unknown = null,
+) => {
   const view = (s: State) => (
     <LoggedInUserProvider value={null}>
-      <StateContext.Provider value={[s, vi.fn()] as const}>
-        <PaymentForm {...props} />
-      </StateContext.Provider>
+      <CheckoutThemeProvider
+        value={{ theme: null, stripe_fonts_css_source: "", appearance: parseAppearance(appearance) }}
+      >
+        <StateContext.Provider value={[s, vi.fn()] as const}>
+          <PaymentForm {...props} />
+        </StateContext.Provider>
+      </CheckoutThemeProvider>
     </LoggedInUserProvider>
   );
   const utils = render(view(checkoutState));
@@ -291,6 +307,7 @@ describe("PaymentForm validation-failure feedback", () => {
     paymentElementInputRender.controller = null;
     paymentElementInputRender.setupFutureUsage = undefined;
     paymentElementInputRender.walletsEnabled = undefined;
+    paymentElementInputRender.tabs = undefined;
     paymentElementInputRender.onChange = undefined;
     paypalMock.buttonsConfig = null;
     cardElementInputRender.enableLink = undefined;
@@ -540,6 +557,19 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it("tells the page around a frame where the first errored field is, with its label", () => {
+    const postMessage = vi.fn();
+    const parent = vi.spyOn(window, "parent", "get").mockReturnValue(cast<Window>({ postMessage }));
+    const place = vi
+      .spyOn(HTMLFieldSetElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 542, 440, 78));
+    renderPaymentForm(failedState(1));
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ type: "scroll-into-view", top: 542, bottom: 620 }, "*");
+    parent.mockRestore();
+    place.mockRestore();
+  });
+
   it("re-scrolls when another submit is refused, but not on unrelated re-renders", () => {
     const { rerenderWith } = renderPaymentForm(failedState(1));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
@@ -592,6 +622,27 @@ describe("PaymentForm validation-failure feedback", () => {
     fireEvent.click(lossOfRight);
     act(() => harness.dispatch({ type: "validate" }));
     expect(screen.queryByText("Confirm this to continue.")).toBeNull();
+  });
+
+  it("clears the Apple Pay renewal agreement when a membership becomes a gift", () => {
+    const paymentRequest = vi.fn((_options?: unknown) => ({
+      canMakePayment: () => Promise.resolve({ applePay: true }),
+      on: vi.fn(),
+      update: vi.fn(),
+    }));
+    stripeMock.current = { paymentRequest };
+    const membership = paidState({
+      checkoutPayment: { ...cardElementConfig, request_apple_pay_merchant_tokens: true },
+    });
+    const [product] = membership.products;
+    if (!product) throw new Error("Expected a product");
+    product.nativeType = "membership";
+    product.recurrence = "yearly";
+    const { rerenderWith } = renderPaymentForm(membership);
+    expect(paymentRequest.mock.lastCall?.[0]).toHaveProperty("applePay.recurringPaymentRequest");
+
+    rerenderWith({ ...membership, gift: { type: "normal", email: "recipient@example.com", note: "" } });
+    expect(paymentRequest.mock.lastCall?.[0]).not.toHaveProperty("applePay");
   });
 
   describe("when Apple Pay or Google Pay returns a UK address", () => {
@@ -977,7 +1028,7 @@ describe("PaymentForm validation-failure feedback", () => {
 
         pay();
         expect(await screen.findByText(notice)).toBeTruthy();
-        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
 
         pay();
         await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
@@ -2426,5 +2477,149 @@ describe("pay recap", () => {
     );
 
     expect(await screen.findByText("You are paying for: Lifetime Membership ($49)")).toBeTruthy();
+  });
+});
+
+describe("PaymentForm in the look of the page around a framed checkout", () => {
+  beforeEach(() => {
+    paymentElementInputRender.tabs = undefined;
+    paypalMock.loadScript.mockReset();
+    paypalMock.loadScript.mockResolvedValue({ Buttons: () => ({ render: vi.fn() }) });
+  });
+  afterEach(cleanup);
+
+  const paid = (overrides: Partial<State["products"][number]> = {}) =>
+    state().products.map((product) => ({ ...product, price: 1000, requirePayment: true, ...overrides }));
+  const shipped = paid({ requireShipping: true });
+
+  it.each<[label: string, field: string, words: string, overrides: Partial<State>]>([
+    ["Email address", "email", "Enter a valid email address.", {}],
+    ["Full name", "fullName", "Enter your full name.", { products: paid() }],
+    ["Country", "country", "Choose a country.", { products: paid() }],
+    ["ZIP code", "zipCode", "Enter your ZIP code.", { products: paid() }],
+    ["Postal", "zipCode", "Enter your postal code.", { products: paid(), country: "ES" }],
+    ["Full name", "fullName", "Enter your full name.", { products: shipped }],
+    ["Street address", "address", "Enter your street address.", { products: shipped }],
+    ["City", "city", "Enter your city.", { products: shipped }],
+    ["State", "state", "Enter your state.", { products: shipped, usStates: ["AL"] }],
+    ["County", "state", "Enter your county.", { products: shipped, country: "DE" }],
+  ])("says under %s what is wrong with it", (label, field, words, overrides) => {
+    const wrong = state({ ...overrides, status: { type: "input", errors: new Set([field]) } });
+
+    renderPaymentForm(wrong);
+    expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(label).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(words)).toBeNull();
+    cleanup();
+
+    renderPaymentForm(wrong, {}, {});
+    expect(screen.getByLabelText(label).getAttribute("aria-describedby")).toBe(screen.getByText(words).id);
+    cleanup();
+
+    renderPaymentForm(state({ ...overrides, status: { type: "input", errors: new Set(["other"]) } }), {}, {});
+    expect(screen.getByLabelText(label).hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(words)).toBeNull();
+  });
+
+  it("keeps the reason why a country was cleared instead of asking for one twice", () => {
+    renderPaymentForm(
+      state({
+        products: shipped,
+        country: "",
+        unshippableCountry: "US",
+        status: { type: "input", errors: new Set(["country"]) },
+      }),
+      {},
+      {},
+    );
+
+    expect(screen.getByLabelText("Country").getAttribute("aria-describedby")).toBe(
+      screen.getByText(/^This order can't be shipped to your country/u).id,
+    );
+    expect(screen.queryByText("Choose a country.")).toBeNull();
+  });
+
+  const paymentElement: CheckoutPaymentConfig = {
+    integration: "payment_element_client_confirm",
+    fallback_reason: null,
+    recurring_upi_registration: false,
+    save_card_available: false,
+    disable_wallets: false,
+    request_apple_pay_merchant_tokens: false,
+    payment_element_wallets: true,
+    flat_payment_methods: true,
+    elements_options: {
+      stripe_elements_mode: "payment",
+      currency: "usd",
+      buyer_currency_presentment: false,
+      presentment_amount_cents: null,
+      listed_currency_display: null,
+      payment_method_types: ["card"],
+      payment_method_list_token: null,
+      stripe_link_enabled: false,
+      stripe_connect_account_id: null,
+    },
+  };
+  const paidWith = (checkoutPayment: CheckoutPaymentConfig) => {
+    const { surcharges } = state();
+    if (surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
+    return state({
+      products: paid(),
+      checkoutPayment,
+      surcharges: { type: "loaded", result: { ...surcharges.result, subtotal: 1_000 } },
+    });
+  };
+
+  it("shows the card fields as tabs only without boxes, and not when PayPal ends the list", async () => {
+    const checkout = paidWith(paymentElement);
+
+    renderPaymentForm(checkout, {}, {});
+    expect(paymentElementInputRender.tabs).toBe(false);
+    expect(screen.getByRole("heading", { name: "Pay with" }).className).not.toContain("sr-only");
+    cleanup();
+
+    renderPaymentForm(checkout, {}, { layout: "compact" });
+    expect(paymentElementInputRender.tabs).toBe(true);
+    expect(screen.getByRole("heading", { name: "Pay with" }).className).toBe("sr-only");
+    cleanup();
+
+    renderPaymentForm(
+      { ...checkout, paypalClientId: "paypal-client-id", products: paid({ supportsPaypal: "native" }) },
+      {},
+      { layout: "compact" },
+    );
+    expect(await screen.findByRole("radio", { name: "PayPal" })).toBeTruthy();
+    expect(paymentElementInputRender.tabs).toBe(false);
+  });
+
+  it.each([
+    ["a list of payment methods", paidWith(paymentElement), "Pay"],
+    ["only a card", paidWith({ ...paymentElement, flat_payment_methods: false }), "Pay"],
+    ["a box of payment methods", paidWith(cardElementConfig), "Pay"],
+    ["nothing to pay", state(), "Get"],
+  ])("says why a payment was refused over the button in the compact layout: %s", (_, checkout, button) => {
+    const isUnderTheButton = (appearance: unknown) => {
+      renderPaymentForm(checkout, { refusal: "Your card was declined." }, appearance);
+      const pay = screen.getByRole("button", { name: button });
+      const place = pay.compareDocumentPosition(screen.getByRole("alert"));
+      cleanup();
+      return Boolean(place & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+
+    expect(isUnderTheButton({})).toBe(true);
+    expect(isUnderTheButton({ layout: "compact" })).toBe(false);
+  });
+
+  it("keeps the country and the ZIP code side by side on a narrower page in the compact layout", () => {
+    const columns = (appearance: unknown) => {
+      renderPaymentForm(state({ products: paid() }), {}, appearance);
+      const pair = screen.getByLabelText("Country").closest<HTMLElement>("[style*=grid-template-columns]");
+      const template = pair?.style.gridTemplateColumns;
+      cleanup();
+      return template;
+    };
+
+    expect(columns({})).toBe("repeat(auto-fit, minmax(min((20rem - 100%) * 1000, 100%), 1fr))");
+    expect(columns({ layout: "compact" })).toBe("repeat(auto-fit, minmax(min((18rem - 100%) * 1000, 100%), 1fr))");
   });
 });

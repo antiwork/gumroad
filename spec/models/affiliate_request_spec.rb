@@ -426,4 +426,68 @@ describe AffiliateRequest do
        .and have_enqueued_mail(AffiliateRequestMailer, :notify_seller_of_new_request)
     end
   end
+
+  describe "a request for one product" do
+    let(:owner) { create(:named_user) }
+    let(:requester) { create(:user) }
+    let(:product) { create(:product, user: owner) }
+    let(:request) { create(:affiliate_request, seller: owner, requester:, email: requester.email, product:, affiliate_basis_points: 3000) }
+
+    it "needs a requester, a rate and a product of the seller" do
+      request = build(:affiliate_request, seller: owner, product: create(:product))
+
+      expect(request).not_to be_valid
+      expect(request.errors.full_messages).to include("Requester can't be blank", "Affiliate basis points can't be blank", "The product must belong to the seller.")
+    end
+
+    it "is separate from a general request and from one for another product" do
+      create(:affiliate_request, seller: owner, email: requester.email)
+      expect(request).to be_persisted
+      expect(build(:affiliate_request, seller: owner, requester:, email: requester.email, product: create(:product, user: owner), affiliate_basis_points: 3000)).to be_valid
+      expect(build(:affiliate_request, seller: owner, requester:, email: requester.email, product:, affiliate_basis_points: 3000)).not_to be_valid
+    end
+
+    it "makes the requester an affiliate for that product only, at the requested rate" do
+      create(:self_service_affiliate_product, enabled: true, seller: owner, product: create(:product, user: owner))
+
+      expect { request.approve! }.to have_enqueued_mail(AffiliateRequestMailer, :notify_requester_of_upsell_approval).with(request.id)
+      affiliate = owner.direct_affiliates.alive.sole
+      expect(affiliate).to have_attributes(affiliate_user: requester, products: [product], apply_to_all_products: false)
+      expect(affiliate.basis_points(product_id: product.id)).to eq(3000)
+    end
+
+    it "adds the product to an existing affiliate and keeps its other rates" do
+      other_product = create(:product, user: owner)
+      affiliate = create(:direct_affiliate, seller: owner, affiliate_user: requester, affiliate_basis_points: 1000)
+      create(:product_affiliate, affiliate:, product: other_product, affiliate_basis_points: 1000)
+
+      request.approve!
+      expect(owner.direct_affiliates.alive).to eq([affiliate])
+      expect(affiliate.reload.basis_points(product_id: product.id)).to eq(3000)
+      expect(affiliate.basis_points(product_id: other_product.id)).to eq(1000)
+    end
+
+    it "keeps a rate the owner has set for the product since" do
+      request
+      affiliate = create(:direct_affiliate, seller: owner, affiliate_user: requester, affiliate_basis_points: 1000)
+      create(:product_affiliate, affiliate:, product:, affiliate_basis_points: 1000)
+
+      request.approve!
+      expect(affiliate.reload.basis_points(product_id: product.id)).to eq(1000)
+    end
+
+    it "can't be approved once the product has another owner" do
+      request
+      product.update_columns(user_id: create(:user).id)
+
+      expect { request.reload.approve! }.to raise_error(ActiveRecord::RecordInvalid, /no longer belongs to you/)
+      expect(request.reload).to be_created
+      expect(DirectAffiliate.count).to eq(0)
+    end
+
+    it "can't be ignored after it was approved" do
+      request.approve!
+      expect(request.can_perform_action?(described_class::ACTION_IGNORE)).to be(false)
+    end
+  end
 end

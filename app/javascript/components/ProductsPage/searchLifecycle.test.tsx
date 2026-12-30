@@ -26,7 +26,7 @@ describe.each([
     useSearch: useProductsSearch,
     delay: 300,
     data: { products_page: undefined, memberships_page: undefined },
-    only: ["products_data", "memberships_data", "has_products", "status"],
+    only: ["products_data", "memberships_data", "has_products", "status", "tag"],
     reset: ["products_data", "memberships_data"],
   },
   {
@@ -95,10 +95,10 @@ describe.each([
   });
 });
 
-describe("products status filter", () => {
-  const reloadedWith = (query: string | undefined, status: string | undefined) => ({
-    data: { query, status, products_page: undefined, memberships_page: undefined },
-    only: ["products_data", "memberships_data", "has_products", "status"],
+describe("products status and tag filters", () => {
+  const reloadedWith = (query: string | undefined, status: string | undefined, tag?: string) => ({
+    data: { query, status, tag, products_page: undefined, memberships_page: undefined },
+    only: ["products_data", "memberships_data", "has_products", "status", "tag"],
     reset: ["products_data", "memberships_data"],
   });
 
@@ -133,12 +133,54 @@ describe("products status filter", () => {
     window.history.replaceState({}, "", "/?query=ebook&status=unpublished");
     const { result } = renderHook(useProductsSearch);
     act(() => {
-      result.current.clearSearchAndStatus();
+      result.current.clearFilters();
     });
     act(() => {
       vi.advanceTimersByTime(300);
     });
     expect(result.current).toMatchObject({ query: "", status: null });
+    expect(reload).toHaveBeenLastCalledWith(reloadedWith(undefined, undefined));
+  });
+
+  it("applies a tag at once and keeps the search and the status", () => {
+    window.history.replaceState({}, "", "/?status=unpublished");
+    const { result } = renderHook(useProductsSearch);
+    act(() => {
+      result.current.setQuery("ebook");
+    });
+    act(() => {
+      result.current.setTag("icons");
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(reload).toHaveBeenCalledExactlyOnceWith(reloadedWith("ebook", "unpublished", "icons"));
+  });
+
+  it("reads the tag from the URL, keeps it on the next search, and clears only the tag", () => {
+    window.history.replaceState({}, "", "/?tag=icons");
+    const { result } = renderHook(useProductsSearch);
+    expect(result.current.tag).toBe("icons");
+    act(() => {
+      result.current.setQuery("ebook");
+    });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(reload).toHaveBeenLastCalledWith(reloadedWith("ebook", undefined, "icons"));
+    act(() => {
+      result.current.setTag(null);
+    });
+    expect(reload).toHaveBeenLastCalledWith(reloadedWith("ebook", undefined));
+  });
+
+  it("clears the tag together with the search and the status", () => {
+    window.history.replaceState({}, "", "/?query=ebook&status=unpublished&tag=icons");
+    const { result } = renderHook(useProductsSearch);
+    act(() => {
+      result.current.clearFilters();
+    });
+    expect(result.current).toMatchObject({ query: "", status: null, tag: null });
     expect(reload).toHaveBeenLastCalledWith(reloadedWith(undefined, undefined));
   });
 });

@@ -11,6 +11,7 @@ export type BundleProduct = CardProduct & {
       name: string;
       description: string;
       price_difference: number;
+      is_printed_edition?: boolean;
     }[];
   } | null;
 };

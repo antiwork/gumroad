@@ -1,13 +1,15 @@
 import { Deferred, usePage } from "@inertiajs/react";
 import React from "react";
 
-import { Button } from "$app/components/Button";
 import { NavigationButtonInertia } from "$app/components/NavigationButton";
 import { ProductsLayout } from "$app/components/ProductsLayout";
 import ProductsPage from "$app/components/ProductsPage";
+import { ActiveTag } from "$app/components/ProductsPage/ActiveTag";
 import { ProductsContentLoading } from "$app/components/ProductsPage/ContentLoading";
 import { HeaderButtons } from "$app/components/ProductsPage/HeaderButtons";
+import { NoMatches } from "$app/components/ProductsPage/NoMatches";
 import { type ProductsPageProps } from "$app/components/ProductsPage/ProductsPageProps";
+import { buildTagFilter, type TagFilter } from "$app/components/ProductsPage/tagFilter";
 import { type StatusFilter, useProductsSearch } from "$app/components/ProductsPage/useProductsSearch";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 
@@ -22,10 +24,12 @@ type ProductsIndexPageProps = ProductsPageProps & {
 
 const ProductsContent = ({
   query,
+  tagFilter,
   onClearFilters,
   setEnableArchiveTab,
 }: {
   query: string;
+  tagFilter: TagFilter | undefined;
   onClearFilters: () => void;
   setEnableArchiveTab: (enable: boolean) => void;
 }) => {
@@ -34,19 +38,15 @@ const ProductsContent = ({
     products_data,
     can_create_product: canCreateProduct,
     status,
+    tag,
   } = usePage<ProductsIndexPageProps>().props;
   const { memberships, pagination: membershipsPagination, sort: membershipsSort } = memberships_data;
   const { products, pagination: productsPagination, sort: productsSort } = products_data;
 
   return (
     <section className="p-4 md:p-8">
-      {memberships.length === 0 && products.length === 0 && status ? (
-        <Placeholder>
-          <h2>{query ? `No ${status} products match “${query}”` : `No ${status} products`}</h2>
-          <div>
-            <Button onClick={onClearFilters}>{query ? "Clear search and filter" : "Show all products"}</Button>
-          </div>
-        </Placeholder>
+      {memberships.length === 0 && products.length === 0 && (status || tag) ? (
+        <NoMatches kind={status} tag={tag} query={query} onClear={onClearFilters} />
       ) : memberships.length === 0 && products.length === 0 ? (
         <Placeholder>
           <PlaceholderImage src={placeholder} />
@@ -73,6 +73,7 @@ const ProductsContent = ({
           productsPagination={productsPagination}
           productsSort={productsSort}
           query={query}
+          tagFilter={tagFilter}
           setEnableArchiveTab={setEnableArchiveTab}
         />
       )}
@@ -86,10 +87,12 @@ const ProductsIndexPage = () => {
     piracy_reports_tab_visible: piracyReportsTabVisible,
     has_products: hasProducts,
     status_filter_enabled: statusFilterEnabled,
+    tag_filter_enabled: tagFilterEnabled,
   } = usePage<ProductsIndexPageProps>().props;
   const [enableArchiveTab, setEnableArchiveTab] = React.useState(archivedProductsCount > 0);
 
-  const { query, setQuery, status, setStatus, clearSearchAndStatus } = useProductsSearch();
+  const { query, setQuery, status, setStatus, tag, setTag, clearFilters } = useProductsSearch();
+  const tagFilter = buildTagFilter(tagFilterEnabled, tag, setTag);
 
   return (
     <ProductsLayout
@@ -107,10 +110,12 @@ const ProductsIndexPage = () => {
       }
       empty={!hasProducts}
     >
+      <ActiveTag filter={tagFilter} />
       <Deferred data={["memberships_data", "products_data"]} fallback={<ProductsContentLoading />}>
         <ProductsContent
           query={query}
-          onClearFilters={clearSearchAndStatus}
+          tagFilter={tagFilter}
+          onClearFilters={clearFilters}
           setEnableArchiveTab={setEnableArchiveTab}
         />
       </Deferred>

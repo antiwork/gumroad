@@ -26,8 +26,14 @@ const GUMROAD_PARAMS = [
   "recommender_model_name",
   "call_start_time",
   "pay_in_installments",
+  "renews_after_duration",
   "force_new_subscription",
   "clear_cart",
+  // The lists of a link that names several products.
+  "product[]",
+  "option[]",
+  "variant[]",
+  "quantity[]",
 ];
 
 // A buyer holds at most one tier/billing period of a recurring product, so arriving with a

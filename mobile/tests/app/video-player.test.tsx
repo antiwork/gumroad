@@ -1750,6 +1750,29 @@ describe("VideoPlayerScreen", () => {
     expect(Sentry.captureMessage).not.toHaveBeenCalled();
   });
 
+  it("keeps the status bar readable on the black page while loading, playing, and after a failure", async () => {
+    const statusBarStyles = (view: ReturnType<typeof renderScreen>) =>
+      view.UNSAFE_getAllByType(StatusBar).map((statusBar) => statusBar.props.barStyle);
+
+    mockRequestAPI.mockReturnValue(new Promise(() => {}));
+    mockSearchParams = { uri: "https://example.com/video.mp4", streamingUrl: "mobile/stream/a" };
+    const loading = renderScreen();
+    expect(loading.queryByTestId("video-player")).toBeNull();
+    expect(statusBarStyles(loading)).toEqual(["light-content"]);
+    loading.unmount();
+
+    mockSearchParams = { uri: "https://example.com/video.mp4", title: "Test Video" };
+    const playing = renderScreen();
+    expect(playing.getByTestId("video-player")).toBeTruthy();
+    expect(statusBarStyles(playing)).toEqual(["light-content"]);
+
+    act(() => {
+      statusChangeListener!({ status: "error", error: { message: "AVPlayer cannot decode the file" } });
+    });
+    expect(playing.getByText("This video failed to load")).toBeTruthy();
+    expect(statusBarStyles(playing)).toEqual(["light-content"]);
+  });
+
   it("retries a transient network error without showing the failed screen", () => {
     mockPlayer.currentTime = 42;
     const { queryByText } = renderScreen();

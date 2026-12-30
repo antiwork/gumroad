@@ -428,7 +428,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
       end
     end
 
-    context "when the replacement cross-sell offers a bundle and an earlier add-on cross-sell added one of the bundle's products" do
+    context "when the replacement cross-sell offers a bundle and the cart already has one of the bundle's products" do
       let(:bundle) { create(:product, user: seller, name: "Complete bundle", is_bundle: true, price_cents: 500) }
       let!(:bundle_product1) { create(:bundle_product, bundle:, product: selected_product1) }
       let!(:bundle_product2) { create(:bundle_product, bundle:, product: addon_product) }
@@ -438,16 +438,13 @@ describe("Product checkout with upsells", type: :system, js: true) do
       let!(:replacement_cross_sell) { nil } # Override so only this context's cross-sells fire
 
       it "removes the add-on product from the cart along with the selected products" do
+        visit addon_product.long_url
+        add_to_cart(addon_product)
         visit selected_product1.long_url
         add_to_cart(selected_product1)
 
         fill_checkout_form(selected_product1)
         click_on "Pay"
-
-        within_modal "Add-on cross-sell" do
-          expect(page).to have_section("Add-on product")
-          click_on "Add to cart"
-        end
 
         within_modal "Bundle cross-sell" do
           expect(page).to have_section("Complete bundle")
@@ -471,6 +468,44 @@ describe("Product checkout with upsells", type: :system, js: true) do
         # The contained products are still delivered — as bundle-content purchases, not sales.
         expect(addon_product.sales.is_bundle_product_purchase.count).to eq(1)
         expect(selected_product1.sales.is_bundle_product_purchase.count).to eq(1)
+      end
+
+      it "offers the replacement first and skips the add-on when the buyer accepts it" do
+        bundle_product2.mark_deleted!
+
+        visit selected_product1.long_url
+        add_to_cart(selected_product1)
+
+        fill_checkout_form(selected_product1)
+        click_on "Pay"
+
+        within_modal "Bundle cross-sell" do
+          click_on "Upgrade"
+        end
+
+        expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
+        expect(bundle.sales.count).to eq(1)
+        expect(addon_product.sales).to be_empty
+      end
+
+      it "adds the add-on when the buyer declines the replacement" do
+        visit selected_product1.long_url
+        add_to_cart(selected_product1)
+
+        fill_checkout_form(selected_product1)
+        click_on "Pay"
+
+        within_modal "Bundle cross-sell" do
+          click_on "Don't upgrade"
+        end
+        within_modal "Add-on cross-sell" do
+          click_on "Add to cart"
+        end
+
+        expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
+        expect(bundle.sales).to be_empty
+        expect(selected_product1.sales.count).to eq(1)
+        expect(addon_product.sales.last.upsell_purchase.upsell).to eq(addon_cross_sell)
       end
     end
 

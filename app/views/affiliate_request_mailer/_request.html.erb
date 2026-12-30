@@ -2,11 +2,23 @@
 <table class="details">
   <tr>
     <th>Name</th>
-    <td><%= affiliate_request.name %></td>
+    <td><%= affiliate_request.product ? link_to(affiliate_request.name, affiliate_request.requester.profile_url) : affiliate_request.name %></td>
   </tr>
   <tr>
     <th>Email</th>
     <td><%= affiliate_request.email %></td>
   </tr>
+  <% if affiliate_request.product %>
+    <tr>
+      <th>Product</th>
+      <td><%= link_to affiliate_request.product.name, affiliate_request.product.long_url %></td>
+    </tr>
+    <tr>
+      <th>Requested commission</th>
+      <td><%= affiliate_request.affiliate_percentage %>%</td>
+    </tr>
+  <% end %>
 </table>
-<blockquote>"<%= Rinku.auto_link(strip_tags(affiliate_request.promotion_text)) %>"</blockquote>
+<% unless affiliate_request.product %>
+  <blockquote>"<%= Rinku.auto_link(strip_tags(affiliate_request.promotion_text)) %>"</blockquote>
+<% end %>

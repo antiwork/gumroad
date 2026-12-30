@@ -2,8 +2,10 @@
 
 # Asks Lulu what it would charge us to print copies of a book and mail them to one place. Orders nothing.
 class Lulu::CostQuoteService
-  Quote = Data.define(:print_cents, :shipping_cents, :fees_cents, :tax_cents) do
+  # `tax_cents` holds the tax on everything, and `shipping_tax_cents` the part of it that is for the shipping.
+  Quote = Data.define(:print_cents, :shipping_cents, :fees_cents, :tax_cents, :shipping_tax_cents) do
     def total_cents = print_cents + shipping_cents + fees_cents + tax_cents
+    def total_without_shipping_cents = total_cents - shipping_cents - shipping_tax_cents
   end
 
   # Lulu quotes in this currency only.
@@ -38,7 +40,8 @@ class Lulu::CostQuoteService
         print_cents: sum_cents(calculation["line_item_costs"]),
         shipping_cents: sum_cents(calculation["shipping_cost"]),
         fees_cents: sum_cents(calculation["fees"].presence || calculation["fulfillment_cost"]),
-        tax_cents: to_cents(calculation["total_tax"])
+        tax_cents: to_cents(calculation["total_tax"]),
+        shipping_tax_cents: Array.wrap(calculation["shipping_cost"]).sum { to_cents(_1["total_tax"]) }
       )
       return quote if calculation["currency"] == CURRENCY && quote.total_cents == to_cents(calculation["total_cost_incl_tax"])
 

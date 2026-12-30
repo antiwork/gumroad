@@ -22,8 +22,7 @@ class Purchase::UpdateBundlePurchaseContentService
       existing_product_ids = @purchase.product_purchases.pluck(:link_id)
 
       @purchase.link
-        .bundle_products
-        .alive
+        .bundle_products_for_earlier_buyers
         .where.not(product_id: existing_product_ids)
         .map do |bundle_product|
         Purchase::CreateBundleProductPurchaseService.new(@purchase, bundle_product).perform

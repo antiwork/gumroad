@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  useIsFocused: () => true,
 }));
 
 const mockUseAuth = jest.fn();
@@ -17,9 +18,8 @@ jest.mock("@/components/analytics/traffic-tab", () => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
   return { TrafficTab: () => <Text>traffic-tab</Text> };
 });
-jest.mock("@/components/export-all-sales-button", () => ({
-  ExportAllSalesButton: () => null,
-}));
+jest.mock("@/components/mini-audio-player", () => ({ MiniAudioPlayer: () => null }));
+jest.mock("react-native-track-player", () => ({ useActiveTrack: () => undefined }));
 
 /* eslint-disable import/first -- jest.mock must precede imports */
 import Analytics from "@/app/(tabs)/analytics";

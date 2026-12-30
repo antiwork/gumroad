@@ -198,7 +198,9 @@ Rails.application.routes.draw do
           get :upcoming
         end
       end
-      resources :subscribers, only: [:show]
+      resources :subscribers, only: [:show] do
+        post :manage_session, on: :member
+      end
 
       put "/resource_subscriptions", to: "resource_subscriptions#create"
       delete "/resource_subscriptions/:id", to: "resource_subscriptions#destroy"
@@ -862,6 +864,7 @@ Rails.application.routes.draw do
       resources :upsells, only: %i[index create update destroy] do
         get :paged, on: :collection
         get :cart_item, on: :collection
+        get :affiliate_product, on: :collection
         get :statistics, on: :member
 
         scope module: :upsells do
@@ -1028,7 +1031,9 @@ Rails.application.routes.draw do
       resource :publish_schedule, only: [:create, :destroy], controller: "products/publish_schedules"
 
       resources :thumbnails, only: [:create, :destroy]
-      resources :variants, only: [:index], controller: "products/variants"
+      resources :variants, only: [:index], controller: "products/variants" do
+        resource :lulu_edition, only: [:show, :update, :destroy], controller: "products/lulu_editions"
+      end
       resource :mobile_tracking, only: [:show], path: "in_app", controller: "products/mobile_tracking"
       member do
         post :update

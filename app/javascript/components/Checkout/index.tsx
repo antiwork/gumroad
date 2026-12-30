@@ -13,6 +13,8 @@ import { formatCallDate } from "$app/utils/date";
 import { variantLabel } from "$app/utils/labels";
 import {
   formatAmountPerRecurrence,
+  durationForSelection,
+  formatDurationInMonths,
   isSingleChargeDuration,
   recurrenceNames,
   recurrenceDurationLabels,
@@ -31,8 +33,11 @@ import {
   CartItemQuantity,
   CartItemActions,
 } from "$app/components/CartItemList";
+import { useCheckoutAppearance } from "$app/components/Checkout/checkoutTheme";
+import { useHoldsBackReady } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
+import { useFieldError } from "$app/components/Checkout/useFieldError";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { PriceInput } from "$app/components/PriceInput";
 import { Card } from "$app/components/Product/Card";
@@ -325,6 +330,7 @@ export const Checkout = ({
   const [loadingDiscount, setLoadingDiscount] = React.useState(false);
 
   const isGift = state.gift != null;
+  const compact = useCheckoutAppearance()?.compact ?? false;
 
   async function applyDiscount(code: string, fromUrl = false) {
     setLoadingDiscount(true);
@@ -443,6 +449,7 @@ export const Checkout = ({
   // The first quote fills the Subtotal and Total rows. Holding their space while it loads keeps the
   // payment form below from jumping when it lands, which on phones is mid-tap on the email field.
   const awaitingFirstQuote = quoteInFlight && summarySurcharges === null;
+  useHoldsBackReady(awaitingFirstQuote);
 
   const total = getTotalPriceFromSurcharges(summarySurcharges);
   const visibleDiscounts = cart.discountCodes.filter((code) => {
@@ -510,6 +517,8 @@ export const Checkout = ({
         item,
         hasFreeTrial(item, isGift) ? 0 : item.price * item.quantity - getDiscountedPrice(cart, item).price,
       ),
+      unitPriceCents: item.price,
+      quantity: item.quantity,
     })),
   );
   // The direct-listed lane: the buyer is charged the listed price as-is, so the summary shows
@@ -566,8 +575,14 @@ export const Checkout = ({
     tipCents: computeTipForListedLines(state, listedTipLines),
     usdTaxCents: summarySurcharges?.tax_cents ?? 0,
     usdTaxIncludedCents: summarySurcharges?.tax_included_cents ?? 0,
+    usdTaxRemovedCents: summarySurcharges?.tax_removed_cents ?? 0,
     usdShippingCents: summarySurcharges?.shipping_rate_cents ?? 0,
     listedTaxCents: listedAllocations?.reduce((sum, allocation) => sum + allocation.tax_cents, 0),
+    listedTaxIncludedCents: listedAllocations?.reduce(
+      (sum, allocation) => sum + (allocation.tax_included_cents ?? 0),
+      0,
+    ),
+    listedTaxRemovedCents: listedAllocations?.reduce((sum, allocation) => sum + (allocation.tax_removed_cents ?? 0), 0),
     listedShippingCents: listedAllocations?.reduce((sum, allocation) => sum + allocation.shipping_cents, 0),
   });
   // The one currency the whole summary is formatted in: the FX-quoted buyer currency when a quote
@@ -582,6 +597,8 @@ export const Checkout = ({
     discountCents: number;
     tipCents: number;
     taxCents: number;
+    taxIncludedCents: number;
+    taxRemovedCents: number;
     shippingCents: number;
     subtotalCents: number;
     totalCents: number;
@@ -612,8 +629,9 @@ export const Checkout = ({
       .filter((item) => hasFreeTrial(item, isGift) && item.recurrence)
       .map((item) => toDisplayedCents(convertToUSD(item, getDiscountedPrice(cart, item).price))),
     localAmounts?.subtotalCents ?? toDisplayedCents(subtotal),
-    listedAmounts?.taxIncludedCents ?? toDisplayedCents(summarySurcharges?.tax_included_cents ?? 0),
+    localAmounts?.taxIncludedCents ?? toDisplayedCents(summarySurcharges?.tax_included_cents ?? 0),
     localAmounts?.taxCents ?? toDisplayedCents(summarySurcharges?.tax_cents ?? 0),
+    localAmounts?.taxRemovedCents ?? toDisplayedCents(summarySurcharges?.tax_removed_cents ?? 0),
     localAmounts?.shippingCents ?? toDisplayedCents(summarySurcharges?.shipping_rate_cents ?? 0),
     localAmounts?.discountCents ?? toDisplayedCents(discount),
     localAmounts?.tipCents ?? toDisplayedCents(computeTip(state)),
@@ -640,11 +658,13 @@ export const Checkout = ({
     futureInstallmentsWithoutTipsTotal > 0 ||
     state.products.some((item) => item.isPreorder || item.testPurchase);
   const hasSettledQuote = state.surcharges.type === "loaded" && !state.checkoutPaymentStale;
+  const totalText =
+    localAmounts && localCurrency
+      ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
+      : formatCheckoutPrice(total ?? 0, localCurrency, { noCentsIfWhole });
   const payRecapAmount =
     total != null && total > 0 && hasSettledQuote && !awaitingBuyerAction && !isRequoting && !hasSplitCharge
-      ? localAmounts && localCurrency
-        ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
-        : formatCheckoutPrice(total, localCurrency, { noCentsIfWhole })
+      ? totalText
       : null;
   // What each line costs today, after discounts, in the displayed currency. Whether a line is free comes
   // from the cart itself, so it is already current while a requote is in flight.
@@ -664,6 +684,14 @@ export const Checkout = ({
           : formatCheckoutPrice(canonicalCents, localCurrency, { noCentsIfWhole }),
     };
   });
+  const subtotalText =
+    localAmounts && localCurrency
+      ? formatPresentmentCents(localAmounts.subtotalCents, localCurrency, { noCentsIfWhole })
+      : formatCheckoutPrice(subtotal, localCurrency, { noCentsIfWhole });
+  // A compact summary says no amount twice: the price of an only line is the subtotal, and the total too when nothing
+  // comes on top.
+  const hasOnlyLine = compact && cart.items.length === 1;
+  const repeatsTheLine = (amount: string) => hasOnlyLine && amount === linePrices[0]?.price;
   // A mixed free and paid cart names what is paid for. The line stays put while the cart is requoted so the
   // pay button doesn't jump, but its prices are only shown alongside a settled amount (null means pending),
   // so it never shows a stale price. A failed quote has nothing coming, so the line goes rather than spin.
@@ -755,7 +783,7 @@ export const Checkout = ({
     );
   if (restart && restart.product.restart_url) {
     return (
-      <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-8 md:py-16">
+      <div data-slot="checkout-page" className="mx-auto grid w-full max-w-xl gap-4 px-4 py-8 md:py-16">
         <h1>Restart your membership?</h1>
         <CartItemList>
           <div className="grid gap-4 p-4 sm:p-6">
@@ -798,7 +826,7 @@ export const Checkout = ({
       {/* In flow, not a floating toast: on a narrow viewport a toast sits on top of the heading
           above it, and the buyer loses the page title right when the message needs context. */}
       {soldOutArrival ? (
-        <div className="px-4 pt-4 md:px-16 md:pt-8">
+        <div data-slot="checkout-page" className={classNames("px-4 pt-4", !compact && "md:px-16 md:pt-8")}>
           <Alert variant="danger">
             {soldOutArrival.message}{" "}
             <a href={soldOutArrival.url} className="underline">
@@ -808,7 +836,7 @@ export const Checkout = ({
         </div>
       ) : null}
       {ownedNames.length > 0 ? (
-        <div className="px-4 pt-4 md:px-16 md:pt-8">
+        <div data-slot="checkout-page" className={classNames("px-4 pt-4", !compact && "md:px-16 md:pt-8")}>
           <Alert variant="warning">
             You already own {joinNames(ownedNames)}.{secondChargeNotice}
             {canRemoveItems
@@ -818,16 +846,25 @@ export const Checkout = ({
         </div>
       ) : null}
       {isOpenTuple(cart.items, 1) && !soldOut ? (
-        <div className="grid gap-8 p-4 md:p-8 md:px-16">
+        <div data-slot="checkout-page" className={classNames("grid gap-8 p-4", !compact && "md:p-8 md:px-16")}>
           <div
             className={classNames(
-              "grid grid-cols-1 items-start gap-x-16 gap-y-8 @[64rem]:grid-cols-[2fr_minmax(26rem,1fr)]",
+              "grid grid-cols-1 items-start",
+              compact
+                ? "gap-[var(--gridRowSpacing,1rem)]"
+                : "gap-x-16 gap-y-8 @[64rem]:grid-cols-[2fr_minmax(26rem,1fr)]",
               // A flexible second row takes whatever height the spanning form needs beyond the cart,
               // so the cart row stays its own height and recommendations start right below it.
               recommendations && "@[64rem]:grid-rows-[auto_1fr]",
             )}
           >
-            <div className={classNames("grid gap-6", recommendationsAbovePaymentForm && "order-1 @[64rem]:order-none")}>
+            <div
+              className={classNames(
+                "grid",
+                compact ? "gap-3" : "gap-6",
+                recommendationsAbovePaymentForm && "order-1 @[64rem]:order-none",
+              )}
+            >
               <CartItemList>
                 {cart.items.map((item, index) => (
                   <CartItemComponent
@@ -859,7 +896,11 @@ export const Checkout = ({
                   </div>
                 ) : null}
                 <div
-                  className={classNames("grid gap-4 p-4 sm:px-5", displayTipSelector && "border-t border-border")}
+                  className={classNames(
+                    "grid gap-4 p-4 sm:px-5",
+                    displayTipSelector && "border-t border-border",
+                    compact && "gap-1.5 empty:hidden",
+                  )}
                   data-checkout-price-rows="true"
                   aria-busy={isRequoting || awaitingFirstQuote}
                 >
@@ -871,21 +912,15 @@ export const Checkout = ({
                     </p>
                   ) : summarySurcharges ? (
                     <>
-                      <CartPriceItem
-                        title="Subtotal"
-                        price={
-                          localAmounts && localCurrency
-                            ? formatPresentmentCents(localAmounts.subtotalCents, localCurrency, { noCentsIfWhole })
-                            : formatCheckoutPrice(subtotal, localCurrency, { noCentsIfWhole })
-                        }
-                        isRequoting={isRequoting}
-                      />
+                      {(compact && subtotal === total) || repeatsTheLine(subtotalText) ? null : (
+                        <CartPriceItem title="Subtotal" price={subtotalText} isRequoting={isRequoting} />
+                      )}
                       {summarySurcharges.tax_included_cents ? (
                         <CartPriceItem
                           title={`${nameOfSalesTaxForCountry(state.country)} (included)`}
                           price={
-                            listedAmounts && listedCurrency
-                              ? formatPresentmentCents(listedAmounts.taxIncludedCents, listedCurrency, {
+                            localAmounts && localCurrency
+                              ? formatPresentmentCents(localAmounts.taxIncludedCents, localCurrency, {
                                   noCentsIfWhole,
                                 })
                               : formatCheckoutPrice(summarySurcharges.tax_included_cents, localCurrency, {
@@ -897,11 +932,28 @@ export const Checkout = ({
                       ) : null}
                       {summarySurcharges.tax_cents ? (
                         <CartPriceItem
-                          title={nameOfSalesTaxForCountry(state.country)}
+                          title={
+                            summarySurcharges.tax_included_cents
+                              ? `${nameOfSalesTaxForCountry(state.country)} (added)`
+                              : nameOfSalesTaxForCountry(state.country)
+                          }
                           price={
                             localAmounts && localCurrency
                               ? formatPresentmentCents(localAmounts.taxCents, localCurrency, { noCentsIfWhole })
                               : formatCheckoutPrice(summarySurcharges.tax_cents, localCurrency, { noCentsIfWhole })
+                          }
+                          isRequoting={isRequoting}
+                        />
+                      ) : null}
+                      {summarySurcharges.tax_removed_cents ? (
+                        <CartPriceItem
+                          title={`${nameOfSalesTaxForCountry(state.country)} removed`}
+                          price={
+                            localAmounts && localCurrency
+                              ? formatPresentmentCents(-localAmounts.taxRemovedCents, localCurrency, { noCentsIfWhole })
+                              : formatCheckoutPrice(-summarySurcharges.tax_removed_cents, localCurrency, {
+                                  noCentsIfWhole,
+                                })
                           }
                           isRequoting={isRequoting}
                         />
@@ -920,12 +972,17 @@ export const Checkout = ({
                         />
                       ) : null}
                     </>
-                  ) : awaitingFirstQuote ? (
+                  ) : awaitingFirstQuote && !compact ? (
                     <CartPriceItem title="Subtotal" price={null} isRequoting />
                   ) : null}
                   {visibleDiscounts.length || discount > 0 ? (
-                    <div className="grid grid-flow-col justify-between gap-4">
-                      <h4 className="inline-flex flex-wrap items-center gap-2">
+                    <div
+                      className={classNames(
+                        "grid grid-flow-col justify-between gap-4",
+                        compact && "items-baseline text-sm text-muted",
+                      )}
+                    >
+                      <h4 className={classNames("inline-flex flex-wrap items-center gap-2", compact && "text-sm")}>
                         Discounts
                         {cart.items.some((item) => !!item.product.ppp_details && item.price !== 0) &&
                         !cart.rejectPppDiscount ? (
@@ -1010,18 +1067,11 @@ export const Checkout = ({
                 </div>
                 {awaitingBuyerAction ? null : total != null ? (
                   <>
-                    <footer className="grid gap-4 border-t border-border p-4 sm:px-5" aria-busy={isRequoting}>
-                      <CartPriceItem
-                        title="Total"
-                        price={
-                          localAmounts && localCurrency
-                            ? formatPresentmentCents(localAmounts.totalCents, localCurrency, { noCentsIfWhole })
-                            : formatCheckoutPrice(total, localCurrency, { noCentsIfWhole })
-                        }
-                        variant="large"
-                        isRequoting={isRequoting}
-                      />
-                    </footer>
+                    {subtotal === total && repeatsTheLine(totalText) ? null : (
+                      <footer className="grid gap-4 border-t border-border p-4 sm:px-5" aria-busy={isRequoting}>
+                        <CartPriceItem title="Total" price={totalText} variant="large" isRequoting={isRequoting} />
+                      </footer>
+                    )}
                     <CurrencyPicker
                       configuredDirectListedCurrency={configuredDirectListedCurrency}
                       selectableDirectListedCurrency={selectableDirectListedCurrency}
@@ -1031,7 +1081,7 @@ export const Checkout = ({
                     />
                     <CurrencyRefusalNotice summaryCurrencyCode={localCurrency?.currencyCode ?? "usd"} />
                     {commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0 ? (
-                      <div className="grid gap-4 border-t border-border p-4">
+                      <div className={classNames("grid gap-4 border-t border-border p-4", compact && "gap-1.5")}>
                         <CartPriceItem
                           title="Payment today"
                           price={
@@ -1072,7 +1122,7 @@ export const Checkout = ({
                       </div>
                     ) : null}
                   </>
-                ) : awaitingFirstQuote ? (
+                ) : awaitingFirstQuote && !hasOnlyLine ? (
                   <footer className="grid gap-4 border-t border-border p-4 sm:px-5" aria-busy>
                     <CartPriceItem title="Total" price={null} variant="large" isRequoting />
                   </footer>
@@ -1103,7 +1153,9 @@ export const Checkout = ({
         </div>
       ) : embedded ? (
         soldOutArrival ? null : (
-          <p className="p-4 text-center md:p-8">This product isn't available right now.</p>
+          <p data-slot="checkout-page" className="p-4 text-center md:p-8">
+            This product isn't available right now.
+          </p>
         )
       ) : (
         <div className="p-4 md:p-8">
@@ -1143,6 +1195,7 @@ const TipSelector = ({
 }) => {
   const [state, dispatch] = useState();
   const errors = getErrors(state);
+  const tipError = useFieldError("tip", "Enter a tip amount.");
   const showPercentageOptions = getTotalPriceFromProducts(state) > 0;
 
   React.useEffect(() => {
@@ -1225,6 +1278,7 @@ const TipSelector = ({
           <PriceInput
             hasError={errors.has("tip")}
             ariaLabel="Tip"
+            ariaDescribedBy={tipError.describedBy}
             currencyCode={buyerCurrencyDisplay?.currencyCode ?? "usd"}
             cents={fixedTipCents}
             onChange={(newAmount) => {
@@ -1250,6 +1304,7 @@ const TipSelector = ({
             disabled={isProcessing(state)}
             name="tip_amount"
           />
+          {tipError.message}
         </Fieldset>
       </div>
     </div>
@@ -1262,6 +1317,8 @@ const TipSelector = ({
 // the real one lands.
 const PendingAmount = () => <Skeleton className="h-5 w-16" aria-hidden="true" />;
 
+const compactAmountClasses = "text-base leading-snug font-semibold text-foreground sm:text-base";
+
 const CartPriceItem = ({
   title,
   price,
@@ -1273,8 +1330,10 @@ const CartPriceItem = ({
   variant?: "default" | "large" | "tip";
   isRequoting?: boolean;
 }) => {
+  const compact = useCheckoutAppearance()?.compact ?? false;
   const isLarge = variant === "large";
   const isDefault = variant === "default";
+  const compactClasses = compact && (isLarge ? compactAmountClasses : "text-sm text-muted sm:text-sm");
 
   return (
     <div className={classNames("grid grid-flow-col justify-between gap-4")}>
@@ -1282,11 +1341,12 @@ const CartPriceItem = ({
         className={classNames(
           "inline-flex flex-wrap gap-2",
           isLarge ? "text-base font-bold sm:text-xl" : "text-sm sm:text-base",
+          compactClasses,
         )}
       >
         {title}
       </h4>
-      <div className={classNames("text-base sm:text-lg", !isDefault && "font-bold")}>
+      <div className={classNames("text-base sm:text-lg", !isDefault && "font-bold", compactClasses)}>
         {isRequoting ? <PendingAmount /> : price}
       </div>
     </div>
@@ -1323,6 +1383,7 @@ const CartItemComponent = ({
   noCentsIfWhole: boolean;
   canRemove: boolean;
 }) => {
+  const compact = useCheckoutAppearance()?.compact ?? false;
   const [editPopoverOpen, setEditPopoverOpen] = React.useState(false);
   const [selection, setSelection] = React.useState<PriceSelection>({
     rent: item.rent,
@@ -1332,6 +1393,7 @@ const CartItemComponent = ({
     recurrence: item.recurrence,
     callStartTime: item.call_start_time,
     payInInstallments: item.pay_in_installments,
+    renewsAfterDuration: item.renews_after_duration,
   });
   const [error, setError] = React.useState<null | string>(null);
 
@@ -1348,6 +1410,7 @@ const CartItemComponent = ({
       rent: candidateSelection.rent,
       call_start_time: candidateSelection.callStartTime,
       pay_in_installments: candidateSelection.payInInstallments,
+      renews_after_duration: !!candidateSelection.renewsAfterDuration,
     };
     const provisionalCart = {
       ...cart,
@@ -1381,6 +1444,7 @@ const CartItemComponent = ({
       quantity: selection.quantity,
       call_start_time: selection.callStartTime,
       pay_in_installments: selection.payInInstallments,
+      renews_after_duration: !!selection.renewsAfterDuration,
     };
     updateCart({ items });
     setEditPopoverOpen(false);
@@ -1403,8 +1467,9 @@ const CartItemComponent = ({
     appliedDiscount.value.duration_in_billing_cycles === 1;
   // Rendered below the row, across the whole line: the details column is too
   // narrow for it at phone widths.
+  const durationInMonths = durationForSelection(item.product, item.renews_after_duration);
   const renewalNotice =
-    item.recurrence && !isGift && !isSingleChargeDuration(item.recurrence, item.product.duration_in_months)
+    item.recurrence && !isGift && !isSingleChargeDuration(item.recurrence, durationInMonths)
       ? renewalReminderNotice(item.product.recurrences, item.recurrence, { freeTrial })
       : null;
   const bundleContents =
@@ -1414,14 +1479,16 @@ const CartItemComponent = ({
         <CartItemList className="overflow-hidden">
           {item.product.bundle_products.map((bundleProduct) => (
             <CartItem key={bundleProduct.product_id} isBundleItem>
-              <CartItemMedia className="h-20 w-20">
+              <CartItemMedia className={compact ? "h-10 w-10 self-center" : "h-20 w-20"}>
                 <a href={bundleProduct.url}>
                   <Thumbnail url={bundleProduct.thumbnail_url} nativeType={bundleProduct.native_type} />
                 </a>
               </CartItemMedia>
               <span className="sr-only">Qty: {bundleProduct.quantity || item.quantity}</span>
-              <CartItemMain className="h-20">
-                <CartItemTitle className="line-clamp-1">{bundleProduct.name}</CartItemTitle>
+              <CartItemMain className={compact ? "gap-0.5 p-0 pl-3" : "h-20"}>
+                <CartItemTitle className={classNames("line-clamp-1", compact && "leading-snug sm:text-base")}>
+                  {bundleProduct.name}
+                </CartItemTitle>
                 {bundleProduct.variant ? (
                   <CartItemFooter className="line-clamp-1">
                     <span>
@@ -1436,6 +1503,12 @@ const CartItemComponent = ({
       </div>
     ) : null;
 
+  const noticeClasses = classNames("text-sm", compact && "text-muted");
+  const priceClasses = classNames(
+    "current-price text-base font-bold whitespace-nowrap sm:text-lg",
+    compact && compactAmountClasses,
+  );
+
   return (
     <CartItem
       // Below sm the price moves to its own line when it would leave the name less than its min-w-24.
@@ -1444,45 +1517,68 @@ const CartItemComponent = ({
         alreadyOwned || renewalNotice || bundleContents ? (
           <>
             {alreadyOwned ? (
-              <span className="text-sm">
+              <span className={noticeClasses}>
                 {alreadyOwned.charged
                   ? "You already own this. Checking out charges you again."
                   : "You already own this."}
               </span>
             ) : null}
-            {renewalNotice ? <span className="text-sm">{renewalNotice}</span> : null}
+            {renewalNotice ? <span className={noticeClasses}>{renewalNotice}</span> : null}
             {bundleContents}
           </>
         ) : null
       }
     >
-      {/* shrink-0 goes on this wrapper, the row's flex item: a shrunk wrapper crops the thumbnail. */}
-      <div className="relative inline-flex shrink-0">
-        <CartItemMedia className="h-16 w-16 sm:h-30 sm:w-30">
-          <a href={item.product.url}>
-            <Thumbnail url={item.product.thumbnail_url} nativeType={item.product.native_type} />
-          </a>
-        </CartItemMedia>
-        <CartItemQuantity>{item.quantity}</CartItemQuantity>
-      </div>
+      {compact ? null : (
+        // shrink-0 goes on this wrapper, the row's flex item: a shrunk wrapper crops the thumbnail.
+        <div className="relative inline-flex shrink-0">
+          <CartItemMedia className="h-16 w-16 sm:h-30 sm:w-30">
+            <a href={item.product.url}>
+              <Thumbnail url={item.product.thumbnail_url} nativeType={item.product.native_type} />
+            </a>
+          </CartItemMedia>
+          <CartItemQuantity>{item.quantity}</CartItemQuantity>
+        </div>
+      )}
 
       {/* From sm up, min-w-33 = two cartActionButtonClasses widths (w-15) plus the gap-3 between
           them. Without it, a wide CartItemEnd (long price strings on free-trial
           memberships) squeezes this zero-basis column until the buttons stack. */}
-      <CartItemMain className="min-w-24 sm:min-w-33">
-        <CartItemTitle>
+      <CartItemMain className={classNames("min-w-24 sm:min-w-33", compact && "gap-0.5")}>
+        <CartItemTitle className={classNames(compact && "leading-snug font-semibold sm:text-base")}>
           {/* dir="auto" lets RTL product names render right-to-left (gumroad-private#1259). */}
-          <a href={item.product.url} className="no-underline" dir="auto">
-            {item.product.name}
-          </a>
+          {compact ? (
+            <span dir="auto">{item.product.name}</span>
+          ) : (
+            <a href={item.product.url} className="no-underline" dir="auto">
+              {item.product.name}
+            </a>
+          )}
         </CartItemTitle>
-        <a href={item.product.creator.profile_url} className="line-clamp-2 text-sm">
-          {item.product.creator.name}
-        </a>
-        <CartItemFooter>
-          {option?.name ? (
+        {compact ? null : (
+          <a href={item.product.creator.profile_url} className="line-clamp-2 text-sm">
+            {item.product.creator.name}
+          </a>
+        )}
+        <CartItemFooter className={classNames(compact && "text-muted")}>
+          {compact ? (
+            option?.name ? (
+              <span>
+                {item.quantity > 1 ? `${item.quantity} × ` : null}
+                {option.name}
+              </span>
+            ) : item.quantity > 1 ? (
+              <span>Qty: {item.quantity}</span>
+            ) : null
+          ) : option?.name ? (
             <span>
               <strong>{variantLabel(item.product.native_type)}:</strong> {option.name}
+            </span>
+          ) : null}
+          {item.product.membership_length_choice && !isGift ? (
+            <span>
+              <strong>Length:</strong>{" "}
+              {durationInMonths ? `Ends after ${formatDurationInMonths(durationInMonths)}` : "Renews automatically"}
             </span>
           ) : null}
           {item.call_start_time ? (
@@ -1490,14 +1586,15 @@ const CartItemComponent = ({
               <strong>Time:</strong> {formatCallDate(new Date(item.call_start_time), { date: { hideYear: true } })}
             </span>
           ) : null}
-          <CartItemActions>
-            {(item.product.rental && !item.product.rental.rent_only) ||
-            item.product.is_quantity_enabled ||
-            item.product.is_multiseat_license ||
-            item.product.recurrences ||
-            item.product.options.length > 0 ||
-            item.product.installment_plan ||
-            isPWYW ? (
+          <CartItemActions className={classNames(compact && "empty:hidden")}>
+            {!compact &&
+            ((item.product.rental && !item.product.rental.rent_only) ||
+              item.product.is_quantity_enabled ||
+              item.product.is_multiseat_license ||
+              item.product.recurrences ||
+              item.product.options.length > 0 ||
+              item.product.installment_plan ||
+              isPWYW) ? (
               <Popover open={editPopoverOpen} onOpenChange={setEditPopoverOpen}>
                 <PopoverAnchor>
                   {/* PopoverTrigger merges all-unset into the button, which drops box-sizing to content-box. */}
@@ -1514,6 +1611,7 @@ const CartItemComponent = ({
                         setSelection(selection);
                       }}
                       product={item.product}
+                      isGift={isGift}
                       discount={discount.discount && discount.discount.type !== "ppp" ? discount.discount.value : null}
                       discountForSelection={(candidateSelection) => {
                         const candidateDiscount = discountForSelection(candidateSelection).discount;
@@ -1540,19 +1638,19 @@ const CartItemComponent = ({
       {/* From sm up, cap this column at half the row so a long price string (e.g.
           "US$99.99 monthly after" on a free-trial membership) wraps onto a
           second line instead of squeezing the title column. */}
-      <CartItemEnd className="text-right sm:max-w-1/2">
+      <CartItemEnd className={classNames("text-right sm:max-w-1/2", compact && "gap-0.5 text-muted")}>
         {discountedPrice != null ? (
           // Wraps the struck price under the discounted one when the half-width column is too narrow.
           <span className="flex flex-wrap items-baseline justify-end gap-x-2">
             <s className="text-sm font-normal text-muted" aria-label="Original price">
               {listedPrice}
             </s>
-            <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+            <span className={priceClasses} aria-label="Price">
               {discountedPrice}
             </span>
           </span>
         ) : (
-          <span className="current-price text-base font-bold whitespace-nowrap sm:text-lg" aria-label="Price">
+          <span className={priceClasses} aria-label="Price">
             {listedPrice}
           </span>
         )}
@@ -1584,7 +1682,7 @@ const CartItemComponent = ({
         ) : item.recurrence ? (
           isGift ? (
             <span className="text-sm">{recurrenceDurationLabels[item.recurrence]}</span>
-          ) : isSingleChargeDuration(item.recurrence, item.product.duration_in_months) ? (
+          ) : isSingleChargeDuration(item.recurrence, durationInMonths) ? (
             // A fixed-length membership whose duration is one recurrence period
             // charges exactly once, so "Yearly" would wrongly suggest renewals.
             <span className="text-sm">One-time payment</span>

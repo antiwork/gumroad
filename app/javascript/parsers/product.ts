@@ -1,3 +1,4 @@
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { CurrencyCode } from "$app/utils/currency";
 import { isOneOf } from "$app/utils/guards";
 import { RecurrenceId } from "$app/utils/recurringPricing";
@@ -65,6 +66,7 @@ export type CardProduct = {
   buyer_local_currency_subunit_to_unit?: number;
   buyer_local_price_cents?: number;
   buyer_local_original_price_cents?: number;
+  buyer_local_pricing?: BuyerLocalPricing;
   buyer_currency_display?: BuyerCurrencyDisplay;
   thumbnail_url: string | null;
   native_type: ProductNativeType;

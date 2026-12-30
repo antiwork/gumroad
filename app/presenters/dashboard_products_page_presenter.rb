@@ -34,7 +34,7 @@ class DashboardProductsPagePresenter
 
   attr_reader :products_sort, :memberships_sort, :query
 
-  def initialize(pundit_user:, archived: false, products_page: 1, memberships_page: 1, products_sort: nil, memberships_sort: nil, query: nil, status: nil)
+  def initialize(pundit_user:, archived: false, products_page: 1, memberships_page: 1, products_sort: nil, memberships_sort: nil, query: nil, status: nil, tag: nil)
     @pundit_user = pundit_user
     @archived = archived
     @products_page = products_page
@@ -43,6 +43,7 @@ class DashboardProductsPagePresenter
     @memberships_sort = memberships_sort
     @query = query
     @status = status
+    @tag = tag
   end
 
   def empty?
@@ -56,6 +57,8 @@ class DashboardProductsPagePresenter
       query:,
       has_products: -> { presenter.send(:base_props)[:has_products] },
       can_create_product: -> { presenter.send(:base_props)[:can_create_product] },
+      tag_filter_enabled: tag_filter_enabled?,
+      tag: tag_filter,
       piracy_reports_tab_visible: -> { Pundit.policy!(presenter.send(:pundit_user), PiracyReport).tab? },
       products_data: InertiaRails.defer(group: "data") do
         {
@@ -125,6 +128,24 @@ class DashboardProductsPagePresenter
       @show_tags = Feature.active?(:products_dashboard_tags, seller)
     end
 
+    # The filter is reached by clicking a tag in a row, so it needs the tags to be on show.
+    def tag_filter_enabled?
+      show_tags? && Feature.active?(:products_tag_filter, seller)
+    end
+
+    def tag_filter
+      Tag.normalize_name(@tag).presence if tag_filter_enabled?
+    end
+
+    # A subquery, not a join, so the paginated relation stays free of extra rows and columns.
+    # Without the hint MySQL rewrites it to a semijoin that starts from the tag and reads every
+    # seller's products with it, which takes over 10 seconds for a popular tag.
+    def filter_by_tag(products)
+      return products if tag_filter.nil?
+      taggings = ProductTagging.has_tag_name(tag_filter).where("product_taggings.product_id = links.id")
+      products.where(taggings.optimizer_hints("NO_SEMIJOIN()").arel.exists)
+    end
+
     def status_filter
       @status if status_filter_enabled? && STATUS_FILTERS.include?(@status)
     end
@@ -165,6 +186,7 @@ class DashboardProductsPagePresenter
       memberships = archived? ? memberships.archived : memberships.not_archived
       memberships = memberships.where("name like ?", "%#{query}%") if query.present?
       memberships = filter_by_status(memberships)
+      memberships = filter_by_tag(memberships)
 
       pagination, memberships = sort_and_paginate_products(
         key: memberships_sort&.dig(:key),
@@ -185,6 +207,7 @@ class DashboardProductsPagePresenter
       products = archived? ? products.archived : products.not_archived
       products = products.where("links.name like ?", "%#{query}%") if query.present?
       products = filter_by_status(products)
+      products = filter_by_tag(products)
 
       pagination, products = sort_and_paginate_products(
         key: products_sort&.dig(:key),

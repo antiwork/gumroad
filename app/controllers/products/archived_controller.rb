@@ -12,9 +12,9 @@ class Products::ArchivedController < Sellers::BaseController
   def index
     authorize [:products, :archived, Link]
 
-    # Bounce only an account with nothing archived at all; a search that matches nothing must keep
-    # the seller on this tab with their query intact.
-    return redirect_to products_url if index_params[:query].blank? && archived_products_page_presenter.empty?
+    # Bounce only an account with nothing archived at all; a search or a tag that matches nothing must keep
+    # the seller on this tab with their filters intact.
+    return redirect_to products_url if index_params[:query].blank? && index_params[:tag].blank? && archived_products_page_presenter.empty?
 
     set_meta_tag(title: "Archived products")
 
@@ -48,6 +48,7 @@ class Products::ArchivedController < Sellers::BaseController
         pundit_user:,
         archived: true,
         query: index_params[:query],
+        tag: index_params[:tag],
         products_page: index_params[:products_page],
         products_sort: index_params[:products_sort],
         memberships_page: index_params[:memberships_page],
@@ -58,13 +59,14 @@ class Products::ArchivedController < Sellers::BaseController
     def index_params
       @index_params ||= begin
         permitted = params.permit(
-          :query, :products_page, :memberships_page,
+          :query, :tag, :products_page, :memberships_page,
           :products_sort_key, :products_sort_direction,
           :memberships_sort_key, :memberships_sort_direction
         )
 
         {
           query: permitted[:query],
+          tag: permitted[:tag],
           products_page: permitted[:products_page],
           products_sort: extract_sort_params(:products, permitted),
           memberships_page: permitted[:memberships_page],

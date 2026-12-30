@@ -1608,12 +1608,13 @@ describe Subscription::UpdaterService, :vcr do
             params = {
               price_id: @quarterly_product_price.external_id,
               variants: [@original_tier.external_id],
+              quantity: 1,
               use_existing_card: true,
               perceived_price_cents: @original_tier_quarterly_price.price_cents,
               perceived_upgrade_price_cents: 0,
             }
 
-            Subscription::UpdaterService.new(
+            result = Subscription::UpdaterService.new(
               subscription: @subscription,
               gumroad_guid: @gumroad_guid,
               params:,
@@ -1621,7 +1622,44 @@ describe Subscription::UpdaterService, :vcr do
               remote_ip: @remote_ip,
             ).perform
 
+            expect(result).to include(success: true)
             expect(plan_change.reload).not_to be_deleted
+          end
+
+          it "takes back the change that the buyer scheduled when asked to, and tells the seller" do
+            seller_price_change = create(:subscription_plan_change, subscription: @subscription, for_product_price_change: true, effective_on: 1.month.from_now)
+            expect(@subscription).to receive(:send_updated_notifification_webhook).once.with(
+              plan_change_type: "upgrade",
+              effective_as_of: @subscription.end_time_of_last_paid_period,
+              old_recurrence: plan_change.recurrence,
+              new_recurrence: "quarterly",
+              old_tier: plan_change.tier,
+              new_tier: @original_tier,
+              old_price: plan_change.perceived_price_cents,
+              new_price: @original_tier_quarterly_price.price_cents,
+              old_quantity: plan_change.quantity,
+              new_quantity: 1,
+            )
+
+            result = Subscription::UpdaterService.new(
+              subscription: @subscription,
+              gumroad_guid: @gumroad_guid,
+              params: {
+                price_id: @quarterly_product_price.external_id,
+                variants: [@original_tier.external_id],
+                quantity: 1,
+                use_existing_card: true,
+                perceived_price_cents: @original_tier_quarterly_price.price_cents,
+                perceived_upgrade_price_cents: 0,
+                keep_current_plan: true,
+              },
+              logged_in_user: @user,
+              remote_ip: @remote_ip,
+            ).perform
+
+            expect(result).to include(success: true)
+            expect(plan_change.reload).to be_deleted
+            expect(seller_price_change.reload).not_to be_deleted
           end
         end
 

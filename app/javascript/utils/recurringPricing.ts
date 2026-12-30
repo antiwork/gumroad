@@ -61,6 +61,18 @@ export const recurrenceDurationLabels: Record<RecurrenceId, string> = {
 export const isSingleChargeDuration = (recurrenceId: RecurrenceId, durationInMonths: null | number): boolean =>
   durationInMonths === numberOfMonthsInRecurrence(recurrenceId);
 
+export type MembershipLengthChoice = { renews_by_default: boolean };
+
+// The length that bounds billing for one buyer. A buyer who picked "Renews automatically" on a
+// membership that offers the choice has none, so their price reads as open-ended.
+export const durationForSelection = (
+  product: { duration_in_months?: number | null; membership_length_choice?: MembershipLengthChoice | null },
+  renewsAfterDuration: boolean | undefined,
+): number | null =>
+  product.membership_length_choice && renewsAfterDuration ? null : (product.duration_in_months ?? null);
+
+export const formatDurationInMonths = (months: number): string => (months === 1 ? "one month" : `${months} months`);
+
 // Should match CurrencyHelper#recurrence_label
 export const formatRecurrenceWithDuration = (recurrenceId: RecurrenceId, productDuration: null | number): string => {
   const numberOfMonths = numberOfMonthsInRecurrence(recurrenceId);

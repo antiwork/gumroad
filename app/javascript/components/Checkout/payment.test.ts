@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { SurchargesResponse } from "$app/data/customer_surcharge";
+import { getSurcharges, type SurchargesResponse } from "$app/data/customer_surcharge";
 import type { CurrencyCode } from "$app/utils/currency";
 
 import {
@@ -25,6 +25,7 @@ import {
   getStripePaymentElementPresentment,
   isCardReadyToPay,
   isSubmitDisabled,
+  loadSurcharges,
   paymentMethodTypesForMountCurrency,
   quoteWillBeFree,
   normalizePayPalCountryCode,
@@ -40,6 +41,8 @@ import {
   type Product,
   type State,
 } from "$app/components/Checkout/payment";
+
+vi.mock("$app/data/customer_surcharge", () => ({ getSurcharges: vi.fn() }));
 
 const stripePaymentElementMinimumCharge = 50;
 
@@ -1722,6 +1725,28 @@ describe("direct-listed card element", () => {
           tax_cents: 100,
           tax_included_cents: 0,
           subtotal: 900,
+          buyer_currency_quote: null,
+        },
+      },
+    });
+
+    expect(getStripePaymentElementAmount(s)).toBeNull();
+  });
+
+  it("does not mount a listed amount when removed tax has no matching per-line allocations", () => {
+    const s = state({
+      checkoutPayment: directListedCardConfig,
+      products: [product({ listedChargePriceCents: 1_200 })],
+      surcharges: {
+        type: "loaded",
+        result: {
+          vat_id_valid: true,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: 0,
+          tax_included_cents: 0,
+          tax_removed_cents: 150,
+          subtotal: 750,
           buyer_currency_quote: null,
         },
       },
@@ -4304,6 +4329,23 @@ describe("canUsePaypalOneTimeOrder", () => {
     expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
   });
 
+  it("keeps the saved-agreement flow when the listed price includes the tax", () => {
+    const base = state();
+    if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
+    const price = nativeProduct().price;
+    // The order would match the total here, but it cannot tell Gumroad's tax from the seller's money.
+    const taxed = state({
+      products: [nativeProduct()],
+      surcharges: {
+        type: "loaded",
+        result: { ...base.surcharges.result, subtotal: price, tax_included_cents: 167 },
+      },
+    });
+
+    expect(getChargeTodayPrice(taxed)).toBe(price);
+    expect(canUsePaypalOneTimeOrder(taxed)).toBe(false);
+  });
+
   it("keeps the saved-agreement flow when the quoted charge includes more than price and tax", () => {
     const base = state();
     if (base.surcharges.type !== "loaded") throw new Error("expected loaded surcharges");
@@ -4335,5 +4377,26 @@ describe("the pass from the card setup", () => {
       type: "captcha",
       paymentMethod,
     });
+  });
+});
+
+describe("loadSurcharges", () => {
+  const sentProducts = (overrides: Partial<State>) => {
+    vi.mocked(getSurcharges).mockClear();
+    void loadSurcharges(state(overrides));
+    return vi.mocked(getSurcharges).mock.calls[0]?.[0].products;
+  };
+
+  it("sends the listed price after discounts, which the server prices the line from", () => {
+    expect(sentProducts({ products: [product({ price: 1_350, listedChargePriceCents: 1_200, quantity: 2 })] })).toEqual(
+      [expect.objectContaining({ price: 1_350, listed_line_price_cents: 1_200, quantity: 2 })],
+    );
+  });
+
+  it("sends no listed price for a free trial, which charges nothing now", () => {
+    const [line] = sentProducts({ products: [product({ hasFreeTrial: true, listedChargePriceCents: 1_200 })] }) ?? [];
+
+    expect(line).toMatchObject({ price: 0 });
+    expect(line).not.toHaveProperty("listed_line_price_cents");
   });
 });

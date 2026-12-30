@@ -691,6 +691,16 @@ describe Stripe::SetupIntentsController, :vcr do
           end
         end
 
+        it "returns the stored card to a buyer whose manage page the seller's server opened" do
+          Feature.activate_user(Subscription::MANAGE_SESSIONS_FEATURE, product.user)
+          manage_params[:products].first[:manage_session] = subscription.manage_session(expires_at: 1.hour.from_now)
+          expect(ChargeProcessor).not_to receive(:setup_future_charges!)
+
+          post :create, params: manage_params
+
+          expect_stored_card_returned
+        end
+
         context "when a guest restarts by email and product permalink" do
           it "does not return the stored card's Stripe ids to a caller with no cookie, session, or login" do
             expect(ChargeProcessor).to receive(:setup_future_charges!).and_return(new_setup_intent)

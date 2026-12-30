@@ -705,12 +705,77 @@ describe("cartItemsForRetry", () => {
     ]);
   });
 
+  it("keeps the affiliate, which the server's rebuilt line leaves out", () => {
+    const sold = { ...offered, affiliate_id: "123" };
+    const retried = cartItemsForRetry([
+      { item: sold, result: { ...refused(), updated_product: { ...sold, affiliate_id: null, accepted_offer: null } } },
+    ]);
+    expect(retried[0]?.affiliate_id).toBe("123");
+  });
+
   it("drops the accepted offer when the server refused the offer itself", () => {
     const retried = cartItemsForRetry([
       { item: triggering, result: refused() },
       { item: offered, result: refused("accepted_offer_unavailable") },
     ]);
     expect(retried[1]?.accepted_offer).toBeNull();
+  });
+
+  describe("when the server sends the line back with its defaults", () => {
+    const installmentProduct: Product = { ...product, installment_plan: { number_of_installments: 3 } };
+    const chosen: CartItem = {
+      ...item,
+      product: installmentProduct,
+      pay_in_installments: true,
+      call_start_time: "2030-01-02T15:00:00Z",
+      force_new_subscription: true,
+      affiliate_id: "123",
+      recommender_model_name: "sales",
+    };
+    const refusedWith = (updatedProduct: Product) => ({
+      ...refused(),
+      updated_product: {
+        product: updatedProduct,
+        price: 1_500,
+        recurrence: null,
+        option_id: null,
+        rent: false,
+        quantity: null,
+        recommended_by: null,
+        accepted_offer: null,
+        pay_in_installments: false,
+        call_start_time: null,
+        force_new_subscription: false,
+        affiliate_id: null,
+        recommender_model_name: null,
+      },
+    });
+
+    it("keeps what the buyer chose and who referred them, and takes the new price", () => {
+      expect(cartItemsForRetry([{ item: chosen, result: refusedWith(installmentProduct) }])).toEqual([
+        { ...chosen, price: 1_500, accepted_offer: null },
+      ]);
+    });
+
+    it("drops the installments when the seller has turned them off", () => {
+      const retried = cartItemsForRetry([{ item: chosen, result: refusedWith(product) }]);
+      expect(retried[0]?.pay_in_installments).toBe(false);
+    });
+
+    it("does not add installments the buyer did not choose", () => {
+      const retried = cartItemsForRetry([
+        { item: { ...chosen, pay_in_installments: false }, result: refusedWith(installmentProduct) },
+      ]);
+      expect(retried[0]?.pay_in_installments).toBe(false);
+    });
+  });
+
+  it.each([true, false])("keeps whether the buyer asked for a new membership (asked: %s)", (asked) => {
+    const line = { ...triggering, force_new_subscription: asked };
+    const refreshed = { ...triggering, accepted_offer: null, force_new_subscription: !asked };
+    const result = { ...refused(), updated_product: refreshed };
+
+    expect(cartItemsForRetry([{ item: line, result }])[0]?.force_new_subscription).toBe(asked);
   });
 });
 

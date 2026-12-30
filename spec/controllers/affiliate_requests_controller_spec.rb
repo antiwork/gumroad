@@ -430,6 +430,16 @@ describe AffiliateRequestsController, inertia: true do
         expect(response).to render_template(:email_link_status)
         expect(assigns[:message]).to eq("Ignored John Doe's affiliate request.")
       end
+
+      it "says declined, like the email, when the request is to offer a product" do
+        affiliate_request.update!(requester: create(:user), product: create(:product, user: affiliate_request.seller), affiliate_basis_points: 3000)
+
+        expect do
+          get :ignore, params: { id: affiliate_request.external_id }
+        end.to change { affiliate_request.reload.ignored? }.from(false).to(true)
+
+        expect(assigns[:message]).to eq("Declined John Doe's affiliate request.")
+      end
     end
 
     context "when the affiliate request is already approved and the affiliate has an account" do

@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { View, ViewProps } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,17 +11,22 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
  * is what Apple asks for: nothing interactive under the rail, artwork may run beneath it.
  *
  * Screens that paint edge-to-edge video or a full-bleed canvas opt out and handle insets themselves.
+ *
+ * `collapsable={false}` keeps the scroll view inside this view in the native tree. Without it React
+ * Native mounts the background as an empty sibling in front of the content, UIKit no longer finds the
+ * scroll view, and large titles and the tab bar stop reacting to scrolling.
  */
 export const Screen = ({
   children,
   railSafe = true,
+  className,
   style,
   ...props
 }: ViewProps & { railSafe?: boolean }) => {
   const insets = useSafeAreaInsets();
 
   return (
-    <View {...props} style={style} className="flex-1 border-t border-border bg-body-bg">
+    <View {...props} collapsable={false} style={style} className={cn("flex-1 bg-body-bg", className)}>
       {railSafe ? (
         <View style={{ flex: 1, paddingLeft: insets.left, paddingRight: insets.right }}>{children}</View>
       ) : (

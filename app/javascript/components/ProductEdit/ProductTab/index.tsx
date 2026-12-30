@@ -78,7 +78,11 @@ export const ProductTab = () => {
     seller,
     savedWaitlistEnabled,
     customHtmlPagesEnabled,
+    canSetPrintedEditions,
   } = useProductEditContext();
+  const hasPrintedEdition =
+    canSetPrintedEditions === true &&
+    product.variants.some((variant) => "is_printed_edition" in variant && variant.is_printed_edition);
   // A custom HTML page replaces the product page, so a layout would change nothing.
   const hasLandingPage = customHtmlPagesEnabled && !!product.custom_html?.trim();
   const [initialProduct] = React.useState(product);
@@ -421,8 +425,9 @@ export const ProductTab = () => {
                   )}
                 </>
               )}
-              {isPhysical ? (
+              {isPhysical || hasPrintedEdition ? (
                 <ShippingDestinationsEditor
+                  printedEdition={!isPhysical}
                   shippingDestinations={product.shipping_destinations}
                   onChange={(shipping_destinations) => updateProduct({ shipping_destinations })}
                   excludedCountryCodes={product.shipping_excluded_country_codes}

@@ -761,6 +761,7 @@ class LinksController < ApplicationController
 
         Product::SaveIntegrationsService.perform(@product, product_permitted_params[:integrations], contract: product_save_contract)
         update_variants
+        save_printed_edition_shipping
         # The caps come back in the payload (the editor serves them from the SKU row now), so
         # this only fires for a page served before that change, which submitted "∞" for a
         # colour that was in fact capped. The sold counts never appear in the payload at all.
@@ -1973,6 +1974,7 @@ class LinksController < ApplicationController
                                    :is_recurring_billing, :subscription_duration, :json_data,
                                    :is_physical, :skus_enabled, :block_access_after_membership_cancellation, :purchase_type,
                                    :should_include_last_post, :should_show_all_posts, :should_show_sales_count, :duration_in_months,
+                                   :membership_length_choice_enabled, :membership_renews_by_default,
                                    :free_trial_enabled, :free_trial_duration_amount, :free_trial_duration_unit,
                                    :is_adult, :is_epublication, :product_refund_policy_enabled, :seller_refund_policy_enabled,
                                    :refund_policy, :taxonomy_id)
@@ -1983,6 +1985,7 @@ class LinksController < ApplicationController
         pundit_user:,
         query: index_params[:query],
         status: index_params[:status],
+        tag: index_params[:tag],
         products_page: index_params[:products_page],
         products_sort: index_params[:products_sort],
         memberships_page: index_params[:memberships_page],
@@ -1993,7 +1996,7 @@ class LinksController < ApplicationController
     def index_params
       @index_params ||= begin
         permitted = params.permit(
-          :query, :status, :products_page, :memberships_page,
+          :query, :status, :tag, :products_page, :memberships_page,
           :products_sort_key, :products_sort_direction,
           :memberships_sort_key, :memberships_sort_direction
         )
@@ -2001,6 +2004,7 @@ class LinksController < ApplicationController
         {
           query: permitted[:query],
           status: permitted[:status],
+          tag: permitted[:tag],
           products_page: permitted[:products_page],
           products_sort: extract_sort_params(:products, permitted),
           memberships_page: permitted[:memberships_page],
@@ -2020,6 +2024,19 @@ class LinksController < ApplicationController
       current = @product.file_info_for_product_page.keys.map(&:to_s)
       updated = (product_permitted_params[:file_attributes] || []).map { _1[:name] }
       @product.add_removed_file_info_attributes(current - updated)
+    end
+
+    # After the versions, because one of them being a printed copy is what makes a digital product ship.
+    # Switching the last one off keeps the stored destinations, so switching it on again brings them back.
+    def save_printed_edition_shipping
+      return if @product.is_physical || !@product.sells_printed_editions?
+
+      @product.save_shipping_destinations!(product_permitted_params[:shipping_destinations]) if product_permitted_params.key?(:shipping_destinations)
+      if product_permitted_params.key?(:shipping_excluded_country_codes)
+        @product.save_shipping_exclusions!(product_permitted_params[:shipping_excluded_country_codes])
+      end
+      @product.enforce_shipping_destinations_presence! if @product.alive?
+      @product.enforce_bundle_shipping_destinations!
     end
 
     def update_variants

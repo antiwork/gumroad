@@ -12,6 +12,10 @@ appId: ${APP_ID}
           env:
             EMAIL: mobile_buyer_do_not_edit@gumroad.com
             PASSWORD: password
+      - runFlow:
+          file: utils/scroll-to-purchase.yaml
+          env:
+            PRODUCT: Mobile Test Product 1
       - tapOn: ".*Mobile Test Product 1.*"
       - extendedWaitUntil:
           visible: Mobile Test Video

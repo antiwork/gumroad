@@ -38,7 +38,16 @@ const SENSITIVE_QUERY_PARAMS = [
   // The mobile app opens web pages with its sign-in in the URL.
   "access_token",
   "mobile_token",
+  // A seller's own site opens a buyer's membership page with this.
+  "manage_session",
 ];
+
+// The emailed link to a membership page. On other pages "token" can be a parameter
+// of the seller, which the checkout passes on, so it is no secret there.
+const MEMBERSHIP_PAGE = /^\/subscriptions\/[^/]+\/manage$/u;
+
+const secretParams = ({ pathname }: URL) =>
+  MEMBERSHIP_PAGE.test(pathname) ? [...SENSITIVE_QUERY_PARAMS, "token"] : SENSITIVE_QUERY_PARAMS;
 
 // GA4 auto-collects the full browser URL as page_location unless we override
 // it. This builds the URL GA should see instead: the real URL with any
@@ -50,7 +59,7 @@ export function sanitizedPageLocation(url: string = window.location.href): strin
     // Re-serializing the query rewrites harmless URLs too (?q=a%20b becomes ?q=a+b,
     // ?foo becomes ?foo=). Only a URL that held a secret may change.
     let changed = false;
-    for (const param of SENSITIVE_QUERY_PARAMS) {
+    for (const param of secretParams(parsed)) {
       if (!parsed.searchParams.has(param)) continue;
       parsed.searchParams.delete(param);
       changed = true;

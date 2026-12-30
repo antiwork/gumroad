@@ -3209,6 +3209,38 @@ describe Order::PreparePaymentIntentService, :vcr do
         expect(purchase.purchase_presentment).to be_nil
       end
 
+      it "charges the listed price as it is when the tax is inside it" do
+        order, params = build_order
+        purchase = order.purchases.first
+        purchase.update!(displayed_price_cents: 15_00,
+                         displayed_price_currency_type: Currency::CAD,
+                         rate_converted_to_usd: BigDecimal("0.8"),
+                         price_cents: 15_63,
+                         gumroad_tax_cents: 3_12,
+                         total_transaction_cents: 18_75,
+                         was_purchase_taxable: true,
+                         was_priced_tax_inclusive: true)
+        params[:direct_listed_amount_token] = Checkout::DirectListedAmountToken.issue(
+          allocations: [{
+            permalink: product.unique_permalink,
+            price_cents: 15_00,
+            tip_cents: 0,
+            tax_cents: 0,
+            shipping_cents: 0,
+            total_cents: 15_00,
+          }],
+          sellers: [seller],
+          currency: Currency::CAD
+        )
+
+        create_args, responses = perform_with_direct_listed_card(order, params)
+
+        expect(responses["unique-id-0"][:success]).to eq(true)
+        expect(create_args).to include(currency: Currency::CAD, amount_cents: 15_00)
+        expect(purchase.reload.purchase_presentment)
+          .to have_attributes(presentment_price_cents: 12_50, presentment_gumroad_tax_cents: 2_50, presentment_total_cents: 15_00)
+      end
+
       it "charges the lower prepare-time total when the token was minted with a higher tax" do
         order, params = build_order
         purchase = order.purchases.first

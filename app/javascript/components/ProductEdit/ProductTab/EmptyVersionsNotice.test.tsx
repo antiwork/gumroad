@@ -162,6 +162,14 @@ it("does not flag a version that has files attached directly", () => {
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+it("does not flag a printed edition, which is delivered by post", () => {
+  context.product.variants = [{ ...context.version("1", "Paperback"), is_printed_edition: true }];
+
+  render(<EmptyVersionsNotice />);
+
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
 it("stays silent when every version shares the product-level content", () => {
   context.product.has_same_rich_content_for_all_variants = true;
   context.product.variants = [context.version("1", "MEDIUM CHOIR")];

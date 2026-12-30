@@ -15,11 +15,13 @@ import { cast } from "$app/utils/cast";
 import { CurrencyCode, getIsSingleUnitCurrency } from "$app/utils/currency";
 import { isValidEmail } from "$app/utils/email";
 import { calculateFirstInstallmentPaymentPriceCents } from "$app/utils/price";
+import { durationForSelection } from "$app/utils/recurringPricing";
 import { assertResponseError } from "$app/utils/request";
 import { startTrackingForSeller, trackProductEvent } from "$app/utils/user_analytics";
 
 import { Button } from "$app/components/Button";
 import { Checkout } from "$app/components/Checkout";
+import { useFrameAppearance } from "$app/components/Checkout/appearance";
 import {
   formatCheckoutPrice,
   formatPresentmentCents,
@@ -40,14 +42,16 @@ import {
   type DiscountCode,
   cartItemsForRetry,
   convertToUSD,
-  CrossSell,
-  findCartItem,
   getDiscountedPrice,
+  getShippableCountryCodes,
+  isPrintedEditionItem,
   itemRequiresShipping,
+  itemShipsNowhere,
   usesFreeTrial,
   type ProductToAdd,
   type Result,
 } from "$app/components/Checkout/cartState";
+import { type CheckoutOffer, isReplacedBy, offerApplies, offersForCart } from "$app/components/Checkout/checkoutOffers";
 import {
   buildCartSaveRefreshCallbacks,
   createLaneInvalidationSuppressor,
@@ -60,8 +64,13 @@ import {
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
-import { EmbeddedCheckoutFrame, tellParentOfPurchase } from "$app/components/Checkout/EmbeddedCheckoutFrame";
+import {
+  EmbeddedCheckoutFrame,
+  scrollToTopOfFrame,
+  tellParentOfPurchase,
+} from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { computeInitialCheckout, type InitialCheckout } from "$app/components/Checkout/initialCheckout";
+import { rememberNewSubscriptions, restoreNewSubscriptions } from "$app/components/Checkout/newSubscriptionStore";
 import {
   BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
   hasExpiredBuyerCurrencyQuote,
@@ -95,7 +104,7 @@ import {
   sessionStorageOrNull,
 } from "$app/components/Checkout/restartIntentStore";
 import { TemporaryLibrary } from "$app/components/Checkout/TemporaryLibrary";
-import { type OfferedUpsell, UpsellModal } from "$app/components/Checkout/UpsellModal";
+import { UpsellModal } from "$app/components/Checkout/UpsellModal";
 import { getAgreedWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
@@ -235,6 +244,7 @@ const CheckoutIndexPage = () => {
     ...props
   } = cast<CheckoutIndexPageProps>(usePage().props);
   const embedded = props.embed ?? false;
+  const appearance = useFrameAppearance(embedded);
 
   const user = useLoggedInUser();
   const email = user?.email ?? props.cart?.email ?? "";
@@ -251,6 +261,11 @@ const CheckoutIndexPage = () => {
   // occurred"). See gumroad-private#658. We therefore compute the cart + the
   // one-time tracking intentions in a ref (runs once) and pass a plain value to
   // useForm; the side effects are flushed from a single `useRunOnce` below.
+  // Only a new choice on arrival starts another hour. A cart save also runs on every reload.
+  const [arrival] = React.useState(() => ({
+    at: Date.now(),
+    permalinks: add_products.map(({ product }) => product.permalink),
+  }));
   const initialCheckoutRef = React.useRef<InitialCheckout | null>(null);
   if (!initialCheckoutRef.current) {
     const url = new URL(window.location.href);
@@ -264,7 +279,9 @@ const CheckoutIndexPage = () => {
       url,
       documentReferrer: document.referrer,
     });
-    // A reload of this tab gets back the restart intent its arrival was given (a read, no side effect).
+    // A reload of this tab gets back the buyer's new membership choice and the restart intent its arrival
+    // was given (reads, no side effects). The choice goes first: a line that has it takes no restart intent.
+    restoreNewSubscriptions(computed.cart, arrival.permalinks, sessionStorageOrNull(), arrival.at);
     restoreRestartIntents(computed.cart, sessionStorageOrNull());
     initialCheckoutRef.current = computed;
   }
@@ -385,10 +402,8 @@ const CheckoutIndexPage = () => {
     });
   }, [state.status.type, isMobile, cartProductIdsKey]);
 
-  const completedOfferIds = React.useRef(new Set()).current;
-  const [offers, setOffers] = React.useState<
-    null | ((CrossSell & { type: "cross-sell" }) | (OfferedUpsell & { type: "upsell" }))[]
-  >(null);
+  const completedOfferIds = React.useRef(new Set<string>()).current;
+  const [offers, setOffers] = React.useState<null | CheckoutOffer[]>(null);
   const currentOffer = offers?.[0];
 
   // Because the Apple Pay dialog has to be opened synchronously, we need
@@ -412,13 +427,16 @@ const CheckoutIndexPage = () => {
   // for that one echo only. See createLaneInvalidationSuppressor for why the claim is consumed
   // rather than kept.
   const laneInvalidation = React.useRef(createLaneInvalidationSuppressor()).current;
-  const completeOffer = () => {
+  const completeOffer = (cart: CartState) => {
     if (!currentOffer) return;
     completedOfferIds.add(currentOffer.id);
-    if (offers.length === 1) dispatch({ type: "validate" });
+    // An accepted offer can remove the product a queued offer was for, or add the one it offers.
+    const remainingOffers = offers.slice(1).filter((offer) => offerApplies(offer, cart));
+    if (remainingOffers.length === 0) dispatch({ type: "validate" });
     setSurchargesIfAccepted(null);
-    setOffers((prevOffers) => prevOffers?.slice(1) ?? prevOffers);
+    setOffers(remainingOffers);
   };
+  const declineOffer = () => completeOffer(cartForm.data.cart);
   const acceptOffer = () => {
     const newCart = getCartIfAccepted();
     flushSync(() => cartForm.setData({ cart: newCart }));
@@ -450,7 +468,7 @@ const CheckoutIndexPage = () => {
       products: getProducts({ ...newCart, isGift }),
       ...(surchargesIfAccepted ? { surcharges: surchargesIfAccepted } : {}),
     });
-    completeOffer();
+    completeOffer(newCart);
   };
 
   // show (the Stripe Payment Request method that triggers the Apple Pay
@@ -458,35 +476,7 @@ const CheckoutIndexPage = () => {
   // synchronous layout effect.
   useOnChangeSync(() => {
     if (state.status.type !== "offering") return;
-    const seenCrossSellIds = new Set();
-    const newOffers = [
-      ...cartForm.data.cart.items
-        .flatMap(({ product }) => product.cross_sells)
-        .filter((crossSell) => {
-          const seen = seenCrossSellIds.has(crossSell.id);
-          seenCrossSellIds.add(crossSell.id);
-          return (
-            !completedOfferIds.has(crossSell.id) &&
-            !seen &&
-            !findCartItem(
-              cartForm.data.cart,
-              crossSell.offered_product.product.permalink,
-              crossSell.offered_product.option_id,
-            )
-          );
-        })
-        .map((crossSell) => ({ type: "cross-sell", ...crossSell }) as const),
-      ...cartForm.data.cart.items.flatMap((item) => {
-        const currentOption = item.product.options.find(({ id }) => id === item.option_id);
-        const offeredOption = item.product.options.find(({ id }) => id === currentOption?.upsell_offered_variant_id);
-        return item.product.upsell &&
-          !completedOfferIds.has(item.product.upsell.id) &&
-          offeredOption &&
-          !findCartItem(cartForm.data.cart, item.product.permalink, offeredOption.id)
-          ? ({ type: "upsell", ...item.product.upsell, item, offeredOption } as const)
-          : [];
-      }),
-    ];
+    const newOffers = offersForCart(cartForm.data.cart, completedOfferIds);
     if (newOffers.length === 0) dispatch({ type: "validate" });
     setOffers(newOffers);
   }, [state.status.type]);
@@ -506,6 +496,7 @@ const CheckoutIndexPage = () => {
       return {
         permalink: item.product.permalink,
         uid: getCartItemUid(item),
+        optionId: item.option_id,
         name: item.product.name,
         creator: item.product.creator,
         requireShipping: itemRequiresShipping(item),
@@ -533,17 +524,18 @@ const CheckoutIndexPage = () => {
         installmentPlan: item.product.installment_plan
           ? { numberOfInstallments: item.product.installment_plan.number_of_installments }
           : null,
-        durationInMonths: item.product.duration_in_months,
+        durationInMonths: durationForSelection(item.product, item.renews_after_duration),
         recurrence: item.recurrence,
         forceNewSubscription: item.force_new_subscription,
         recommended_by: item.recommended_by,
         affiliateId: item.affiliate_id,
         listedCurrency: item.product.currency_code,
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
-        shippableCountryCodes: item.product.shippable_country_codes,
-        shipsNowhere: item.product.ships_nowhere ?? false,
+        shippableCountryCodes: getShippableCountryCodes(item),
+        shipsNowhere: itemShipsNowhere(item),
         nativeType: item.product.native_type,
-        withdrawalConsent: item.product.withdrawal_consent ?? null,
+        // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
+        withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),
         canGift: item.product.can_gift,
       };
     });
@@ -728,6 +720,8 @@ const CheckoutIndexPage = () => {
               variants: item.option_id ? [item.option_id] : [],
               callStartTime: item.call_start_time,
               payInInstallments: item.pay_in_installments,
+              renewsAfterDuration:
+                !isGift && item.product.membership_length_choice ? item.renews_after_duration : undefined,
               discountCode: discounted.discount?.type === "code" ? discounted.discount.code : null,
               isPppDiscounted:
                 !!item.product.ppp_details &&
@@ -1137,6 +1131,7 @@ const CheckoutIndexPage = () => {
   });
   React.useEffect(() => {
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
+    rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull(), arrival.at, arrival.permalinks);
     debouncedSaveCartState();
   }, [cartForm.data.cart]);
   React.useEffect(() => {
@@ -1192,27 +1187,21 @@ const CheckoutIndexPage = () => {
       );
       const originalCartItem = originalCartItems[0];
       if (originalCartItem) {
-        // When a replace-type cross-sell offers a bundle, also drop any cart items for products
-        // that are already inside that bundle (e.g. products added by earlier accepted add-on
-        // cross-sells). Those items aren't tagged with this offer's id (their cross_sells were
-        // stripped when they were injected mid-checkout), so the originalCartItems filter alone
-        // would leave the buyer purchasing the bundle plus its own contents.
-        const offeredBundleProductIds = new Set(
-          currentOffer.offered_product.product.bundle_products.map(({ product_id }) => product_id),
-        );
-        const replacedItems = (item: CartItem) =>
-          originalCartItems.includes(item) || offeredBundleProductIds.has(item.product.id);
         return {
           ...cartForm.data.cart,
           items: [
             ...(currentOffer.replace_selected_products
-              ? cartForm.data.cart.items.filter((item) => !replacedItems(item))
+              ? cartForm.data.cart.items.filter((item) => !isReplacedBy(currentOffer, item))
               : cartForm.data.cart.items),
             {
               ...currentOffer.offered_product,
               product: { ...currentOffer.offered_product.product, cross_sells: [] },
               quantity: 1,
-              url_parameters: originalCartItem.url_parameters,
+              // These reach the product's owner in their sale webhooks, so another seller must not get them.
+              url_parameters:
+                currentOffer.offered_product.product.creator.id === originalCartItem.product.creator.id
+                  ? originalCartItem.url_parameters
+                  : {},
               referrer: originalCartItem.referrer,
               recommender_model_name: null,
               pay_in_installments: originalCartItem.pay_in_installments,
@@ -1262,13 +1251,16 @@ const CheckoutIndexPage = () => {
   const Frame = embedded ? EmbeddedCheckoutFrame : React.Fragment;
   // The receipt is shorter than the form, so a buyer who paid at the end of the form would miss its top.
   React.useLayoutEffect(() => {
-    if (embedded && results) window.scrollTo(0, 0);
+    if (embedded && results) scrollToTopOfFrame();
   }, [results]);
 
   return (
     <StateContext.Provider value={reducer}>
       {/* Unlayered seller styles override the stock values declared in `@layer base`. */}
-      {checkoutStyle ? (
+      {appearance ? (
+        // Not in Head, which writes its tags after the first paint.
+        <style>{appearance.css}</style>
+      ) : checkoutStyle ? (
         <Head>
           <style>{`${checkoutStyle.css}\n${getCheckoutIndicatorCss(checkoutStyle.theme)}`}</style>
         </Head>
@@ -1293,8 +1285,9 @@ const CheckoutIndexPage = () => {
         ) : (
           <CheckoutThemeProvider
             value={{
-              theme: checkoutStyle?.theme ?? null,
+              theme: appearance?.theme ?? checkoutStyle?.theme ?? null,
               stripe_fonts_css_source: props.stripe_fonts_css_source,
+              appearance,
             }}
           >
             <Checkout
@@ -1313,16 +1306,16 @@ const CheckoutIndexPage = () => {
         )}
       </Frame>
       {currentOffer && surchargesIfAccepted ? (
-        <Modal open onClose={completeOffer} title={currentOffer.text}>
+        <Modal open onClose={declineOffer} title={currentOffer.text}>
           {currentOffer.type === "cross-sell" ? (
             <CrossSellModal
               crossSell={currentOffer}
               accept={acceptOffer}
-              decline={completeOffer}
+              decline={declineOffer}
               cart={{ ...getCartIfAccepted(), isGift }}
             />
           ) : (
-            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={completeOffer} />
+            <UpsellModal cart={pricingCart} upsell={currentOffer} accept={acceptOffer} decline={declineOffer} />
           )}
         </Modal>
       ) : null}

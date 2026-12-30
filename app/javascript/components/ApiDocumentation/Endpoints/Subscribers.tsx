@@ -5,7 +5,7 @@ import CodeSnippet from "$app/components/ui/CodeSnippet";
 import { ApiEndpoint } from "../ApiEndpoint";
 import { ApiParameter, ApiParameters } from "../ApiParameters";
 import { ApiResponseFields, renderFields } from "../ApiResponseFields";
-import { SUBSCRIBER_FIELDS } from "../responseFieldDefinitions";
+import { SUBSCRIBER_FIELDS, SUBSCRIBER_SCHEDULED_CHANGE_FIELD } from "../responseFieldDefinitions";
 
 export const GetSubscribers = () => (
   <ApiEndpoint
@@ -88,6 +88,7 @@ export const GetSubscribers = () => (
     "created_at": "2015-06-30T17:38:04Z",
     "user_requested_cancellation_at": null,
     "charge_occurrence_count": null,
+    "quantity": 5,
     "recurrence": "monthly",
     "cancelled_at": null,
     "ended_at": null,
@@ -111,10 +112,10 @@ export const GetSubscriber = () => (
       {renderFields([
         { name: "success", type: "boolean", description: "Whether the request succeeded" },
         {
-          name: "subscribers",
+          name: "subscriber",
           type: "object",
           description: "The subscriber object",
-          children: SUBSCRIBER_FIELDS,
+          children: [...SUBSCRIBER_FIELDS, SUBSCRIBER_SCHEDULED_CHANGE_FIELD],
         },
       ])}
     </ApiResponseFields>
@@ -127,7 +128,7 @@ export const GetSubscriber = () => (
     <CodeSnippet caption="Example response:">
       {`{
   "success":true,
-  "subscribers": {
+  "subscriber": {
     "id": "P5ppE6H8XIjy2JSCgUhbAw==",
     "product_id": "0ssD7adjRklGBjS5cwlWPq==",
     "product_name":"Pencil Icon PSD",
@@ -137,13 +138,21 @@ export const GetSubscriber = () => (
     "created_at": "2015-06-30T17:38:04Z",
     "user_requested_cancellation_at": null,
     "charge_occurrence_count": null,
+    "quantity": 5,
     "recurrence": "monthly",
     "cancelled_at": null,
     "ended_at": null,
     "failed_at": null,
     "free_trial_ends_at": null,
     "license_key": "85DB562A-C11D4B06-A2335A6B-8C079166",
-    "status": "alive"
+    "status": "alive",
+    "scheduled_change": {
+      "effective_as_of": "2015-07-30T17:38:04Z",
+      "tier": { "id": "G_-mnBf9b1j9A7a4ub4nFQ==", "name": "Basic tier" },
+      "recurrence": "monthly",
+      "price_cents": 3000,
+      "quantity": 3
+    }
   }
 }`}
     </CodeSnippet>

@@ -469,6 +469,7 @@ describe("prepareFutureCharges", () => {
       recurrence: "monthly",
       shippableCountryCodes: [],
       subscription_id: "subscription",
+      manage_session: "signed",
       subscriptionPlan: {
         variants: ["tier"],
         price_id: "monthly",
@@ -485,6 +486,7 @@ describe("prepareFutureCharges", () => {
         {
           price: 49_00,
           subscription_id: "subscription",
+          manage_session: "signed",
           permalink: "membership",
           variants: ["tier"],
           price_id: "monthly",

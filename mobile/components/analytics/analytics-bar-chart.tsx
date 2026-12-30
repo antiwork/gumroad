@@ -10,12 +10,12 @@ export interface ChartDataPoint {
 }
 
 export const useChartColors = () => {
-  const [accent, muted, foreground, background, border] = useCSSVariable([
+  const [accent, muted, foreground, background, separator] = useCSSVariable([
     "--color-accent",
     "--color-muted",
     "--color-foreground",
     "--color-background",
-    "--color-border",
+    "--color-separator",
   ]);
 
   return {
@@ -23,7 +23,7 @@ export const useChartColors = () => {
     muted: muted as string,
     foreground: foreground as string,
     background: background as string,
-    border: border as string,
+    separator: separator as string,
   };
 };
 
@@ -79,7 +79,7 @@ export const useChartDimensions = (dataLength: number) => {
   }, []);
 
   const spacing = 4;
-  const chartPadding = 80;
+  const chartPadding = 64;
   const availableWidth = containerWidth > 0 ? containerWidth - chartPadding : 300;
   const barWidth = dataLength > 0 ? Math.max(4, (availableWidth - spacing * (dataLength - 1)) / dataLength) : 20;
 
@@ -99,7 +99,7 @@ export const SelectionOverlay = ({
   barWidth: number;
   spacing: number;
 }) => {
-  const [bodyBg] = useCSSVariable(["--color-body-bg"]);
+  const [background] = useCSSVariable(["--color-background"]);
   return (
     <View
       pointerEvents="none"
@@ -109,7 +109,7 @@ export const SelectionOverlay = ({
         height: SELECTION_OVERLAY_HEIGHT,
         left: activeIndex * (barWidth + spacing),
         width: barWidth,
-        backgroundColor: bodyBg as string,
+        backgroundColor: background as string,
       }}
     />
   );

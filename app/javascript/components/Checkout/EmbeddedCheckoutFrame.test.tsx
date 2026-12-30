@@ -6,7 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cast } from "$app/utils/cast";
 
 import { type Result } from "$app/components/Checkout/cartState";
-import { EmbeddedCheckoutFrame, tellParentOfPurchase } from "$app/components/Checkout/EmbeddedCheckoutFrame";
+import {
+  EmbeddedCheckoutFrame,
+  tellParentOfPurchase,
+  useHoldsBackReady,
+  useIsFramed,
+} from "$app/components/Checkout/EmbeddedCheckoutFrame";
 
 vi.mock("@inertiajs/react", () => ({ Head: ({ children }: { children: React.ReactNode }) => children }));
 
@@ -52,6 +57,87 @@ describe("a checkout in a frame on the seller's site", () => {
       [{ type: "height", height: 900 }, "*"],
       [{ type: "height", height: 1200 }, "*"],
     ]);
+  });
+
+  describe("ready", () => {
+    const Part = ({ loading }: { loading: boolean }) => {
+      useHoldsBackReady(loading);
+      return useIsFramed() ? "in a frame" : "on our page";
+    };
+    const checkout = (...parts: boolean[]) => (
+      <EmbeddedCheckoutFrame>
+        {parts.map((loading, index) => (
+          <Part key={index} loading={loading} />
+        ))}
+      </EmbeddedCheckoutFrame>
+    );
+    const sent = () => messages.mock.calls.map(([message]) => cast<{ type: string }>(message).type);
+    const wait = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("waits for every part that still loads, and says it once", () => {
+      const { rerender } = render(checkout(true, true));
+      rerender(checkout(false, true));
+      wait(60_000);
+      expect(sent()).not.toContain("ready");
+
+      rerender(checkout(false, false));
+      wait(1_000);
+      expect(sent().filter((type) => type === "ready")).toHaveLength(1);
+
+      rerender(checkout(true, false));
+      rerender(checkout(false, false));
+      wait(1_000);
+      expect(sent().filter((type) => type === "ready")).toHaveLength(1);
+    });
+
+    it("does not wait for a part that is gone", () => {
+      const { rerender } = render(checkout(false, true));
+      rerender(checkout(false));
+      wait(1_000);
+      expect(sent()).toContain("ready");
+    });
+
+    it("comes after the last height, so the page around can show the form in one step", () => {
+      const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(453);
+      const { rerender } = render(checkout(true));
+      rerender(checkout(false));
+      wait(100);
+      height.mockReturnValue(607);
+      act(() => resize());
+      wait(100);
+      expect(sent()).toEqual(["loaded", "height", "height"]);
+
+      wait(100);
+      expect(sent()).toEqual(["loaded", "height", "height", "ready"]);
+    });
+
+    it("brings the last height along when the browser has not painted it yet", () => {
+      const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(438);
+      const { rerender } = render(checkout(true));
+      height.mockReturnValue(554);
+      rerender(checkout(false));
+      wait(1_000);
+
+      expect(messages.mock.calls.map(([message]) => cast<unknown>(message))).toEqual([
+        { type: "loaded" },
+        { type: "height", height: 438 },
+        { type: "height", height: 554 },
+        { type: "ready" },
+      ]);
+    });
+
+    it("means nothing on our own page", () => {
+      const { container } = render(<Part loading />);
+      wait(1_000);
+      expect(container.textContent).toBe("on our page");
+      expect(messages).not.toHaveBeenCalled();
+    });
   });
 
   it("opens links in a tab of their own, so none replaces the checkout", () => {

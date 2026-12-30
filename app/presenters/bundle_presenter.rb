@@ -95,13 +95,14 @@ class BundlePresenter
         price_cents: product.price_cents,
         created_at: product.created_at.iso8601,
         variants: variants.present? ? {
-          selected_id: selected_variant_id || variants.first.external_id,
+          selected_id: selected_variant_id || BundleProduct.default_variant(variants).external_id,
           list: variants.map do |variant|
             {
               id: variant.external_id,
               name: variant.name,
               description: variant.description || "",
               price_difference: variant.price_difference_cents || 0,
+              **(variant.ships_as_printed_edition? ? { is_printed_edition: true } : {}),
             }
           end
         } : nil,

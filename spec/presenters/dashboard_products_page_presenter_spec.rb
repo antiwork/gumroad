@@ -84,6 +84,104 @@ describe DashboardProductsPagePresenter do
     end
   end
 
+  describe "tag filter" do
+    let!(:tagged) { create(:product, user: seller).tap { |product| %w[icons fonts].each { product.tag!(_1) } } }
+    let!(:other) { create(:product, user: seller).tap { _1.tag!("iconset") } }
+    let!(:untagged) { create(:product, user: seller) }
+    let!(:membership) { create(:membership_product, user: seller).tap { _1.tag!("icons") } }
+    let!(:other_membership) { create(:membership_product, user: seller) }
+
+    def presenter_for(tag, **options)
+      described_class.new(pundit_user:, tag:, **options)
+    end
+
+    def product_ids(tag, **options)
+      presenter_for(tag, **options).products_table_props[:products].map { _1["id"] }
+    end
+
+    def membership_ids(tag, **options)
+      presenter_for(tag, **options).memberships_table_props[:memberships].map { _1["id"] }
+    end
+
+    context "with both flags on" do
+      before do
+        Feature.activate_user(:products_dashboard_tags, seller)
+        Feature.activate_user(:products_tag_filter, seller)
+      end
+
+      it "lists only the seller's products and memberships with exactly that tag" do
+        create(:product).tag!("icons")
+
+        expect(product_ids("icons")).to eq([tagged.id])
+        expect(membership_ids("icons")).to eq([membership.id])
+      end
+
+      it "checks the tag per product of the seller instead of reading every product with the tag" do
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].match?(/FROM `links`.*`product_taggings`/m) }
+        ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+          product_ids("icons")
+          membership_ids("icons")
+        end
+
+        expect(queries).to be_present
+        queries.each do |sql|
+          plan = Link.connection.select_all("EXPLAIN #{sql}").to_a
+          expect(plan.find { _1["table"] == "product_taggings" }["select_type"]).to eq("DEPENDENT SUBQUERY")
+        end
+      end
+
+      it "finds the tag however it is spelled and returns its stored name" do
+        expect(product_ids(" ICONS ")).to eq([tagged.id])
+        expect(presenter_for(" ICONS ").page_props).to include(tag_filter_enabled: true, tag: "icons")
+      end
+
+      it "lists nothing for a tag no product has, and everything for a blank one" do
+        expect(product_ids("audio")).to be_empty
+        expect(product_ids(" ")).to contain_exactly(tagged.id, other.id, untagged.id)
+        expect(presenter_for(" ").page_props).to include(tag: nil)
+      end
+
+      it "narrows a search and a status further" do
+        Feature.activate_user(:products_status_filter, seller)
+        draft = create(:product, user: seller, name: "Draft pack", draft: true).tap { _1.tag!("icons") }
+
+        expect(product_ids("icons")).to contain_exactly(tagged.id, draft.id)
+        expect(product_ids("icons", status: "unpublished")).to eq([draft.id])
+        expect(product_ids("icons", query: "Draft")).to eq([draft.id])
+      end
+
+      it "keeps the filter when the list is sorted" do
+        index_model_records(Link)
+
+        %w[name successful_sales_count revenue status display_price_cents].each do |key|
+          sort = { key:, direction: "desc" }
+          expect(product_ids("icons", products_sort: sort)).to eq([tagged.id]), "sorted by #{key}"
+          expect(membership_ids("icons", memberships_sort: sort)).to eq([membership.id]), "sorted by #{key}"
+        end
+      end
+
+      it "filters the archived list too" do
+        archived = create(:product, user: seller, archived: true).tap { _1.tag!("icons") }
+        create(:product, user: seller, archived: true)
+
+        expect(product_ids("icons", archived: true)).to eq([archived.id])
+        expect(presenter_for("icons", archived: true).page_props).to include(tag_filter_enabled: true, tag: "icons")
+      end
+    end
+
+    it "does not filter unless both the filter and the tags are on" do
+      %i[products_dashboard_tags products_tag_filter].each do |flag|
+        Feature.activate_user(flag, seller)
+
+        expect(product_ids("icons")).to contain_exactly(tagged.id, other.id, untagged.id)
+        expect(presenter_for("icons").page_props).to include(tag_filter_enabled: false, tag: nil)
+
+        Feature.deactivate_user(flag, seller)
+      end
+    end
+  end
+
   describe "status filter" do
     let!(:published) { create(:product, user: seller) }
     let!(:preorder) { create(:product, user: seller, is_in_preorder_state: true) }

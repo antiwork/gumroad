@@ -266,7 +266,7 @@ class Api::V2::BaseController < ApplicationController
       return if upsell_ids.empty?
 
       current_resource_owner.upsells.by_external_ids(upsell_ids).find_each do |upsell|
-        upsell.offer_code&.mark_deleted!
+        upsell.owned_offer_code&.mark_deleted!
         upsell.mark_deleted!
       end
     end

@@ -37,7 +37,7 @@ class AffiliateMailer < ApplicationMailer
       to: @direct_affiliate.affiliate_user.form_email,
       subject: @subject
     }
-    params[:cc] = @seller.form_email unless prevent_sending_invitation_email_to_seller
+    params[:cc] = seller_copy_email(@seller) unless prevent_sending_invitation_email_to_seller
 
     mail params
   end
@@ -117,7 +117,7 @@ class AffiliateMailer < ApplicationMailer
 
     @subject = "#{@seller_name} just updated your affiliate status"
     mail to: @direct_affiliate.affiliate_user.form_email,
-         cc: @seller.form_email,
+         cc: seller_copy_email(@seller),
          subject: @subject
   end
 
@@ -132,8 +132,8 @@ class AffiliateMailer < ApplicationMailer
     @affiliate_user_name = @affiliate_user.name_or_username.presence || "An affiliate"
 
     @subject = "#{@affiliate_user_name} has left your affiliate program"
+    # Only the seller is told: copying the affiliate would show them the seller's account email.
     mail to: @seller.form_email,
-         cc: @affiliate_user.form_email,
          subject: @subject
   end
 
@@ -144,7 +144,7 @@ class AffiliateMailer < ApplicationMailer
     @max_products = COLLABORATOR_MAX_PRODUCTS
 
     mail to: @collaborator.affiliate_user.form_email,
-         cc: @seller.form_email,
+         cc: seller_copy_email(@seller),
          subject: @subject
   end
 
@@ -155,7 +155,7 @@ class AffiliateMailer < ApplicationMailer
     @max_products = COLLABORATOR_MAX_PRODUCTS
 
     mail to: @collaborator.affiliate_user.form_email,
-         cc: @seller.form_email,
+         cc: seller_copy_email(@seller),
          subject: @subject
   end
 
@@ -166,7 +166,7 @@ class AffiliateMailer < ApplicationMailer
 
     @subject = "#{@seller_name} just updated your collaborator status"
     mail to: @collaborator.affiliate_user.form_email,
-         cc: @seller.form_email,
+         cc: seller_copy_email(@seller),
          subject: @subject
   end
   alias_method :collaborator_removal, :collaboration_ended_by_seller
@@ -179,8 +179,8 @@ class AffiliateMailer < ApplicationMailer
 
     @subject = "#{@affiliate_user_name} has ended your collaboration"
 
+    # Only the seller is told: copying the collaborator would show them the seller's account email.
     mail to: @seller.form_email,
-         cc: @affiliate_user.form_email,
          subject: @subject
   end
 
@@ -195,7 +195,7 @@ class AffiliateMailer < ApplicationMailer
     @subject = "#{inviter_name} has invited you to collaborate on Gumroad"
 
     mail to: invitee.form_email,
-         cc: @inviter.form_email,
+         cc: seller_copy_email(@inviter),
          subject: @subject
   end
 
@@ -224,6 +224,12 @@ class AffiliateMailer < ApplicationMailer
   end
 
   private
+    # The affiliate or collaborator sees this address, so prefer the one the seller publishes. An
+    # invalid address on the cc line can fail the whole send, so fall back to the account email.
+    def seller_copy_email(seller)
+      EmailFormatValidator.valid?(seller.support_email) ? seller.support_email : seller.form_email
+    end
+
     def notify_direct_affiliate_of_sale
       @seller = @purchase.seller
       @seller_name = @seller.name_or_username

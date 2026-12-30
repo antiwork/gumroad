@@ -142,14 +142,14 @@ class Purchase::CreateService < Purchase::BaseService
 
       if params[:accepted_offer].present?
         upsell = Upsell.available_to_customers.find_by_external_id(params[:accepted_offer][:id])
-        unless upsell.present?
+        unless upsell&.offerable?
           purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
           raise Purchase::PurchaseInvalid, "Sorry, this offer is no longer available."
         end
         if upsell.cross_sell?
           if upsell.not_replace_selected_products?
             cart_product_permalinks = params[:cart_items].reject { _1[:permalink] == product.unique_permalink }.map { _1[:permalink] }
-            if upsell.not_is_content_upsell? && (upsell.universal ? product.user.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
+            if upsell.not_is_content_upsell? && (upsell.universal ? upsell.seller.products : upsell.selected_products).where(unique_permalink: cart_product_permalinks).empty?
               purchase.error_code = PurchaseErrorCode::ACCEPTED_OFFER_UNAVAILABLE
               raise Purchase::PurchaseInvalid, "The cart does not have any products to which the upsell applies."
             end
@@ -160,9 +160,10 @@ class Purchase::CreateService < Purchase::BaseService
           # because it doesn't have a "code". Thus, upsell discount should only
           # be applied when the purchase does not already have a discount code.
           # A gift gets no ownership-based discount (see Purchase#resolved_offer_code_discount_for_buyer).
-          if purchase.offer_code.blank? && upsell.offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
-             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(upsell.offer_code))
-            purchase.offer_code = upsell.offer_code
+          accepted_offer_code = upsell.redeemable_offer_code(quantity: purchase.quantity)
+          if purchase.offer_code.blank? && accepted_offer_code&.evaluate_for_buyer(is_gift? ? nil : buyer, product: purchase.link).present? &&
+             (!params[:is_purchasing_power_parity_discounted] || perceived_price_matches_accepted_offer?(accepted_offer_code))
+            purchase.offer_code = accepted_offer_code
           end
         end
         purchase.build_upsell_purchase(
@@ -340,7 +341,13 @@ class Purchase::CreateService < Purchase::BaseService
     end
 
     def should_check_for_restartable_subscription?
-      product.is_recurring_billing && !is_gift? && !(buyer.present? && @force_new_subscription)
+      product.is_recurring_billing && !is_gift? && !(@force_new_subscription && new_subscription_allowed?)
+    end
+
+    # Nobody is signed in to a checkout in a frame. The site around it knows its customer, so there
+    # a guest may ask for a second membership too.
+    def new_subscription_allowed?
+      buyer.present? || (params[:embedded] && Feature.active?(CheckoutPresenter::EMBEDDED_CHECKOUT_FEATURE, product.user))
     end
 
     def handle_existing_subscription(inventory_locked: false)
@@ -429,8 +436,11 @@ class Purchase::CreateService < Purchase::BaseService
           return nil, "You weren't charged for this membership. Check your email to review the price and restart."
         end
 
-        return nil, "You weren't charged for this membership. To restart it, select Manage membership in your receipt."
+        return nil, "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership."
       end
+
+      length_error = restart_length_mismatch_message(restartable_subscription)
+      return nil, length_error if length_error.present?
 
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
@@ -506,6 +516,8 @@ class Purchase::CreateService < Purchase::BaseService
     # Records nothing unless the consent applied to this sale, whatever the client sent.
     def record_withdrawal_consent
       return unless product.requires_withdrawal_consent?
+      # The consent is about giving up the 14 days for digital content. A printed copy keeps them.
+      return if purchase.printed_edition?
       return unless Product::WithdrawalConsent::WITHDRAWAL_CONSENT_COUNTRY_CODES.include?(Compliance::Countries.find_by_name(purchase.country)&.alpha2)
 
       # Only the final price reflects this product's share of a cart discount. A tip alone needs no consent.
@@ -614,6 +626,28 @@ class Purchase::CreateService < Purchase::BaseService
             "#{component.name} is no longer available in the quantity this bundle includes. Please refresh the page!"
     end
 
+    # A restart keeps the length the membership started with, so a buyer who picked another length
+    # is told before anything is charged. The seller can have changed the length since then.
+    def restart_length_mismatch_message(subscription)
+      if params[:renews_after_duration].to_s.empty? || !product.offers_membership_length_choice?
+        # Checkout offered no choice, so it said the membership ends. A buyer who picked renewing
+        # earlier would be charged past that. A plan change does not copy the pick to its purchase.
+        return unless product.duration_in_months.present? && !subscription.has_fixed_length? && subscription.true_original_purchase.renews_after_duration?
+
+        return "You weren't charged for this membership. Your earlier membership had no end date. To restart it, select Manage membership in your receipt."
+      end
+
+      picked_months = product.duration_in_months unless product.renews_after_duration?(params[:renews_after_duration])
+      earlier_months = subscription.fixed_length_in_months
+      return if picked_months == earlier_months
+      return "You weren't charged for this membership. To restart your earlier membership, change Length to \"Renews automatically\"." if earlier_months.nil?
+
+      length = earlier_months == 1 ? "one month" : "#{earlier_months} months"
+      return "You weren't charged for this membership. To restart your earlier membership, change Length to \"Ends after #{length}\"." if earlier_months == product.duration_in_months
+
+      "You weren't charged for this membership. Your earlier membership was for #{length}. To restart it, select Manage membership in your receipt."
+    end
+
     def build_purchase(params_for_purchase)
       params_for_purchase[:country] = ISO3166::Country[params_for_purchase[:country]]&.common_name
 
@@ -623,13 +657,14 @@ class Purchase::CreateService < Purchase::BaseService
       # referred the sale (vetted by OrdersController#fetch_affiliates) is kept as a second credit.
       referring_affiliate = purchase.affiliate
       purchase.affiliate = product.collaborator if product.collaborator.present?
-      should_ship = product.is_physical || product.require_shipping ||
+      should_ship = product.is_physical || product.require_shipping || product.printed_bundle_products.any? ||
         Array(params[:variants]).any? { product.current_base_variants.find_by_external_id(_1)&.ships_as_printed_edition? }
       purchase.country = nil unless should_ship
       purchase.country ||= ISO3166::Country[params_for_purchase[:sales_tax_country_code_election]]&.common_name
       set_purchaser_for(purchase, params_for_purchase[:email])
       purchase.is_installment_payment = params[:pay_in_installments] && product.allow_installment_plan?
       purchase.installment_plan = product.installment_plan if purchase.is_installment_payment
+      purchase.renews_after_duration = !is_gift? && product.renews_after_duration?(params[:renews_after_duration])
       purchase.save_card = !!params_for_purchase[:save_card] || (product.is_recurring_billing && !is_gift?) || purchase.is_preorder_authorization || purchase.is_installment_payment
       purchase.seller = product.user
       purchase.assign_direct_affiliate_for_collab(referring_affiliate) if referring_affiliate.present? && referring_affiliate != purchase.affiliate

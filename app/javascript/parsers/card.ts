@@ -10,6 +10,18 @@ export type CreditCardType =
   | "unionpay"
   | "upi";
 
+export const cardTypeNames: Record<CreditCardType, string> = {
+  discover: "Discover",
+  generic_card: "Card",
+  visa: "Visa",
+  amex: "American Express",
+  mastercard: "Mastercard",
+  jcb: "JCB",
+  diners: "Diners Club",
+  unionpay: "UnionPay",
+  upi: "UPI",
+};
+
 export type SavedCreditCard = {
   type: CreditCardType;
   number: string;

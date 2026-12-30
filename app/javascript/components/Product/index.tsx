@@ -21,6 +21,7 @@ import {
   RatingsWithPercentages,
 } from "$app/parsers/product";
 import { SellerReputation } from "$app/parsers/profile";
+import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { classNames } from "$app/utils/classNames";
 import {
   BuyerLocalCurrencyContext,
@@ -34,7 +35,13 @@ import FileUtils from "$app/utils/file";
 import { formatOrderOfMagnitude } from "$app/utils/formatOrderOfMagnitude";
 import { variantLabel } from "$app/utils/labels";
 import { priceUnitToCents } from "$app/utils/price";
-import { isSingleChargeDuration, renewalReminderNotice } from "$app/utils/recurringPricing";
+import {
+  durationForSelection,
+  formatDurationInMonths,
+  isSingleChargeDuration,
+  MembershipLengthChoice,
+  renewalReminderNotice,
+} from "$app/utils/recurringPricing";
 import { assertResponseError } from "$app/utils/request";
 import { startTrackingForSeller, trackBuyerCurrencyDisplayView, trackProductEvent } from "$app/utils/user_analytics";
 
@@ -148,6 +155,7 @@ export type Product = {
   currency_code: CurrencyCode;
   long_url: string;
   duration_in_months: number | null;
+  membership_length_choice?: MembershipLengthChoice | null;
   is_sales_limited: boolean;
   price_cents: number;
   buyer_currency?: string;
@@ -155,6 +163,7 @@ export type Product = {
   buyer_local_currency_subunit_to_unit?: number;
   buyer_local_price_cents?: number;
   buyer_local_original_price_cents?: number;
+  buyer_local_pricing?: BuyerLocalPricing;
   buyer_currency_display?: BuyerCurrencyDisplay;
   pwyw: { suggested_price_cents: number | null; default_price_cents?: number | null } | null;
   installment_plan: InstallmentPlan | null;
@@ -279,6 +288,7 @@ export const formatDiscountAmount = (discount: Discount, buyerLocalContext: Buye
 
   return formatBuyerLocalOrSetPrice(discount.once_per_cart_amount_cents ?? discount.cents, buyerLocalContext, {
     symbolFormat: "long",
+    exact: true,
   });
 };
 
@@ -301,6 +311,10 @@ export const useSelectionFromUrl = (product: Product) => {
     const parsedPrice = Number(searchParams.get("price") ?? undefined);
     const parsedCallStartTime = new Date(searchParams.get("call_start_time") ?? "");
     const parsedPayInInstallments = searchParams.get("pay_in_installments") === "true" && !!product.installment_plan;
+    const requestedRenewal = searchParams.get("renews_after_duration");
+    const renewsAfterDuration =
+      !!product.membership_length_choice &&
+      (requestedRenewal ? requestedRenewal === "true" : product.membership_length_choice.renews_by_default);
     return {
       recurrence,
       rent: product.rental?.rent_only ?? false,
@@ -321,6 +335,7 @@ export const useSelectionFromUrl = (product: Product) => {
       },
       callStartTime: isNaN(parsedCallStartTime.getTime()) ? null : parsedCallStartTime.toISOString(),
       payInInstallments: parsedPayInInstallments,
+      renewsAfterDuration,
     };
   });
 };
@@ -400,8 +415,9 @@ export const Product = ({
     : initialDiscountCode;
 
   const discount = discountCode?.valid ? discountCode.discount : null;
+  const durationInMonths = durationForSelection(product, selection.renewsAfterDuration);
   const renewalNotice =
-    selection.recurrence && !isSingleChargeDuration(selection.recurrence, product.duration_in_months ?? null)
+    selection.recurrence && !isSingleChargeDuration(selection.recurrence, durationInMonths)
       ? renewalReminderNotice(product.recurrences, selection.recurrence, { freeTrial: !!product.free_trial })
       : null;
   const selectionAttributes = applySelection(product, discount, selection);
@@ -557,6 +573,7 @@ export const Product = ({
         selection.quantity,
       )}
       buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
+      buyerLocalPricing={product.buyer_local_pricing}
     />
   ) : null;
 
@@ -673,12 +690,7 @@ export const Product = ({
             {product.bundle_products.map((bundleProduct) => {
               const price =
                 bundleProduct.currency_code === product.currency_code
-                  ? formatBuyerLocalOrSetPrice(bundleProduct.price, {
-                      currencyCode: product.currency_code,
-                      buyerCurrency: product.buyer_currency,
-                      buyerLocalCurrencyRate: product.buyer_local_currency_rate,
-                      buyerLocalCurrencySubunitToUnit: product.buyer_local_currency_subunit_to_unit,
-                    })
+                  ? formatBuyerLocalOrSetPrice(bundleProduct.price, buyerLocalContextFor(product))
                   : formatPriceCentsWithCurrencySymbol(bundleProduct.currency_code, bundleProduct.price, {
                       symbolFormat: "long",
                     });
@@ -894,12 +906,12 @@ export const Product = ({
                               ? `This discount will apply when you spend ${formatBuyerLocalOrSetPrice(
                                   discountCode.discount.minimum_amount_cents,
                                   buyerLocalContextFor(product),
-                                  { symbolFormat: "short" },
+                                  { symbolFormat: "short", exact: true },
                                 )} or more.`
                               : `This discount will apply when you spend ${formatBuyerLocalOrSetPrice(
                                   discountCode.discount.minimum_amount_cents,
                                   buyerLocalContextFor(product),
-                                  { symbolFormat: "short" },
+                                  { symbolFormat: "short", exact: true },
                                 )} or more in ${
                                   !discountCode.discount.product_ids && product.seller
                                     ? `${product.seller.name}'s`
@@ -971,10 +983,9 @@ export const Product = ({
                   trial
                 </Alert>
               ) : null}
-              {product.duration_in_months ? (
+              {durationInMonths && !product.membership_length_choice ? (
                 <Alert role="status" variant="info">
-                  This membership will automatically end after{" "}
-                  {product.duration_in_months === 1 ? "one month" : `${product.duration_in_months} months`}
+                  This membership will automatically end after {formatDurationInMonths(durationInMonths)}
                 </Alert>
               ) : null}
               {renewalNotice ? (

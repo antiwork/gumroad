@@ -87,7 +87,7 @@ class SaveContentUpsellsService
       upsell_ids.each do |upsell_id|
         upsell = seller.upsells.find_by_external_id(upsell_id)
         if upsell
-          upsell.offer_code&.mark_deleted!
+          upsell.owned_offer_code&.mark_deleted!
           upsell.mark_deleted!
         end
       end

@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { classNames } from "$app/utils/classNames";
 import { lazyWithRetry } from "$app/utils/lazy_chunk";
+import { durationForSelection } from "$app/utils/recurringPricing";
 
 import { NavigationButton } from "$app/components/Button";
 import { useAppDomain } from "$app/components/DomainSettings";
@@ -246,7 +247,7 @@ const CtaBar = ({
               product.recurrences
                 ? {
                     id: selection.recurrence ?? product.recurrences.default,
-                    duration_in_months: product.duration_in_months,
+                    duration_in_months: durationForSelection(product, selection.renewsAfterDuration),
                   }
                 : undefined
             }
@@ -262,6 +263,7 @@ const CtaBar = ({
               selection.quantity,
             )}
             buyerLocalOriginalPriceCents={product.buyer_local_original_price_cents}
+            buyerLocalPricing={product.buyer_local_pricing}
           />
         )}
         <h3 className="hidden flex-1 lg:block">{product.name}</h3>

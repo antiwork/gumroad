@@ -38,11 +38,12 @@ import { classNames } from "$app/utils/classNames";
 import { checkEmailForTypos as checkEmailForTyposUtil } from "$app/utils/email";
 import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { asyncVoid } from "$app/utils/promise";
+import { scrollIntoView } from "$app/utils/scrollIntoView";
 
 import { Button } from "$app/components/Button";
 import { persistAcknowledgedEmail } from "$app/components/Checkout/acknowledgedEmails";
 import { getApplePayRecurringPaymentRequest } from "$app/components/Checkout/applePayRecurringPaymentRequest";
-import { useShouldInvertNativePayPalButton } from "$app/components/Checkout/checkoutTheme";
+import { useCheckoutAppearance, useShouldInvertNativePayPalButton } from "$app/components/Checkout/checkoutTheme";
 import { CreditCardInput, StripeElementsProvider } from "$app/components/Checkout/CreditCardInput";
 import { CustomFields } from "$app/components/Checkout/CustomFields";
 import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/components/Checkout/heldWalletPayment";
@@ -84,6 +85,7 @@ import {
 } from "$app/components/Checkout/payment";
 import { getPaymentElementApplePayOption } from "$app/components/Checkout/paymentElementApplePayOption";
 import { PaymentElementController, PaymentElementInput } from "$app/components/Checkout/PaymentElementInput";
+import { useFieldError } from "$app/components/Checkout/useFieldError";
 import { applyWalletBillingAddressToCheckout } from "$app/components/Checkout/walletBillingAddress";
 import { needsWithdrawalConsent } from "$app/components/Checkout/withdrawalConsent";
 import { WithdrawalConsentField } from "$app/components/Checkout/WithdrawalConsentField";
@@ -119,6 +121,7 @@ const CountryInput = () => {
   const [state, dispatch] = useState();
   const uid = React.useId();
   const errors = getErrors(state);
+  const countryError = useFieldError("country", "Choose a country.");
   const shippingCountryCodes = React.useMemo(() => getShippingCountryCodes(state), [state.products]);
   const unshippableProducts = getUnshippableProducts(state);
 
@@ -136,7 +139,7 @@ const CountryInput = () => {
       <Select
         id={`${uid}country`}
         aria-invalid={errors.has("country")}
-        aria-describedby={unshippableCountryName ? `${uid}country-unshippable` : undefined}
+        aria-describedby={unshippableCountryName ? `${uid}country-unshippable` : countryError.describedBy}
         value={state.country}
         onChange={(e) =>
           dispatch({
@@ -169,7 +172,9 @@ const CountryInput = () => {
         >
           This order can't be shipped to your country ({unshippableCountryName}). Choose the country you're shipping to.
         </FieldsetDescription>
-      ) : null}
+      ) : (
+        countryError.message
+      )}
     </Fieldset>
   );
 };
@@ -227,6 +232,7 @@ const StateInput = () => {
       stateLabel = "County";
       break;
   }
+  const error = useFieldError("state", `Enter your ${stateLabel.toLowerCase()}.`);
 
   return (
     <Fieldset state={errors.has("state") ? "danger" : undefined}>
@@ -238,6 +244,7 @@ const StateInput = () => {
           id={`${uid}state`}
           value={state.state}
           aria-invalid={errors.has("state")}
+          aria-describedby={error.describedBy}
           onChange={(e) => dispatch({ type: "set-value", state: e.target.value })}
           disabled={isProcessing(state)}
         >
@@ -252,11 +259,13 @@ const StateInput = () => {
           id={`${uid}state`}
           type="text"
           aria-invalid={errors.has("state")}
+          aria-describedby={error.describedBy}
           disabled={isProcessing(state)}
           value={state.state}
           onChange={(e) => dispatch({ type: "set-value", state: e.target.value })}
         />
       )}
+      {error.message}
     </Fieldset>
   );
 };
@@ -266,6 +275,7 @@ const ZipCodeInput = () => {
   const uid = React.useId();
   const errors = getErrors(state);
   const label = state.country === "US" || state.country === "PH" ? "ZIP code" : "Postal";
+  const error = useFieldError("zipCode", label === "ZIP code" ? "Enter your ZIP code." : "Enter your postal code.");
 
   return (
     <Fieldset state={errors.has("zipCode") ? "danger" : undefined}>
@@ -276,21 +286,26 @@ const ZipCodeInput = () => {
         id={`${uid}zipCode`}
         type="text"
         aria-invalid={errors.has("zipCode")}
+        aria-describedby={error.describedBy}
         value={state.zipCode}
         onChange={(e) => dispatch({ type: "set-value", zipCode: e.target.value })}
         disabled={isProcessing(state)}
       />
+      {error.message}
     </Fieldset>
   );
 };
 
 // `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
 // requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
-const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+  const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
   const [state, dispatch] = useState();
   const errors = getErrors(state);
+  const emailError = useFieldError("email", "Enter a valid email address.");
+  const fullNameError = useFieldError("fullName", "Enter your full name.");
 
   const checkForEmailTypos = () => {
     if (state.acknowledgedEmails.has(state.email)) return;
@@ -445,6 +460,7 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
                 id={`${uid}email`}
                 type="email"
                 aria-invalid={errors.has("email")}
+                aria-describedby={emailError.describedBy}
                 value={state.email}
                 onChange={(evt) => dispatch({ type: "set-value", email: evt.target.value.toLowerCase() })}
                 disabled={(loggedInUser && loggedInUser.email !== null) || isProcessing(state)}
@@ -463,6 +479,7 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
             </PopoverContent>
           </Popover>
         </div>
+        {emailError.message}
       </Fieldset>
       {showFullNameInput ? (
         <Fieldset state={errors.has("fullName") ? "danger" : undefined}>
@@ -473,18 +490,21 @@ const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boole
             id={`${uid}fullName`}
             type="text"
             aria-invalid={errors.has("fullName")}
+            aria-describedby={fullNameError.describedBy}
             value={state.fullName}
             onChange={(e) => dispatch({ type: "set-value", fullName: e.target.value })}
             disabled={isProcessing(state)}
           />
+          {fullNameError.message}
         </Fieldset>
       ) : null}
       {showCountryInput ? (
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min((20rem - 100%) * 1000, 100%), 1fr))",
-            gap: "var(--spacer-4)",
+            // Without its boxes a compact form keeps the pair together on a phone 375 pixels wide.
+            gridTemplateColumns: `repeat(auto-fit, minmax(min((${compact ? "18rem" : "20rem"} - 100%) * 1000, 100%), 1fr))`,
+            gap: "var(--gridRowSpacing, var(--spacer-4)) var(--gridColumnSpacing, var(--spacer-4))",
           }}
         >
           <CountryInput />
@@ -558,31 +578,35 @@ const useFail = () => {
   };
 };
 
-// Holds null when the CAPTCHA runs at the order step only. A ref, so a new callback does not re-render the payment methods.
-const RunCardSetupRecaptchaContext = React.createContext<React.RefObject<RunCardSetupRecaptcha>>({ current: null });
+// `run` is null when the CAPTCHA runs at the order step only.
+type CardSetupSecurityCheck = { run: RunCardSetupRecaptcha | null; showError: (error: unknown) => void };
+// Holds a ref, so a new callback does not re-render the payment methods.
+const CardSetupSecurityCheckContext = React.createContext<React.RefObject<CardSetupSecurityCheck>>({ current: null });
 
-const showRecaptchaError = (error: unknown) => {
+/** Goes around the card form, so that saving a card can run the security check first. */
+export const CardSetupSecurityCheckProvider = CardSetupSecurityCheckContext.Provider;
+
+type Notify = (message: string, status: "error" | "warning") => void;
+
+const showRecaptchaError = (error: unknown, notify: Notify) => {
   // The security check being unloadable (ad blocker / privacy extension / restricted
   // network) is fixable by the buyer, but only if we say so — a silent reset here
   // strands them with no way to complete checkout (see gumroad-private#927).
   if (error instanceof RecaptchaUnavailableError) {
-    showAlert(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
+    notify(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
   } else if (error instanceof RecaptchaCancelledError) {
     // The buyer closed the image challenge. By now a new card may already be saved
     // (the setup step can run before the check), so a silent reset looks like the payment
     // went through or was declined, when nothing was sent (gumroad-private#5742).
-    showAlert(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+    notify(RECAPTCHA_CANCELLED_MESSAGE, "warning");
   } else {
     // A provider exception must not strand checkout after the wallet sheet closes.
-    showAlert("We couldn't complete the security check. Please try again to finish your purchase.", "error");
+    notify("We couldn't complete the security check. Please try again to finish your purchase.", "error");
   }
 };
 
-const CustomerDetails = ({ className }: { className?: string }) => {
-  const isLoggedIn = !!useLoggedInUser();
+export const useStartPayment = () => {
   const [state, dispatch] = useState();
-  const uid = React.useId();
-  const errors = getErrors(state);
 
   React.useEffect(() => {
     // Shipping addresses used to be checked against a third-party address-verification service
@@ -591,13 +615,24 @@ const CustomerDetails = ({ className }: { className?: string }) => {
     if (state.status.type !== "validating") return;
     dispatch({ type: "start-payment" });
   }, [state.status.type]);
+};
+
+const CustomerDetails = ({ className }: { className?: string }) => {
+  const isLoggedIn = !!useLoggedInUser();
+  const [state, dispatch] = useState();
+  const uid = React.useId();
+  const errors = getErrors(state);
+  const fullNameError = useFieldError("fullName", "Enter your full name.");
+  const addressError = useFieldError("address", "Enter your street address.");
+  const cityError = useFieldError("city", "Enter your city.");
+  useStartPayment();
 
   return (
     <>
       {hasShipping(state) ? (
         <Card>
           <div className={className}>
-            <div className="flex grow flex-col gap-4">
+            <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <h4 className="text-base sm:text-lg">Shipping information</h4>
               <UnshippableProductsAlert />
               <Fieldset state={errors.has("fullName") ? "danger" : undefined}>
@@ -608,10 +643,12 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                   id={`${uid}fullName`}
                   type="text"
                   aria-invalid={errors.has("fullName")}
+                  aria-describedby={fullNameError.describedBy}
                   disabled={isProcessing(state)}
                   value={state.fullName}
                   onChange={(e) => dispatch({ type: "set-value", fullName: e.target.value })}
                 />
+                {fullNameError.message}
               </Fieldset>
               <Fieldset state={errors.has("address") ? "danger" : undefined}>
                 <FieldsetTitle>
@@ -621,10 +658,12 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                   id={`${uid}address`}
                   type="text"
                   aria-invalid={errors.has("address")}
+                  aria-describedby={addressError.describedBy}
                   disabled={isProcessing(state)}
                   value={state.address}
                   onChange={(e) => dispatch({ type: "set-value", address: e.target.value })}
                 />
+                {addressError.message}
               </Fieldset>
               <div className="grid gap-2 max-sm:grid-cols-2 max-sm:gap-y-4 sm:auto-cols-fr sm:grid-flow-col">
                 <Fieldset state={errors.has("city") ? "danger" : undefined} className="max-sm:col-span-2">
@@ -635,10 +674,12 @@ const CustomerDetails = ({ className }: { className?: string }) => {
                     id={`${uid}city`}
                     type="text"
                     aria-invalid={errors.has("city")}
+                    aria-describedby={cityError.describedBy}
                     disabled={isProcessing(state)}
                     value={state.city}
                     onChange={(e) => dispatch({ type: "set-value", city: e.target.value })}
                   />
+                  {cityError.message}
                 </Fieldset>
                 <StateInput />
                 <ZipCodeInput />
@@ -732,11 +773,14 @@ const canSaveSelectedPaymentMethod = (state: State, paymentElementType: string) 
   !canUseStripePaymentElementClientConfirm(state) ||
   (state.checkoutPayment.save_card_available && paymentElementType === "card");
 
-const CreditCardContent = ({
+const productsForApplePayAgreement = (state: State) => (state.gift ? [] : state.products);
+
+export const CreditCardContent = ({
   onPaymentElementReadyChange,
   walletClickSubmitRef,
   flatPaymentMethodsList = false,
   paymentMethodsAppendix,
+  savedCardAsRow = false,
 }: {
   onPaymentElementReadyChange?: ((ready: boolean) => void) | undefined;
   // Set by this component to a function the card Pay button calls SYNCHRONOUSLY in its click
@@ -755,10 +799,13 @@ const CreditCardContent = ({
   // Rendered directly below the Payment Element in the flat layout — the PayPal row, styled to
   // read as one more accordion item so Card / Apple Pay / PayPal form a single flat list.
   paymentMethodsAppendix?: React.ReactNode;
+  savedCardAsRow?: boolean;
 }) => {
   const [state, dispatch] = useState();
   const fail = useFail();
   const isLoggedIn = !!useLoggedInUser();
+  // In a checkout without boxes, rows are only for a list that PayPal completes.
+  const asTabs = useCheckoutAppearance()?.compact === true && !paymentMethodsAppendix;
 
   const cardElementRef = React.useRef<StripeCardElement | null>(null);
   const paymentElementRef = React.useRef<PaymentElementController | null>(null);
@@ -798,7 +845,7 @@ const CreditCardContent = ({
   // submit effect and consumed by the resolution effect — it never drives rendering itself (the
   // resolution effect re-runs on the surcharges/status changes that decide its fate).
   const heldWalletPaymentRef = React.useRef<HeldWalletPayment<PurchasePaymentMethod> | null>(null);
-  const runCardSetupRecaptcha = React.useContext(RunCardSetupRecaptchaContext);
+  const cardSetupSecurityCheck = React.useContext(CardSetupSecurityCheckContext);
   // Outlives a declined card, so the buyer can try another without a second CAPTCHA.
   const cardSetupRecaptchaRef = React.useRef<CardSetupRecaptcha | null>(null);
   // The order spends the pass, except when it only records that the card setup failed. A one-time
@@ -847,7 +894,7 @@ const CreditCardContent = ({
   const paymentElementApplePayOption =
     state.checkoutPayment.integration === "payment_element"
       ? getPaymentElementApplePayOption({
-          products: state.products,
+          products: productsForApplePayAgreement(state),
           managementURL: Routes.library_url(),
           requestApplePayMerchantTokens: state.checkoutPayment.request_apple_pay_merchant_tokens,
           paymentElementWallets: paymentElementWalletsEnabled,
@@ -1126,9 +1173,10 @@ const CreditCardContent = ({
         !!state.checkoutPayment.india_card_mandate_reliability &&
         !requiresReusablePaymentMethod(state) &&
         requiresPaymentElementReusablePaymentMethod(state);
-      const cardSetupRecaptcha = runCardSetupRecaptcha.current
+      const cardSetupRecaptcha = cardSetupSecurityCheck.current?.run
         ? (cardSetupRecaptchaRef.current ??= new CardSetupRecaptcha(
-            (options) => runCardSetupRecaptcha.current?.(options) ?? Promise.reject(new RecaptchaUnavailableError()),
+            (options) =>
+              cardSetupSecurityCheck.current?.run?.(options) ?? Promise.reject(new RecaptchaUnavailableError()),
           ))
         : null;
       const paymentMethod = await (useReusablePaymentMethod
@@ -1215,7 +1263,7 @@ const CreditCardContent = ({
       dispatch({ type: "set-payment-method", paymentMethod, recaptchaPass: takeRecaptchaPass(paymentMethod) });
     })().catch((error: unknown) => {
       if (!(error instanceof RecaptchaUnavailableError || error instanceof RecaptchaCancelledError)) return fail();
-      showRecaptchaError(error);
+      cardSetupSecurityCheck.current?.showError(error);
       dispatch({ type: "cancel" });
     });
   }, [paymentElementReady, state.status.type, usesPaymentElement]);
@@ -1258,9 +1306,12 @@ const CreditCardContent = ({
     // element's surrounding padding) re-selects the card/wallet lane from PayPal. Focus/change
     // events inside the element's iframe are handled separately (see reclaimCardLane); the
     // PayPal row itself stops propagation so selecting it doesn't immediately bounce back.
-    <div className="flex flex-col gap-4" onClick={flatPaymentMethodsList ? reclaimCardLane : undefined}>
+    <div
+      className="flex flex-col gap-[var(--gridRowSpacing,1rem)]"
+      onClick={flatPaymentMethodsList ? reclaimCardLane : undefined}
+    >
       {stripePaymentElementConfig && !useSavedCard ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
           {state.savedCreditCard && paymentElementReady ? (
             <LinkButton
               className="-mt-10 self-end font-normal"
@@ -1282,6 +1333,7 @@ const CreditCardContent = ({
             }
             walletsEnabled={paymentElementWalletsEnabled}
             flatLayout={state.checkoutPayment.flat_payment_methods}
+            tabs={asTabs}
             applePayOption={memoizedPaymentElementApplePayOption}
             disabled={isProcessing(state)}
             defaultEmail={state.email}
@@ -1323,6 +1375,7 @@ const CreditCardContent = ({
           setUseSavedCard={setUseSavedCard}
           onChange={(evt) => setCardError(!!evt.error)}
           enableLink={cardElementLinkEnabled}
+          savedCardAsRow={savedCardAsRow}
         />
       )}
       {paymentMethodsAppendix}
@@ -1381,7 +1434,7 @@ const CreditCardPayButtonContent = ({
   const payLabel = usePayLabel();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
       <Button
         color="primary"
@@ -1465,7 +1518,7 @@ const BraintreePayPal = ({ token }: { token: string }) => {
   }, [state.status.type]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
       <Button color="paypal" onClick={() => dispatch({ type: "offer" })} disabled={isSubmitDisabled(state)}>
         <Paypal pack="brands" className="size-5" />
@@ -1798,7 +1851,7 @@ const useStripePaymentRequest = (disabled: boolean) => {
   // kept declaring the installment plan).
   const getApplePayOption = () => {
     if (!state.checkoutPayment.request_apple_pay_merchant_tokens) return null;
-    return getApplePayRecurringPaymentRequest(state.products, Routes.library_url());
+    return getApplePayRecurringPaymentRequest(productsForApplePayAgreement(state), Routes.library_url());
   };
 
   // Stripe's PaymentRequest#update can change an existing recurring declaration but not remove
@@ -1996,7 +2049,7 @@ const StripePaymentRequestContent = () => {
   const payLabel = usePayLabel();
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
       <Button color="primary" onClick={() => dispatch({ type: "offer" })} disabled={isSubmitDisabled(state)}>
         {payLabel}
@@ -2045,6 +2098,7 @@ const FlatPayPalRow = () => {
       type="button"
       role="radio"
       aria-checked={selected}
+      data-slot="payment-method"
       disabled={disabled}
       className={classNames(
         // all-unset resets box-sizing to content-box, which would make w-full + padding + border
@@ -2078,7 +2132,13 @@ const SavedPayPalPayButtonContent = ({ isTestPurchase }: { isTestPurchase: boole
   return <CreditCardPayButtonContent isTestPurchase={isTestPurchase} />;
 };
 
-const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) => {
+const PaymentMethodsSection = ({
+  isTestPurchase,
+  abovePay,
+}: {
+  isTestPurchase: boolean;
+  abovePay: React.ReactNode;
+}) => {
   const [state, dispatch] = useState();
   const paypal = usePayPalImplementation();
   // Hiding or showing PayPal can remount the card field, so the last quoted answer holds while a new quote loads.
@@ -2137,6 +2197,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
           flatPaymentMethodsList
           paymentMethodsAppendix={isPayPalAvailable ? <FlatPayPalRow /> : null}
         />
+        {abovePay}
         {state.paymentMethod === "paypal" ? <PayPalContent {...paypal} /> : null}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
@@ -2156,6 +2217,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
           onPaymentElementReadyChange={handlePaymentElementReadyChange}
           walletClickSubmitRef={walletClickSubmitRef}
         />
+        {abovePay}
         {state.paymentMethod === "card" ? (
           <CreditCardPayButtonContent
             disabled={cardPayDisabled}
@@ -2204,6 +2266,7 @@ const PaymentMethodsSection = ({ isTestPurchase }: { isTestPurchase: boolean }) 
         ) : null}
         <StripePaymentRequestRadioOption canPay={canPay} isGooglePay={isGooglePay} />
       </div>
+      {abovePay}
       {state.paymentMethod === "paypal" ? (
         payWithSavedPayPal ? (
           <SavedPayPalPayButtonContent isTestPurchase={isTestPurchase} />
@@ -2234,29 +2297,33 @@ const isFocusable = (input: HTMLInputElement | HTMLSelectElement) =>
     ? input.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true })
     : true);
 
-export const PaymentForm = ({
-  className,
-  notice,
-  showCustomFields = true,
-  borderless = false,
-  shareUrl = null,
-  refusal = null,
-}: React.HTMLAttributes<HTMLDivElement> & {
-  notice?: string | null;
-  showCustomFields?: boolean;
-  borderless?: boolean;
-  shareUrl?: string | null;
-  // HTML from the server, like the message of a refused line on the receipt.
-  refusal?: string | null;
-}) => {
-  const [state, dispatch] = useState();
-  const loggedInUser = useLoggedInUser();
-  const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
-  const isFreePurchase = isTestPurchase || !requiresPayment(state);
-  // Without a quote the total reads as unknown, so a free cart would show the card form and then
-  // collapse to the free one when the quote lands (and again on every re-quote).
-  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
+export const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>) => {
+  const [state] = useState();
 
+  // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
+  // State field's comment in payment.ts).
+  React.useEffect(() => {
+    if (state.status.type !== "input") return;
+    const root = formRef.current;
+    if (!root) return;
+    // Widen past this form to the checkout root so tip and gift errors — which render above it —
+    // are reachable, but no further: an unrelated invalid control elsewhere on the page would
+    // otherwise win document order and steal the buyer's focus. The preview dashboard renders
+    // PaymentForm with no checkout ancestor, hence the fallback.
+    const scope = root.closest("[data-checkout-scope]") ?? root;
+    // Stripe nests the input inside aria-invalid, hence the descendant query selector. Selects
+    // matter too: the US/CA State field is a native select, invisible to an input-only scan.
+    const selector = "input[aria-invalid=true], select[aria-invalid=true], [aria-invalid=true] input";
+    const invalidInput = [...scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(selector)].find(isFocusable);
+    if (!invalidInput) return;
+    scrollIntoView(invalidInput, { behavior: "smooth", block: "center" });
+    invalidInput.focus({ preventScroll: true });
+  }, [state.status.type, state.validationFailedCount]);
+};
+
+/** Skips payment for a free purchase, and runs the security check: before the order, or through `cardSetup` when a card is saved. */
+export const useSecurityCheck = (isFreePurchase: boolean, notify: Notify = showAlert) => {
+  const [state, dispatch] = useState();
   const recaptcha = useRecaptcha({
     siteKey: state.recaptchaKey,
     scoreBased: state.recaptchaScoreBased,
@@ -2272,49 +2339,13 @@ export const PaymentForm = ({
   });
 
   const isLocalEnvironment = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
-  const runCardSetupRecaptcha = useRefToLatest<RunCardSetupRecaptcha | null>(
-    state.recaptchaBeforeCardSetup && state.recaptchaKey !== null
-      ? ({ challenge }) => (challenge ? challengeRecaptcha : recaptcha).execute()
-      : null,
-  );
-
-  const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
-
-  // Keyed on validationFailedCount because a refused submit goes "input" → "input" (see the
-  // State field's comment in payment.ts).
-  React.useEffect(() => {
-    if (state.status.type !== "input") return;
-    const root = paymentFormRef.current;
-    if (!root) return;
-    // Widen past this form to the checkout root so tip and gift errors — which render above it —
-    // are reachable, but no further: an unrelated invalid control elsewhere on the page would
-    // otherwise win document order and steal the buyer's focus. The preview dashboard renders
-    // PaymentForm with no checkout ancestor, hence the fallback.
-    const scope = root.closest("[data-checkout-scope]") ?? root;
-    // Stripe nests the input inside aria-invalid, hence the descendant query selector. Selects
-    // matter too: the US/CA State field is a native select, invisible to an input-only scan.
-    const selector = "input[aria-invalid=true], select[aria-invalid=true], [aria-invalid=true] input";
-    const invalidInput = [...scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>(selector)].find(isFocusable);
-    if (!invalidInput) return;
-    invalidInput.scrollIntoView({ behavior: "smooth", block: "center" });
-    invalidInput.focus({ preventScroll: true });
-  }, [state.status.type, state.validationFailedCount]);
-
-  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
-  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (state.paymentFailedCount > 0) inAppBrowserNoticeRef.current?.scrollIntoView({ block: "center" });
-  }, [state.paymentFailedCount]);
-
-  const refusalRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (refusal) refusalRef.current?.scrollIntoView({ block: "nearest" });
-  }, [refusal]);
-  const refusalAlert = refusal ? (
-    <Alert ref={refusalRef} variant="danger">
-      <div dangerouslySetInnerHTML={{ __html: refusal }} />
-    </Alert>
-  ) : null;
+  const cardSetup = useRefToLatest<CardSetupSecurityCheck>({
+    run:
+      state.recaptchaBeforeCardSetup && state.recaptchaKey !== null
+        ? ({ challenge }) => (challenge ? challengeRecaptcha : recaptcha).execute()
+        : null,
+    showError: (error) => showRecaptchaError(error, notify),
+  });
 
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
@@ -2329,15 +2360,80 @@ export const PaymentForm = ({
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {
-            showRecaptchaError(e);
+            showRecaptchaError(e, notify);
             dispatch({ type: "cancel" });
           });
       }
     }
   }, [state.status.type]);
 
+  return {
+    cardSetup,
+    containers: (
+      <>
+        {recaptcha.container}
+        {challengeRecaptcha.container}
+      </>
+    ),
+  };
+};
+
+export const PaymentForm = ({
+  className,
+  notice,
+  showCustomFields = true,
+  borderless = false,
+  shareUrl = null,
+  refusal = null,
+}: React.HTMLAttributes<HTMLDivElement> & {
+  notice?: string | null;
+  showCustomFields?: boolean;
+  borderless?: boolean;
+  shareUrl?: string | null;
+  // HTML from the server, like the message of a refused line on the receipt.
+  refusal?: string | null;
+}) => {
+  const [state] = useState();
+  const loggedInUser = useLoggedInUser();
+  const compact = useCheckoutAppearance()?.compact ?? false;
+  const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
+  const isFreePurchase = isTestPurchase || !requiresPayment(state);
+  // Without a quote the total reads as unknown, so a free cart would show the card form and then
+  // collapse to the free one when the quote lands (and again on every re-quote).
+  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
+
+  const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
+  useFocusOnInvalidField(paymentFormRef);
+
+  // The notice sits above the payment methods, which can be off screen from the pay button on a phone.
+  const inAppBrowserNoticeRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (state.paymentFailedCount > 0 && inAppBrowserNoticeRef.current)
+      scrollIntoView(inAppBrowserNoticeRef.current, { block: "center" });
+  }, [state.paymentFailedCount]);
+
+  const refusalRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (refusal && refusalRef.current) scrollIntoView(refusalRef.current, { block: "nearest" });
+  }, [refusal]);
+  const refusalAlert = refusal ? (
+    <Alert ref={refusalRef} variant="danger">
+      <div dangerouslySetInnerHTML={{ __html: refusal }} />
+    </Alert>
+  ) : null;
+
+  const { cardSetup, containers } = useSecurityCheck(!!isFreePurchase);
+
   return (
-    <div className={`flex flex-col gap-6 ${className}`} aria-label="Payment form" ref={paymentFormRef}>
+    <div
+      className={classNames(
+        "flex flex-col gap-6",
+        compact && "gap-[var(--gridRowSpacing,1rem)] border-t border-border pt-[var(--gridRowSpacing,1rem)]",
+        className,
+      )}
+      aria-label="Payment form"
+      ref={paymentFormRef}
+    >
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
       <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
@@ -2347,20 +2443,20 @@ export const PaymentForm = ({
         // contact details and payment methods read as a single flow instead of two cards.
         <Card borderless={borderless}>
           <CardContent className="sm:p-5">
-            <div className="flex grow flex-col gap-4">
+            <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <SharedInputs />
-              <h4 className="text-base sm:text-lg">Pay with</h4>
+              <h4 className={compact ? "sr-only" : "text-base sm:text-lg"}>Pay with</h4>
               {state.paymentFailedCount > 0 && isInAppBrowser() ? (
                 <div ref={inAppBrowserNoticeRef}>
                   <InAppBrowserNotice url={shareUrl} />
                 </div>
               ) : null}
-              <RunCardSetupRecaptchaContext.Provider value={runCardSetupRecaptcha}>
+              <CardSetupSecurityCheckProvider value={cardSetup}>
                 <StripeElementsProvider>
-                  <PaymentMethodsSection isTestPurchase={!!isTestPurchase} />
+                  <PaymentMethodsSection isTestPurchase={!!isTestPurchase} abovePay={compact ? refusalAlert : null} />
                 </StripeElementsProvider>
-              </RunCardSetupRecaptchaContext.Provider>
-              {refusalAlert}
+              </CardSetupSecurityCheckProvider>
+              {compact ? null : refusalAlert}
             </div>
           </CardContent>
           {notice ? (
@@ -2376,17 +2472,17 @@ export const PaymentForm = ({
         // same one-box shape: email (plus any other shared fields) with the download CTA below.
         <Card borderless={borderless}>
           <CardContent className="sm:p-5">
-            <div className="flex grow flex-col gap-4">
+            <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
               <SharedInputs awaitingFreeQuote={!isFreePurchase} />
+              {compact ? refusalAlert : null}
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
-              {refusalAlert}
+              {compact ? null : refusalAlert}
             </div>
           </CardContent>
         </Card>
       )}
-      {recaptcha.container}
-      {challengeRecaptcha.container}
-      {state.recaptchaKey != null ? <RecaptchaDisclosure /> : null}
+      {containers}
+      {state.recaptchaKey != null ? <RecaptchaDisclosure className={classNames(compact && "text-center")} /> : null}
     </div>
   );
 };

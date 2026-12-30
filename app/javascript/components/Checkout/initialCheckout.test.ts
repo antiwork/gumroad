@@ -177,6 +177,15 @@ describe("computeInitialCheckout", () => {
     });
   });
 
+  it("does not pass the lists of a link to several products on as the seller's own URL parameters", () => {
+    const url = new URL("https://gumroad.com/checkout?product[]=a&quantity[]=2&variant[]=Pro&option[]=&size=large");
+    const result = computeInitialCheckout(
+      makeArgs([makeProductToAdd({ permalink: "a", creatorId: "seller-1" })], { url }),
+    );
+
+    expect(result.cart.items[0]?.url_parameters).toEqual({ size: "large" });
+  });
+
   describe("an arrival for a product already in the cart", () => {
     const recurrences = {
       default: "monthly" as const,

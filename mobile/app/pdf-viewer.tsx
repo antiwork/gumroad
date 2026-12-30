@@ -196,7 +196,7 @@ export default function PdfViewerScreen() {
                 <LineIcon
                   name={Platform.OS === "ios" ? "arrow-out-right-square-half" : "share"}
                   size={24}
-                  className={cn("text-accent", Platform.OS === "ios" && "-rotate-90")}
+                  className={cn("text-foreground", Platform.OS === "ios" && "-rotate-90")}
                 />
               </TouchableOpacity>
               <TouchableOpacity
@@ -205,7 +205,7 @@ export default function PdfViewerScreen() {
                 onPress={() => setShowTocModal(true)}
                 className="p-2"
               >
-                <SolidIcon name="book-content" size={24} className="text-accent" />
+                <SolidIcon name="book-content" size={24} className="text-foreground" />
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
@@ -214,9 +214,9 @@ export default function PdfViewerScreen() {
                 className="p-2"
               >
                 {viewMode === "continuous" ? (
-                  <LineIcon name="move-vertical" size={24} className="text-accent" />
+                  <LineIcon name="move-vertical" size={24} className="text-foreground" />
                 ) : (
-                  <SolidIcon name="gallery-horizontal" size={24} className="text-accent" />
+                  <SolidIcon name="gallery-horizontal" size={24} className="text-foreground" />
                 )}
               </TouchableOpacity>
             </View>
@@ -307,7 +307,7 @@ export default function PdfViewerScreen() {
               <SolidIcon name="gallery-horizontal" size={24} className="text-foreground" />
               <Text className="text-base text-foreground">Single Page</Text>
             </View>
-            {viewMode === "single" && <LineIcon name="check" size={24} className="text-accent" />}
+            {viewMode === "single" && <LineIcon name="check" size={24} className="text-foreground" />}
           </TouchableOpacity>
           <TouchableOpacity
             onPress={() => {
@@ -320,7 +320,7 @@ export default function PdfViewerScreen() {
               <LineIcon name="move-vertical" size={24} className="text-foreground" />
               <Text className="text-base text-foreground">Continuous</Text>
             </View>
-            {viewMode === "continuous" && <LineIcon name="check" size={24} className="text-accent" />}
+            {viewMode === "continuous" && <LineIcon name="check" size={24} className="text-foreground" />}
           </TouchableOpacity>
         </SheetContent>
       </Sheet>

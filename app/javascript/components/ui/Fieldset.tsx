@@ -44,6 +44,7 @@ export const FieldsetTitle = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <legend
     ref={ref}
+    data-slot="fieldset-title"
     className={classNames(
       "relative mb-2 flex w-full items-center justify-between text-base leading-snug font-bold",
       "[&_a]:font-normal",
@@ -72,7 +73,12 @@ export const FieldsetDescription = React.forwardRef<HTMLElement, React.HTMLAttri
   ({ className, children, ...props }, ref) => {
     const { state } = useFieldset();
     return (
-      <small ref={ref} className={classNames(descriptionVariants({ state }), className)} {...props}>
+      <small
+        ref={ref}
+        data-slot="fieldset-description"
+        className={classNames(descriptionVariants({ state }), className)}
+        {...props}
+      >
         {children}
       </small>
     );

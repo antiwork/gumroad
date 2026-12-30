@@ -11,12 +11,15 @@ import * as React from "react";
 import { paymentElementBillingDetailsCollection } from "$app/data/card_payment_method_data";
 import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
+import { mergeStripeAppearance } from "$app/components/Checkout/appearance";
 import {
   getCheckoutThemeColors,
+  useCheckoutAppearance,
   useCheckoutTheme,
   useCheckoutStripeFonts,
   useNeutralCheckoutThemeColors,
 } from "$app/components/Checkout/checkoutTheme";
+import { useHoldsBackReady, useIsFramed } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import {
   STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT,
   paymentMethodTypesForMountCurrency,
@@ -70,6 +73,7 @@ const AccountPaymentElementInput = ({
   setupFutureUsage,
   walletsEnabled,
   flatLayout,
+  tabs,
   applePayOption,
   disabled,
   defaultEmail,
@@ -105,6 +109,8 @@ const AccountPaymentElementInput = ({
   // wallet rows. When false the element is purely an internal card form (tabs layout, tabs
   // hidden) — the pre-flat-list behavior.
   flatLayout: boolean;
+  // The flat list as tabs, for a framed checkout without boxes: Stripe draws no tab for a lone method.
+  tabs?: boolean | undefined;
   // Apple Pay recurring declaration (merchant-token rollout): describes the cart's recurring
   // agreement on the Apple Pay sheet so Apple issues a device-independent merchant token. The
   // caller derives it from cart state (see paymentElementApplePayOption.ts) and memoizes it on
@@ -200,6 +206,7 @@ const AccountPaymentElementInput = ({
             stripeLinkEnabled={elementsOptions.stripe_link_enabled}
             walletsEnabled={walletsEnabled}
             flatLayout={flatLayout}
+            tabs={tabs}
             applePayOption={applePayOption}
             linkPrefillEmail={linkPrefillEmail}
             defaultName={prefillName}
@@ -220,6 +227,8 @@ const AccountPaymentElementInput = ({
   );
 };
 
+const LINK_SHOWS_AFTER_MS = 1_000;
+
 const PaymentElementControllerInput = ({
   amount,
   mountCurrency,
@@ -227,6 +236,7 @@ const PaymentElementControllerInput = ({
   stripeLinkEnabled,
   walletsEnabled,
   flatLayout,
+  tabs,
   applePayOption,
   linkPrefillEmail,
   defaultName,
@@ -243,6 +253,7 @@ const PaymentElementControllerInput = ({
   stripeLinkEnabled: boolean;
   walletsEnabled: boolean;
   flatLayout: boolean;
+  tabs?: boolean | undefined;
   applePayOption?: PaymentElementApplePayOption | undefined;
   // The debounce-frozen email snapshot for Link's prefill (see PaymentElementInput):
   // deliberately stops following checkout's email field once the buyer touches the element,
@@ -267,6 +278,14 @@ const PaymentElementControllerInput = ({
   // next option change (e.g. the debounced name prefill), which throws and blanks checkout.
   // Resets with the rest of this state when the provider's key remounts Elements.
   const [loadFailed, setLoadFailed] = React.useState(false);
+  // Stripe says that the element is ready before Link's part is there, which is as tall as the card fields.
+  const [waitsForLink, setWaitsForLink] = React.useState(useIsFramed() && stripeLinkEnabled);
+  React.useEffect(() => {
+    if (!ready || !waitsForLink) return;
+    const timer = setTimeout(() => setWaitsForLink(false), LINK_SHOWS_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [ready, waitsForLink]);
+  useHoldsBackReady((!ready || waitsForLink) && !loadFailed);
   // Which payment-method row the buyer currently has selected inside the element ("card",
   // "apple_pay", "google_pay", ...), reported by the element's change event. State (not a ref)
   // because it drives the fields option below, which must reach the mounted element via
@@ -312,7 +331,8 @@ const PaymentElementControllerInput = ({
         // local methods — renders as a row). Off the flat list the element is purely an internal
         // card form: it keeps the tabs layout, whose tabs are hidden via the ".Tab" appearance
         // rule in StripePaymentElementProvider — the exact pre-flat-list behavior.
-        layout: flatLayout ? { type: "accordion", radios: false, spacedAccordionItems: true } : { type: "tabs" },
+        layout:
+          flatLayout && !tabs ? { type: "accordion", radios: false, spacedAccordionItems: true } : { type: "tabs" },
         ...(defaultValues ? { defaultValues } : {}),
         // Checkout collects billing details in its own form, so each element field is only shown
         // when checkout does NOT already ask for it — nothing should be asked for twice. The
@@ -406,6 +426,7 @@ const StripePaymentElementProvider = ({
   children: React.ReactNode;
 }) => {
   const [stripePromise] = React.useState(() => getCheckoutStripeInstance(stripeAccountIdFor(elementsOptions)));
+  const isFramed = useIsFramed();
   const currency = currencyOverride ?? elementsOptions.currency;
   const paymentMethodTypes = React.useMemo(
     () => paymentMethodTypesForMountCurrency(elementsOptions, currency, amount),
@@ -426,6 +447,7 @@ const StripePaymentElementProvider = ({
   const initialAmount = creation.amount;
   const font = useFont();
   const checkoutTheme = useCheckoutTheme();
+  const givenAppearance = useCheckoutAppearance()?.stripe ?? null;
   const neutralColors = useNeutralCheckoutThemeColors();
   const colors = React.useMemo(
     () => (checkoutTheme ? getCheckoutThemeColors(checkoutTheme) : neutralColors),
@@ -456,8 +478,10 @@ const StripePaymentElementProvider = ({
       ...("payment_method_creation" in elementsOptions
         ? { paymentMethodCreation: elementsOptions.payment_method_creation }
         : {}),
+      // Stripe's skeleton is taller than the fields, so a frame that follows our height would grow and shrink again.
+      ...(isFramed ? { loader: "never" as const } : {}),
       fonts: stripeFonts,
-      appearance: {
+      appearance: mergeStripeAppearance(givenAppearance, {
         variables: {
           fontFamily,
           fontSizeBase: "1rem",
@@ -525,7 +549,7 @@ const StripePaymentElementProvider = ({
             marginBottom: "0.5rem",
           },
         },
-      },
+      }),
     }),
     [
       borderRadius,
@@ -534,7 +558,9 @@ const StripePaymentElementProvider = ({
       elementsOptions,
       flatLayout,
       fontFamily,
+      givenAppearance,
       initialAmount,
+      isFramed,
       paymentMethodTypes,
       setupFutureUsage,
       stripeFonts,

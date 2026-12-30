@@ -1771,6 +1771,63 @@ describe UrlRedirect do
     end
   end
 
+  describe ".preload_download_grants!" do
+    let(:buyer) { create(:user) }
+
+    def redirect_with_stream_only_file(granted:)
+      product = create(:product)
+      file = create(:streamable_video, stream_only: true, link: product)
+      redirect = create(:url_redirect, link: product, purchase: create(:purchase, purchaser: buyer, link: product))
+      create(:product_file_download_grant, url_redirect: redirect, product_file: file) if granted
+      [redirect, file]
+    end
+
+    def count_grant_queries(&block)
+      queries = []
+      counter = ->(*, payload) { queries << payload[:sql] if payload[:sql].to_s.include?("product_file_download_grants") }
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record", &block)
+      queries.size
+    end
+
+    it "answers the same for granted, ungranted and grant-less redirects as the per-instance lookup" do
+      granted_redirect, granted_file = redirect_with_stream_only_file(granted: true)
+      ungranted_redirect, ungranted_file = redirect_with_stream_only_file(granted: false)
+
+      preloaded = UrlRedirect.where(id: [granted_redirect.id, ungranted_redirect.id]).order(:id).to_a
+      described_class.preload_download_grants!(preloaded)
+
+      expect(preloaded.map { |ur| ur.is_file_downloadable?(granted_file) }).to eq(
+        [granted_redirect, ungranted_redirect].map { |ur| UrlRedirect.find(ur.id).is_file_downloadable?(granted_file) }
+      )
+      expect(preloaded.first.download_granted_for?(granted_file)).to eq(true)
+      expect(preloaded.first.download_granted_for?(ungranted_file)).to eq(false)
+      expect(preloaded.last.download_granted_for?(granted_file)).to eq(false)
+    end
+
+    it "runs one query for the whole page and none per redirect afterwards" do
+      granted_redirect, granted_file = redirect_with_stream_only_file(granted: true)
+      one_set = UrlRedirect.where(id: granted_redirect.id).to_a
+
+      query_count = count_grant_queries do
+        described_class.preload_download_grants!(one_set)
+        one_set.each { |ur| ur.is_file_downloadable?(granted_file) }
+      end
+      expect(query_count).to eq(1)
+
+      2.times { redirect_with_stream_only_file(granted: true) }
+      1.times { redirect_with_stream_only_file(granted: false) }
+      three_sets = UrlRedirect.where(purchase_id: buyer.purchases.select(:id)).to_a
+
+      three_set_queries = count_grant_queries do
+        described_class.preload_download_grants!(three_sets)
+        three_sets.each { |ur| ur.alive_product_files.each { |f| ur.is_file_downloadable?(f) } }
+      end
+
+      expect(three_sets.size).to eq(4)
+      expect(three_set_queries).to eq(1)
+    end
+  end
+
   describe "casting" do
     let(:seller) { create(:named_seller) }
     let(:product) { create(:product, user: seller) }

@@ -108,8 +108,9 @@ class CheckoutController < ApplicationController
         cart_product.recommender_model_name = item[:recommender_model_name]
         cart_product.call_start_time = item[:call_start_time].present? ? Time.zone.parse(item[:call_start_time]) : nil
         cart_product.pay_in_installments = !!item[:pay_in_installments] && product.allow_installment_plan?
+        cart_product.renews_after_duration = product.renews_after_duration?(item[:renews_after_duration])
         cart_product.save!
-        if logged_in_user && product.is_recurring_billing && ActiveModel::Type::Boolean.new.cast(item[:force_new_subscription])
+        if product.is_recurring_billing && ActiveModel::Type::Boolean.new.cast(item[:force_new_subscription])
           new_subscription_ids << cart_product.id
         end
         cart_product
@@ -152,8 +153,8 @@ class CheckoutController < ApplicationController
       params[:embed] == "true" && CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).embeddable?(params: checkout_params)
     end
 
-    # The page sends this back only after the arrival above allowed it, and all it does is keep the
-    # buyer's saved cart out of the request.
+    # The page sends this back only after the arrival above allowed it. It keeps the buyer's saved
+    # cart out of the request and a guest's wish for a new membership in; the order asks for the flag.
     def embedded_cart_save?
       ActiveModel::Type::Boolean.new.cast(params[:embed]) || false
     end
@@ -176,7 +177,7 @@ class CheckoutController < ApplicationController
       # Not saved: a second live cart for one user is invalid, and only the ownership check reads it.
       cart.user = logged_in_user if embedded
       cart.new_subscription_cart_product_ids = new_subscription_ids
-      render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart:), embedded:)
+      render_checkout(CartPresenter.new(logged_in_user:, ip: request.remote_ip, browser_guid: cart.browser_guid, cart:, embedded:), embedded:)
     end
 
     # Renders the page from the cart the caller resolved. The cart save hands in the cart it just
@@ -186,7 +187,7 @@ class CheckoutController < ApplicationController
     # cart, returned `cart: null` and an empty-cart `checkout_payment`, and the payment form remounted
     # in the wrong currency (gp#6033).
     def render_checkout(cart_presenter, embedded: false)
-      checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
+      checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip, embedded:)
       # Keep this cache request-scoped; callers can reuse presenters across product state changes.
       arrival_props = nil
       load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
@@ -213,7 +214,7 @@ class CheckoutController < ApplicationController
         # Depends on the cart's contents, so the page re-requests just this prop after every cart
         # edit (see the debounced cart save in pages/Checkout/Show.tsx). Kept out of `checkout` so
         # that refresh doesn't recompute country lists and wishlists as well.
-        checkout_payment: -> { checkout_presenter.checkout_payment_props(params: checkout_params, cart: cart_presenter.cart, embedded:) },
+        checkout_payment: -> { checkout_presenter.checkout_payment_props(params: checkout_params, cart: cart_presenter.cart) },
         recommended_products: InertiaRails.optional { recommended_products },
         recommendations_above_payment_form: -> { RecommendedProducts::CheckoutExperiment.phone_placement_treatment?(cookies[:_gumroad_guid]) },
         stripe_fonts_css_source: SellerProfile.seller_fonts_css_source,
@@ -411,14 +412,27 @@ class CheckoutController < ApplicationController
       permitted = params.permit(
         :username, :product, :wishlist, :gift_wishlist_product,
         :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
-        :option, :rent, :recurrence, :pay_in_installments, :price, :quantity,
+        :option, :rent, :recurrence, :pay_in_installments, :renews_after_duration, :price, :quantity,
         :call_start_time, :force_new_subscription, :clear_cart,
         product: []
       )
       # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.
-      repeated = Rack::Utils.parse_query(request.query_string)["product"]
-      permitted[:product] = repeated if repeated.is_a?(Array)
+      query = URI.decode_www_form(request.query_string).group_by(&:first).transform_values { _1.map(&:last) }
+      permitted[:product] = query["product"] if query["product"]&.many?
+      permitted.merge!(listed_line_params(query)) if permitted[:product].is_a?(Array) && Feature.active?(CheckoutPresenter::PRODUCT_LIST_LINES_FEATURE)
       permitted
+    end
+
+    # `quantity[]=2&quantity[]=1`, or the same without brackets. Read off the query because Rails and
+    # Rack drop an entry with no `=`, which would move the later values to the wrong products.
+    def listed_line_params(query)
+      CheckoutPresenter::LIST_LINE_PARAMS.each_with_object({}) do |name, lists|
+        if query.key?("#{name}[]")
+          lists[name] = query["#{name}[]"]
+        elsif query[name.to_s]&.many?
+          lists[name] = query[name.to_s]
+        end
+      end
     end
 
     def update_permitted_params
@@ -427,7 +441,7 @@ class CheckoutController < ApplicationController
         discountCodes: [:code, :fromUrl],
         items: [
           :option_id, :affiliate_id, :price, :quantity, :recurrence, :recommended_by, :rent,
-          :referrer, :recommender_model_name, :call_start_time, :pay_in_installments, :force_new_subscription,
+          :referrer, :recommender_model_name, :call_start_time, :pay_in_installments, :renews_after_duration, :force_new_subscription,
           url_parameters: {}, product: [:id], accepted_offer: [:id, :original_product_id, :original_variant_id],
         ]
       )

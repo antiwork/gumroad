@@ -7,6 +7,7 @@ import { useWarmProductEditPage } from "$app/components/ProductEdit/load";
 import { Tab } from "$app/components/ProductsLayout";
 import { ProductsPageMembershipsTable } from "$app/components/ProductsPage/MembershipsTable";
 import { ProductsPageProductsTable } from "$app/components/ProductsPage/ProductsTable";
+import { type TagFilter } from "$app/components/ProductsPage/tagFilter";
 import { Sort } from "$app/components/useSortingTableDriver";
 
 const ProductsPage = ({
@@ -17,6 +18,7 @@ const ProductsPage = ({
   productsPagination,
   productsSort,
   query,
+  tagFilter,
   setEnableArchiveTab,
   type = "products",
 }: {
@@ -27,6 +29,7 @@ const ProductsPage = ({
   productsPagination: PaginationProps;
   productsSort?: Sort<SortKey> | null | undefined;
   query: string | null;
+  tagFilter?: TagFilter | undefined;
   setEnableArchiveTab?: (enable: boolean) => void;
   type?: Tab;
 }) => {
@@ -42,6 +45,7 @@ const ProductsPage = ({
       {memberships.length > 0 ? (
         <ProductsPageMembershipsTable
           query={query}
+          tagFilter={tagFilter}
           entries={memberships}
           pagination={membershipsPagination}
           sort={membershipsSort}
@@ -53,6 +57,7 @@ const ProductsPage = ({
       {products.length > 0 ? (
         <ProductsPageProductsTable
           query={query}
+          tagFilter={tagFilter}
           entries={products}
           forceFullPageProductEditNavigation={forceFullPageProductEditNavigation}
           pagination={productsPagination}

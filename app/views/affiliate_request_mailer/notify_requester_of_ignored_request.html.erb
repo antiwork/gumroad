@@ -1,5 +1,12 @@
 <%= header_section(@subject) %>
 <div>
-  <p>We are sorry, but your request to become an affiliate for <%= @affiliate_request.seller.display_name %> was not approved.</p>
+  <% if @affiliate_request.product %>
+    <p><%= @affiliate_request.seller.display_name %> declined your request to offer <%= @affiliate_request.product.name %> as an upsell, so it won't appear at your checkout. You can edit the upsell to offer another product.</p>
+  <% else %>
+    <p>We are sorry, but your request to become an affiliate for <%= @affiliate_request.seller.display_name %> was not approved.</p>
+  <% end %>
   <%= render("affiliate_request_mailer/request", affiliate_request: @affiliate_request) %>
 </div>
+<% if @affiliate_request.product %>
+  <p><%= link_to "View your upsells", checkout_upsells_url, class: "button primary" %></p>
+<% end %>

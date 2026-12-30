@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -7,7 +7,10 @@ import type { SurchargesResponse } from "$app/data/customer_surcharge";
 import { computeOfferDiscount } from "$app/data/offer_code";
 import type { CardProduct } from "$app/parsers/product";
 
+import { parseAppearance } from "$app/components/Checkout/appearance";
 import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
+import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
+import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { Checkout } from "$app/components/Checkout/index";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
 
@@ -28,6 +31,10 @@ vi.mock("$app/components/Checkout/PaymentForm", async () => {
     ),
   };
 });
+vi.mock("@inertiajs/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inertiajs/react")>()),
+  Head: () => null,
+}));
 vi.mock("$app/data/offer_code", () => ({ computeOfferDiscount: vi.fn() }));
 vi.mock("$app/components/Product/Card", () => ({
   Card: ({ product }: { product: { name: string } }) => <article>{product.name}</article>,
@@ -1303,6 +1310,173 @@ describe("Checkout order summary decimals", () => {
   });
 });
 
+describe("Checkout order summary with the tax in the listed price", () => {
+  const cart: CartState = { items: [cartItem()], discountCodes: [] };
+  const germanBuyer = { country: "DE", countries: { DE: "Germany", US: "United States" } };
+  const surcharges = (overrides: Partial<SurchargesResponse> = {}): SurchargesResponse => ({
+    vat_id_valid: false,
+    has_vat_id_input: false,
+    shipping_rate_cents: 0,
+    tax_cents: 0,
+    tax_included_cents: 0,
+    subtotal: 1_000,
+    buyer_currency_quote: null,
+    ...overrides,
+  });
+  const summaryRows = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("h4"), (title) => [
+      title.textContent,
+      title.nextElementSibling?.textContent ?? null,
+    ]).filter(([title]) => title !== "Product");
+  const cadQuote = (
+    allocation: Partial<
+      NonNullable<NonNullable<SurchargesResponse["buyer_currency_quote"]>["line_allocations"]>[number]
+    >,
+    totals: { canonical: number; presentment: number },
+  ): NonNullable<SurchargesResponse["buyer_currency_quote"]> => ({
+    token: "quote-token",
+    currency: "cad",
+    canonical_total_cents: totals.canonical,
+    presentment_total_cents: totals.presentment,
+    rate: 1.25,
+    subunit_to_unit: 100,
+    expires_at: "2999-01-01T00:00:00Z",
+    line_allocations: [
+      {
+        permalink: "prod",
+        price_cents: 1_250,
+        tip_cents: 0,
+        tax_cents: 0,
+        shipping_cents: 0,
+        total_cents: totals.presentment,
+        ...allocation,
+      },
+    ],
+  });
+
+  it("names the tax inside the price and leaves the total at the listed price", () => {
+    const { container } = renderCheckout(
+      buildState({ ...germanBuyer, surcharges: { type: "loaded", result: surcharges({ tax_included_cents: 167 }) } }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$10.00"],
+      ["VAT (included)", "US$1.67"],
+      ["Total", "US$10.00"],
+    ]);
+  });
+
+  it("tells the tax inside one seller's price from the tax added to another's", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        surcharges: {
+          type: "loaded",
+          result: surcharges({ subtotal: 2_000, tax_included_cents: 167, tax_cents: 200 }),
+        },
+      }),
+      {
+        items: [cartItem(), cartItem({ product: cartProduct({ id: "other-product-id", permalink: "other" }) })],
+        discountCodes: [],
+      },
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$20.00"],
+      ["VAT (included)", "US$1.67"],
+      ["VAT (added)", "US$2.00"],
+      ["Total", "US$22.00"],
+    ]);
+  });
+
+  it("takes the tax off the listed price when a business tax ID removes it", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        surcharges: {
+          type: "loaded",
+          result: surcharges({ vat_id_valid: true, subtotal: 833, tax_removed_cents: 167 }),
+        },
+      }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$10.00"],
+      ["VAT removed", "US$-1.67"],
+      ["Total", "US$8.33"],
+    ]);
+  });
+
+  it("shows no tax row when no tax is collected in the buyer's country", () => {
+    const { container } = renderCheckout(
+      buildState({
+        country: "BR",
+        countries: { BR: "Brazil" },
+        surcharges: { type: "loaded", result: surcharges() },
+      }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "US$10"],
+      ["Total", "US$10"],
+    ]);
+  });
+
+  it("shows the server's split of the included tax in the buyer's currency", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        buyerCurrency: "cad",
+        surcharges: {
+          type: "loaded",
+          result: surcharges({
+            tax_included_cents: 167,
+            detected_buyer_currency: "cad",
+            buyer_currency_quote: cadQuote({ tax_included_cents: 208 }, { canonical: 1_000, presentment: 1_250 }),
+          }),
+        },
+      }),
+      cart,
+    );
+
+    // Converting the US$1.67 again would show CA$2.09.
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "CA$12.50"],
+      ["VAT (included)", "CA$2.08"],
+      ["Total", "CA$12.50"],
+    ]);
+  });
+
+  it("takes the server's split of the removed tax off the total in the buyer's currency", () => {
+    const { container } = renderCheckout(
+      buildState({
+        ...germanBuyer,
+        buyerCurrency: "cad",
+        surcharges: {
+          type: "loaded",
+          result: surcharges({
+            vat_id_valid: true,
+            subtotal: 833,
+            tax_removed_cents: 167,
+            detected_buyer_currency: "cad",
+            buyer_currency_quote: cadQuote({ tax_removed_cents: 208 }, { canonical: 833, presentment: 1_042 }),
+          }),
+        },
+      }),
+      cart,
+    );
+
+    expect(summaryRows(container)).toEqual([
+      ["Subtotal", "CA$12.50"],
+      ["VAT removed", "-CA$2.08"],
+      ["Total", "CA$10.42"],
+    ]);
+  });
+});
+
 describe("Checkout currency picker", () => {
   const quotedSurcharges: SurchargesResponse = {
     vat_id_valid: false,
@@ -1647,12 +1821,12 @@ describe("Checkout layout while content loads", () => {
     recurrence: null,
   };
   const cart: CartState = { items: [cartItem()], discountCodes: [] };
-  const renderLayout = (state: State) =>
-    render(
-      <StateContext.Provider value={[state, vi.fn()]}>
-        <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} recommendedProducts={[recommendation]} />
-      </StateContext.Provider>,
-    );
+  const layout = (state: State) => (
+    <StateContext.Provider value={[state, vi.fn()]}>
+      <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} recommendedProducts={[recommendation]} />
+    </StateContext.Provider>
+  );
+  const renderLayout = (state: State) => render(layout(state));
   const followsPaymentForm = (view: ReturnType<typeof render>, text: string) =>
     !!(
       view.getByLabelText("Payment form").compareDocumentPosition(view.getByText(text)) &
@@ -1663,6 +1837,24 @@ describe("Checkout layout while content loads", () => {
     const view = renderLayout(buildState({ surcharges: { type: "pending" } }));
     expect(view.getByText("Subtotal")).toBeTruthy();
     expect(view.getByText("Total")).toBeTruthy();
+  });
+
+  it("is not ready in a frame before the total is there", () => {
+    vi.useFakeTimers();
+    const messages = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const saysReady = () => {
+      act(() => vi.advanceTimersByTime(1_000));
+      return messages.mock.calls.some(([message]) => message.type === "ready");
+    };
+    const { rerender } = render(
+      <EmbeddedCheckoutFrame>{layout(buildState({ surcharges: { type: "pending" } }))}</EmbeddedCheckoutFrame>,
+    );
+    expect(saysReady()).toBe(false);
+
+    rerender(<EmbeddedCheckoutFrame>{layout(buildState())}</EmbeddedCheckoutFrame>);
+    expect(saysReady()).toBe(true);
+    messages.mockRestore();
+    vi.useRealTimers();
   });
 
   it("puts recommendations after the payment form, so their arrival cannot move it", () => {
@@ -1740,6 +1932,17 @@ describe("Checkout renewal reminder notice", () => {
     ],
     discountCodes: [],
   });
+  const tier: CartProduct["options"][number] = {
+    id: "studio",
+    name: "Studio",
+    quantity_left: null,
+    description: "",
+    price_difference_cents: 0,
+    recurrence_price_values: null,
+    is_pwyw: false,
+    duration_in_minutes: null,
+    upsell_offered_variant_id: null,
+  };
   const yearlyNotice = "We'll email you a reminder 30 days and 7 days before each renewal.";
 
   it("states the lead times of the item's recurrence and follows a recurrence change", () => {
@@ -1755,6 +1958,52 @@ describe("Checkout renewal reminder notice", () => {
 
     expect(view.queryByText(yearlyNotice)).toBeNull();
     expect(view.queryByText("We'll email you a reminder 1 day before each renewal.")).not.toBeNull();
+  });
+
+  it("hides the length choice while editing a gift and restores the buyer's choice after switching back", async () => {
+    const cart = membershipCart(
+      { renews_after_duration: true, option_id: tier.id },
+      { duration_in_months: 12, membership_length_choice: { renews_by_default: true }, options: [tier] },
+    );
+    const view = renderCheckout(
+      buildState({ gift: { type: "normal", email: "recipient@example.com", note: "" } }),
+      cart,
+    );
+    fireEvent.click(view.getByRole("button", { name: "Edit" }));
+    expect(await view.findByText("Save changes")).toBeTruthy();
+    expect(view.queryByText("Length:")).toBeNull();
+    expect(view.queryByRole("radiogroup", { name: "Membership length" })).toBeNull();
+    expect(view.getByText(/for 1 year$/u)).toBeTruthy();
+    expect(view.getByRole("option", { name: "1 year" })).toBeTruthy();
+
+    view.rerender(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} />
+      </StateContext.Provider>,
+    );
+    expect(view.getByRole("radio", { name: /Renews automatically/u }).getAttribute("aria-checked")).toBe("true");
+    expect(view.getByText(/a year$/u)).toBeTruthy();
+    expect(view.getByRole("option", { name: "Yearly" })).toBeTruthy();
+
+    fireEvent.click(view.getByRole("radio", { name: /Ends after 12 months/u }));
+    expect(view.getByText(/once$/u)).toBeTruthy();
+  });
+
+  it("says how long a membership with a length choice lasts, and reminds only a renewing buyer", () => {
+    const choice = { duration_in_months: 12, membership_length_choice: { renews_by_default: false } };
+
+    const view = renderCheckout(buildState(), membershipCart({ renews_after_duration: false }, choice));
+    expect(view.queryByText(/Ends after 12 months/u)).not.toBeNull();
+    expect(view.queryByText(yearlyNotice)).toBeNull();
+    view.unmount();
+
+    const renewing = renderCheckout(buildState(), membershipCart({ renews_after_duration: true }, choice));
+    expect(renewing.queryByText(/Renews automatically/u)).not.toBeNull();
+    expect(renewing.queryByText(yearlyNotice)).not.toBeNull();
+    renewing.unmount();
+
+    const fixed = renderCheckout(buildState(), membershipCart({}, { duration_in_months: 12 }));
+    expect(fixed.queryByText("Length:")).toBeNull();
   });
 
   it("shows the renewal price when the code only covers the first payment", () => {
@@ -1895,17 +2144,6 @@ describe("Checkout renewal reminder notice", () => {
   });
 
   it("renders the notice across the line below the row, after Edit and Remove", () => {
-    const tier: CartProduct["options"][number] = {
-      id: "studio",
-      name: "Studio",
-      quantity_left: null,
-      description: "",
-      price_difference_cents: 0,
-      recurrence_price_values: null,
-      is_pwyw: false,
-      duration_in_minutes: null,
-      upsell_offered_variant_id: null,
-    };
     const view = renderCheckout(buildState(), membershipCart({ option_id: tier.id }, { options: [tier] }));
 
     // Source order, not compareDocumentPosition: happy-dom does not report it reliably.
@@ -2355,5 +2593,144 @@ describe("Checkout in a frame on the seller's site", () => {
     renderFramed(one, {}, false);
     expect(window.location.search).toBe("?product=prod&embed=true");
     window.history.replaceState({}, "", "/");
+  });
+});
+
+describe("Checkout in the look of the page around its frame", () => {
+  const seat: CartProduct["options"][number] = {
+    id: "seat",
+    name: "Seat on our server",
+    quantity_left: null,
+    description: "",
+    price_difference_cents: 0,
+    recurrence_price_values: null,
+    is_pwyw: false,
+    duration_in_minutes: null,
+    upsell_offered_variant_id: null,
+  };
+  const membership = cartProduct({ name: "Harbor Tools", is_multiseat_license: true, options: [seat] });
+  const three = cartItem({ product: membership, option_id: seat.id, quantity: 3 });
+  const cartOf = (...items: CartItem[]): CartState => ({ items, discountCodes: [] });
+  const loaded = (tax_cents = 0, subtotal = 3_000): State["surcharges"] => ({
+    type: "loaded",
+    result: {
+      vat_id_valid: false,
+      has_vat_id_input: false,
+      shipping_rate_cents: 0,
+      tax_cents,
+      tax_included_cents: 0,
+      subtotal,
+      buyer_currency_quote: null,
+    },
+  });
+  const renderLook = (
+    appearance: unknown,
+    cart = cartOf(three),
+    state = buildState({ products: [stateProduct({ price: 3_000, quantity: 3 })], surcharges: loaded() }),
+  ) =>
+    render(
+      <CheckoutThemeProvider
+        value={{ theme: null, stripe_fonts_css_source: "", appearance: parseAppearance(appearance) }}
+      >
+        <StateContext.Provider value={[state, vi.fn()]}>
+          <Checkout discoverUrl="#" cart={cart} updateCart={vi.fn()} embedded />
+        </StateContext.Provider>
+      </CheckoutThemeProvider>,
+    );
+
+  it("only says what is bought in the compact layout, since the page around it asked for it", () => {
+    const today = renderLook({});
+    expect(today.getByRole("link", { name: "Harbor Tools" })).toBeTruthy();
+    expect(today.getByRole("link", { name: "Seller A" })).toBeTruthy();
+    expect(today.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(today.getByText("Qty: 3")).toBeTruthy();
+    expect(today.container.querySelector("figure")).toBeTruthy();
+    cleanup();
+
+    const compact = renderLook({ layout: "compact" });
+    expect(compact.getByText("Harbor Tools")).toBeTruthy();
+    expect(compact.getByText("3 × Seat on our server")).toBeTruthy();
+    expect(compact.getByLabelText("Price").textContent).toBe("US$30");
+    expect(compact.queryByRole("link")).toBeNull();
+    expect(compact.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(compact.queryByText("Seller A")).toBeNull();
+    expect(compact.container.querySelector("figure")).toBeNull();
+  });
+
+  it("names the quantity in the compact layout only when more than one is bought", () => {
+    expect(
+      renderLook({ layout: "compact" }, cartOf(cartItem({ ...three, quantity: 1 }))).getByText("Seat on our server"),
+    ).toBeTruthy();
+    cleanup();
+
+    expect(renderLook({ layout: "compact" }, cartOf(cartItem({ quantity: 2 }))).getByText("Qty: 2")).toBeTruthy();
+    cleanup();
+
+    expect(renderLook({ layout: "compact" }, cartOf(cartItem())).queryByText(/Qty/u)).toBeNull();
+  });
+
+  it("still lets the buyer remove one of two products in the compact layout", () => {
+    const cart = cartOf(three, cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) }));
+    expect(renderLook({ layout: "compact" }, cart).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+  });
+
+  const other = cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) });
+
+  it.each<[string, CartItem[], { tax?: number; tip?: number; quoted?: boolean }, string[], string[]]>([
+    ["one line", [three], {}, ["Subtotal", "Total"], []],
+    ["one line and a tax", [three], { tax: 250 }, ["Subtotal", "Sales tax", "Total"], ["Sales tax", "Total"]],
+    ["one line and a tip", [three], { tip: 300 }, ["Subtotal", "Total"], ["Total"]],
+    ["one line before its quote", [three], { quoted: false }, ["Subtotal", "Total"], []],
+    ["two lines", [three, other], {}, ["Subtotal", "Total"], ["Total"]],
+    ["two lines before their quote", [three, other], { quoted: false }, ["Subtotal", "Total"], ["Total"]],
+    [
+      "two lines and a tax",
+      [three, other],
+      { tax: 250 },
+      ["Subtotal", "Sales tax", "Total"],
+      ["Subtotal", "Sales tax", "Total"],
+    ],
+  ])(
+    "sums up %s, and says no amount twice in the compact layout",
+    (_, items, { tax = 0, tip = 0, quoted = true }, withBoxes, compact) => {
+      const products = items.map(({ price, quantity }) =>
+        stateProduct({ price: price * quantity, quantity, hasTippingEnabled: true }),
+      );
+      const subtotal = products.reduce((sum, { price }) => sum + price, tip);
+      const state = buildState({
+        products,
+        surcharges: quoted ? loaded(tax, subtotal) : { type: "pending" },
+        tip: { type: "fixed", amount: tip },
+      });
+      const rows = (appearance: unknown) => {
+        const { container } = renderLook(appearance, cartOf(...items), state);
+        const titles = [...container.querySelectorAll("h4")].map((title) => title.textContent);
+        cleanup();
+        return titles.filter((title) => ["Subtotal", "Sales tax", "Total"].includes(title));
+      };
+
+      expect(rows({})).toEqual(withBoxes);
+      expect(rows({ layout: "compact" })).toEqual(compact);
+    },
+  );
+
+  it("says under the tip what is wrong with it", () => {
+    const cart = cartOf(cartItem({ product: cartProduct({ has_tipping_enabled: true }) }));
+    const state = buildState({
+      products: [stateProduct({ hasTippingEnabled: true })],
+      surcharges: loaded(),
+      tip: { type: "fixed", amount: null },
+      status: { type: "input", errors: new Set(["tip"]) },
+    });
+
+    const today = renderLook(null, cart, state);
+    expect(today.getByLabelText("Tip").getAttribute("aria-invalid")).toBe("true");
+    expect(today.queryByText("Enter a tip amount.")).toBeNull();
+    cleanup();
+
+    const themed = renderLook({}, cart, state);
+    expect(themed.getByLabelText("Tip").getAttribute("aria-describedby")).toBe(
+      themed.getByText("Enter a tip amount.").id,
+    );
   });
 });
