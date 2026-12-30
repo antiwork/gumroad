@@ -63,6 +63,8 @@ describe("Download Page", type: :system, js: true) do
     end
 
     it "shows the product's name in place of the button on a phone when the seller hides links to the app", :mobile_view do
+      # The headless mobile driver has no device emulation, only an 800px window.
+      page.current_window.resize_to(375, 812)
       url_redirect = create(:purchase_with_balance, link: @product, email: "user@testing.com").url_redirect
 
       visit("/d/#{url_redirect.token}")
