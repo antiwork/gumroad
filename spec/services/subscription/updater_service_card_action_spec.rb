@@ -279,8 +279,14 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(plan.reload).to be_is_access_revoked
       expect(plan.url_redirect).to be_nil
+      expect(plan_change_notifications.size).to eq(2)
+      expect(plan_change_notifications.last.last).to include(
+        "type" => "downgrade",
+        "old_plan" => plan_change_notifications.first.last.fetch("new_plan"),
+        "new_plan" => plan_change_notifications.first.last.fetch("old_plan")
+      )
       expect(counts.call).to eq(before_change)
-      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id)
+      expect(UpdateIntegrationsOnTierChangeWorker).to have_enqueued_sidekiq_job(@subscription.id, plan.id)
     end
 
     it "completes the change once when status sync finishes before the browser",
@@ -478,6 +484,13 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(confirm).to be_nil
       expect(@subscription.reload).to be_alive
       expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats + 1)
+
+      allow(ChargeProcessor).to receive(:get_or_search_charge).and_return(double(status: "succeeded", disputed: true))
+      expect(pending_purchase.sync_status_with_charge_processor(mark_as_failed: true)).to be(false)
+      expect(@subscription.reload).not_to be_alive
+      expect(@subscription.original_purchase).to eq(@original_purchase)
+      expect(@subscription.purchases.counts_towards_inventory).to be_empty
+      expect(@new_tier.reload.sales_count_for_inventory_cache).to eq(seats)
     end
 
     it "takes back the plan of a refused restart and ends the membership again" do

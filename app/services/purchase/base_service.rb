@@ -121,13 +121,17 @@ class Purchase::BaseService
     def restore_previous_original_purchase(subscription)
       if purchase.approved_membership_purchase_id.present?
         approved = subscription.purchases.find(purchase.approved_membership_purchase_id)
+        current = approved == subscription.reload_original_purchase
+        # Deactivate before the first plan save so the inventory callbacks see the released seat.
+        if current && purchase.reactivated_membership && subscription.alive?
+          subscription.unsubscribe_and_fail!(preserve_access_for_mandate_failure: false)
+        end
         if approved.id != purchase.previous_original_purchase_id
           approved.is_access_revoked = true
           approved.save!(validate: false)
           approved.url_redirect&.destroy!
         end
-        # A later payment may already have replaced this plan.
-        return unless approved == subscription.reload_original_purchase
+        return unless current
       end
       if purchase.replaced_plan_change_ids.present?
         subscription.subscription_plan_changes.not_applied.where(id: purchase.replaced_plan_change_ids).update_all(deleted_at: nil)
@@ -161,7 +165,11 @@ class Purchase::BaseService
         new_original_purchase.email_infos.each { |email_info| email_info.update!(purchase_id: previous_original_purchase.id) }
         Comment.where(purchase: new_original_purchase).update_all(purchase_id: previous_original_purchase.id)
         subscription.last_payment_option.update!(price: previous_original_purchase.price) if previous_original_purchase.price.present?
-        after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id) } if purchase.approved_membership_purchase_id.present?
+        if approved
+          subscription.reload_original_purchase
+          subscription.send_membership_plan_change_webhook(approved, previous_original_purchase, upgrade: !purchase.is_upgrade_purchase?, effective_as_of: Time.current)
+          after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(subscription.id, approved.id) } if subscription.alive?
+        end
       end
     end
 

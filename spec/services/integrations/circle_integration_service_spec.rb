@@ -161,6 +161,21 @@ describe Integrations::CircleIntegrationService, :without_circle_rate_limit do
         Integrations::CircleIntegrationService.new.update_on_tier_change(@subscription_without_integration)
       end
 
+      it "removes access when a reversal restores the older purchase" do
+        @subscription_without_integration.update_current_plan!(
+          new_variants: [@membership_product.tiers[1]],
+          new_price: create(:price),
+          perceived_price_cents: 0,
+          is_applying_plan_change: true,
+        )
+        reversed = @subscription_without_integration.reload.original_purchase
+        reversed.update!(is_archived_original_subscription_purchase: true)
+        @purchase_without_integration.reload.update!(is_archived_original_subscription_purchase: false)
+
+        expect_any_instance_of(CircleApi).to receive(:remove_member).with(community_id, email)
+        UpdateIntegrationsOnTierChangeWorker.new.perform(@subscription_without_integration.id, reversed.id)
+      end
+
       it "deactivates integration if old tier had integration and new tier does not" do
         @subscription_with_integration.update_current_plan!(
           new_variants: [@membership_product.tiers[0]],

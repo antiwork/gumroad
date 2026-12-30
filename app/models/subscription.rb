@@ -501,6 +501,7 @@ class Subscription < ApplicationRecord
     with_lock do
       next unless is_resubscription_pending_confirmation?
 
+      charge.reactivated_membership = true if deactivated?
       resubscribe! unless alive?(include_pending_cancellation: false)
       update!(is_resubscription_pending_confirmation: false)
       require_indian_card_mandate_reauthorization!(notify_buyer: false) if charge.reauthorize_mandate_on_restart
@@ -537,7 +538,10 @@ class Subscription < ApplicationRecord
       charge.approved_membership_purchase_id = plan.id
       charge.pending_membership_purchase_id = nil
       charge.save!(validate: false)
-      announce_membership_plan_change(charge, paid_plan, plan) if plan != paid_plan
+      if plan != paid_plan
+        plan.schedule_workflows_for_variants(excluded_variants: paid_plan.variant_attributes)
+        send_membership_plan_change_webhook(paid_plan, plan, upgrade: charge.is_upgrade_purchase?, effective_as_of: plan.created_at)
+      end
       after_commit { UpdateIntegrationsOnTierChangeWorker.perform_async(id) }
     end
   end
@@ -2029,6 +2033,30 @@ class Subscription < ApplicationRecord
     subscription_events.create!(event_type:, occurred_at: deactivated_at || Time.current)
   end
 
+  def send_membership_plan_change_webhook(old_plan, new_plan, upgrade:, effective_as_of:)
+    return unless link.is_tiered_membership?
+    default_tier = link.default_tier
+    old_tier = old_plan.tier || default_tier
+    new_tier = new_plan.tier || default_tier
+    new_recurrence = new_plan.price&.recurrence || recurrence
+    old_recurrence = old_plan.price&.recurrence || new_recurrence
+    price_chosen_by_buyer_changed = new_tier.customizable_price? && old_plan.displayed_price_cents != new_plan.displayed_price_cents
+    return if old_tier == new_tier && old_recurrence == new_recurrence && old_plan.quantity == new_plan.quantity && !price_chosen_by_buyer_changed
+
+    send_updated_notifification_webhook(
+      plan_change_type: upgrade ? "upgrade" : "downgrade",
+      effective_as_of:,
+      old_recurrence:,
+      new_recurrence:,
+      old_tier:,
+      new_tier:,
+      old_price: old_plan.displayed_price_cents,
+      new_price: new_plan.displayed_price_cents,
+      old_quantity: old_plan.quantity,
+      new_quantity: new_plan.quantity,
+    )
+  end
+
   def send_updated_notifification_webhook(plan_change_type:, old_recurrence:, new_recurrence:, old_tier:, new_tier:, old_price:, new_price:, effective_as_of:, old_quantity:, new_quantity:)
     return unless plan_change_type.in?(["upgrade", "downgrade"])
 
@@ -2196,32 +2224,6 @@ class Subscription < ApplicationRecord
       from.license&.update!(purchase_id: to.id)
       from.email_infos.each { |email_info| email_info.update!(purchase_id: to.id) }
       Comment.where(purchase: from).update_all(purchase_id: to.id)
-    end
-
-    def announce_membership_plan_change(purchase, old_plan, new_plan)
-      new_plan.schedule_workflows_for_variants(excluded_variants: old_plan.variant_attributes)
-
-      return unless link.is_tiered_membership?
-      default_tier = link.default_tier
-      old_tier = old_plan.tier || default_tier
-      new_tier = new_plan.tier || default_tier
-      new_recurrence = new_plan.price&.recurrence || recurrence
-      old_recurrence = old_plan.price&.recurrence || new_recurrence
-      price_chosen_by_buyer_changed = new_tier.customizable_price? && old_plan.displayed_price_cents != new_plan.displayed_price_cents
-      return if old_tier == new_tier && old_recurrence == new_recurrence && old_plan.quantity == new_plan.quantity && !price_chosen_by_buyer_changed
-
-      send_updated_notifification_webhook(
-        plan_change_type: purchase.is_upgrade_purchase? ? "upgrade" : "downgrade",
-        effective_as_of: new_plan.created_at,
-        old_recurrence:,
-        new_recurrence:,
-        old_tier:,
-        new_tier:,
-        old_price: old_plan.displayed_price_cents,
-        new_price: new_plan.displayed_price_cents,
-        old_quantity: old_plan.quantity,
-        new_quantity: new_plan.quantity,
-      )
     end
 
     # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
