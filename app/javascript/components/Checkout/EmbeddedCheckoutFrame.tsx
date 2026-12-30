@@ -16,6 +16,12 @@ export const tellParentOfPurchase = (results: Result[]) => {
   if (sales.length > 0) tellParent({ type: "purchase", sales });
 };
 
+/** A frame scrolls by itself, or is as tall as the checkout: then the page around it has to scroll. */
+export const scrollToTopOfFrame = () => {
+  window.scrollTo(0, 0);
+  tellParent({ type: "scroll-into-view", top: 0, bottom: 0 });
+};
+
 /** The seller's app reads the new state from its own server, and can open an expired page again. */
 export const tellParentOfMembership = (type: "updated" | "cancelled" | "expired") => tellParent({ type });
 

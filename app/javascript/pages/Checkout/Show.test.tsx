@@ -1037,10 +1037,10 @@ describe("checkout in a frame on the seller's site", () => {
 
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
     expect(messages).toHaveBeenNthCalledWith(1, { type: "loaded" }, "*");
-    expect(messages).toHaveBeenLastCalledWith(
-      { type: "purchase", sales: [{ id: "sale-of-test-product", permalink: "test-product", quantity: 3 }] },
-      "*",
-    );
+    expect(messages.mock.calls.slice(-2)).toEqual([
+      [{ type: "purchase", sales: [{ id: "sale-of-test-product", permalink: "test-product", quantity: 3 }] }, "*"],
+      [{ type: "scroll-into-view", top: 0, bottom: 0 }, "*"],
+    ]);
     expect(screen.getByRole("region", { name: "Receipt" }).getAttribute("data-discover-url")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign up" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Temporary library" })).toBeNull();

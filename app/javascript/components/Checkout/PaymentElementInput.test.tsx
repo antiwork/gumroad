@@ -657,14 +657,19 @@ describe("PaymentElementInput", () => {
   });
 
   describe("in a frame on the seller's site", () => {
-    const framed = (
+    const framed = (link = true) => (
       <EmbeddedCheckoutFrame>
-        <PaymentElementInput {...props} amount={1_625} mountCurrency="usd" />
+        <PaymentElementInput
+          {...props}
+          elementsOptions={{ ...elementsOptions, stripe_link_enabled: link }}
+          amount={1_625}
+          mountCurrency="usd"
+        />
       </EmbeddedCheckoutFrame>
     );
     const messages = vi.fn();
-    const saysReady = () => {
-      act(() => vi.advanceTimersByTime(1_000));
+    const saysReady = (after = 1_000) => {
+      act(() => vi.advanceTimersByTime(after));
       return messages.mock.calls.some(([message]) => cast<{ type: string }>(message).type === "ready");
     };
 
@@ -682,15 +687,24 @@ describe("PaymentElementInput", () => {
     });
 
     it("is ready when Stripe's fields are", () => {
-      render(framed);
+      render(framed(false));
       expect(saysReady()).toBe(false);
 
       act(() => paymentElementRender.onReady?.());
-      expect(saysReady()).toBe(true);
+      expect(saysReady(200)).toBe(true);
+    });
+
+    it("leaves Link's part time to come after the card fields", () => {
+      render(framed());
+      expect(saysReady()).toBe(false);
+
+      act(() => paymentElementRender.onReady?.());
+      expect(saysReady(1_000)).toBe(false);
+      expect(saysReady(200)).toBe(true);
     });
 
     it("does not keep the page around waiting for fields that will not come", () => {
-      render(framed);
+      render(framed());
       expect(saysReady()).toBe(false);
 
       act(() => paymentElementRender.onLoadError?.());
@@ -698,7 +712,7 @@ describe("PaymentElementInput", () => {
     });
 
     it("leaves out Stripe's skeleton, which is taller than the fields, and only there", () => {
-      render(framed);
+      render(framed());
       expect(elementsRender.options?.loader).toBe("never");
       cleanup();
 
