@@ -139,6 +139,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :membership_card_action
   attr_json_data_accessor :reauthorize_mandate_on_restart
   attr_json_data_accessor :pending_membership_purchase_id
+  attr_json_data_accessor :pending_inventory_overlap
   attr_json_data_accessor :approved_membership_purchase_id
   attr_json_data_accessor :reactivated_membership
   attr_json_data_accessor :replaced_membership_cancellation
@@ -577,6 +578,15 @@ class Purchase < ApplicationRecord
     if link_id.present?
       Link.where(id: link_id).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{delta}")
     end
+    adjust_inventory_overlap(pending_inventory_overlap, -1) if is_pending_replacement?
+  end
+
+  def adjust_inventory_overlap(overlap, direction)
+    return unless overlap
+
+    delta = direction * overlap.fetch("seats").to_i
+    BaseVariant.where(id: overlap.fetch("variants")).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{delta}")
+    Link.where(id: link_id).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{delta}")
   end
 
   def snapshot_inventory_pre_save_state
@@ -584,9 +594,11 @@ class Purchase < ApplicationRecord
     return if @inventory_pre_save_snapshot
 
     prev_subscription_id = subscription_id_in_database
+    was_pending = flags_in_database.to_i & Purchase.flag_mapping["flags"][:is_pending_replacement] != 0
     @inventory_pre_save_snapshot = {
       purchase_state: purchase_state_in_database,
       flags: flags_in_database,
+      overlap: (json_data_in_database&.dig("pending_inventory_overlap") if was_pending),
       subscription_id: prev_subscription_id,
       quantity: quantity_in_database,
       subscription_deactivated_at: prev_subscription_id.present? ? Subscription.where(id: prev_subscription_id).pick(:deactivated_at) : nil,
@@ -609,7 +621,7 @@ class Purchase < ApplicationRecord
     return unless snapshot
     # Compare with the snapshot, not previous_changes: a second save or a reload in the
     # same transaction replaces previous_changes, and the state change would go uncounted.
-    current = { purchase_state:, flags:, subscription_id:, quantity: }
+    current = { purchase_state:, flags:, subscription_id:, quantity:, overlap: (pending_inventory_overlap if is_pending_replacement?) }
     return if snapshot.slice(*current.keys) == current
 
     before_counted = Purchase.counts_towards_inventory_for?(
@@ -629,6 +641,9 @@ class Purchase < ApplicationRecord
     )
     after_qty = after_counted ? quantity.to_i : 0
 
+    # Approval changes the overlap even when the reservation and the final purchase have the same quantity.
+    adjust_inventory_overlap(snapshot[:overlap], 1) if before_counted && snapshot[:overlap]
+    adjust_inventory_overlap(pending_inventory_overlap, -1) if after_counted && is_pending_replacement?
     delta = after_qty - before_qty
     return if delta.zero?
 
@@ -653,6 +668,7 @@ class Purchase < ApplicationRecord
     return if Purchase.skip_inventory_counter_callbacks?
     return if @inventory_new_in_txn
     return unless @inventory_was_counting_before_destroy
+    adjust_inventory_overlap(pending_inventory_overlap, 1) if is_pending_replacement?
     delta = -@inventory_quantity_before_destroy.to_i
     return if delta.zero?
     variant_ids = @inventory_variant_ids_before_destroy || []

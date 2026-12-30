@@ -105,6 +105,16 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(counts.call).to eq(seats)
     end
 
+    it "keeps the pending seat when the paid membership ends during approval",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
+      change_plan
+      expect(@product.reload.sales_count_for_inventory_cache).to eq(1)
+      @subscription.reload.cancel_effective_immediately!(by_buyer: true)
+      expect(@product.reload.sales_count_for_inventory_cache).to eq(1)
+      refuse_in_browser
+      expect(@product.reload.sales_count_for_inventory_cache).to eq(0)
+    end
+
     it "does not charge an overdue member again if renewal finishes before the lock",
        vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/hands_the_bank_s_question_to_the_browser" } do
       travel_to(@originally_subscribed_at + 4.months)
@@ -542,12 +552,14 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(pending_purchase).not_to be_is_upgrade_purchase
       expect(counts.call).to eq([original_counts.first, original_counts.last + 1])
       expect(@subscription.purchases.counts_towards_inventory.size).to eq(2)
+      expect(@product.reload.sales_count_for_inventory_cache).to eq(1)
       Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
       @subscription.reload.update!(renewal_disabled_due_to_indian_card_mandate: true, indian_card_mandate_requires_reauthorization: true)
       refuse_in_browser
       expect(@subscription.reload.renewal_disabled_due_to_indian_card_mandate?).to be(false)
       expect(@subscription.indian_card_mandate_requires_reauthorization?).to be(false)
       expect(counts.call).to eq(original_counts)
+      expect(@product.reload.sales_count_for_inventory_cache).to eq(1)
 
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(plan_change_notifications).to be_empty

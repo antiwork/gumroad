@@ -3708,32 +3708,41 @@ describe Subscription::UpdaterService, :vcr do
         travel_back
       end
 
-      it "reserves the new version while the buyer keeps the paid version",
-         vcr: { cassette_name: "Subscription_UpdaterService/_perform/non-tiered_membership_subscription/changing_plans/upgrading_recurrence/makes_the_change_and_charges_the_user" } do
-        old_version, new_version = @product.variants.first(2)
-        language = create(:variant, variant_category: create(:variant_category, link: @product, title: "Language"))
-        @original_purchase.variant_attributes << language
-        language.update_column(:sales_count_for_inventory_cache, 1)
-        paid_price = @subscription.price
-        charge = nil
-        Subscription.transaction do
-          paid_plan = @subscription.reload.original_purchase
-          plan = @subscription.update_current_plan!(new_variants: [new_version], new_price: @yearly_price,
-                                                    perceived_price_cents: @yearly_price.price_cents, is_applying_plan_change: true)
-          charge = create(:purchase, link: @product, subscription: @subscription, purchase_state: "in_progress",
-                                     previous_original_purchase_id: @original_purchase.id, variant_attributes: plan.variant_attributes)
-          @subscription.hold_plan_access!(charge, plan, paid_plan, paid_price:)
+      [1, 2].each do |quantity|
+        it "counts the new and shared versions once for quantity #{quantity}",
+           vcr: { cassette_name: "Subscription_UpdaterService/_perform/non-tiered_membership_subscription/changing_plans/upgrading_recurrence/makes_the_change_and_charges_the_user" } do
+          old_version, new_version = @product.variants.first(2)
+          language = create(:variant, variant_category: create(:variant_category, link: @product, title: "Language"))
+          @original_purchase.variant_attributes << language
+          language.update_column(:sales_count_for_inventory_cache, 1)
+          paid_price = @subscription.price
+          charge = nil
+          Subscription.transaction do
+            paid_plan = @subscription.reload.original_purchase
+            plan = @subscription.update_current_plan!(new_variants: [new_version], new_price: @yearly_price, new_quantity: quantity,
+                                                      perceived_price_cents: @yearly_price.price_cents * quantity, is_applying_plan_change: true)
+            charge = create(:purchase, link: @product, subscription: @subscription, quantity:, purchase_state: "in_progress",
+                                       previous_original_purchase_id: @original_purchase.id, variant_attributes: plan.variant_attributes)
+            @subscription.hold_plan_access!(charge, plan, paid_plan, paid_price:)
+          end
+
+          expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(old_version, language)
+          expect(new_version.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(language.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(@product.reload.sales_count_for_inventory_cache).to eq(quantity)
+
+          Onetime::BackfillInventoryCounterCache.process(start_base_variant_id: language.id, end_base_variant_id: language.id,
+                                                         start_link_id: @product.id, end_link_id: @product.id)
+          expect(language.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(@product.reload.sales_count_for_inventory_cache).to eq(quantity)
+
+          @subscription.complete_pending_plan_change!(charge.reload)
+          expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(new_version, language)
+          expect(language.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(@product.reload.sales_count_for_inventory_cache).to eq(quantity)
+          expect(old_version.reload.sales_count_for_inventory_cache).to eq(0)
+          expect(new_version.reload.sales_count_for_inventory_cache).to eq(quantity)
         end
-
-        expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(old_version, language)
-        expect(new_version.reload.sales_count_for_inventory_cache).to eq(1)
-        expect(language.reload.sales_count_for_inventory_cache).to eq(1)
-
-        @subscription.complete_pending_plan_change!(charge.reload)
-        expect(@subscription.reload.original_purchase.variant_attributes).to contain_exactly(new_version, language)
-        expect(language.reload.sales_count_for_inventory_cache).to eq(1)
-        expect(old_version.reload.sales_count_for_inventory_cache).to eq(0)
-        expect(new_version.reload.sales_count_for_inventory_cache).to eq(1)
       end
 
       context "updating payment method" do

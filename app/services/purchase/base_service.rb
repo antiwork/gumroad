@@ -143,6 +143,7 @@ class Purchase::BaseService
         plan = subscription.purchases.is_pending_replacement.find_by(id: purchase.pending_membership_purchase_id)
         if plan
           plan.is_pending_replacement = false
+          plan.pending_inventory_overlap = nil
           plan.save!(validate: false)
         end
         return

@@ -485,18 +485,14 @@ class Subscription < ApplicationRecord
   # Keep the paid plan current for every reader until the bank confirms the change.
   def hold_plan_access!(charge, plan, paid_plan, paid_price:)
     charge.update!(pending_membership_purchase_id: plan.id)
-    # The charge holds the full quantity. The archived plan reserves only seats the member does not hold.
-    seats = plan.quantity
-    unless deactivated?
-      if plan.variant_attribute_ids.sort == paid_plan.variant_attribute_ids.sort
-        seats -= paid_plan.quantity
-      elsif link.is_legacy_subscription? && plan.quantity <= paid_plan.quantity
-        plan.variant_attributes -= paid_plan.variant_attributes
-        seats = 0 if plan.variant_attributes.empty?
-      end
+    # Both versions need seats, but the product and any shared versions count the member only once.
+    paid_ids = paid_plan.variant_attribute_ids
+    requested_ids = plan.variant_attribute_ids
+    reserve = deactivated? || plan.quantity > paid_plan.quantity || (requested_ids - paid_ids).any?
+    if reserve && !deactivated?
+      plan.pending_inventory_overlap = { "seats" => [plan.quantity, paid_plan.quantity].min, "variants" => requested_ids & paid_ids }
     end
-    plan.quantity = seats if seats.positive?
-    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: seats.positive?)
+    plan.update!(price:, is_archived_original_subscription_purchase: true, is_access_revoked: true, is_pending_replacement: reserve)
     plan.url_redirect&.destroy!
     paid_plan.price ||= paid_price
     paid_plan.is_archived_original_subscription_purchase = false
@@ -547,17 +543,6 @@ class Subscription < ApplicationRecord
       if plan != paid_plan
         paid_plan.is_archived_original_subscription_purchase = true
         paid_plan.save!(validate: false)
-        if link.is_legacy_subscription?
-          shared_ids = charge.variant_attribute_ids - plan.variant_attribute_ids
-          if shared_ids.any?
-            # The inventory callback tracks quantity changes, but these versions were absent from the reservation.
-            plan.variant_attributes = charge.variant_attributes
-            if plan.is_pending_replacement?
-              BaseVariant.where(id: shared_ids).update_all("sales_count_for_inventory_cache = sales_count_for_inventory_cache + #{plan.quantity.to_i}")
-            end
-          end
-        end
-        plan.quantity = charge.quantity
         plan.is_archived_original_subscription_purchase = false
         plan.is_access_revoked = false
         plan.save!(validate: false)
@@ -570,6 +555,7 @@ class Subscription < ApplicationRecord
       # The restart must see the reservation so it does not count the same seat twice.
       complete_pending_restart!(charge)
       plan.is_pending_replacement = false
+      plan.pending_inventory_overlap = nil
       plan.save!(validate: false)
       charge.approved_membership_purchase_id = plan.id
       charge.pending_membership_purchase_id = nil
@@ -2531,6 +2517,16 @@ class Subscription < ApplicationRecord
         0
       end
       return if sign.zero?
+
+      # Once the paid plan releases its seats, the pending plan must hold them in full.
+      if sign.negative?
+        purchases.is_pending_replacement.each do |plan|
+          next unless plan.pending_inventory_overlap
+
+          plan.pending_inventory_overlap = nil
+          plan.save!(validate: false)
+        end
+      end
 
       flag = Purchase.flag_mapping["flags"]
       counting_states_sql = Purchase::COUNTS_TOWARDS_INVENTORY_STATES.map { |s| ActiveRecord::Base.connection.quote(s) }.join(",")
