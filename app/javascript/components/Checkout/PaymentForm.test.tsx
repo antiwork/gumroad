@@ -2229,6 +2229,53 @@ describe("PaymentForm shipping country", () => {
     expect(countryOptions()).toEqual(["United States", "Canada", "Germany"]);
     expect(payButton().hasAttribute("disabled")).toBe(false);
   });
+
+  describe("state", () => {
+    const renderShipping = (address: Pick<State, "country" | "state">) =>
+      render(
+        <StatefulPaymentForm
+          initial={state({
+            countries,
+            usStates: ["AA", "NY"],
+            caProvinces: ["AB", "QC"],
+            products: [physical("Lamp", ["US", "CA", "DE", "GB"])],
+            ...address,
+          })}
+          harness={{ dispatch: vi.fn(), actions: [] }}
+        />,
+      );
+    const stateSelect = () => screen.getByLabelText<HTMLSelectElement>("State");
+    const choose = () => within(stateSelect()).queryByRole<HTMLOptionElement>("option", { name: "Choose" });
+
+    it("asks for a state that is not known, instead of showing the first one", () => {
+      renderShipping({ country: "US", state: "" });
+      expect(stateSelect().value).toBe("");
+      expect(choose()?.disabled).toBe(true);
+
+      fireEvent.change(stateSelect(), { target: { value: "NY" } });
+      expect(stateSelect().value).toBe("NY");
+      expect(choose()).toBeNull();
+    });
+
+    it("shows a saved state that the list does not have", () => {
+      renderShipping({ country: "US", state: "New York" });
+      expect(stateSelect().value).toBe("New York");
+      expect(within(stateSelect()).getByRole<HTMLOptionElement>("option", { name: "New York" }).disabled).toBe(false);
+      expect(choose()).toBeNull();
+    });
+
+    it.each([
+      { what: "forgets a province in the United States", from: ["CA", "AB"], to: "US", label: "State", shows: "" },
+      { what: "forgets a state in Germany", from: ["US", "NY"], to: "DE", label: "County", shows: "" },
+      { what: "keeps a typed county in Germany", from: ["GB", "Kent"], to: "DE", label: "County", shows: "Kent" },
+      { what: "forgets a county in the United States", from: ["GB", "Kent"], to: "US", label: "State", shows: "" },
+      { what: "starts at the first province in Canada", from: ["US", "NY"], to: "CA", label: "Province", shows: "AB" },
+    ])("$what", ({ from: [country = "", known = ""], to, label, shows }) => {
+      renderShipping({ country, state: known });
+      fireEvent.change(screen.getByLabelText("Country"), { target: { value: to } });
+      expect(screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(label).value).toBe(shows);
+    });
+  });
 });
 
 describe("PaymentForm saved PayPal account", () => {
@@ -2517,7 +2564,8 @@ describe("PaymentForm with a wrong field", () => {
     ["Full name", "fullName", "Enter your full name.", { products: shipped }],
     ["Street address", "address", "Enter your street address.", { products: shipped }],
     ["City", "city", "Enter your city.", { products: shipped }],
-    ["State", "state", "Enter your state.", { products: shipped, usStates: ["AL"] }],
+    ["State", "state", "Choose a state.", { products: shipped, usStates: ["AL"] }],
+    ["Province", "state", "Choose a province.", { products: shipped, country: "CA", caProvinces: ["AB"] }],
     ["County", "state", "Enter your county.", { products: shipped, country: "DE" }],
   ])("says under %s what is wrong with it", (label, field, words, overrides) => {
     const wrong = state({ ...overrides, status: { type: "input", errors: new Set([field]) } });
