@@ -225,6 +225,22 @@ describe Order::CreateService, :vcr do
       ))
     end
 
+    it "never prepares one client payment alongside a separate pending membership intent" do
+      params[:line_items] = params[:line_items].first(2)
+      order, = Order::CreateService.new(params:).perform
+      pending = order.purchases.find_by!(link: product_2)
+      pending.create_processor_payment_intent!(intent_id: "pi_pending_restart")
+      service = Order::PreparePaymentIntentService.new(order: order.reload, params:, confirmation_token: "ctoken_test")
+      expect(service).not_to receive(:retrieve_payment_method_preview)
+
+      responses = service.perform
+
+      expect(order.charges).to be_empty
+      expect(pending.reload).to be_in_progress
+      expect(responses.keys).to eq(["unique-id-0"])
+      expect(responses.fetch("unique-id-0")).to include(success: false)
+    end
+
     context "with a product that is only sold with another product" do
       before do
         Feature.activate_user(:add_on_only_products, seller_1)

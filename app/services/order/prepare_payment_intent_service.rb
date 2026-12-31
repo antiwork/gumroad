@@ -48,6 +48,13 @@ class Order::PreparePaymentIntentService
   def perform
     mark_free_or_test_purchases_successful
     return responses if purchases_to_charge.empty?
+
+    # Browser confirmation applies one intent to the order. A restart already has its own.
+    if order.purchases.any? { _1.in_progress? && _1.processor_payment_intent.present? }
+      fail_purchases_with("Finish the pending payment first. Then try these items again.")
+      return responses
+    end
+
     return responses if block_invalid_buyer_currency_quote_signature
     return responses if block_unexpected_buyer_currency_quote
     return responses if block_multiple_sellers
