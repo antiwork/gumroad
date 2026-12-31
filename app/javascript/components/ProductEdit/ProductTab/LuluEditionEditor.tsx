@@ -552,7 +552,7 @@ const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdit
       {priceCents < cents ? (
         <Alert variant="warning" role="status">
           The {product.customizable_price ? "minimum price" : "price"} of this version is {formatPrice(priceCents)}.
-          Raise it to {formatPrice(cents)} or more, so that no buyer is refused.
+          Raise it to {formatPrice(cents)} or more, or some orders won't go through.
         </Alert>
       ) : null}
     </div>
