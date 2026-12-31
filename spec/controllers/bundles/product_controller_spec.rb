@@ -266,7 +266,7 @@ describe Bundles::ProductController, inertia: true do
         post :add_file, params: request_params.merge(url: instance_exec(&url))
 
         expect(response).to have_http_status(:unprocessable_entity)
-        expect(response.parsed_body).to eq("success" => false, "error_message" => "That file could not be added. Rename it and upload it again.")
+        expect(response.parsed_body).to eq("success" => false, "error_message" => "We couldn't add this file. Rename it and upload it again.")
         expect(bundle.reload.product_files).to be_empty
       end
     end
@@ -277,7 +277,16 @@ describe Bundles::ProductController, inertia: true do
       post :add_file, params: request_params
 
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.parsed_body).to eq("success" => false, "error_message" => "Validation failed: No room")
+      expect(response.parsed_body).to eq("success" => false, "error_message" => "We couldn't add this file: No room")
+    end
+
+    it "says that the file is not in the bundle when there is no reason to give" do
+      allow_any_instance_of(Product::AttachUploadedFile).to receive(:perform).and_raise(ActiveRecord::RecordNotSaved.new("Failed to save the record"))
+
+      post :add_file, params: request_params
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq("success" => false, "error_message" => "We couldn't add this file to the bundle.")
     end
 
     it "answers with the file and reports the error when a job cannot be queued after the commit" do

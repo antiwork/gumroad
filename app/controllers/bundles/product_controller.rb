@@ -101,7 +101,7 @@ class Bundles::ProductController < Bundles::BaseController
     file_params = params.permit(:url, :name, :size)
     # Sellers share the bucket, and save_files! also takes any external link.
     unless S3UploadFolder.from_url(file_params[:url]) == current_seller.external_id
-      return render json: { success: false, error_message: "That file could not be added. Rename it and upload it again." },
+      return render json: { success: false, error_message: "We couldn't add this file. Rename it and upload it again." },
                     status: :unprocessable_entity
     end
 
@@ -118,7 +118,9 @@ class Bundles::ProductController < Bundles::BaseController
 
     render json: { success: true, file: BundlePresenter.file_props(file) }
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
-    render json: { success: false, error_message: e.message }, status: :unprocessable_entity
+    reason = e.record&.errors&.full_messages&.first
+    render json: { success: false, error_message: reason ? "We couldn't add this file: #{reason}" : "We couldn't add this file to the bundle." },
+           status: :unprocessable_entity
   end
 
   # Separate from `update`: retained files aren't part of the bundle form.

@@ -98,7 +98,7 @@ export const RetainedFilesEditor = ({ bundleId, files, onRemoved, uploads }: Ret
         <h2 id={headingId}>Files</h2>
         <FieldsetDescription>
           {uploads
-            ? "Every buyer gets the files you add here, including people who already bought this bundle. They show on the bundle's page, above the products."
+            ? "Every buyer gets the files you add here, including people who already bought this bundle. Buyers see the files above the products when they open the bundle."
             : "Every buyer gets these files along with the products in this bundle. A product converted into a bundle keeps the files it had."}
         </FieldsetDescription>
       </div>
