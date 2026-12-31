@@ -197,7 +197,7 @@ describe StripeConvertedPayout do
 
   it "moves the whole dollar amount of a payout in won, which Stripe counts without hundredths" do
     merchant_account.update!(currency: Currency::KRW)
-    balances.zip([380, 620]).each { |balance, won| balance.update!(holding_currency: Currency::KRW, holding_amount_cents: won) }
+    balances.zip([380, 620]).each { |balance, won| balance.update_columns(holding_currency: Currency::KRW, holding_amount_cents: won) }
     payment.update!(currency: Currency::KRW, amount_cents: 1_000_00)
     debit.merge!(currency: "krw", net: -1_000)
 
