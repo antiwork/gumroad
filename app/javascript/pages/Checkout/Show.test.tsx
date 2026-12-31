@@ -973,6 +973,38 @@ it("keeps the automatic owner discount off a gift through submission and quote r
   expect(mocks.surcharges.mock.lastCall?.[0]).toMatchObject({ products: [{ price: 1000 }] });
 });
 
+it.each([false, true])(
+  "loads the new total when the server refuses an order whose tax was inside the price (client-confirm=%s)",
+  async (client) => {
+    mocks.props.checkout_payment = config(client);
+    const included = quote("2999-01-01T00:00:00Z");
+    mocks.surcharges.mockResolvedValueOnce({
+      ...included,
+      tax_included_cents: 167,
+      tax_inclusive_line_uids: ["test-product "],
+    });
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z", 1500));
+    const order = client ? mocks.clientOrder : mocks.order;
+    order.mockResolvedValueOnce({
+      lineItems: { "test-product ": { success: false, error_code: "checkout_total_changed" } },
+      offerCodes: [],
+    });
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(order.mock.lastCall?.[0]).toMatchObject({ lineItems: [{ taxIncludedInPrice: true }] });
+    expect(showAlert).toHaveBeenLastCalledWith("The total just changed. Please review it and try again.", "warning");
+
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.getByText("1500")).toBeTruthy();
+    expect(order).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(order.mock.lastCall?.[0]).toMatchObject({ lineItems: [{ taxIncludedInPrice: false }] });
+  },
+);
+
 it.each([false, true])("sends the CAPTCHA offer back with the second try (client-confirm=%s)", async (client) => {
   mocks.props.checkout_payment = config(client);
   mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));

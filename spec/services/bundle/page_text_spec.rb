@@ -41,6 +41,33 @@ describe Bundle::PageText do
     end
   end
 
+  describe "#pages_in_order" do
+    it "gives each page's text and files in the order buyers see them" do
+      first, grouped, listed, last = create_list(:product_file, 4, link: bundle)
+      group = { "type" => "fileEmbedGroup", "attrs" => { "name" => "Folder", "uid" => "1" }, "content" => [file_embed(grouped)] }
+      page([paragraph("More."), file_embed(last)], title: "Next", position: 1)
+      page([paragraph("Hello!"), file_embed(first), group, { "type" => "paragraph" }, list(paragraph("Read me"), file_embed(listed)), { "type" => "posts" }], position: 0)
+
+      heading = { "type" => "heading", "attrs" => { "level" => 2 }, "content" => [{ "type" => "text", "text" => "Next" }] }
+      expect(described_class.new(Link.find(bundle.id)).pages_in_order).to eq([
+                                                                               [
+                                                                                 { text: { type: "doc", content: [paragraph("Hello!")] } },
+                                                                                 { file_ids: [first.external_id, grouped.external_id] },
+                                                                                 { text: { type: "doc", content: [{ "type" => "paragraph" }, list(paragraph("Read me"))] } },
+                                                                                 { file_ids: [listed.external_id] },
+                                                                               ],
+                                                                               [
+                                                                                 { text: { type: "doc", content: [heading, paragraph("More.")] } },
+                                                                                 { file_ids: [last.external_id] },
+                                                                               ],
+                                                                             ])
+    end
+
+    it "is empty for a bundle without pages" do
+      expect(described_class.new(bundle).pages_in_order).to eq([])
+    end
+  end
+
   describe "#remove!" do
     it "leaves one page with the files and posts that the pages showed" do
       shown, listed, _never_shown = create_list(:product_file, 3, link: bundle)

@@ -21,6 +21,7 @@ const GUMROAD_PARAMS = [
   "price",
   "recommended_by",
   "affiliate_id",
+  "affiliate_clicked_at",
   "referrer",
   "rent",
   "recommender_model_name",

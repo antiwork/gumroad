@@ -248,7 +248,7 @@ class CheckoutPresenter
       pay_in_installments: cart_item[:pay_in_installments],
       **cart_item.slice(:renews_after_duration),
       force_new_subscription: (logged_in_user.present? || embedded) && (cart_item[:force_new_subscription] || false),
-      affiliate_id: params[:affiliate_id],
+      affiliate_id: credited_affiliate_id(params),
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.redeemable_offer_code(quantity: cart_item[:quantity] || 1)&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
@@ -426,6 +426,7 @@ class CheckoutPresenter
         # every charge already collected) tells the client to declare no agreement at all, which
         # a bare count couldn't distinguish from "renews forever".
         remaining_charges_count: subscription.has_fixed_length? ? subscription.remaining_charges_count : nil,
+        is_single_charge: subscription.single_charge?,
         is_in_free_trial: subscription.in_free_trial?,
         is_test: subscription.is_test_subscription,
         is_overdue_for_charge: subscription.overdue_for_charge?,
@@ -449,6 +450,15 @@ class CheckoutPresenter
   end
 
   private
+    # A checkout on the seller's website names the affiliate that the website remembers, and the time of that visit.
+    # It counts as long as our own cookie would.
+    def credited_affiliate_id(params)
+      return params[:affiliate_id] if params[:affiliate_clicked_at].blank?
+
+      affiliate = Affiliate.direct_or_global_affiliates.find_by_external_id_numeric(params[:affiliate_id].to_s.to_i)
+      params[:affiliate_id] if affiliate && params[:affiliate_clicked_at].to_s.to_i > affiliate.class.cookie_lifetime.ago.to_i
+    end
+
     # The seller showing another seller's product earns their affiliate commission on it.
     def affiliate_params_for(cross_sell)
       affiliation = cross_sell.affiliation

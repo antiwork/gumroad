@@ -7,6 +7,7 @@ import BundlesContentEdit from "$app/pages/Bundles/Content/Edit";
 import { type RichContent } from "$app/parsers/richContent";
 
 import { type BundleFilesEditor } from "$app/components/BundleEdit/ContentTab/BundleFilesEditor";
+import { type PagePart } from "$app/components/BundleEdit/ContentTab/BundlePagePreview";
 import { type BundlePageText, type BundlePageTextView } from "$app/components/BundleEdit/ContentTab/BundlePageText";
 import { type BundleEditLayout } from "$app/components/BundleEdit/Layout";
 import { type RetainedFile } from "$app/components/BundleEdit/RetainedFilesEditor";
@@ -78,7 +79,22 @@ const savedFile: RetainedFile = { id: "file-1", name: "Everything", filetype: "z
 
 const oldText: RichContent = { type: "doc", content: [{ type: "text", text: "Print at 300 dpi." }] };
 
-const renderPage = ({ published = true, uploads = true, files = [savedFile], text = oldText } = {}) => {
+const oldPages: PagePart[][] = [[{ text: oldText }, { file_ids: [savedFile.id] }]];
+
+type PageOptions = {
+  published?: boolean;
+  uploads?: boolean;
+  files?: RetainedFile[];
+  text?: RichContent | null;
+  pages?: PagePart[][];
+};
+const renderPage = ({
+  published = true,
+  uploads = true,
+  files = [savedFile],
+  text = oldText,
+  pages = oldPages,
+}: PageOptions = {}) => {
   inertia.props = {
     bundle: {
       name: "Design Toolkit",
@@ -97,6 +113,7 @@ const renderPage = ({ published = true, uploads = true, files = [savedFile], tex
     ...(uploads && {
       file_uploads: { aws_access_key_id: "key", s3_url: "https://storage.example", user_id: "seller" },
       page_text: text,
+      page_preview: pages,
     }),
   };
   render(<BundlesContentEdit />);
@@ -148,6 +165,29 @@ describe("the Content tab of a bundle", () => {
     expect(preview().textContent).not.toContain("Print at 300 dpi.");
     expect(screen.queryByRole("button", { name: "Text removed" })).toBeNull();
     expect(previewTitle()).toBe("Design Toolkit");
+  });
+
+  it("previews the text and the files in the order buyers see them", () => {
+    const text = (value: string) => ({ text: { type: "doc", content: [{ type: "text", text: value }] } });
+    const named = (name: string): RetainedFile => ({ ...savedFile, id: name, name });
+    renderPage({
+      files: [named("Guide"), named("Brushes")],
+      pages: [
+        [text("Start here."), { file_ids: ["Brushes", "Deleted"] }, text("Then read this.")],
+        [text("More."), { file_ids: ["Guide"] }],
+      ],
+    });
+    // A new file goes to the end of the first page.
+    click("File added");
+
+    expect(preview().textContent).toMatch(/Start here\..*Brushes.*Then read this\..*Everything.*More\..*Guide/u);
+  });
+
+  it("previews the text before the first save makes the product a bundle, when it can't be removed yet", () => {
+    renderPage({ text: null });
+
+    expect(preview().textContent).toContain("Print at 300 dpi.");
+    expect(screen.queryByRole("button", { name: "Text removed" })).toBeNull();
   });
 
   it("holds back what leaves the page until every file is in the bundle", () => {

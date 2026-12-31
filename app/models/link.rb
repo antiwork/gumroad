@@ -793,6 +793,10 @@ class Link < ApplicationRecord
     sales_holds.active.first
   end
 
+  def purchases_with_content_access
+    with_bundle_content_access(sales)
+  end
+
   # Purchases the seller's "Yes, update" on the bundle's Content tab gives newly added products to.
   def updatable_bundle_purchases
     with_bundle_content_access(sales.is_bundle_purchase)

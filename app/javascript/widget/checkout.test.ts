@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import { cast } from "$app/utils/cast";
 import { defineCheckoutElement } from "$app/widget/checkout";
+import { rememberAffiliate } from "$app/widget/utils";
 
 const PRODUCT = "https://seller.gumroad.com/l/hosting?quantity=3";
 const NIGHT = { theme: "night" };
@@ -28,6 +29,7 @@ describe("<gumroad-checkout>", () => {
     vi.restoreAllMocks();
     document.body.innerHTML = "";
     window.history.replaceState({}, "", "/");
+    localStorage.clear();
   });
 
   const add = () => {
@@ -50,6 +52,28 @@ describe("<gumroad-checkout>", () => {
 
     expect(origin + pathname).toBe("https://seller.gumroad.com/l/hosting");
     expect(Object.fromEntries(searchParams)).toMatchObject({ quantity: "3", wanted: "true", embed: "true" });
+  });
+
+  it("credits the affiliate who brought the customer to another page of the website", () => {
+    window.history.replaceState({}, "", "/?affiliate_id=123");
+    rememberAffiliate();
+    // Another tool's parameter is no affiliate.
+    window.history.replaceState({}, "", "/pricing?a=campaign");
+    rememberAffiliate();
+    window.history.replaceState({}, "", "/pricing");
+
+    const { searchParams } = add().opened();
+    expect(searchParams.get("affiliate_id")).toBe("123");
+    expect(Number(searchParams.get("affiliate_clicked_at"))).toBeCloseTo(Date.now() / 1000, -1);
+  });
+
+  it("credits the affiliate in the address of the page before the one it remembers", () => {
+    window.history.replaceState({}, "", "/?affiliate_id=123");
+    rememberAffiliate();
+    window.history.replaceState({}, "", "/?affiliate_id=456");
+
+    const { searchParams } = add().opened();
+    expect([searchParams.get("affiliate_id"), searchParams.has("affiliate_clicked_at")]).toEqual(["456", false]);
   });
 
   it("covers the checkout until the whole form is there", () => {

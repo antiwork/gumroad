@@ -1453,6 +1453,12 @@ describe CustomerSurchargeController, :vcr do
       expect(surcharges_for).to include(expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, subtotal: 10_00))
     end
 
+    it "adds the tax on top when the seller has the setting off" do
+      @user.update!(tax_inclusive_pricing_enabled: false)
+
+      expect(surcharges_for).to include(expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, subtotal: 10_00))
+    end
+
     it "keeps the total at the listed price where no tax is collected" do
       expect(surcharges_for(country: "MA", postal_code: nil)).to include(expected_surcharge_response(subtotal: 10_00))
     end
@@ -1473,11 +1479,24 @@ describe CustomerSurchargeController, :vcr do
     end
 
     it "keeps each seller's rule in a cart with several sellers" do
+      Feature.activate(TaxInclusivePricing::FEATURE)
       other_product = create(:product, price_cents: 10_00)
+      other_product.user.update!(tax_inclusive_pricing_enabled: false)
 
       expect(surcharges_for(@product, other_product)).to include(
         expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, tax_included_cents: 1_67, subtotal: 20_00)
       )
+    end
+
+    it "names the cart lines that have the tax inside the price or taken off it" do
+      other_product = create(:product, price_cents: 10_00)
+      lines = { "inside" => @product, "on top" => other_product }.map { |uid, product| { uid:, permalink: product.unique_permalink, price: 10_00, quantity: 1 } }
+
+      expect(surcharges_for(*lines)).to include("tax_inclusive_line_uids" => ["inside"])
+      expect(surcharges_for(*lines, country: "MA", postal_code: nil)).to include("tax_inclusive_line_uids" => [])
+
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      expect(surcharges_for(*lines, vat_id: "IE6388047V")).to include("tax_inclusive_line_uids" => ["inside"])
     end
 
     it "charges the listed price of the first installment now" do

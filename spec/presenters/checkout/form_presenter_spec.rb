@@ -20,6 +20,7 @@ describe Checkout::FormPresenter do
               recommendation_type: User::RecommendationType::OWN_PRODUCTS,
               recommend_free_products: nil,
               tipping_enabled: false,
+              tax_inclusive_pricing_enabled: nil,
               ach_payments_enabled: false,
               gifting_disabled: false,
               link_disabled: false,
@@ -73,6 +74,17 @@ describe Checkout::FormPresenter do
 
         seller.update!(recommend_free_products: true)
         expect(presenter.form_props[:user][:recommend_free_products]).to eq(true)
+      end
+    end
+
+    context "when the seller can include tax in the listed prices" do
+      before { Feature.activate_user(TaxInclusivePricing::FEATURE, seller) }
+
+      it "returns the saved choice" do
+        expect(presenter.form_props[:user][:tax_inclusive_pricing_enabled]).to eq(true)
+
+        seller.update!(tax_inclusive_pricing_enabled: false)
+        expect(presenter.form_props[:user][:tax_inclusive_pricing_enabled]).to eq(false)
       end
     end
 

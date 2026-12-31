@@ -217,6 +217,24 @@ describe("Checkout form page", type: :system, js: true) do
     end
   end
 
+  describe "taxes" do
+    it "lets the seller include tax in the listed prices once the feature is on" do
+      seller.update!(tax_inclusive_pricing_enabled: false)
+      visit checkout_form_path
+      expect(page).to_not have_field("Include tax in my prices")
+
+      Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+      visit checkout_form_path
+      find_field("Include tax in my prices", checked: false).check
+      click_on "Save changes"
+      expect(page).to have_alert(text: "Changes saved!")
+      expect(seller.reload.tax_inclusive_pricing_enabled).to eq(true)
+
+      visit checkout_form_path
+      expect(page).to have_field("Include tax in my prices", checked: true)
+    end
+  end
+
   describe "ACH payments" do
     it "allows updating the ACH Direct Debit setting" do
       visit checkout_form_path

@@ -1808,8 +1808,9 @@ const PayPalContent = ({
 
   if (!implementation) return null;
 
+  // PayPal's frames are light. In a dark checkout the browser would paint a black box behind them.
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="flex flex-col items-center gap-4" style={{ colorScheme: "light" }}>
       {nativePaypal && implementation === "native" ? <PayRecapLines /> : null}
       {nativePaypal && implementation === "native" ? (
         <NativePayPal
