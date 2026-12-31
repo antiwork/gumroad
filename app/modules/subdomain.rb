@@ -32,6 +32,15 @@ module Subdomain
       "#{username.tr("_", "-")}.#{ROOT_DOMAIN}"
     end
 
+    # True when hostname is a seller subdomain of ours, e.g. "seller.gumroad.com".
+    # Shape only: it does not check that a seller with that username exists.
+    # Case and a trailing dot are ignored.
+    def subdomain_host?(hostname)
+      return false unless hostname.is_a?(String)
+
+      subdomain_request?(hostname.downcase.delete_suffix(".")).present?
+    end
+
     private
       def subdomain_request?(hostname)
         # Strip port from ROOT_DOMAIN in development and test environments since request.host doesn't contain port.
@@ -43,7 +52,7 @@ module Subdomain
 
         # Allows lowercase letters, numbers and hyphens (to support usernames with underscores).
         # Subdomain should contain at least one letter.
-        hostname =~ /\A#{USERNAME_REGEXP.source}.#{domain}\z/
+        hostname =~ /\A#{USERNAME_REGEXP.source}\.#{Regexp.escape(domain)}\z/
       end
   end
 end

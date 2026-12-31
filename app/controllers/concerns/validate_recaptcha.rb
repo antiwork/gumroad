@@ -186,8 +186,7 @@ module ValidateRecaptcha
       # sees, which is why nothing but this path noticed.
       hostname = hostname.downcase.delete_suffix(".")
 
-      # TODO: Refactor subdomain check. Use Subdomain module if possible
-      hostname == DOMAIN || hostname.end_with?(".#{ROOT_DOMAIN}") || CustomDomain.find_by_host(hostname).present?
+      hostname == DOMAIN || Subdomain.subdomain_host?(hostname) || CustomDomain.find_by_host(hostname).present?
     end
 
     def log_recaptcha_score(surface:, assessment:, threshold:, hostname_ok:, decision:)
