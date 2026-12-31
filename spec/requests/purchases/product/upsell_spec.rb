@@ -180,6 +180,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         add_to_cart(selected_product)
         fill_checkout_form(selected_product)
         choose "20%"
+        wait_for_checkout_total
 
         click_on "Pay"
 

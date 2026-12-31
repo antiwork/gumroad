@@ -220,6 +220,7 @@ vi.mock("$app/components/Checkout", () => ({
         <button onClick={() => updateCart({ discountCodes: [{ code: "SHOP5", products: {}, fromUrl: true }] })}>
           Apply code
         </button>
+        <button onClick={() => updateCart({ email: "other@example.com" })}>Change email</button>
         {[1, 2, 3].map((quantity) => (
           <button
             key={quantity}
@@ -1326,6 +1327,83 @@ it("does not let a queued save's answer lift the hold for a cart it did not send
   });
 
   expect(screen.getByLabelText("payment stale").textContent).toBe("true");
+});
+
+describe.each([false, true])("a press on Pay while the price loads (client-confirm=%s)", (client) => {
+  const open = async (nextAmount = 1400) => {
+    const next = quote("2999-01-01T00:00:00Z", nextAmount);
+    if (next.buyer_currency_quote) next.buyer_currency_quote.token = "quote-new";
+    mocks.props.checkout_payment = config(client);
+    mocks.surcharges.mockResolvedValueOnce(quote("2999-01-01T00:00:00Z")).mockResolvedValue(next);
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    return client ? mocks.clientOrder : mocks.order;
+  };
+  const press = () => fireEvent.click(screen.getByRole("button", { name: "Offer" }));
+  const answerLastSave = (props: Record<string, unknown>) => {
+    const save = cast<CartSaveVisit>(mocks.saveVisits.at(-1));
+    act(() => {
+      save.onStart?.();
+      save.onSuccess({ props });
+      save.onFinish({});
+    });
+  };
+
+  it("places one order, with the new quote, when the price is the same", async () => {
+    const order = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Change email" }));
+    press();
+    expect(screen.getByText("Updating")).toBeTruthy();
+    expect(order).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+
+    expect(order).toHaveBeenCalledOnce();
+    expect(order.mock.lastCall?.[0]).toMatchObject({ buyerCurrencyQuote: "quote-new" });
+  });
+
+  it("places no order at another price before the buyer presses again", async () => {
+    const order = await open(1500);
+    fireEvent.click(screen.getByRole("button", { name: "Change email" }));
+    press();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByText("1500")).toBeTruthy();
+    expect(order).not.toHaveBeenCalled();
+
+    press();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(order).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the way to pay for an edited cart, too", async () => {
+    const order = await open();
+    answerLastSave({ checkout_payment: config(client) });
+    fireEvent.click(screen.getByRole("button", { name: "Quantity 2" }));
+    press();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(order).not.toHaveBeenCalled();
+
+    answerLastSave({ checkout_payment: config(client) });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(order).toHaveBeenCalledOnce();
+  });
+
+  it("forgets the press when the server does not say how to pay for an edited cart", async () => {
+    const order = await open();
+    answerLastSave({ checkout_payment: config(client) });
+    fireEvent.click(screen.getByRole("button", { name: "Quantity 2" }));
+    press();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    answerLastSave({});
+    answerLastSave({});
+    expect(showAlert).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change email" }));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    answerLastSave({ checkout_payment: config(client) });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.getByLabelText("payment stale").textContent).toBe("false");
+    expect(order).not.toHaveBeenCalled();
+  });
 });
 
 const acceptedOffer = {

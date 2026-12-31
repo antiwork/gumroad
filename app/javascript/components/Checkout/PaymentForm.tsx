@@ -23,6 +23,7 @@ import {
   paymentElementRequiresFullName,
   preparePaymentRequestPaymentMethodData,
 } from "$app/data/card_payment_method_data";
+import { paymentElementOpensWindow } from "$app/data/payment_element_methods";
 import {
   getPaymentMethodResult,
   getPaymentRequestPaymentMethodResult,
@@ -49,6 +50,7 @@ import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/component
 import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
 import {
   addressFields,
+  canHoldPress,
   canUsePaypalOneTimeOrder,
   canUseStripePaymentElement,
   canUseStripePaymentElementClientConfirm,
@@ -74,7 +76,6 @@ import {
   paymentElementCollectsFullBillingDetails,
   requiresPaymentElementReusablePaymentMethod,
   requiresReusablePaymentMethodForCardCollection,
-  quoteWillBeFree,
   requiresPayment,
   requiresReusablePaymentMethod,
   shouldSuppressClientConfirmWallets,
@@ -297,9 +298,7 @@ const ZipCodeInput = () => {
   );
 };
 
-// `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
-// requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
-export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+export const SharedInputs = () => {
   const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
@@ -441,7 +440,7 @@ export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?
   // field would force the buyer to retype it — PR #6191 review) and tokenization passes the
   // form's name alongside.
   const elementCollectsFullBillingDetails = paymentElementCollectsFullBillingDetails(state);
-  const payable = requiresPayment(state) && !awaitingFreeQuote;
+  const payable = requiresPayment(state);
   const showCountryInput = !(hasShipping(state) || !payable) && !elementCollectsFullBillingDetails;
   const showFullNameInput = payable && !hasShipping(state);
 
@@ -699,6 +698,17 @@ const CustomerDetails = ({ className }: { className?: string }) => {
 // both wallet surfaces (Payment Request Button and Payment Element wallets) must go through
 // applyWalletBillingAddressToCheckout so the tax-critical rules can never drift between them.
 
+// Says why nothing happened: a press on Pay waited for a new price (see canHoldPress), and it was another one.
+const ChangedTotalNotice = () => {
+  const [state] = useState();
+  if (state.heldPress !== "priceChanged") return null;
+  return (
+    <Alert role="status" variant="warning">
+      The total changed, so you haven't been charged yet. Check it, then press {requiresPayment(state) ? "Pay" : "Get"}.
+    </Alert>
+  );
+};
+
 const PayButton = ({
   className,
   isTestPurchase,
@@ -715,6 +725,7 @@ const PayButton = ({
   // not hide its one submit button (a saved-PayPal membership opens on the PayPal lane).
   const content = (
     <div className={`${className} flex-col !items-stretch gap-4`}>
+      <ChangedTotalNotice />
       <Button
         color="primary"
         onClick={() => dispatch({ type: "offer" })}
@@ -960,8 +971,7 @@ export const CreditCardContent = ({
       if (!cardElementCompleteRef.current) setCardError(true);
       return;
     }
-    const type = paymentElementTypeRef.current;
-    if (isWalletPaymentElementType(type) || type === "link") return;
+    if (paymentElementOpensWindow(paymentElementTypeRef.current)) return;
     paymentElementRef.current?.elements.submit().then(
       ({ error }) => {
         if (error) setCardError(true);
@@ -1418,11 +1428,13 @@ const CreditCardPayButtonContent = ({
   return (
     <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
+      <ChangedTotalNotice />
       <Button
         color="primary"
         onClick={() => {
-          // Without a quote this click only requests a new one, so it must not open a wallet sheet.
-          if (state.surcharges.type === "loaded") onPayClick?.();
+          // Without a quote this click only requests a new one, so it must not open a wallet sheet. A press
+          // that can be held never opens one.
+          if (state.surcharges.type === "loaded" || canHoldPress(state)) onPayClick?.();
           dispatch({ type: "offer" });
         }}
         disabled={disabled || isSubmitDisabled(state)}
@@ -2387,9 +2399,6 @@ export const PaymentForm = ({
   const compact = useCheckoutAppearance()?.compact ?? false;
   const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
   const isFreePurchase = isTestPurchase || !requiresPayment(state);
-  // Without a quote the total reads as unknown, so a free cart would show the card form and then
-  // collapse to the free one when the quote lands (and again on every re-quote).
-  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
 
   const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
   useFocusOnInvalidField(paymentFormRef);
@@ -2426,7 +2435,7 @@ export const PaymentForm = ({
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
       <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
-      {!showFreeLayout ? (
+      {!isFreePurchase ? (
         // One box for the whole payment step: the buyer's email address (plus name/country when
         // the selected payment method doesn't collect them) sits directly above "Pay with", so
         // contact details and payment methods read as a single flow instead of two cards.
@@ -2460,7 +2469,7 @@ export const PaymentForm = ({
         <Card borderless={borderless}>
           <CardContent className="sm:p-5">
             <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
-              <SharedInputs awaitingFreeQuote={!isFreePurchase} />
+              <SharedInputs />
               {compact ? refusalAlert : null}
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
               {compact ? null : refusalAlert}

@@ -428,7 +428,7 @@ describe("PaymentForm validation-failure feedback", () => {
   });
 
   it("offers a working retry after price refresh fails without enabling payment", () => {
-    const s = state();
+    const s = paidState({});
     if (s.surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
     const initial = {
       ...s,
@@ -445,7 +445,7 @@ describe("PaymentForm validation-failure feedback", () => {
   });
 
   it("still offers Retry price update when remint is held without a warning string", () => {
-    const s = state();
+    const s = paidState({});
     if (s.surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
     render(
       <StatefulPaymentForm
@@ -809,6 +809,14 @@ describe("PaymentForm validation-failure feedback", () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it("names the button of a free order when its total changed during a press", () => {
+    renderPaymentForm(state({ heldPress: "priceChanged" }));
+    expect(screen.getByText(/^The total changed/u).textContent).toBe(
+      "The total changed, so you haven't been charged yet. Check it, then press Get.",
+    );
+    expect(screen.getByRole("button", { name: "Get" })).toHaveProperty("disabled", false);
+  });
+
   // Canary Islands / Ceuta / Melilla buyers are outside the EU VAT area; the postal code is the
   // buyer's own signal that the server honours over the connection's geolocation.
   const paidState = (overrides: Partial<State>) => {
@@ -1012,6 +1020,113 @@ describe("PaymentForm validation-failure feedback", () => {
       expect(harness.actions.at(-1)).toEqual({ type: "offer" });
       expect(submit).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: "Pay" })).toHaveProperty("disabled", true);
+    });
+
+    describe("a press on Pay while the price loads", () => {
+      const openWithPriceLoading = () => {
+        const view = renderClientConfirm();
+        view.createConfirmationToken.mockResolvedValue({
+          confirmationToken: { id: "ctoken_1", payment_method_preview: { card: { country: "US" } } },
+        });
+        const loadPrice = () =>
+          act(() => view.harness.dispatch({ type: "set-value", surcharges: { type: "pending" } }));
+        const finishPrice = (taxCents: number) => {
+          act(() =>
+            view.harness.dispatch({
+              type: "set-value",
+              surcharges: { type: "loading", requestId: 1, abort: () => undefined },
+            }),
+          );
+          act(() =>
+            view.harness.dispatch({
+              type: "surcharges-fetch-succeeded",
+              requestId: 1,
+              result: {
+                vat_id_valid: false,
+                has_vat_id_input: false,
+                shipping_rate_cents: 0,
+                tax_cents: taxCents,
+                tax_included_cents: 0,
+                subtotal: 10_00,
+                buyer_currency_quote: null,
+              },
+            }),
+          );
+        };
+        const press = (name = "Pay") => fireEvent.click(screen.getByRole("button", { name }));
+        return { ...view, loadPrice, finishPrice, press };
+      };
+
+      it("is answered at once, locks the form, and pays when the price is the same", async () => {
+        const { createConfirmationToken, harness, loadPrice, finishPrice, press } = openWithPriceLoading();
+        loadPrice();
+        press();
+
+        expect(screen.getByRole("button", { name: "Updating total…" })).toHaveProperty("disabled", true);
+        expect(screen.getByLabelText("Email address")).toHaveProperty("disabled", true);
+
+        finishPrice(0);
+        expect(createConfirmationToken).not.toHaveBeenCalled();
+        act(() => harness.dispatch({ type: "validate" }));
+
+        await waitFor(() =>
+          expect(harness.actions).toContainEqual({
+            type: "set-payment-method",
+            paymentMethod: expect.objectContaining({ confirmationTokenId: "ctoken_1" }),
+          }),
+        );
+        expect(createConfirmationToken).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText(/^The total changed/u)).toBeNull();
+      });
+
+      it("says above Pay that another price needs a new press", async () => {
+        const { createConfirmationToken, harness, loadPrice, finishPrice, press } = openWithPriceLoading();
+        loadPrice();
+        press();
+        finishPrice(1_90);
+
+        const notice = screen.getByText(/^The total changed/u);
+        const button = screen.getByRole("button", { name: "Pay" });
+        expect(notice.textContent).toBe(
+          "The total changed, so you haven't been charged yet. Check it, then press Pay.",
+        );
+        expect(notice.closest("[role=status]")).not.toBeNull();
+        expect(notice.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(button).toHaveProperty("disabled", false);
+        expect(screen.getByLabelText("Email address")).toHaveProperty("disabled", false);
+
+        press();
+        expect(screen.queryByText(/^The total changed/u)).toBeNull();
+        act(() => harness.dispatch({ type: "validate" }));
+        await waitFor(() => expect(createConfirmationToken).toHaveBeenCalledTimes(1));
+      });
+
+      it("submits the card itself after an earlier press on a wallet was refused", async () => {
+        const { submit, createConfirmationToken, harness, loadPrice, finishPrice, press } = openWithPriceLoading();
+        act(() => harness.dispatch({ type: "set-value", email: "" }));
+        act(() => paymentElementInputRender.onChange?.({ value: { type: "apple_pay" } }));
+        press();
+        expect(submit).toHaveBeenCalledTimes(1);
+
+        act(() => paymentElementInputRender.onChange?.({ value: { type: "card" } }));
+        act(() => harness.dispatch({ type: "set-value", email: "buyer@example.com" }));
+        loadPrice();
+        press();
+        finishPrice(0);
+        act(() => harness.dispatch({ type: "validate" }));
+
+        await waitFor(() => expect(createConfirmationToken).toHaveBeenCalledTimes(1));
+        expect(submit).toHaveBeenCalledTimes(2);
+      });
+
+      it("stays off for a wallet, which opens its window from the press", () => {
+        const { submit, loadPrice } = openWithPriceLoading();
+        act(() => paymentElementInputRender.onChange?.({ value: { type: "apple_pay" } }));
+        loadPrice();
+
+        expect(screen.getByRole("button", { name: "Pay" })).toHaveProperty("disabled", true);
+        expect(submit).not.toHaveBeenCalled();
+      });
     });
 
     it("leaves field validation messages to Stripe's inline UI", async () => {

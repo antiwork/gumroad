@@ -305,6 +305,7 @@ describe("Product checkout with tipping", type: :system, js: true) do
       fill_in "Custom tip", with: 200
 
       expect(page).to have_text("Add a tip? US$200", normalize_ws: true)
+      wait_for_checkout_total
 
       click_on "Pay"
 
@@ -328,6 +329,7 @@ describe("Product checkout with tipping", type: :system, js: true) do
       fill_checkout_form(product)
 
       fill_in "Custom tip", with: 200
+      wait_for_checkout_total
 
       click_on "Pay"
 
@@ -345,6 +347,7 @@ describe("Product checkout with tipping", type: :system, js: true) do
       fill_checkout_form(product)
 
       fill_in "Custom tip", with: 50
+      wait_for_checkout_total
 
       click_on "Pay"
 
@@ -360,6 +363,7 @@ describe("Product checkout with tipping", type: :system, js: true) do
       fill_checkout_form(expensive_product)
 
       fill_in "Custom tip", with: 200
+      wait_for_checkout_total
 
       click_on "Pay"
 

@@ -1151,7 +1151,10 @@ const CheckoutIndexPage = () => {
           if (repricedKey !== paymentLaneCartKeyFor(currentCartRef.current)) laneInvalidation.claim(repricedKey);
           cartForm.setData((prev) => ({ cart: { ...prev.cart, discountCodes } }));
         },
-        onUnrecoverable: (message) => showAlert(message, "error"),
+        onUnrecoverable: (message) => {
+          showAlert(message, "error");
+          dispatch({ type: "checkout-payment-refresh-failed" });
+        },
       }),
     );
   }, cart_save_debounce_ms);
