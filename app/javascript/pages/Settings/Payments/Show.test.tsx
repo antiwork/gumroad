@@ -222,11 +222,12 @@ const typeSsn = (value: string) => {
 };
 
 describe("the clean prices toggle", () => {
-  const renderToggle = (cleanPrices: boolean) => {
+  const renderToggle = (cleanPrices: boolean, { localCurrencyOff = false } = {}) => {
     mocks.usePage.mockReturnValue({
       props: {
         ...pageProps(),
         buyer_local_currency_enabled: true,
+        disable_buyer_local_currency: localCurrencyOff,
         buyer_currency_charging_enabled: true,
         buyer_currency_clean_prices_enabled: cleanPrices,
       },
@@ -244,10 +245,24 @@ describe("the clean prices toggle", () => {
     expect(mocks.put.mock.calls[0]?.[1]).toMatchObject({ disable_buyer_currency_rounding: true });
   });
 
+  it("appears as soon as local currency is turned on", () => {
+    renderToggle(true, { localCurrencyOff: true });
+    expect(screen.queryByRole("switch", { name: "Show rounded prices in other currencies" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Show buyers their local currency on product pages" }));
+    expect(screen.getByRole("switch", { name: "Show rounded prices in other currencies" })).toBeTruthy();
+  });
+
+  it("does not call the page price approximate, because the buyer pays that price", () => {
+    renderToggle(true);
+    expect(screen.getByText(/see prices in their local currency/u)).toBeTruthy();
+    expect(screen.queryByText(/approximate price/u)).toBeNull();
+  });
+
   it("keeps the old wording for sellers who do not have clean prices yet", () => {
     renderToggle(false);
     expect(screen.getByRole("switch", { name: "Keep price endings in local currency" })).toBeTruthy();
     expect(screen.queryByText(/see a rounded price/u)).toBeNull();
+    expect(screen.getByText(/see an approximate price/u)).toBeTruthy();
   });
 });
 

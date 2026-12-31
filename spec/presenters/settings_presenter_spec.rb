@@ -908,6 +908,19 @@ describe SettingsPresenter do
       expect(presenter.payments_props).to eq(@base_props)
     end
 
+    # The seller sees the clean prices toggle when they turn local currency back on, before a save.
+    it "says that clean prices are on for a seller who turned local currency off" do
+      [:buyer_local_currency, Checkout::BuyerCurrencyEligibility::FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME].each do |flag|
+        Feature.activate_user(flag, seller)
+      end
+      seller.update!(disable_buyer_local_currency: true)
+
+      expect(presenter.payments_props).to include(
+        disable_buyer_local_currency: true,
+        buyer_currency_clean_prices_enabled: true,
+      )
+    end
+
     it "excludes Puerto Rico but keeps the other US outlying areas in the seller compliance country dropdown" do
       countries = presenter.payments_props[:countries]
       expect(countries).not_to have_key("PR")

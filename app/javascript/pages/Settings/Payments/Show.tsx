@@ -1701,7 +1701,9 @@ export default function PaymentsPage() {
                 label="Show buyers their local currency on product pages"
               />
               <FieldsetDescription>
-                Buyers see an approximate price in their local currency in place of your set price.{" "}
+                {props.buyer_currency_clean_prices_enabled
+                  ? "Buyers see prices in their local currency in place of your set price."
+                  : "Buyers see an approximate price in their local currency in place of your set price."}{" "}
                 {props.buyer_currency_charging_enabled
                   ? "When this is on, buyers can also choose the currency they pay in at checkout. Your earnings and payouts are unchanged."
                   : "Checkout still uses USD."}

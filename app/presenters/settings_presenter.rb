@@ -322,8 +322,9 @@ class SettingsPresenter
       # charged in their own currency, so the UI hides it unless charging is on too.
       buyer_currency_charging_enabled: Feature.active?(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller),
       disable_buyer_currency_rounding: seller.disable_buyer_currency_rounding?,
-      # The same toggle turns off clean prices, which replace the copied ending for these sellers.
-      buyer_currency_clean_prices_enabled: Checkout::PagePrice.enabled_for?(seller),
+      # The same toggle turns off clean prices, which replace the copied ending for these sellers. The
+      # flag alone decides, so the wording is right when they turn local currency on, before a save.
+      buyer_currency_clean_prices_enabled: Feature.active?(Checkout::PagePrice::FEATURE_NAME, seller),
       can_manage_beneficial_owners: payments_policy.update? && StripeBeneficialOwnersManager.eligible?(seller),
       legal_guardian: legal_guardian_details(user_compliance_info),
     }
