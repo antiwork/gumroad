@@ -636,7 +636,8 @@ describe CustomerPresenter do
     end
 
     context "purchase for bundle" do
-      let(:purchase) { create(:purchase, is_bundle_purchase: true) }
+      let(:bundle) { create(:product, :bundle) }
+      let(:purchase) { create(:purchase, link: bundle, is_bundle_purchase: true) }
 
       before do
         create(:url_redirect, purchase:, uses: 10)
@@ -645,6 +646,13 @@ describe CustomerPresenter do
       it "returns nil for download count" do
         presenter = described_class.new(purchase: purchase.reload)
         expect(presenter.download_count).to be_nil
+      end
+
+      it "returns the downloads of the bundle's own files when it has a page" do
+        create(:product_file, link: bundle)
+        Feature.activate_user(:bundle_pages, bundle.user)
+
+        expect(described_class.new(purchase: purchase.reload).download_count).to eq(10)
       end
     end
   end

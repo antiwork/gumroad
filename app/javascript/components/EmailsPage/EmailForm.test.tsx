@@ -374,6 +374,33 @@ describe("EmailForm profile channel", () => {
   });
 });
 
+describe("EmailForm content update drafts", () => {
+  const draftFor = async (template: string) => {
+    window.history.replaceState({}, "", `/new_email_path?template=${template}&product=toolkit&bought[]=toolkit`);
+    const { container } = renderForm(null, {
+      ...context,
+      audience_types: ["everyone", "customers"],
+      products: [{ permalink: "toolkit", name: "Design Toolkit", archived: false, variants: [] }],
+    });
+    const message = assertDefined(container.querySelector<HTMLElement>('[aria-label="Email message"]'));
+    await waitFor(() => expect(message.textContent).toContain("New content has been added to Design Toolkit."));
+    expect(screen.getByPlaceholderText<HTMLInputElement>("Title").value).toBe("New content added to Design Toolkit");
+    expect(screen.getByLabelText<HTMLInputElement>("Customers only").checked).toBe(true);
+    return message;
+  };
+
+  it("sends a bundle's buyers to their Library, because an old receipt can lack the bundle's page", async () => {
+    const message = await draftFor("bundle_content_updates");
+    expect(message.textContent).toContain("To get it, go to your Gumroad Library and open Design Toolkit.");
+    expect(message.textContent).not.toContain("receipt");
+    expect(within(message).getByText("Gumroad Library").getAttribute("href")).toBe("/library_url");
+  });
+
+  it("points the buyers of other products to the receipt as well", async () => {
+    expect((await draftFor("content_updates")).textContent).toContain("through the link in your email receipt");
+  });
+});
+
 describe("EmailForm unsaved-changes guard", () => {
   const unload = () => {
     const event = new Event("beforeunload", { cancelable: true });

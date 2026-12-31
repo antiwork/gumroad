@@ -9,6 +9,7 @@ import {
   canUseStripePaymentElement,
   canUseStripePaymentElementClientConfirm,
   computeTip,
+  computeTipForFreeCart,
   computeTipForListedLines,
   computeTipsForLines,
   getChargeTodayPrice,
@@ -25,17 +26,19 @@ import {
   getStripePaymentElementPresentment,
   holdsPaymentElementWhileStale,
   isCardReadyToPay,
+  isProcessing,
   isSubmitDisabled,
   loadSurcharges,
   paymentMethodTypesForMountCurrency,
-  quoteWillBeFree,
   normalizePayPalCountryCode,
   reduceCheckoutState,
+  requiresPayment,
   requiresPaymentElementReusablePaymentMethod,
   requiresReusablePaymentMethodForCardCollection,
   requiresReusablePaymentMethod,
   shouldSuppressClientConfirmWallets,
   saveCardSuppressesBuyerCurrencyQuote,
+  BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE,
   PAYMENT_FORM_CHANGED_MESSAGE,
   STRIPE_ELEMENTS_MODE_FOR_PAYMENT_INTENT,
   STRIPE_ELEMENTS_MODE_FOR_SETUP_INTENT,
@@ -1282,29 +1285,21 @@ describe("requiresReusablePaymentMethod", () => {
   });
 });
 
-describe("quoteWillBeFree", () => {
-  it("is true for a cart with nothing priced or shipped", () => {
-    expect(quoteWillBeFree(state({ products: [product({ price: 0, requirePayment: false })] }))).toBe(true);
-  });
+describe("requiresPayment before the price is there", () => {
+  const free = { price: 0, requirePayment: false };
 
-  it("is false when any line is priced", () => {
-    expect(
-      quoteWillBeFree(
-        state({ products: [product({ price: 0, requirePayment: false }), product({ permalink: "b", price: 500 })] }),
-      ),
-    ).toBe(false);
-  });
-
-  it("is false when a free line ships, since shipping can be charged", () => {
-    expect(
-      quoteWillBeFree(state({ products: [product({ price: 0, requirePayment: false, requireShipping: true })] })),
-    ).toBe(false);
-  });
-
-  it("is false for a free trial that collects a card", () => {
-    expect(
-      quoteWillBeFree(state({ products: [product({ price: 0, hasFreeTrial: true, requirePayment: true })] })),
-    ).toBe(false);
+  it.each<[string, Partial<Product>[], boolean]>([
+    ["nothing is priced or shipped", [free], false],
+    ["a line is priced", [free, { permalink: "b", price: 500 }], true],
+    ["a free line ships, since shipping can be charged", [{ ...free, requireShipping: true }], true],
+    ["a free trial collects a card", [{ price: 0, hasFreeTrial: true }], true],
+  ])("when %s", (_cart, lines, expected) => {
+    for (const surcharges of [
+      { type: "pending" } as const,
+      { type: "loading", requestId: 1, abort: vi.fn() } as const,
+      { type: "error" } as const,
+    ])
+      expect(requiresPayment(state({ products: lines.map(product), surcharges }))).toBe(expected);
   });
 });
 
@@ -4289,6 +4284,44 @@ describe("computeTipsForLines", () => {
   });
 });
 
+describe("computeTipForFreeCart", () => {
+  const sellerB = { id: "seller-b", name: "Seller B", profile_url: "", avatar_url: "" };
+
+  it("splits the fixed tip across one group for each creator", () => {
+    const s = state({
+      products: [
+        product({ permalink: "product-a", price: 0, hasTippingEnabled: true }),
+        product({ permalink: "product-b", price: 0, hasTippingEnabled: true, creator: sellerB }),
+      ],
+      tip: { type: "fixed", amount: 101 },
+    });
+    expect(computeTipForFreeCart(s, "product-a")).toBe(51);
+    expect(computeTipForFreeCart(s, "product-b")).toBe(51);
+  });
+
+  it("counts a creator with several products once and matches only their first product", () => {
+    const s = state({
+      products: [
+        product({ permalink: "first-a", price: 0, hasTippingEnabled: true }),
+        product({ permalink: "second-a", price: 0, hasTippingEnabled: true }),
+        product({ permalink: "product-b", price: 0, hasTippingEnabled: true, creator: sellerB }),
+      ],
+      tip: { type: "fixed", amount: 100 },
+    });
+    expect(computeTipForFreeCart(s, "first-a")).toBe(50);
+    expect(computeTipForFreeCart(s, "second-a")).toBe(0);
+  });
+
+  it("returns zero when the permalink is not in the cart or the tip is not a positive fixed amount", () => {
+    const products = [product({ permalink: "product-a", price: 0, hasTippingEnabled: true })];
+    expect(computeTipForFreeCart(state({ products, tip: { type: "fixed", amount: 100 } }), "missing")).toBe(0);
+    expect(computeTipForFreeCart(state({ products, tip: { type: "fixed", amount: 0 } }), "product-a")).toBe(0);
+    expect(computeTipForFreeCart(state({ products, tip: { type: "percentage", percentage: 10 } }), "product-a")).toBe(
+      0,
+    );
+  });
+});
+
 describe("the fields a press on Pay marks", () => {
   const withOwnField = product({
     customFields: [{ id: "field-1", type: "text", name: "Nickname", required: true, collect_per_product: false }],
@@ -4347,6 +4380,234 @@ describe("the fields a press on Pay marks", () => {
     });
     expect(refused.status).toEqual(marks("address", "city", "state"));
     expect(refused.resumeSubmitAfterCheckoutPayment).toBe(false);
+  });
+});
+
+describe("a press on Pay while the price loads", () => {
+  type Action = Parameters<typeof reduceCheckoutState>[1];
+
+  // A checkout whose price the buyer has read.
+  const settled = (overrides: Partial<State> = {}) => {
+    const checkout = state(overrides);
+    return reduceCheckoutState(checkout, { type: "set-value", fullName: checkout.fullName });
+  };
+  // The same checkout while its price is asked for again, as it is after every change of the email.
+  const askedAgain = (overrides: Partial<State> = {}) => {
+    const checkout = settled(overrides);
+    return reduceCheckoutState(checkout, { type: "update-products", products: checkout.products });
+  };
+  const press = (checkout: State) => reduceCheckoutState(checkout, { type: "offer" });
+  const priceArrives = (checkout: State, result: SurchargesResponse = loadedSurcharges().result) =>
+    reduceCheckoutState(
+      { ...checkout, surcharges: { type: "loading", requestId: 1, abort: vi.fn() } },
+      { type: "surcharges-fetch-succeeded", requestId: 1, result },
+    );
+  const configurationArrives = (checkout: State, checkoutPayment = checkout.checkoutPayment) =>
+    reduceCheckoutState(checkout, { type: "update-checkout-payment", checkoutPayment });
+  const untouched = { type: "input", errors: new Set() };
+
+  it("is kept, and the order goes on by itself once the same price is there", () => {
+    const loading = askedAgain();
+    expect(loading.surcharges.type).toBe("pending");
+    expect(isSubmitDisabled(loading)).toBe(false);
+
+    const held = press(loading);
+    expect(held.status).toEqual(untouched);
+    expect(isProcessing(held)).toBe(true);
+    expect(isSubmitDisabled(held)).toBe(true);
+    expect(getPayLabel(held)).toBe("Updating total…");
+
+    const ordered = priceArrives(held);
+    expect(ordered.status).toEqual({ type: "offering" });
+    expect(ordered.heldPress).toBeUndefined();
+  });
+
+  it.each([
+    ["higher", { tax_cents: 190 }],
+    ["lower", { subtotal: 900 }],
+  ])("orders nothing at a %s total, and asks for a new press", (_direction, price) => {
+    const changed = priceArrives(press(askedAgain()), loadedSurcharges(price).result);
+    expect(changed.status).toEqual(untouched);
+    expect(changed.heldPress).toBe("priceChanged");
+    expect(isProcessing(changed)).toBe(false);
+    expect(isSubmitDisabled(changed)).toBe(false);
+
+    const ordered = press(changed);
+    expect(ordered.status).toEqual({ type: "offering" });
+    expect(ordered.heldPress).toBeUndefined();
+
+    // The notice is about the total on screen, so it leaves with it.
+    const next = reduceCheckoutState(changed, { type: "update-products", products: changed.products });
+    expect(next.heldPress).toBeUndefined();
+    expect(priceArrives(press(next), loadedSurcharges(price).result).status).toEqual({ type: "offering" });
+  });
+
+  it("compares the amount in the buyer's own currency, not the token that carries it", () => {
+    const quoted = (token: string, total: number): SurchargesResponse => ({
+      ...loadedSurcharges().result,
+      buyer_currency_quote: {
+        token,
+        currency: "cad",
+        canonical_total_cents: 1_000,
+        presentment_total_cents: total,
+        rate: total / 1_000,
+        subunit_to_unit: 100,
+        expires_at: "2999-01-01T00:00:00Z",
+        line_allocations: [
+          {
+            permalink: "product-a",
+            price_cents: total,
+            tip_cents: 0,
+            tax_cents: 0,
+            shipping_cents: 0,
+            total_cents: total,
+          },
+        ],
+      },
+    });
+    const held = press(
+      askedAgain({
+        checkoutPayment: buyerCurrencyPresentmentPaymentElementConfig,
+        surcharges: { type: "loaded", result: quoted("first", 1_400) },
+      }),
+    );
+
+    expect(priceArrives(held, quoted("second", 1_400)).status).toEqual({ type: "offering" });
+    expect(priceArrives(held, quoted("second", 1_410)).heldPress).toBe("priceChanged");
+    expect(priceArrives(held).heldPress).toBe("priceChanged");
+  });
+
+  it("is kept for a free order too, which asks for no ZIP code", () => {
+    const surcharges = loadedSurcharges({ subtotal: 0 });
+    const held = press(
+      askedAgain({ products: [product({ price: 0, requirePayment: false })], zipCode: "", surcharges }),
+    );
+    expect(getPayLabel(held)).toBe("Processing...");
+    expect(priceArrives(held, surcharges.result).status).toEqual({ type: "offering" });
+  });
+
+  it("marks what the form misses at once, and then waits for nothing", () => {
+    const refused = press(askedAgain({ email: "", zipCode: "" }));
+    expect(refused.status).toEqual({ type: "input", errors: new Set(["email", "zipCode"]) });
+    expect(refused.validationFailedCount).toBe(1);
+    expect(isProcessing(refused)).toBe(false);
+    expect(priceArrives(refused).status).toEqual(refused.status);
+  });
+
+  it("waits for the price and the payment form of an edited cart, whichever comes first", () => {
+    const edited = reduceCheckoutState(askedAgain(), { type: "invalidate-checkout-payment" });
+    expect(isSubmitDisabled(edited)).toBe(false);
+    const held = press(edited);
+
+    const priced = priceArrives(held);
+    expect(isProcessing(priced)).toBe(true);
+    expect(priced.status).toEqual(untouched);
+    expect(configurationArrives(priced).status).toEqual({ type: "offering" });
+
+    const configured = configurationArrives(held);
+    expect(isProcessing(configured)).toBe(true);
+    expect(configured.status).toEqual(untouched);
+    expect(priceArrives(configured).status).toEqual({ type: "offering" });
+  });
+
+  describe("on an edited cart whose payment form is still to come", () => {
+    const edited = () => reduceCheckoutState(askedAgain(), { type: "invalidate-checkout-payment" });
+    const newPrice = loadedSurcharges({ subtotal: 2_000 }).result;
+
+    it("goes on at the new total when that was on screen at the press", () => {
+      const held = press(priceArrives(edited(), newPrice));
+      expect(isProcessing(held)).toBe(true);
+      expect(held.status).toEqual(untouched);
+      expect(configurationArrives(held).status).toEqual({ type: "offering" });
+    });
+
+    it("orders nothing at the total from before the edit when the new one was on screen at the press", () => {
+      const held = press(priceArrives(edited(), newPrice));
+      // The server can change the cart with its answer.
+      const repriced = reduceCheckoutState(held, { type: "update-products", products: held.products });
+      const changed = priceArrives(configurationArrives(repriced));
+      expect(changed.status).toEqual(untouched);
+      expect(changed.heldPress).toBe("priceChanged");
+    });
+
+    it("orders nothing at a new total that came after the press", () => {
+      const held = priceArrives(press(edited()), newPrice);
+      expect(isProcessing(held)).toBe(true);
+      const changed = configurationArrives(held);
+      expect(changed.status).toEqual(untouched);
+      expect(changed.heldPress).toBe("priceChanged");
+    });
+  });
+
+  it("orders nothing when the payment form was replaced meanwhile, since the card in it is gone", () => {
+    const held = press(reduceCheckoutState(askedAgain(), { type: "invalidate-checkout-payment" }));
+    const replaced = configurationArrives(priceArrives(held), paymentElementClientConfirmConfig);
+    expect(replaced.status).toEqual(untouched);
+    expect(replaced.warning).toBe(PAYMENT_FORM_CHANGED_MESSAGE);
+    expect(isProcessing(replaced)).toBe(false);
+  });
+
+  it.each<[string, Action]>([
+    ["the buyer edits the cart", { type: "invalidate-checkout-payment" }],
+    ["the checkout is cancelled", { type: "cancel" }],
+    ["the price cannot be loaded", { type: "surcharges-fetch-failed", requestId: 1 }],
+    ["the server cannot say how the cart is paid", { type: "checkout-payment-refresh-failed" }],
+  ])("is dropped when %s", (_reason, action) => {
+    const held = press(askedAgain());
+    const loading: State = { ...held, surcharges: { type: "loading", requestId: 1, abort: vi.fn() } };
+    const dropped = reduceCheckoutState(loading, action);
+    expect(isProcessing(dropped)).toBe(false);
+    expect(configurationArrives(priceArrives(dropped)).status).toEqual(untouched);
+  });
+
+  it("turns Pay off when the server cannot say how the edited cart is paid", () => {
+    const held = press(reduceCheckoutState(askedAgain(), { type: "invalidate-checkout-payment" }));
+    const failed = priceArrives(reduceCheckoutState(held, { type: "checkout-payment-refresh-failed" }));
+    expect(isProcessing(failed)).toBe(false);
+    expect(isSubmitDisabled(failed)).toBe(true);
+    expect(press(failed).heldPress).toBeUndefined();
+  });
+
+  it("asks for a price that failed again, and goes on with it", () => {
+    const held = press({ ...settled(), surcharges: { type: "error" } });
+    expect(held.surcharges).toEqual({ type: "pending" });
+    expect(isProcessing(held)).toBe(true);
+    expect(priceArrives(held).status).toEqual({ type: "offering" });
+  });
+
+  it("does not open the window of a payment method that was picked while it waited", () => {
+    const held = reduceCheckoutState(press(askedAgain()), { type: "set-value", paymentElementType: "link" });
+    const priced = priceArrives(held);
+    expect(priced.status).toEqual(untouched);
+    expect(isSubmitDisabled(priced)).toBe(false);
+  });
+
+  describe("is not taken, and Pay is off", () => {
+    it.each<[string, () => State]>([
+      ["before the first price", () => state({ surcharges: { type: "pending" } })],
+      ["with PayPal", () => askedAgain({ paymentMethod: "paypal" })],
+      ["with a wallet of the browser", () => askedAgain({ paymentMethod: "stripePaymentRequest" })],
+      ["with Apple Pay", () => askedAgain({ paymentElementType: "apple_pay" })],
+      ["with Google Pay", () => askedAgain({ paymentElementType: "google_pay" })],
+      ["with Link", () => askedAgain({ paymentElementType: "link" })],
+      ["while an accepted offer waits to go on", () => ({ ...askedAgain(), resumeSubmitAfterCheckoutPayment: true })],
+      [
+        "after the price in the buyer's currency ran out",
+        () => ({ ...askedAgain(), warning: BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE }),
+      ],
+      [
+        "where nothing ships to the address",
+        () => ({ ...settled(), surcharges: { type: "shipping-unavailable", message: "Not to your country." } }),
+      ],
+      [
+        "on the manage page of a membership",
+        () => askedAgain({ checkoutPayment: { ...cardElementConfig, fallback_reason: "not_checkout" } }),
+      ],
+    ])("%s", (_case, build) => {
+      const checkout = build();
+      expect(isSubmitDisabled(checkout)).toBe(true);
+      expect(isProcessing(press(checkout))).toBe(false);
+    });
   });
 });
 

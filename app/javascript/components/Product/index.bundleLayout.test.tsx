@@ -799,3 +799,28 @@ describe("product page reading order below lg", () => {
     });
   });
 });
+
+describe("the bundle's own files", () => {
+  const renderNotes = (props: Partial<ProductData>) => {
+    render(<Product product={{ ...product, ...props }} purchase={null} selection={selection} disableAnalytics />);
+    return screen.queryAllByRole("note").map((note) => note.textContent);
+  };
+  const files = (count: number) => ({
+    product: { formats: ["ZIP"], total_size: 900, count, has_video: false },
+    options: {},
+  });
+
+  it("names them after the products, and not in the buy box", () => {
+    expect(renderNotes({ file_summaries: files(1) })).toEqual(["Plus 1 extra file · ZIP · 900 bytes"]);
+    const note = screen.getByText(/^Plus/u);
+    expect(note.closest("section")?.querySelector("h2")?.textContent).toBe("This bundle contains...");
+  });
+
+  it("counts several files", () => {
+    expect(renderNotes({ file_summaries: files(3) })).toEqual(["Plus 3 extra files · ZIP · 900 bytes"]);
+  });
+
+  it("says nothing for a bundle without files of its own", () => {
+    expect(renderNotes({ file_summaries: { product: null, options: {} } })).toEqual([]);
+  });
+});

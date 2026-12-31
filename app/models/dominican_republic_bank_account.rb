@@ -14,13 +14,17 @@ class DominicanRepublicBankAccount < BankAccount
 
   alias_attribute :bank_code, :bank_number
 
-  validate :validate_bank_code
+  # Only on write: live rows predate these rules (bad stored bank codes like "2" and branch codes
+  # like "XXXX"), and re-validating them aborts unrelated saves — including the mark_deleted! a
+  # payout-method switch performs after the Stripe account is already gone. Matches Egypt, Morocco,
+  # Guyana and the other country models.
+  validate :validate_bank_code, if: -> { new_record? || will_save_change_to_bank_number? }
   # Branch code is optional (Stripe accepts the bare bank_code alone, per gp#2050's live test
   # results), but any value a seller DOES enter still needs a format guard even though it isn't
   # sent to Stripe (see #routing_number) — an unvalidated column value is still a stored trust
   # boundary, and a future caller of branch_code shouldn't inherit garbage input silently.
-  validate :validate_branch_code
-  validate :validate_account_number
+  validate :validate_branch_code, if: -> { new_record? || will_save_change_to_branch_code? }
+  validate :validate_account_number, if: -> { new_record? || will_save_change_to_account_number? }
 
   validates :bank_code, presence: true
   validates :account_number, presence: true

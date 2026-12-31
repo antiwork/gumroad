@@ -201,15 +201,29 @@ describe BundlePresenter do
     it "shows the text the bundle's page still has only when the seller has the flag" do
       text = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Hello!" }] }]
       create(:product_rich_content, entity: bundle, description: text)
-      page_text = -> { described_class.new(bundle: Link.find(bundle.id)).edit_content_props[:page_text] }
+      props = -> { described_class.new(bundle: Link.find(bundle.id)).edit_content_props }
 
-      expect(described_class.new(bundle:).edit_content_props).not_to have_key(:page_text)
+      expect(described_class.new(bundle:).edit_content_props.keys).not_to include(:page_text, :page_preview)
 
       Feature.activate_user(:bundle_pages, seller)
-      expect(page_text.call).to eq(type: "doc", content: text)
+      expect(props.call).to include(page_text: { type: "doc", content: text }, page_preview: [[{ text: { type: "doc", content: text } }]])
 
       bundle.update!(is_bundle: false)
-      expect(page_text.call).to be_nil
+      expect(props.call).to include(page_text: nil, page_preview: [[{ text: { type: "doc", content: text } }]])
+    end
+
+    it "offers to email buyers only to an account that can email them" do
+      Feature.activate_user(:bundle_pages, seller)
+      can_email = ->(user, as_seller = user) { described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:can_email_buyers] }
+      support = create(:team_membership, seller:, role: TeamMembership::ROLE_SUPPORT).user
+
+      create(:refunded_purchase, link: bundle)
+      expect(can_email.(seller)).to eq(false)
+
+      create(:purchase, link: bundle)
+      expect(can_email.(seller)).to eq(true)
+      expect([can_email.(create(:user)), can_email.(support, seller)]).to eq([false, false])
+      expect(described_class.new(bundle:).edit_content_props[:can_email_buyers]).to eq(false)
     end
 
     it "still offers earlier buyers when the bundle purchases are current" do

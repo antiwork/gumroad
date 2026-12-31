@@ -170,12 +170,23 @@ module CheckoutHelpers
     elsif !credit_card.nil? && !is_free
       fill_in_credit_card(**credit_card)
     end
+
+    wait_for_checkout_total
+  end
+
+  # Pay can be pressed while a price loads, and asks the buyer again when the total turns out to be another one.
+  # Wait for the total before pressing it, like a buyer who reads what they pay.
+  def wait_for_checkout_total
+    expect(page).not_to have_selector("[aria-busy='true']")
   end
 
   def check_out(product, error: nil, email: "test@gumroad.com", is_free: false, gift: nil, sca: nil, cart_item_count: 1, logged_in_user: nil, **params, &block)
     fill_checkout_form(product, email:, is_free:, logged_in_user:, gift:, **params)
 
-    block.call if block_given?
+    if block_given?
+      block.call
+      wait_for_checkout_total
+    end
 
     expect do
       if is_free

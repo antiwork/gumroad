@@ -5,6 +5,9 @@ module AffiliateCookie
 
   private
     def set_affiliate_cookie
+      # A checkout on the seller's website names an earlier click, which must not count as a new one here.
+      return if params[:affiliate_clicked_at].present?
+
       affiliate_id = fetch_affiliate_id(params)
       return unless affiliate_id.present?
       # Scoped: an id that names a Collaborator row must be a miss, not a record that reaches

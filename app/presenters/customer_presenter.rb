@@ -163,8 +163,9 @@ class CustomerPresenter
   end
 
   def download_count
-    return nil if purchase.is_bundle_purchase?
     product = purchase.link
+    # Without files of its own a bundle has nothing to download: each of its products has its own count.
+    return nil if purchase.is_bundle_purchase? && !product.has_bundle_page?
     return nil if product.native_type == Link::NATIVE_TYPE_COFFEE
 
     purchase.url_redirect&.uses || 0

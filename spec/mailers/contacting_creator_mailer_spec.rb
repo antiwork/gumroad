@@ -4620,6 +4620,14 @@ describe ContactingCreatorMailer do
       end
     end
 
+    it "names memberships only when the token has their own scope" do
+      access_token.update!(scopes: "manage_memberships")
+      expect(described_class.api_token_leaked(access_token.id, url).body.encoded).to include("change and cancel memberships", "Check your account for membership changes")
+
+      access_token.update!(scopes: "account")
+      expect(described_class.api_token_leaked(access_token.id, url).body.encoded).not_to include("memberships")
+    end
+
     it "names everything an account token could do" do
       create(:user_compliance_info, user: seller)
       access_token.update!(scopes: "account")

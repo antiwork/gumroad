@@ -2,6 +2,8 @@ import * as React from "react";
 
 import { classNames } from "$app/utils/classNames";
 
+import { setRecaptchaChallengeOpen } from "$app/components/recaptchaChallenge";
+
 export class RecaptchaCancelledError extends Error {}
 
 // Thrown when reCAPTCHA itself never produced a token for a reason that was NOT the user
@@ -64,6 +66,7 @@ const listenForRecaptchaCancel = (widgetId: number, onCancel: () => void) => {
   // container on reset, so we need to handle recaptchaContainer changing.
   const observer = new MutationObserver((changes) => {
     if (changes.some((change) => [...change.removedNodes].some(isRecaptchaIframe))) {
+      setRecaptchaChallengeOpen(false);
       recaptchaContainerObserver?.disconnect();
       observer.disconnect();
       return;
@@ -74,6 +77,7 @@ const listenForRecaptchaCancel = (widgetId: number, onCancel: () => void) => {
     if (!recaptchaContainer) return;
 
     recaptchaContainerObserver = new MutationObserver(() => {
+      setRecaptchaChallengeOpen(recaptchaContainer.style.visibility !== "hidden");
       if (recaptchaContainer.style.visibility === "hidden" && !grecaptcha.enterprise.getResponse(widgetId)) onCancel();
     });
     recaptchaContainerObserver.observe(recaptchaContainer, { attributes: true });

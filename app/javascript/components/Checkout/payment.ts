@@ -1,9 +1,8 @@
 import { enableMapSet, produce } from "immer";
-import { groupBy } from "lodash-es";
 import * as React from "react";
 
 import { getSurcharges, ShippingUnavailableError, SurchargesResponse } from "$app/data/customer_surcharge";
-import { paymentElementRequiresBillingName } from "$app/data/payment_element_methods";
+import { paymentElementOpensWindow, paymentElementRequiresBillingName } from "$app/data/payment_element_methods";
 import { PurchasePaymentMethod } from "$app/data/purchase";
 import { SavedCreditCard, SavedPayPal } from "$app/parsers/card";
 import { COMMISSION_DEPOSIT_PROPORTION, CustomFieldDescriptor, ProductNativeType } from "$app/parsers/product";
@@ -479,9 +478,15 @@ export type State = {
   // True while the cart has been edited but the server has not yet returned the payment
   // configuration for the edited cart. The configuration decides which element is mounted and in
   // which currency, and a cart edit can change the answer, so paying during this window would
-  // pay through an element built for the previous cart. isSubmitDisabled blocks Pay until the
-  // refreshed configuration lands (the same treatment an in-flight surcharge refresh gets).
+  // pay through an element built for the previous cart. No payment starts until the refreshed
+  // configuration lands (the same treatment an in-flight surcharge refresh gets).
   checkoutPaymentStale: boolean;
+  // A press on Pay that came while the price was loading (see canHoldPress). "waiting" goes on by
+  // itself once the new price turns out to be the one the buyer had read. "priceChanged" says that
+  // it was another one: nothing was ordered, and the buyer has to press again.
+  heldPress?: "waiting" | "priceChanged" | undefined;
+  // The last price the buyer could read (see getPriceKey), which is the one a held press agreed to.
+  seenPrice?: string | undefined;
   // True when a submit was refused only because the payment configuration was stale, and so has to
   // be re-tried once the refreshed configuration lands. Without this the offer pipeline deadlocks:
   // accepting an offer invalidates the configuration and then dispatches "validate" in the same
@@ -615,6 +620,8 @@ type PublicAction =
   // The recomputed payment configuration for the edited cart, from a partial reload of the
   // checkout page's props.
   | { type: "update-checkout-payment"; checkoutPayment: CheckoutPaymentConfig }
+  // The server could not give the configuration for the edited cart, so Pay stays off.
+  | { type: "checkout-payment-refresh-failed" }
   | { type: "refresh-expired-buyer-currency-quote"; beforeSubmit?: boolean }
   | { type: "set-awaiting-buyer-confirmation"; awaiting: boolean }
   // The buyer confirmed the duplicate purchase, so the order has to be submitted again. A reCAPTCHA
@@ -642,6 +649,7 @@ export type PayRecap = { amount: string | null; paidLines: { name: string; price
 export const PayRecapContext = React.createContext<PayRecap | null>(null);
 
 export function getPayLabel(state: State, recap: PayRecap | null = null) {
+  if (state.heldPress === "waiting" && requiresPayment(state)) return "Updating total…";
   // A confirmation the buyer owes keeps the submit in `finished` so its retry can resubmit, but no
   // charge is in flight while they decide — "Processing..." there reads as a hung payment.
   if (isProcessing(state) && !state.awaitingBuyerConfirmation) return "Processing...";
@@ -656,12 +664,14 @@ export function usePayLabel() {
 }
 
 export function requiresPayment(state: State) {
-  return getTotalPrice(state) !== 0 || state.products.some((item) => item.requirePayment);
+  const total = getTotalPrice(state);
+  if (total === null) return !quoteWillBeFree(state);
+  return total !== 0 || state.products.some((item) => item.requirePayment);
 }
 
-// A cart with nothing priced or shipped can only quote zero (tipping is off on a zero total), so its
-// free layout is known before the quote lands. Layout only: paying still waits for the quote.
-export const quoteWillBeFree = (state: State) =>
+// A cart with nothing priced or shipped can only quote zero (tipping is off on a zero total), so it is
+// known to be free before the quote lands. The order itself still waits for the quote.
+const quoteWillBeFree = (state: State) =>
   getTotalPriceFromProducts(state) === 0 && !hasShipping(state) && !state.products.some((item) => item.requirePayment);
 
 function hasMultipleSellers(state: State) {
@@ -1180,7 +1190,30 @@ function getDirectListedPaymentElementAmount(state: State) {
 }
 
 export function isProcessing(state: State) {
-  return state.status.type !== "input";
+  return state.status.type !== "input" || state.heldPress === "waiting";
+}
+
+// Whether a press on Pay may wait for the price that is loading. Where it may not, Pay is off until
+// the price is there.
+export function canHoldPress(state: State) {
+  if (
+    // Without a price the buyer has read there is nothing to hold the new one against.
+    state.seenPrice === undefined ||
+    // An accepted offer is already waiting to go on.
+    state.resumeSubmitAfterCheckoutPayment ||
+    // These need something else from the buyer: another address, or the retry button of the quote.
+    state.surcharges.type === "shipping-unavailable" ||
+    (state.surcharges.type === "error" && state.buyerCurrencyRemint) ||
+    // An expired quote always asks for a new press (see refreshExpiredLocalCurrencyToken).
+    state.warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE ||
+    // The manage page is no checkout. Its price is the cost of a change, under its own button.
+    (state.checkoutPayment.integration === "card_element" && state.checkoutPayment.fallback_reason === "not_checkout")
+  )
+    return false;
+  if (!requiresPayment(state)) return true;
+  return (
+    state.paymentMethod === "card" && (state.usingSavedCard || !paymentElementOpensWindow(state.paymentElementType))
+  );
 }
 
 export function isSubmitDisabled(state: State) {
@@ -1191,10 +1224,11 @@ export function isSubmitDisabled(state: State) {
   // checkoutPaymentStale: a cart edit is still waiting on the server's answer for which element
   // this cart should be paying through. Same reasoning as an unloaded surcharge response — the
   // buyer must not be able to pay on a configuration computed for the previous cart.
+  const awaitingPrice = (state.surcharges.type !== "loaded" && !canRetryQuote) || state.checkoutPaymentStale;
   return (
     isProcessing(state) ||
-    (state.surcharges.type !== "loaded" && !canRetryQuote) ||
-    state.checkoutPaymentStale ||
+    // A press that can be held is taken, and pays nothing until the price is there (see "offer").
+    (awaitingPrice && !canHoldPress(state)) ||
     emailTypoBlocking ||
     getUnshippableProducts(state).length > 0
   );
@@ -1324,13 +1358,14 @@ function allocateFixedTipCents(tipAmountCents: number, lines: { price: number }[
   return allocations;
 }
 
-function computeTipForFreeCart(state: State, permalink?: string): number {
+export function computeTipForFreeCart(state: State, permalink?: string): number {
   if (state.tip.type !== "fixed" || !state.tip.amount) return 0;
-  // TODO (techdebt): Replace lodash `groupBy` with https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Object/groupBy
-  // when project upgrades to https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-7.html#support-for---target-es2024-and---lib-es2024
-  const creatorGroups = groupBy(state.products, (product) => product.creator.id);
-  if (Object.values(creatorGroups).some((products) => products[0]?.permalink === permalink)) {
-    return Math.round(state.tip.amount / Object.keys(creatorGroups).length);
+  const firstProductByCreator = new Map<string, Product>();
+  for (const product of state.products) {
+    if (!firstProductByCreator.has(product.creator.id)) firstProductByCreator.set(product.creator.id, product);
+  }
+  if ([...firstProductByCreator.values()].some((product) => product.permalink === permalink)) {
+    return Math.round(state.tip.amount / firstProductByCreator.size);
   }
   return 0;
 }
@@ -1703,9 +1738,60 @@ function keepsPaymentEntry(state: State) {
   );
 }
 
+// Every amount and currency of this order the buyer can read, as one value to compare. Null while the
+// price is loading.
+function getPriceKey(state: State) {
+  if (state.surcharges.type !== "loaded") return null;
+  const { result } = state.surcharges;
+  const buyerCurrency = canDisplayBuyerCurrencyQuote(state)
+    ? getCheckoutBuyerCurrencyDisplay(result, {
+        cartPermalinks: state.products.map((product) => product.permalink),
+        willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
+        paymentMethod: state.paymentMethod,
+      })
+    : null;
+  return JSON.stringify([
+    getTotalPrice(state),
+    getChargeTodayPrice(state),
+    result.commission_completion_canonical_total_cents,
+    getStripePaymentElementMountCurrency(state),
+    getStripePaymentElementAmount(state),
+    buyerCurrency?.currencyCode,
+    buyerCurrency?.presentmentTotalCents,
+    buyerCurrency?.chargePresentmentTotalCents,
+    buyerCurrency?.futureInstallmentsPresentmentTotalCents,
+  ]);
+}
+
+function rememberSeenPrice(state: State) {
+  // The buyer has pressed Pay already, and agreed to the price of that moment.
+  if (isProcessing(state)) return;
+  const price = getPriceKey(state);
+  // The notice is about the total on screen, so it leaves with that total.
+  if (price === null && state.heldPress === "priceChanged") state.heldPress = undefined;
+  // An edited cart shows its price before the server has said how the cart is paid. When that answer failed, the
+  // seen price was forgotten, and stays so until an answer comes: a press would wait for ever (see canHoldPress).
+  const isAnswerMissing = state.checkoutPaymentStale && state.seenPrice === undefined;
+  if (price !== null && !isAnswerMissing) state.seenPrice = price;
+}
+
+// Keeps a press on Pay until the price is there. What the form misses is marked now, as after any press.
+function holdPress(state: State) {
+  // A failed quote is asked for again, like in "offer".
+  if (state.surcharges.type === "error") state.surcharges = { type: "pending" };
+  const errors = validateOnSubmit(state);
+  if (errors.size) {
+    state.validationFailedCount += 1;
+  } else {
+    state.heldPress = "waiting";
+    if (!state.checkoutPaymentStale) state.paymentFormBeforeEdit = paymentFormIdentity(state);
+  }
+  state.status = { type: "input", errors };
+}
+
 /**
- * Finishes a submit that was refused only because the payment configuration was stale, once
- * everything it was waiting for has arrived.
+ * Finishes a submit that was refused only because the payment configuration was stale, or a press
+ * on Pay that was held for the price, once everything it was waiting for has arrived.
  *
  * A refused submit is waiting on TWO things, and they can land in either order: the recomputed
  * payment configuration, and a loaded quote. Accepting an offer edits the cart, and a cart edit
@@ -1719,7 +1805,8 @@ function keepsPaymentEntry(state: State) {
  * never placed and no error shown.
  */
 function resumeRefusedSubmitIfReady(state: State) {
-  if (!state.resumeSubmitAfterCheckoutPayment) return;
+  const isHeldPress = state.heldPress === "waiting";
+  if (!state.resumeSubmitAfterCheckoutPayment && !isHeldPress) return;
   // Still waiting on the other half. Stay armed so the later arrival can finish the job.
   if (state.checkoutPaymentStale || state.surcharges.type !== "loaded") return;
   // Only resume a submit the buyer is still sitting in front of. Anything past "input" means the
@@ -1727,9 +1814,16 @@ function resumeRefusedSubmitIfReady(state: State) {
   if (state.status.type !== "input") return;
 
   if (refreshExpiredLocalCurrencyToken(state)) return;
-  state.resumeSubmitAfterCheckoutPayment = false;
+  dropPendingSubmit(state);
   if (!keepsPaymentEntry(state)) {
     state.warning = PAYMENT_FORM_CHANGED_MESSAGE;
+    return;
+  }
+  if (isHeldPress) {
+    // The buyer agreed to the price they had read and to no other, not even a lower one.
+    if (getPriceKey(state) !== state.seenPrice) state.heldPress = "priceChanged";
+    // The same press again, now that it can be taken. The selection may have become one that opens a window.
+    else if (canHoldPress(state) && !isSubmitDisabled(state)) applyCheckoutAction(state, { type: "offer" });
     return;
   }
   // A resumed submit is not a free pass: it re-runs the same field validation a fresh submit does,
@@ -1737,6 +1831,13 @@ function resumeRefusedSubmitIfReady(state: State) {
   const resumeErrors = validateOnSubmit(state);
   if (resumeErrors.size) state.validationFailedCount += 1;
   state.status = resumeErrors.size ? { type: "input", errors: resumeErrors } : { type: "validating" };
+}
+
+// A submit that waits for the price or the configuration must not go on after the buyer's next edit,
+// a failure, or a way out.
+function dropPendingSubmit(state: State) {
+  state.resumeSubmitAfterCheckoutPayment = false;
+  state.heldPress = undefined;
 }
 
 export const BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE =
@@ -1802,7 +1903,7 @@ function refreshExpiredLocalCurrencyToken(state: State) {
     listedTokenRefresh: hasExpiredDirectListedAmountToken(state),
   };
   state.surcharges = { type: "pending" };
-  state.resumeSubmitAfterCheckoutPayment = false;
+  dropPendingSubmit(state);
   // Preserve on-screen validation highlights the way neighboring stale-total refusals do.
   state.status = {
     type: "input",
@@ -1818,6 +1919,8 @@ export const reduceCheckoutState = produce((state: State, action: Action) => {
   // After every action, because products and country both change from several places
   // (cart edits, wallet sheets, PayPal), not only from the Country field.
   reconcileShippingCountry(state);
+  // Last, so a held press is still compared with the price before this one.
+  rememberSeenPrice(state);
 });
 
 function applyCheckoutAction(state: State, action: Action) {
@@ -1833,7 +1936,7 @@ function applyCheckoutAction(state: State, action: Action) {
       const inputErrors = state.status.type === "input" ? state.status.errors : new Set<string>();
       if (state.surcharges.type === "error" && state.buyerCurrencyRemint) {
         state.surcharges = { type: "pending" };
-        state.resumeSubmitAfterCheckoutPayment = false;
+        dropPendingSubmit(state);
         // beforeSubmit aborts pay() without submitting; always release the Pay spinner.
         if (action.beforeSubmit) state.status = { type: "input", errors: inputErrors };
         return;
@@ -1842,7 +1945,7 @@ function applyCheckoutAction(state: State, action: Action) {
         // Quote may no longer be loaded-and-expired (e.g. mid-analytics remint). pay() already
         // returned; force input so isProcessing cannot strand the buyer on a dead spinner.
         state.status = { type: "input", errors: inputErrors };
-        state.resumeSubmitAfterCheckoutPayment = false;
+        dropPendingSubmit(state);
       }
       return;
     }
@@ -2001,7 +2104,7 @@ function applyCheckoutAction(state: State, action: Action) {
         state.unavailableBuyerCurrency = null;
         if (state.surcharges.type === "loading") state.surcharges.abort();
         state.surcharges = { type: "pending" };
-        state.resumeSubmitAfterCheckoutPayment = false;
+        dropPendingSubmit(state);
         if (state.status.type !== "finished") state.status = { type: "input", errors: new Set() };
         state.warning =
           "PayPal updated your tax location. Review the updated total below, then click PayPal again to continue.";
@@ -2025,11 +2128,17 @@ function applyCheckoutAction(state: State, action: Action) {
       break;
     case "offer": {
       state.cardRefusal = undefined;
+      state.heldPress = undefined;
       // Never start a payment on a stale total: while surcharges are pending/loading (or
       // errored), the on-screen totals and the buyer-currency quote token aren't the ones the
-      // charge would use. The submit button is disabled while a quote is on its way, but after a
-      // failed one it is the retry, and other dispatch paths (wallets, offer pipeline, keyboard)
-      // must be refused here too.
+      // charge would use. A press on Pay is held until they are, where it can be.
+      if ((state.surcharges.type !== "loaded" || state.checkoutPaymentStale) && canHoldPress(state)) {
+        holdPress(state);
+        return;
+      }
+      // Otherwise the submit button is disabled while a quote is on its way, but after a failed one
+      // it is the retry, and other dispatch paths (wallets, offer pipeline, keyboard) must be
+      // refused here too.
       if (state.surcharges.type !== "loaded") {
         // A failed fetch would otherwise be terminal: the refetch effect only fires on
         // "pending", so nothing retries an errored fetch and every submit path stays refused —
@@ -2128,7 +2237,7 @@ function applyCheckoutAction(state: State, action: Action) {
     case "cancel":
       // Cancelling clears a pending resume too: the buyer (or an error path) has backed out of the
       // submit, so a configuration refresh landing later must not restart it behind their back.
-      state.resumeSubmitAfterCheckoutPayment = false;
+      dropPendingSubmit(state);
       state.awaitingBuyerConfirmation = false;
       if (action.paymentFailed) state.paymentFailedCount += 1;
       state.cardRefusal = action.cardRefusal;
@@ -2194,8 +2303,8 @@ function applyCheckoutAction(state: State, action: Action) {
       // A cart edit can move the cart to a different payment lane (a multi-seller cart becoming
       // single-seller is quotable, so it belongs on the buyer-currency element rather than the
       // canonical one), and the configuration on screen was computed for the cart before the
-      // edit. Mark it stale until the server answers: isSubmitDisabled blocks Pay while it is,
-      // so the buyer can't pay through an element mounted for a cart they no longer have.
+      // edit. Mark it stale until the server answers: no payment starts while it is, so the buyer
+      // can't pay through an element mounted for a cart they no longer have.
       if (!state.checkoutPaymentStale) state.paymentFormBeforeEdit = paymentFormIdentity(state);
       state.checkoutPaymentStale = true;
       // Drop any pending resume. A resume is only ever meant to finish the submit the buyer just
@@ -2203,7 +2312,12 @@ function applyCheckoutAction(state: State, action: Action) {
       // the buyer never pressed Pay for. Safe for the offer pipeline because acceptOffer dispatches
       // this invalidation *before* its "validate" (see acceptOffer), so the resume it wants is set
       // after this runs, not cleared by it.
-      state.resumeSubmitAfterCheckoutPayment = false;
+      dropPendingSubmit(state);
+      break;
+    case "checkout-payment-refresh-failed":
+      dropPendingSubmit(state);
+      // The cart stays stale from here on, so another press must not wait for what never comes.
+      state.seenPrice = undefined;
       break;
     case "update-checkout-payment":
       // Only while the buyer is still filling the form in. Once the payment pipeline has started,
@@ -2323,7 +2437,7 @@ function applyCheckoutAction(state: State, action: Action) {
         state.surcharges = { type: "error" };
       }
       // The buyer is asked to try again, so the retry must not also resume an earlier submit.
-      state.resumeSubmitAfterCheckoutPayment = false;
+      dropPendingSubmit(state);
       break;
   }
 }
