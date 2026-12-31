@@ -2320,7 +2320,8 @@ export function createReducer(initial: {
     for (const product of initial.products) {
       for (const customField of product.customFields) {
         const value = url.searchParams.get(customField.name);
-        if (value) {
+        // Terms are for the buyer to accept, so a link never ticks their box.
+        if (value && customField.type !== "terms") {
           customFieldValues[getCustomFieldKey(customField, product)] = value;
         }
       }
