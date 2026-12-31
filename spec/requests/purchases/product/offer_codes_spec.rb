@@ -307,7 +307,7 @@ describe("Offer-code usage from product page", type: :system, js: true) do
       visit "#{product.long_url}/#{offer_code.code}"
       add_to_cart(product, offer_code:, quantity: 2)
       expect(page).to have_selector("[aria-label='Discount code']", text: offer_code.code)
-      expect(page).to have_text("Discounts #{offer_code.code} US$-2", normalize_ws: true)
+      expect(page).to have_text("Discounts #{offer_code.code} -US$2", normalize_ws: true)
       expect(page).to have_text("Total US$18", normalize_ws: true)
       check_out(product)
       expect(Purchase.last.price_cents).to eq(1800)

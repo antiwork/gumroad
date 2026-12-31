@@ -128,6 +128,7 @@ import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useIsAboveBreakpoint } from "$app/components/useIsAboveBreakpoint";
 import { useOnChange, useOnChangeSync } from "$app/components/useOnChange";
 import { useRunOnce } from "$app/components/useRunOnce";
+import { useWindowDimensions } from "$app/components/useWindowDimensions";
 
 type CheckoutIndexPageProps = {
   cart: CartState | null;
@@ -417,9 +418,11 @@ const CheckoutIndexPage = () => {
   const [redirecting, setRedirecting] = React.useState(false);
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
   const isMobile = !useIsAboveBreakpoint("sm");
+  // Until the window is measured, `isMobile` is a guess from the user agent, and would load a list of the wrong length.
+  const isMeasured = useWindowDimensions() !== null;
   const cartProductIdsKey = cartForm.data.cart.items.map(({ product }) => product.id).join(",");
   React.useEffect(() => {
-    if (embedded || state.status.type !== "input" || cartProductIdsKey === "") return;
+    if (embedded || !isMeasured || state.status.type !== "input" || cartProductIdsKey === "") return;
     router.reload({
       data: {
         cart_product_ids: cartProductIdsKey.split(","),
@@ -428,7 +431,7 @@ const CheckoutIndexPage = () => {
       preserveUrl: true,
       only: ["recommended_products"],
     });
-  }, [state.status.type, isMobile, cartProductIdsKey]);
+  }, [state.status.type, isMeasured, isMobile, cartProductIdsKey]);
 
   const completedOfferIds = React.useRef(new Set<string>()).current;
   const [offers, setOffers] = React.useState<null | CheckoutOffer[]>(null);
@@ -1338,7 +1341,8 @@ const CheckoutIndexPage = () => {
           <CheckoutThemeProvider
             value={{
               theme: appearance?.theme ?? checkoutStyle?.theme ?? null,
-              stripe_fonts_css_source: props.stripe_fonts_css_source,
+              // The sheet holds the fonts of seller profiles, and a given look takes the place of the profile's.
+              stripe_fonts_css_source: appearance ? "" : props.stripe_fonts_css_source,
               appearance,
             }}
           >

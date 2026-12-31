@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Stripe } from "@stripe/stripe-js";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,6 +60,7 @@ const paymentElementRender = vi.hoisted<{
   onChange: ((event: { value: { type: string }; complete: boolean; empty: boolean }) => void) | null;
   onFocus: (() => void) | null;
   onLoadError: (() => void) | null;
+  onLoaderStart: (() => void) | null;
   onReady: (() => void) | null;
   mounted: boolean;
   slow: boolean;
@@ -68,6 +69,7 @@ const paymentElementRender = vi.hoisted<{
   onChange: null,
   onFocus: null,
   onLoadError: null,
+  onLoaderStart: null,
   onReady: null,
   mounted: false,
   slow: false,
@@ -122,17 +124,20 @@ vi.mock("@stripe/react-stripe-js", async () => {
       onChange,
       onFocus,
       onLoadError,
+      onLoaderStart,
     }: {
       onReady: () => void;
       options: { fields?: { billingDetails?: unknown } };
       onChange?: (event: { value: { type: string }; complete: boolean; empty: boolean }) => void;
       onFocus?: () => void;
       onLoadError?: () => void;
+      onLoaderStart?: () => void;
     }) => {
       paymentElementRender.options = options;
       paymentElementRender.onChange = onChange ?? null;
       paymentElementRender.onFocus = onFocus ?? null;
       paymentElementRender.onLoadError = onLoadError ?? null;
+      paymentElementRender.onLoaderStart = onLoaderStart ?? null;
       paymentElementRender.onReady = onReady;
       React.useEffect(() => {
         if (!paymentElementRender.slow) onReady();
@@ -163,7 +168,7 @@ vi.mock("$app/utils/styles", () => ({
     })[name] ?? "9 9 9",
 }));
 vi.mock("$app/components/DesignSettings", () => ({ useFont: () => ({ name: "Inter", url: "inter.woff2" }) }));
-vi.mock("$app/components/LoadingSpinner", () => ({ LoadingSpinner: () => null }));
+vi.mock("$app/components/LoadingSpinner", () => ({ LoadingSpinner: () => <div role="progressbar" /> }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 vi.mock("$app/components/ui/Fieldset", () => ({
   Fieldset: ({ children }: { children: React.ReactNode }) => children,
@@ -657,6 +662,31 @@ describe("PaymentElementInput", () => {
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
   });
 
+  it("keeps the place of the card fields until Stripe has them, and its spinner only until Stripe draws there", () => {
+    paymentElementRender.slow = true;
+    const { container, rerender } = render(<PaymentElementInput {...props} amount={null} mountCurrency="usd" />);
+    const shown = () => ({
+      place: container.querySelector("[class*=min-h-]")?.className.match(/min-h-\S+/u)?.[0],
+      spinner: screen.queryByRole("progressbar") !== null,
+    });
+    const place = "min-h-[367px]";
+    expect(shown()).toEqual({ place, spinner: true });
+
+    rerender(<PaymentElementInput {...props} amount={1_625} mountCurrency="usd" />);
+    expect(shown()).toEqual({ place, spinner: true });
+
+    act(() => paymentElementRender.onLoaderStart?.());
+    expect(shown()).toEqual({ place, spinner: false });
+
+    act(() => paymentElementRender.onReady?.());
+    expect(shown()).toEqual({ place: undefined, spinner: false });
+
+    // Another currency needs new fields.
+    rerender(<PaymentElementInput {...props} amount={2_200} mountCurrency="cad" />);
+    expect(shown()).toEqual({ place, spinner: true });
+    paymentElementRender.slow = false;
+  });
+
   describe("in a frame on the seller's site", () => {
     const framed = (link = true) => (
       <EmbeddedCheckoutFrame>
@@ -710,6 +740,16 @@ describe("PaymentElementInput", () => {
 
       act(() => paymentElementRender.onLoadError?.());
       expect(saysReady()).toBe(true);
+    });
+
+    it("spins in a place as tall as the card fields until they are there", () => {
+      const { container } = render(framed());
+      expect(screen.getByRole("progressbar")).toBeTruthy();
+      expect(container.querySelector("[class*='min-h-[232px]']")).toBeTruthy();
+
+      act(() => paymentElementRender.onReady?.());
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(container.querySelector("[class*=min-h-]")).toBeNull();
     });
 
     it("leaves out Stripe's skeleton, which is taller than the fields, and only there", () => {

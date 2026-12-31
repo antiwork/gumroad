@@ -47,7 +47,7 @@ export const Modal = ({
       >
         {title ? (
           <div className="flex items-start justify-between gap-4">
-            <Dialog.Title>{title}</Dialog.Title>
+            <Dialog.Title data-slot="dialog-title">{title}</Dialog.Title>
             {allowClose ? (
               <Dialog.Close className="-m-3 shrink-0 cursor-pointer p-3 text-base all-unset" aria-label="Close">
                 <X className="size-5" />

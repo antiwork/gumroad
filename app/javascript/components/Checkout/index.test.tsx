@@ -1410,7 +1410,7 @@ describe("Checkout order summary with the tax in the listed price", () => {
 
     expect(summaryRows(container)).toEqual([
       ["Subtotal", "US$10.00"],
-      ["VAT removed", "US$-1.67"],
+      ["VAT removed", "-US$1.67"],
       ["Total", "US$8.33"],
     ]);
   });
@@ -2856,14 +2856,12 @@ describe("Checkout in the look of the page around its frame", () => {
       status: { type: "input", errors: new Set(["tip"]) },
     });
 
-    const today = renderLook(null, cart, state);
-    expect(today.getByLabelText("Tip").getAttribute("aria-invalid")).toBe("true");
-    expect(today.queryByText("Enter a tip amount.")).toBeNull();
-    cleanup();
-
-    const themed = renderLook({}, cart, state);
-    expect(themed.getByLabelText("Tip").getAttribute("aria-describedby")).toBe(
-      themed.getByText("Enter a tip amount.").id,
-    );
+    for (const appearance of [null, {}]) {
+      const checkout = renderLook(appearance, cart, state);
+      const tip = checkout.getByLabelText("Tip");
+      expect(tip.getAttribute("aria-invalid")).toBe("true");
+      expect(tip.getAttribute("aria-describedby")).toBe(checkout.getByText("Enter a tip amount.").id);
+      cleanup();
+    }
   });
 });

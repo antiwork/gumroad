@@ -252,7 +252,7 @@ describe "Product with installment plan", type: :system, js: true do
       click_on "Pay in 3 installments"
 
       expect(page).to have_text("Subtotal US$11", normalize_ws: true)
-      expect(page).to have_text("Discounts #{offer_code_valid_for_one_billing_cycle.code} US$-1", normalize_ws: true)
+      expect(page).to have_text("Discounts #{offer_code_valid_for_one_billing_cycle.code} -US$1", normalize_ws: true)
       expect(page).to have_text("Total US$10", normalize_ws: true)
       expect(page).to have_text("Payment today US$3.34", normalize_ws: true)
       expect(page).to have_text("Future installments US$6.66", normalize_ws: true)

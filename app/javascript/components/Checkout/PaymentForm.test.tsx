@@ -2450,16 +2450,12 @@ describe("pay recap", () => {
   });
 });
 
-describe("PaymentForm in the look of the page around a framed checkout", () => {
-  beforeEach(() => {
-    paymentElementInputRender.tabs = undefined;
-    paypalMock.loadScript.mockReset();
-    paypalMock.loadScript.mockResolvedValue({ Buttons: () => ({ render: vi.fn() }) });
-  });
+const paid = (overrides: Partial<State["products"][number]> = {}) =>
+  state().products.map((product) => ({ ...product, price: 1000, requirePayment: true, ...overrides }));
+
+describe("PaymentForm with a wrong field", () => {
   afterEach(cleanup);
 
-  const paid = (overrides: Partial<State["products"][number]> = {}) =>
-    state().products.map((product) => ({ ...product, price: 1000, requirePayment: true, ...overrides }));
   const shipped = paid({ requireShipping: true });
 
   it.each<[label: string, field: string, words: string, overrides: Partial<State>]>([
@@ -2478,15 +2474,10 @@ describe("PaymentForm in the look of the page around a framed checkout", () => {
 
     renderPaymentForm(wrong);
     expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
-    expect(screen.getByLabelText(label).hasAttribute("aria-describedby")).toBe(false);
-    expect(screen.queryByText(words)).toBeNull();
-    cleanup();
-
-    renderPaymentForm(wrong, {}, {});
     expect(screen.getByLabelText(label).getAttribute("aria-describedby")).toBe(screen.getByText(words).id);
     cleanup();
 
-    renderPaymentForm(state({ ...overrides, status: { type: "input", errors: new Set(["other"]) } }), {}, {});
+    renderPaymentForm(state({ ...overrides, status: { type: "input", errors: new Set(["other"]) } }));
     expect(screen.getByLabelText(label).hasAttribute("aria-describedby")).toBe(false);
     expect(screen.queryByText(words)).toBeNull();
   });
@@ -2499,8 +2490,6 @@ describe("PaymentForm in the look of the page around a framed checkout", () => {
         unshippableCountry: "US",
         status: { type: "input", errors: new Set(["country"]) },
       }),
-      {},
-      {},
     );
 
     expect(screen.getByLabelText("Country").getAttribute("aria-describedby")).toBe(
@@ -2508,6 +2497,15 @@ describe("PaymentForm in the look of the page around a framed checkout", () => {
     );
     expect(screen.queryByText("Choose a country.")).toBeNull();
   });
+});
+
+describe("PaymentForm in the look of the page around a framed checkout", () => {
+  beforeEach(() => {
+    paymentElementInputRender.tabs = undefined;
+    paypalMock.loadScript.mockReset();
+    paypalMock.loadScript.mockResolvedValue({ Buttons: () => ({ render: vi.fn() }) });
+  });
+  afterEach(cleanup);
 
   const paymentElement: CheckoutPaymentConfig = {
     integration: "payment_element_client_confirm",
