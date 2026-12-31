@@ -733,8 +733,8 @@ class Order::PreparePaymentIntentService
       end
 
       # Method-forced iDEAL/UPI/Pix still charge listed cents (including shipping) through
-      # DirectListedPresentment. The listed-card decision above skips that lane when shipping
-      # is present, so the amount token must be checked here or prepare can mint a different
+      # DirectListedPresentment. The listed-card decision above skips that lane for a cart that
+      # ships unless its seller has the shipping flag, so the amount token must be checked here or prepare can mint a different
       # total than the Element mounted.
       unless method_forced_listed_allocations_match?(charge, forced_currency)
         @direct_listed_amount_mismatch = true

@@ -102,6 +102,12 @@ describe("email stylesheet", () => {
     expect(declarationsFor(css, ".email .product-card .rating")).toMatch(/white-space:\s*nowrap/u);
   });
 
+  // The message's own last paragraph has no bottom margin, so without this it touches the button.
+  it("keeps a gap between a receipt's custom message and what follows it", () => {
+    expect(declarationsFor(css, ".email .item-details .rich-text")).toMatch(/margin:\s*0 0 16px/u);
+    expect(declarationsFor(css, ".email .item-details .rich-text:last-child")).toMatch(/margin-bottom:\s*0/u);
+  });
+
   // An opening hero's title is an <h1> and its amount a <p>, so each look has to come from the
   // class, not from the element.
   it("styles a hero's title and figure by class", () => {

@@ -2,6 +2,16 @@
   // Under the product row of a purchased item: its notes, key, button and details.
   .item-details {
     margin: $gap-block 0 0;
+
+    // The seller's custom message. Its last block has no bottom margin, so the gap to the licence
+    // key, button or details under it comes from the container.
+    .rich-text {
+      margin: 0 0 $gap-block;
+    }
+
+    .rich-text:last-child {
+      margin-bottom: 0;
+    }
   }
 
   // The order's id, date and total, under the items: reference rows, kept quieter than the purchase.

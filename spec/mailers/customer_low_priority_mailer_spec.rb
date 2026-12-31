@@ -269,6 +269,32 @@ describe CustomerLowPriorityMailer do
     end
   end
 
+  describe "subscription_price_raised" do
+    let(:purchase) { create(:membership_purchase, price_cents: 5_00) }
+    let(:subscription) { purchase.subscription }
+
+    def mail(previous: { price_cents: 5_00, recurrence: "monthly" }, current: { price_cents: 48_00, recurrence: "yearly" })
+      CustomerLowPriorityMailer.subscription_price_raised(subscription.id, previous:, current:)
+    end
+
+    it "tells the member both prices, each with its own billing period, and how to undo the change" do
+      expect(mail.to).to eq [subscription.email]
+      expect(mail.subject).to eq "Your membership has a new price"
+      body = mail.body.encoded
+      expect(body).to include purchase.link.name
+      expect(body).to include "$5 a month"
+      expect(body).to include "$48 a year"
+      expect(body).to include subscription.end_time_of_subscription.strftime("%B %e, %Y")
+      expect(body).to include "change it back or cancel your membership"
+      expect(body).to include "/subscriptions/#{subscription.external_id}/manage?token="
+    end
+
+    it "says that taxes come on top" do
+      purchase.update!(was_purchase_taxable: true)
+      expect(mail.body.encoded).to include "$48 a year (plus taxes)"
+    end
+  end
+
   describe "subscription_price_change_notification" do
     let(:purchase) { create(:membership_purchase, price_cents: 5_00) }
     let(:subscription) { purchase.subscription }

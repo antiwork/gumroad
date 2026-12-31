@@ -380,6 +380,21 @@ describe CheckoutPresenter do
       expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first[:product][:cross_sells]).to be_empty
     end
 
+    it "lists the offers that the offered product carries too" do
+      seller = create(:named_user)
+      product, upgrade, add_on = create_list(:product, 3, user: seller)
+      cross_sell = ->(**options) { create(:upsell, seller:, product: add_on, cross_sell: true, **options) }
+      upgrade_offer = cross_sell.(product: upgrade, selected_products: [product], replace_selected_products: true)
+      shared_offer = cross_sell.(selected_products: [product, upgrade])
+      universal_offer = cross_sell.(universal: true)
+      cross_sell.(selected_products: [product])
+      cross_sell.(selected_products: [product, upgrade], paused: true)
+
+      cross_sells = @instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:cross_sells]
+      expect(cross_sells.find { _1[:id] == upgrade_offer.external_id }[:offered_product_cross_sell_ids])
+        .to contain_exactly(shared_offer.external_id, universal_offer.external_id)
+    end
+
     context "when a cross-sell offers an affiliated product" do
       let(:seller) { create(:named_user) }
       let(:product) { create(:product, user: seller) }
@@ -818,6 +833,7 @@ describe CheckoutPresenter do
                   minimum_amount_cents: nil,
                 },
                 offered_product: @instance.checkout_product(offered_product, offered_product.cart_item({}), {}, include_cross_sells: false),
+                offered_product_cross_sell_ids: [],
               },
             ],
             bundle_products: [],
@@ -1411,15 +1427,23 @@ describe CheckoutPresenter do
 
   describe "#embeddable?" do
     let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
-    let(:seller) { create(:user) }
+    let(:seller) { create(:user, embedded_checkout_sites: ["https://example.com"]) }
     let(:product) { create(:product, user: seller) }
-    let(:other_product) { create(:product) }
+    let(:other_product) { create(:product, user: create(:user, embedded_checkout_sites: ["https://example.com"])) }
 
     before { Feature.activate_user(:embedded_checkout, seller) }
 
     it "needs the flag on the seller of every product in the link" do
       expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "needs a website from the seller of every product in the link" do
+      Feature.activate_user(:embedded_checkout, other_product.user)
+      other_product.user.update!(embedded_checkout_sites: [])
 
       expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
@@ -1910,6 +1934,7 @@ describe CheckoutPresenter do
                                  end_time_of_subscription: @subscription.end_time_of_subscription.iso8601,
                                  successful_purchases_count: 1,
                                  remaining_charges_count: nil,
+                                 is_single_charge: false,
                                  is_in_free_trial: false,
                                  is_test: false,
                                  is_overdue_for_charge: false,

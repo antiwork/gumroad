@@ -3910,6 +3910,28 @@ describe User, :vcr do
     end
   end
 
+  describe "#tax_inclusive_pricing_enabled" do
+    it "is on for a new account, and keeps the choice of the seller after that" do
+      user = create(:user)
+      expect(user.reload.tax_inclusive_pricing_enabled?).to be(true)
+
+      user.update!(tax_inclusive_pricing_enabled: false)
+      expect(user.reload.tax_inclusive_pricing_enabled?).to be(false)
+    end
+
+    it "is off for an account that existed before the setting, until the seller turns it on" do
+      user = create(:user)
+      user.update_column(:json_data, user.json_data.except("tax_inclusive_pricing_enabled"))
+      expect(user.reload.tax_inclusive_pricing_enabled?).to be(false)
+
+      user.update!(name: "Ada")
+      expect(user.reload.tax_inclusive_pricing_enabled?).to be(false)
+
+      user.update!(tax_inclusive_pricing_enabled: true)
+      expect(user.reload.tax_inclusive_pricing_enabled?).to be(true)
+    end
+  end
+
   describe "after_commit callback to enqueue GenerateAvatarVariantJob" do
     let(:user) { create(:user) }
 
@@ -3991,6 +4013,18 @@ describe User, :vcr do
     it "schedules GenerateSubscribePreviewJob when a new user is created" do
       created_user = create(:user, username: "freshuser")
       expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(created_user.id)
+    end
+
+    it "schedules GenerateSubscribePreviewJob when a suspension is cleared" do
+      @user.update_column(:user_risk_state, "suspended_for_fraud")
+      @user.reload.mark_compliant!(author_name: "iffy", clear_suspension: true)
+      expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(@user.id)
+    end
+
+    it "schedules GenerateSubscribePreviewJob when a deleted account is reactivated" do
+      @user.update_column(:deleted_at, Time.current)
+      @user.reload.reactivate!
+      expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(@user.id)
     end
 
     it "schedules GenerateSubscribePreviewJob when the username changes" do

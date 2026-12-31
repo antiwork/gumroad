@@ -63,6 +63,11 @@ const PageIcon = ({ iconKey }: { iconKey: PageIconType }) => {
   return <Component className="size-5 max-sm:shrink-0" aria-label={PAGE_ICON_LABELS[iconKey]} />;
 };
 
+// The app opens this URL on the product's own screen, and needs the ID to load its files there. An app that is not
+// updated yet loads the URL in the web view, where `display` keeps the web header out.
+const mobileAppProductUrl = ({ url, url_redirect_external_id }: { url: string; url_redirect_external_id: string }) =>
+  `${url}?${new URLSearchParams({ display: "mobile_app", url_redirect_external_id }).toString()}`;
+
 const ContentFilesContext = React.createContext<FileItem[] | null>(null);
 export const ContentFilesProvider = ContentFilesContext.Provider;
 export const useContentFiles = () =>
@@ -112,7 +117,13 @@ export type ContentProps = {
   license: License | null;
   content_items: (FileItem | FolderItem)[];
   commission_deliverables?: FileItem[];
-  bundle_products: { id: string; name: string; thumbnail_url: string | null; url: string }[];
+  bundle_products: {
+    id: string;
+    name: string;
+    thumbnail_url: string | null;
+    url: string;
+    url_redirect_external_id: string;
+  }[];
   // The page of a bundle with files of its own: those come first, then the products in the bundle.
   is_bundle_page: boolean;
   posts: Post[];
@@ -373,7 +384,10 @@ export const WithContent = ({
                 ) : null}
                 <h3>{bundleProduct.name}</h3>
               </div>
-              <NavigationButton href={bundleProduct.url} color="accent">
+              <NavigationButton
+                href={props.is_mobile_app_web_view ? mobileAppProductUrl(bundleProduct) : bundleProduct.url}
+                color="accent"
+              >
                 View content
               </NavigationButton>
             </CardContent>

@@ -106,6 +106,7 @@ describe CustomerPresenter do
             cents_refundable: 100,
             currency_type: "usd",
             recurrence: nil,
+            is_single_charge: false,
             tip_cents: 100,
           },
           discount: nil,
@@ -175,6 +176,7 @@ describe CustomerPresenter do
             cents_refundable: 0,
             currency_type: "usd",
             recurrence: "monthly",
+            is_single_charge: false,
             tip_cents: nil,
           },
           discount: { type: "percent", percents: 100, code: "code" },
@@ -222,6 +224,17 @@ describe CustomerPresenter do
           download_count: 0,
         }
       )
+    end
+
+    it "marks the price of a membership that charges only once, on the sale and in the buyer's history" do
+      presenter = described_class.new(purchase: purchase2)
+      expect(presenter.customer(pundit_user:)[:price]).to include(recurrence: "monthly", is_single_charge: false)
+      expect(presenter.purchase_history_item[:price]).to include(recurrence: "monthly", is_single_charge: false)
+
+      purchase2.subscription.update!(charge_occurrence_count: 1)
+
+      expect(presenter.customer(pundit_user:)[:price]).to include(recurrence: "monthly", is_single_charge: true)
+      expect(presenter.purchase_history_item[:price]).to include(recurrence: "monthly", is_single_charge: true)
     end
 
     it "leaves out the upsell of the affiliate who made the sale" do
@@ -636,7 +649,8 @@ describe CustomerPresenter do
     end
 
     context "purchase for bundle" do
-      let(:purchase) { create(:purchase, is_bundle_purchase: true) }
+      let(:bundle) { create(:product, :bundle) }
+      let(:purchase) { create(:purchase, link: bundle, is_bundle_purchase: true) }
 
       before do
         create(:url_redirect, purchase:, uses: 10)
@@ -645,6 +659,13 @@ describe CustomerPresenter do
       it "returns nil for download count" do
         presenter = described_class.new(purchase: purchase.reload)
         expect(presenter.download_count).to be_nil
+      end
+
+      it "returns the downloads of the bundle's own files when it has a page" do
+        create(:product_file, link: bundle)
+        Feature.activate_user(:bundle_pages, bundle.user)
+
+        expect(described_class.new(purchase: purchase.reload).download_count).to eq(10)
       end
     end
   end

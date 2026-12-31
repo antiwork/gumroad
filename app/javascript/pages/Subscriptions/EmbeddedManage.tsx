@@ -10,7 +10,7 @@ import { every, getOnlyDifference, type Plan, seats } from "$app/pages/Subscript
 import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import { formatUSDCentsWithExpandedCurrencySymbol } from "$app/utils/currency";
-import { numberOfMonthsInRecurrence, recurrenceLabels, recurrenceNames } from "$app/utils/recurringPricing";
+import { formatRecurrence, numberOfMonthsInRecurrence, recurrenceNames } from "$app/utils/recurringPricing";
 
 import { Button } from "$app/components/Button";
 import { useFrameAppearance } from "$app/components/Checkout/appearance";
@@ -333,7 +333,7 @@ const Bill = ({
           {loading ? (
             <Skeleton className="h-3 w-26" />
           ) : (
-            <span>{`${managed.formatPlanPrice(renewalPrice)} ${recurrenceLabels[recurrence]}${vat > 0 ? " plus tax" : ""}`}</span>
+            <span>{`${managed.formatPlanPrice(renewalPrice)} ${formatRecurrence(recurrence, managed.subscription.is_single_charge)}${vat > 0 ? " plus tax" : ""}`}</span>
           )}
         </div>
       ) : null}
@@ -580,8 +580,10 @@ const ManageForm = ({
 export default function EmbeddedManage() {
   const props = cast<
     | { expired: true }
+    | { expired?: false; ended: "ended" | "paid_off"; is_installment_plan: boolean }
     | {
         expired?: false;
+        ended?: undefined;
         subscription: Pick<Managed["subscription"], "alive" | "pending_cancellation">;
       }
   >(usePage().props);
@@ -591,11 +593,12 @@ export default function EmbeddedManage() {
   // address back as one more step in the history of the page around the frame.
   useRunOnce(() => router.replace({ url: window.location.href, preserveScroll: true, preserveState: true }));
   const [changed, setChanged] = React.useState<{ times: number; done: string | null }>({ times: 0, done: null });
-  const expired = props.expired ?? false;
+  const closed = props.expired ? "expired" : props.ended ? "ended" : null;
   React.useEffect(() => {
-    if (expired) tellParentOfMembership("expired");
-  }, [expired]);
-  const ends = !props.expired && (props.subscription.pending_cancellation || !props.subscription.alive);
+    if (closed) tellParentOfMembership(closed);
+  }, [closed]);
+  const noun = url.searchParams.get("noun") === "subscription" ? "subscription" : "membership";
+  const ends = !props.expired && !props.ended && (props.subscription.pending_cancellation || !props.subscription.alive);
   useOnChange(() => {
     if (ends) tellParentOfMembership("cancelled");
   }, [ends]);
@@ -613,11 +616,15 @@ export default function EmbeddedManage() {
         <div data-slot="checkout-page" className="@container mx-auto max-w-2xl p-4">
           {props.expired ? (
             <p className="py-2 text-center">This page has expired. Open it again to make changes.</p>
+          ) : props.ended ? (
+            <p className="py-2 text-center">
+              {`This ${props.is_installment_plan ? "installment plan" : noun} ${props.ended === "paid_off" ? "is paid off" : "has ended"}.`}
+            </p>
           ) : (
             <ManageForm
               key={form}
               quantity={asked > 0 ? asked : null}
-              noun={url.searchParams.get("noun") === "subscription" ? "subscription" : "membership"}
+              noun={noun}
               startsWithCancel={startsWithCancel}
               // What was saved before says nothing about a membership that ends.
               done={ends ? null : changed.done}

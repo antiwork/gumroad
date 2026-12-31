@@ -9,7 +9,9 @@ class Product::FileSummaryService
 
   # { product: summary_or_nil, options: { option_external_id => summary_or_nil } }
   def perform
-    return { product: nil, options: {} } if product.is_physical? || product.is_bundle?
+    return { product: nil, options: {} } if product.is_physical?
+    # A bundle's products say what they hold on their own pages. This is the bundle's own files.
+    return { product: product.has_bundle_page? ? summarize(product) : nil, options: {} } if product.is_bundle?
 
     shared = product.has_product_level_rich_content?
     product_summary = summarize(product) if shared

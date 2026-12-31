@@ -45,6 +45,13 @@ export const isSignedInPageUrl = (url: string) => signedInPath.test(gumroadPathn
 /** The token of a bought product's content page, which the app shows on its own screen. */
 export const purchaseTokenFromUrl = (url: string) => gumroadPathname(url)?.match(/^\/d\/([^/]+)$/)?.[1] ?? null;
 
+/** What the purchase screen needs to open a product from the page of its bundle. */
+export const bundledPurchaseFromUrl = (url: string) => {
+  const token = purchaseTokenFromUrl(url);
+  const urlRedirectExternalId = token && new URL(url).searchParams.get("url_redirect_external_id");
+  return token && urlRedirectExternalId ? { token, urlRedirectExternalId } : null;
+};
+
 export const isWebBuildPlayerUrl = (url: string, token: string) => gumroadPathname(url) === `/d/${token}/play`;
 
 export const isWebBuildContentPageUrl = (url: string, token: string) => gumroadPathname(url) === `/d/${token}`;

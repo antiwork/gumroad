@@ -9,6 +9,7 @@ describe "<gumroad-checkout> on the seller's site", type: :system, js: true do
 
   before do
     Feature.activate_user(:embedded_checkout, product.user)
+    product.user.update!(embedded_checkout_sites: ["https://example.com"])
     site.write(<<~HTML)
       <!DOCTYPE html>
       <script src="/js/gumroad.js"></script>

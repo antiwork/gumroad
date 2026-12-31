@@ -11,6 +11,7 @@ import {
   confirmLineItem,
   createPurchasesRequestData,
   getPaymentDetailsSource,
+  type PurchaseLineItemPayload,
   type PurchasePaymentMethod,
   type StartCartPurchaseRequestPayload,
 } from "$app/data/purchase";
@@ -386,6 +387,47 @@ describe("createPurchasesRequestData zip_code mapping", () => {
   it("leaves a Spain purchase with no postal code unset", () => {
     expect(purchaseFor({ taxCountryElection: "ES", zipCode: null }).zip_code).toBeUndefined();
     expect(purchaseFor({ taxCountryElection: "ES", zipCode: "" }).zip_code).toBeUndefined();
+  });
+
+  it("tells the server which lines were shown with the tax inside the price", () => {
+    const lineItem: PurchaseLineItemPayload = {
+      permalink: "abc",
+      uid: "abc ",
+      isMultiBuy: false,
+      isPreorder: false,
+      isRental: false,
+      perceivedPriceCents: 1000,
+      priceCents: 1000,
+      tipCents: null,
+      quantity: 1,
+      priceRangeUnit: null,
+      priceId: null,
+      payInInstallments: false,
+      perceivedFreeTrialDuration: null,
+      variants: [],
+      callStartTime: null,
+      discountCode: null,
+      recommendedBy: null,
+      recommenderModelName: null,
+      affiliateId: null,
+      customFields: [],
+      urlParameters: null,
+      referrer: "",
+      isPppDiscounted: false,
+      forceNewSubscription: false,
+      confirmedDuplicatePurchase: false,
+      acceptedOffer: null,
+      bundleProducts: [],
+    };
+    const lineItems = [
+      { ...lineItem, taxIncludedInPrice: true },
+      { ...lineItem, permalink: "def", uid: "def ", taxIncludedInPrice: false },
+    ];
+
+    expect(createPurchasesRequestData(payloadWith({ lineItems }), {}).line_items).toMatchObject([
+      { permalink: "abc", tax_included_in_price: true },
+      { permalink: "def", tax_included_in_price: false },
+    ]);
   });
 
   it("marks only an order that was paid in a frame on the seller's site", () => {

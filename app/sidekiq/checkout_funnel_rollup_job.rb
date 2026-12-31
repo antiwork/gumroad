@@ -11,7 +11,10 @@ class CheckoutFunnelRollupJob
   include Sidekiq::Job
   include RecurringLockTtl
 
-  sidekiq_options retry: 3, queue: :low, lock: :until_executed
+  # The long workers are not restarted by deploys. A night's roll-up takes 87 to 113 minutes and
+  # every deploy on the regular workers killed it mid-run, leaving the days it had not written
+  # yet stale (gp#7117).
+  sidekiq_options retry: 3, queue: :long, lock: :until_executed
   recurring_lock_ttl max_attempt: 2.hours
 
   RECOMPUTE_DAYS = 3

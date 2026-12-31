@@ -160,6 +160,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
     end_time_of_subscription: "2099-01-01T00:00:00Z",
     successful_purchases_count: 2,
     remaining_charges_count: null,
+    is_single_charge: false,
     is_in_free_trial: false,
     is_test: false,
     is_overdue_for_charge: false,
@@ -615,6 +616,15 @@ describe("SubscriptionsManage current plan status", () => {
     renderManage(tieredProps({ price: 0, pre_discount_price: 0, next_charge_price: 500 }));
     expect(screen.queryByText(/based on previous pricing\. Your next charge will be \$5\./u)).not.toBeNull();
     expect(screen.queryByText(/will remain the same/u)).toBeNull();
+  });
+
+  it("says once for a membership that charges a single time, in the price and in the current plan", () => {
+    renderManage(
+      tieredProps({ price: 300, pre_discount_price: 300, remaining_charges_count: 0, is_single_charge: true }),
+    );
+    expect(screen.queryByText(/Your current plan is \$3 once, based on previous pricing\./u)).not.toBeNull();
+    expect(document.body.textContent).toContain("$10 once");
+    expect(document.body.textContent).not.toContain("a month");
   });
 
   it("keeps the previous-pricing promise when the next charge stays at the current price", () => {

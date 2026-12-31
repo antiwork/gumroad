@@ -1,6 +1,13 @@
 <div>
   <p><strong>In this article:</strong></p>
   <ul>
+    <li><a href="#checkout-on-your-website">Checkout on your website</a>
+      <ul>
+        <li><a href="#checkout-look">Matching the look of your website</a></li>
+        <li><a href="#checkout-events">For developers: events, sales, and your own iframe</a></li>
+        <li><a href="#checkout-limits">What to know before you use it</a></li>
+      </ul>
+    </li>
     <li><a href="#overlay">Overlay</a>
       <ul>
         <li><a href="#custom-button">Using custom buttons</a></li>
@@ -11,8 +18,78 @@
     <li><a href="#embed">Embed</a></li>
     <li><a href="#faq">FAQs</a></li>
   </ul>
-  <p>While there is always the option to redirect your customers to your Gumroad product page, creators and affiliates can also use our Overlay or Embed widgets to open the product page right on their websites.</p>
-  <p>You will need the ability to edit your website’s HTML to make Overlay/Embed work.</p>
+  <p>While there is always the option to redirect your customers to your Gumroad product page, creators and affiliates can also use our Overlay or Embed widgets to open the product page right on their websites. If you want customers to pay on your website too, put the <a href="#checkout-on-your-website">checkout form</a> into your page.</p>
+  <p>You will need the ability to edit your website’s HTML to use any of these.</p>
+  <h3 id="checkout-on-your-website">Checkout on your website</h3>
+  <p>You can put the checkout form right into your own page. Your customers pay and get their receipt there, without leaving your website.</p>
+  <ol>
+    <li>Go to <a href="https://gumroad.com/settings/advanced">Settings &gt; Advanced</a>. Under “Checkout on your website”, enter the address of your website and save. Enter every website that shows your checkout.</li>
+    <li>Open the <a href="https://gumroad.com/widgets">Widgets page</a>, select “Checkout”, and choose your product. Copy the code and paste it where the form should appear. It looks like this:</li>
+  </ol>
+  <pre>&lt;script src="https://gumroad.com/js/gumroad.js"&gt;&lt;/script&gt;
+&lt;gumroad-checkout product="https://user.gumroad.com/l/prod1"&gt;
+  &lt;a href="https://user.gumroad.com/l/prod1"&gt;Buy&lt;/a&gt;
+&lt;/gumroad-checkout&gt;</pre>
+  <p>Your page shows the link until the form is ready. If the form can’t open, the link stays, so customers can still buy on Gumroad.</p>
+  <p>Each form sells one product. To choose what is in it, add <a href="270-url-parameters">URL parameters</a> to the link in <code class="inline-code">product</code>, like <code class="inline-code">?variant=Pro&amp;quantity=3</code>. A product with <a href="133-pay-what-you-want-pricing">pay what you want pricing</a> needs a price in the link, like <code class="inline-code">?price=10</code>.</p>
+  <p>To let customers buy a membership more than once with the same email address, add <code class="inline-code">force_new_subscription=true</code> to the link in <code class="inline-code">product</code>. Without it, we <a href="203-why-did-my-payment-fail#Email-already-has-an-active-subscription-tR7vN">block the second purchase</a>. Someone who is still in a free trial can’t buy a second membership.</p>
+  <h3 id="checkout-look">Matching the look of your website</h3>
+  <p>Add <code class="inline-code">appearance</code> to choose colors, fonts, and spacing. It has the same format as <a href="https://docs.stripe.com/elements/appearance-api" target="_blank">Stripe’s Appearance API</a>, and it replaces your store’s theme in this form:</p>
+  <pre>&lt;gumroad-checkout
+  product="https://user.gumroad.com/l/prod1"
+  appearance='{
+    "theme": "stripe",
+    "labels": "floating",
+    "variables": { "colorPrimary": "#0f766e", "borderRadius": "12px" },
+    "rules": {
+      ".Button": { "backgroundColor": "#0f766e", "color": "#ffffff" }
+    }
+  }'
+&gt;
+  &lt;a href="https://user.gumroad.com/l/prod1"&gt;Buy&lt;/a&gt;
+&lt;/gumroad-checkout&gt;</pre>
+  <ul>
+    <li><code class="inline-code">theme</code> is <code class="inline-code">stripe</code>, <code class="inline-code">flat</code>, or <code class="inline-code">night</code> for a dark page.</li>
+    <li><code class="inline-code">labels</code> is <code class="inline-code">above</code> or <code class="inline-code">floating</code>, which puts each label inside its field.</li>
+    <li><code class="inline-code">"layout": "compact"</code> makes the form shorter. It hides the picture and the Edit button, so choose the version and quantity in the link.</li>
+    <li><code class="inline-code">variables</code> include <code class="inline-code">colorPrimary</code>, <code class="inline-code">colorBackground</code>, <code class="inline-code">colorText</code>, <code class="inline-code">colorTextSecondary</code>, <code class="inline-code">colorBorder</code>, <code class="inline-code">fontFamily</code>, <code class="inline-code">fontSizeBase</code>, and <code class="inline-code">borderRadius</code>. Write colors like <code class="inline-code">#0f766e</code>.</li>
+    <li><code class="inline-code">rules</code> style one part of the form: <code class="inline-code">.Page</code> (the box around everything), <code class="inline-code">.Input</code>, <code class="inline-code">.Label</code>, <code class="inline-code">.Button</code> (the main buttons), and <code class="inline-code">.SecondaryButton</code> (all other buttons).</li>
+  </ul>
+  <h3 id="checkout-events">For developers: events, sales, and your own iframe</h3>
+  <p>The element sends two events: <code class="inline-code">ready</code> when the form shows, and <code class="inline-code">purchase</code> when the customer has paid.</p>
+  <pre>const checkout = document.querySelector("gumroad-checkout");
+checkout.addEventListener("purchase", (event) =&gt; {
+  event.detail.sales; // [{ id, permalink, quantity }]
+});</pre>
+  <p>Don’t unlock anything on the event alone, because a visitor can fake it. Look the sale up from your server with <a href="https://gumroad.com/api#sales" target="_blank"><code class="inline-code">GET /v2/sales/:id</code></a>, or wait for your <a href="https://gumroad.com/ping" target="_blank">ping</a>.</p>
+  <p>To keep the page from moving when the form appears, reserve the space with CSS: <code class="inline-code">gumroad-checkout:not([ready]) { min-height: 560px }</code>. If your website has a content security policy, allow <code class="inline-code">https://gumroad.com</code> in <code class="inline-code">script-src</code>, and <code class="inline-code">https://gumroad.com https://*.gumroad.com</code> in <code class="inline-code">frame-src</code>.</p>
+  <p>You can also write the iframe yourself:</p>
+  <pre>&lt;iframe
+  src="https://gumroad.com/checkout?product=prod1&amp;amp;embed=true"
+  allow="payment"
+&gt;&lt;/iframe&gt;</pre>
+  <p>The iframe then tells your page what happens with <code class="inline-code">postMessage</code>. Check that each message comes from <code class="inline-code">https://gumroad.com</code>, and read its <code class="inline-code">type</code>:</p>
+  <ul>
+    <li><code class="inline-code">loaded</code>: the iframe can take an <code class="inline-code">appearance</code>. Send it as <code class="inline-code">{ type: "appearance", appearance }</code>, or put it in the address as <code class="inline-code">#appearance=</code> with URL-encoded JSON.</li>
+    <li><code class="inline-code">height</code>: set the iframe to this <code class="inline-code">height</code> in pixels.</li>
+    <li><code class="inline-code">ready</code>: the whole form is there. To hide the iframe until then, use <code class="inline-code">opacity: 0</code>, not <code class="inline-code">display: none</code>. If this message doesn’t come within 15 seconds, show a link to the checkout instead.</li>
+    <li><code class="inline-code">purchase</code>: the customer has paid. <code class="inline-code">sales</code> lists the sales.</li>
+    <li><code class="inline-code">scroll-into-view</code>: scroll your page to the part between <code class="inline-code">top</code> and <code class="inline-code">bottom</code>, in pixels from the top of the iframe.</li>
+  </ul>
+  <h3 id="checkout-limits">What to know before you use it</h3>
+  <ul>
+    <li><strong>Payment methods.</strong> Customers can pay by card, and with PayPal if you accept it. Apple Pay, bank payments, and pay-later methods like Klarna only show on Gumroad’s own checkout page.</li>
+    <li><strong>Affiliates.</strong> An affiliate gets credit when a customer comes to your website from a link with <code class="inline-code">affiliate_id</code> in the address. If that link opens a different page from the one with the form, add the <code class="inline-code">gumroad.js</code> script to that page too. If you write the iframe yourself, add <code class="inline-code">affiliate_id</code> to its address.</li>
+    <li><strong>Abandoned carts.</strong> We don’t send abandoned cart emails for this checkout.</li>
+    <li><strong>Coffee products</strong> always open on Gumroad.</li>
+  </ul>
+  <p><strong>Do you only see your link?</strong> Check that:</p>
+  <ul>
+    <li>the address of the page is in Settings &gt; Advanced. Some website builders show your code in a frame with an address of its own, and that address has to be in the list too.</li>
+    <li><code class="inline-code">product</code> has the link to a product, with <code class="inline-code">/l/</code> in it.</li>
+    <li>the link has a price if the product uses pay what you want pricing.</li>
+    <li>your browser is up to date and doesn’t block Stripe.</li>
+  </ul>
   <h3 id="overlay">Overlay</h3>
   <p>Go to your account’s <a href="https://gumroad.com/widgets" target="_blank">Widgets page</a>, select “Modal Overlay”, change the button text if you wish to, and click “Copy embed code”.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63535eed927a2c1634dfcde0/file-qio7Gsctoh.gif" %></figure>
@@ -41,9 +118,9 @@
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63535f1f8a552811521e7953/file-ubAgznN39M.gif" %></figure>
   <h3 id="faq">FAQs</h3>
   <p><strong>Q. Can I complete the checkout on my website, instead of redirecting customers to Gumroad?</strong></p>
-  <p>A: Sorry, that’s not possible. The checkout page will allow us to add new features like upsells, cross-sells, retargeting using JS embedded on the product page itself, and more going ahead!</p>
+  <p>A: Yes. Put the <a href="#checkout-on-your-website">checkout form</a> into your page. With Overlay and Embed, customers still pay on Gumroad’s checkout page.</p>
   <p><strong>Q. Can I customize the look of the checkout page with CSS?</strong></p>
-  <p>A: You cannot add your own CSS, but checkout does follow <a href="124-your-gumroad-profile-page#theme-colors-fonts">your store's theme</a> (its background color, highlight color, and font) as long as everything on the page belongs to you. If the buyer's cart holds products from more than one creator, checkout uses Gumroad's own colors and font instead.</p>
+  <p>A: You cannot add your own CSS, but checkout does follow <a href="124-your-gumroad-profile-page#theme-colors-fonts">your store's theme</a> (its background color, highlight color, and font) as long as everything on the page belongs to you. If the buyer's cart holds products from more than one creator, checkout uses Gumroad's own colors and font instead. A <a href="#checkout-look">checkout form on your website</a> can have its own look.</p>
   <p><strong>Q. Can I apply discount codes to my overlay/embed product pages?</strong></p>
   <p>A: Yes! Go to your product’s “Checkout” tab and get the discounted product’s URL by clicking the “Share” button next to the coupon’s name. Now paste this URL in your widget’s <code class="inline-code">href</code> attribute.</p>
   <p><strong>Q. Can I autofill some checkout information while sending the customer from my website to the checkout page?</strong></p>

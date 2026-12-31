@@ -537,8 +537,12 @@ describe("labels inside the fields", () => {
       rules: { ".Label--floating": { color: "#62626A" }, ".Label--resting": { color: "#A6A6AF" } },
     });
 
-    expect(css).toMatch(/^\[data-slot=fieldset-title\]:has\([^{]+\):not\(:has\([^{]+\)\)\{.*color:#62626A!important/mu);
-    expect(css).toMatch(/^\[data-slot=fieldset-title\]:has\([^{]+value=""[^{]+\)\{.*color:#A6A6AF!important/mu);
+    expect(css).toMatch(
+      /^\[data-slot=fieldset-title\]:not\(\[data-too-long\]\):has\([^{]+\):not\(:has\([^{]+\)\)\{.*color:#62626A!important/mu,
+    );
+    expect(css).toMatch(
+      /^\[data-slot=fieldset-title\]:not\(\[data-too-long\]\):has\([^{]+value=""[^{]+\)\{.*color:#A6A6AF!important/mu,
+    );
   });
 
   it.each([{}, { labels: "above" }])("are above for %j, whatever a rule says about a label inside", (given) => {

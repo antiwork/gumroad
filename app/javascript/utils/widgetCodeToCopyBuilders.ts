@@ -26,6 +26,20 @@ export const buildEmbedCodeToCopy = ({ scriptBaseUrl, productUrl }: { scriptBase
   return code;
 };
 
+export const buildCheckoutCodeToCopy = ({
+  scriptBaseUrl,
+  checkoutUrl,
+}: {
+  scriptBaseUrl: string;
+  checkoutUrl: string;
+}) =>
+  [
+    `<script src="${scriptBaseUrl}/js/gumroad.js"></script>`,
+    `<gumroad-checkout product="${checkoutUrl}">`,
+    `  <a href="${checkoutUrl}">Buy</a>`,
+    "</gumroad-checkout>",
+  ].join("\n");
+
 export const permalinkFromProductUrl = (productUrl: string): string => {
   try {
     const segments = new URL(productUrl).pathname.split("/").filter(Boolean);

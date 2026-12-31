@@ -184,11 +184,13 @@ export const getCheckoutListedCurrencyDisplay = (
   // is the same idea reached through the server-confirm element.
   const directListedCard =
     integration === "payment_element_client_confirm" && !!checkoutPayment.elements_options.direct_listed_card;
-  // Keep shipping aligned with payment.ts `directListedCardActive`: shipping carts still fall
-  // back because the Element amount is not updated from a listed-currency shipping basis. The
+  // Keep shipping aligned with payment.ts `directListedCardActive`: a cart that ships falls back
+  // unless the server says the card lane charges its shipping in the listed currency too. The
   // server-confirm membership lane has no shipping at all (the presenter refuses `is_physical`);
   // gate it anyway so a future cart shape cannot print listed rows over a USD amount.
-  if (hasShipping && (serverConfirmMembership || directListedCard)) return null;
+  const directListedShipping =
+    integration === "payment_element_client_confirm" && !!checkoutPayment.elements_options.direct_listed_shipping;
+  if (hasShipping && (serverConfirmMembership || (directListedCard && !directListedShipping))) return null;
   if (usingSavedCard || paymentMethod !== "card") return null;
   if (cartItems.length === 0) return null;
 

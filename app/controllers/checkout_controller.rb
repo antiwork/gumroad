@@ -149,8 +149,12 @@ class CheckoutController < ApplicationController
 
   private
     # `embed=true` is a checkout inside a frame on the seller's own site.
+    # A buyer can open the frame's address in a window of its own, which is the usual checkout. Browsers
+    # say `iframe` for a frame and `empty` for the page's own requests; older ones say nothing.
     def embedded_arrival?
-      params[:embed] == "true" && CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).embeddable?(params: checkout_params)
+      return false if params[:embed] != "true" || request.headers["Sec-Fetch-Dest"] == "document"
+
+      CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).embeddable?(params: checkout_params)
     end
 
     # The page sends this back only after the arrival above allowed it. It keeps the buyer's saved
@@ -418,7 +422,7 @@ class CheckoutController < ApplicationController
     def checkout_params
       permitted = params.permit(
         :username, :product, :wishlist, :gift_wishlist_product,
-        :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
+        :accepted_offer_id, :affiliate_id, :affiliate_clicked_at, :recommended_by, :recommender_model_name,
         :option, :rent, :recurrence, :pay_in_installments, :renews_after_duration, :price, :quantity,
         :call_start_time, :force_new_subscription, :clear_cart, :full_name, :country,
         product: []

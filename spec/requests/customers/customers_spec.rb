@@ -48,6 +48,19 @@ describe "Sales page", type: :system, js: true do
       expect(page).to have_table_row({ "Email" => "customer3hasaninsanelylonge...", "Name" => "Customer 3", "Product" => "Product 2Bundle", "Price" => "$3" })
     end
 
+    it "says once for a membership that charges a single time" do
+      purchase2.subscription.update!(charge_occurrence_count: 1)
+
+      login_as seller
+      visit customers_path
+      expect(page).to have_table_row({ "Name" => "Customer 2", "Product" => "Membership", "Price" => "$2 once" })
+
+      visit customer_sale_path(purchase2.external_id)
+      within_section "Order information" do
+        expect(page).to have_text("Price $6 once $2 once", normalize_ws: true)
+      end
+    end
+
     it "hides the Name column when no sale on the page has a name" do
       Purchase.update_all(full_name: nil)
       Purchase.all.find_each { |purchase| purchase.purchaser&.update(name: nil) }

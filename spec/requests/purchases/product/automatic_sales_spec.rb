@@ -607,24 +607,27 @@ describe "Automatic sales on product pages", type: :system, js: true do
       expect(page).to have_button("Pay", disabled: false)
     end
 
-    it "keeps Pay closed until the save for a raised quantity returns" do
-      _product, profile_product = bulk_sale_product
+    it "holds a press on Pay until the save for a raised quantity returns, and orders nothing at the price before the sale" do
+      product, profile_product = bulk_sale_product
 
       login_as buyer
       open_from_profile(profile_product)
       product_page_cta.click
       expect(page).to have_text("Total US$8", normalize_ws: true)
-      expect(page).to have_button("Pay", disabled: false)
+      fill_checkout_form(product, logged_in_user: buyer)
 
       held = hold_cart_saves(2)
       edit_cart_item("Target product") { fill_in "Quantity", with: 2 }
       expect(held.wait(10)).to be(true)
       expect(page).to have_text("Total US$16", normalize_ws: true)
-      expect(page).not_to have_button("Pay", disabled: false, wait: 3)
+      click_on "Pay"
+      expect(page).to have_button("Updating total…", disabled: true)
 
       @release_cart_saves.set
       expect(page).to have_text("Total US$10", normalize_ws: true)
-      expect(page).to have_button("Pay", disabled: false)
+      expect(page).to have_text("The total changed, so you haven't been charged yet.")
+      expect(page).to have_button("Pay US$10")
+      expect(product.sales.count).to eq(0)
     end
 
     it "applies a held save for a raised quantity after a guest types their email" do

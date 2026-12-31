@@ -191,6 +191,32 @@ describe("DownloadScreen", () => {
     },
   );
 
+  it("opens a product of a bundle on a purchase screen of its own", () => {
+    render(<DownloadScreen />);
+
+    expect(
+      getShouldStart()({
+        url: "https://example.com/d/loops?display=mobile_app&url_redirect_external_id=loops-id%3D%3D",
+        navigationType: "click",
+      }),
+    ).toBe(false);
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: "/purchase/[token]",
+      params: { token: "loops", urlRedirectExternalId: "loops-id==" },
+    });
+    expect(mockSafeOpenURL).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://example.com/d/loops",
+    "https://example.com/d/test-token?display=mobile_app&url_redirect_external_id=redirect-id",
+  ])("keeps %s in the WebView", (url) => {
+    render(<DownloadScreen />);
+
+    expect(getShouldStart()({ url, navigationType: "click" })).toBe(true);
+    expect(mockRouterPush).not.toHaveBeenCalled();
+  });
+
   it("opens external web links outside the WebView", () => {
     render(<DownloadScreen />);
     const shouldStart = getShouldStart();

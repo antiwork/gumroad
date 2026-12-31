@@ -165,11 +165,11 @@
       </tr>
       <tr>
         <td> Subtotal ($) </td>
-        <td> The amount that your customer was set to pay before sales tax (sales tax does NOT mean VAT) </td>
+        <td> The price without tax or shipping, even if your price includes VAT or GST. </td>
       </tr>
       <tr>
         <td> Taxes ($) </td>
-        <td> If US Sales tax calculation is enabled, the amount that you should set aside for remittance to the US government. For more information see our <a href="121-sales-tax-on-gumroad">help article on sales tax.</a></td>
+        <td> The sales tax, VAT, or GST on the sale. Gumroad collects it and sends it to the tax authority. For more information see our <a href="121-sales-tax-on-gumroad">help article on sales tax.</a></td>
       </tr>
       <tr>
         <td> Shipping ($) </td>
@@ -177,7 +177,7 @@
       </tr>
       <tr>
         <td> Sale Price ($) </td>
-        <td> The final price your buyer paid for your product, including variants. </td>
+        <td> The final price your buyer paid for your product, including variants, without the tax Gumroad collected. </td>
       </tr>
       <tr>
         <td> Fees ($) </td>
@@ -189,7 +189,7 @@
       </tr>
       <tr>
         <td> Tax Included in Price? </td>
-        <td> This applies to sales of physical products made within the US where sales tax is included. </td>
+        <td> 1 if the tax was included in your price, 0 if it was added at checkout. Empty if the sale had no tax. </td>
       </tr>
       <tr>
         <td> Street Address </td>
@@ -421,7 +421,7 @@
   </ul>
   <h3 id="external-landing-views">Tracking views from your own website</h3>
   <p>Gumroad counts a view when someone loads your Gumroad product page. If you sell from a page you host yourself, paste the analytics snippet from your <a href="https://gumroad.com/widgets">Widgets page</a> (Analytics tab) onto that page. It works like a Google Analytics tag: one line of JavaScript, and visits show up as views in your Gumroad analytics.</p>
-  <p>The snippet does not open checkout or load extra Gumroad UI. Use Overlay or Embed if you also want a buy button on that page.</p>
+  <p>The snippet does not open checkout or load extra Gumroad UI. Use <a href="44-build-gumroad-into-your-website">Overlay, Embed, or the checkout form</a> if you also want to sell on that page.</p>
 </div>
 <div>
   <h3>Related Articles</h3>

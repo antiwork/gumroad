@@ -4220,6 +4220,16 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(Stripe::Account).to have_received(:retrieve).once
         expect(flash[:notice]).to eq("Thanks! You're all set.")
       end
+
+      it "sends the seller back to the payments page when Stripe refuses the first account read" do
+        allow(Stripe::Account).to receive(:retrieve).with(stripe_connect_account_id).and_raise(Stripe::RateLimitError.new("Request rate limit exceeded"))
+        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Stripe::RateLimitError), context: { user_id: user.id })
+
+        get :verify_stripe_remediation
+
+        expect(response).to redirect_to settings_payments_url
+        expect(flash[:notice]).to be_nil
+      end
     end
 
     context "when Stripe still shows the pending-only review that opened the remediation link" do

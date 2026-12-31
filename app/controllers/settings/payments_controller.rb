@@ -401,7 +401,12 @@ class Settings::PaymentsController < Settings::BaseController
   def verify_stripe_remediation
     safe_redirect_to settings_payments_path and return if current_seller.stripe_account.blank?
 
-    stripe_account = Stripe::Account.retrieve(current_seller.stripe_account.charge_processor_merchant_id)
+    begin
+      stripe_account = Stripe::Account.retrieve(current_seller.stripe_account.charge_processor_merchant_id)
+    rescue Stripe::StripeError => e
+      ErrorNotifier.notify(e, context: { user_id: current_seller.id })
+      safe_redirect_to settings_payments_path and return
+    end
     if StripeMerchantAccountManager::LIVE_NON_INDIVIDUAL_BUSINESS_TYPES.include?(stripe_account["business_type"]) &&
        StripeMerchantAccountManager.live_business_type_reconcilable?(current_seller)
       current_seller.with_lock { StripeMerchantAccountManager.reconcile_live_business_type(current_seller, stripe_account:) }

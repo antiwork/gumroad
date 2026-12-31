@@ -704,6 +704,11 @@ describe UrlRedirectPresenter do
         expect(content_props[:download_all_button]).to eq(name: "Bundle")
       end
 
+      it "gives the mobile app the ID it needs to open each product" do
+        expect(content_props[:bundle_products].map { _1[:url_redirect_external_id] })
+          .to match_array(purchase.product_purchases.map { _1.url_redirect.external_id })
+      end
+
       it "leaves the button out when the files are too large for a ZIP" do
         bundle.product_files.sole.update!(size: UpdateProductFilesArchiveWorker::BUNDLE_ARCHIVE_FILE_SIZE_LIMIT + 1)
 

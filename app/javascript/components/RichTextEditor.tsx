@@ -463,6 +463,7 @@ export const useRichTextEditor = ({
           const doc = createDocument(content, editor.state.schema, undefined, {
             errorOnInvalidContent: typeof content !== "string",
           });
+          loadedDocuments.set(editor, doc);
           // Also reset when recovering from a failure with unchanged content:
           // the mounted doc may carry edits typed over the stale selection.
           if (appliedContentRef.current !== content || contentResetFailures.has(editor)) {
@@ -490,6 +491,12 @@ export const useRichTextEditor = ({
 // the content the caller last passed in.
 const contentResetFailures = new WeakMap<Editor, unknown>();
 export const lastContentResetFailed = (editor: Editor) => contentResetFailures.has(editor);
+
+// The document parsed from the content the caller last passed in. HTML the schema has no rule for
+// (tables, inline styles, bare images) is already missing from it, so a caller that would write the
+// serialized document back can check for edits first and keep the original HTML when there are none.
+const loadedDocuments = new WeakMap<Editor, Editor["state"]["doc"]>();
+export const hasEditsSinceContentLoaded = (editor: Editor) => !loadedDocuments.get(editor)?.eq(editor.state.doc);
 
 export const RichTextEditorToolbar = ({
   editor,

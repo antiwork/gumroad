@@ -34,6 +34,12 @@ class Api::V2::BaseController < ApplicationController
       render json: { success: false, message: "This endpoint requires the #{scopes.to_sentence(last_word_connector: ' or ')} scope." }, status: :forbidden
     end
 
+    # 403 with the standard v2 `{ success: false, message: ... }` body. Rendering from a
+    # before_action halts the request, so the action never runs for inactive accounts.
+    def render_account_inactive
+      render json: { success: false, message: "Your account is not active." }, status: :forbidden
+    end
+
     def fetch_product
       products = current_resource_owner.links
       @product = products.find_by_external_id(params[:link_id]) || products.find_by(unique_permalink: params[:link_id]) || error_with_object(:product, nil)

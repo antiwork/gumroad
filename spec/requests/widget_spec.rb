@@ -148,6 +148,26 @@ describe "Widget Page scenario", js: true, type: :system do
       expect(page).to have_field("Widget code", with: %(<script src="#{@base_url}/js/gumroad-embed.js"></script>\n<div class="gumroad-product-embed"><a href="#{@product.long_url}">Loading...</a></div>))
     end
 
+    it "allows creator to copy checkout code for their own products" do
+      visit("/widgets")
+      expect(page).to have_tab_button("Embed")
+      expect(page).not_to have_tab_button("Checkout")
+
+      Feature.activate_user(:embedded_checkout, @creator)
+      visit("/widgets")
+      select(@affiliated_product.name, from: "Choose your product")
+      select_tab("Checkout")
+
+      expect(page).to have_select("Choose your product", options: [@product.name])
+      expect(page).to have_link("add your website in Settings", href: settings_advanced_path)
+      expect(page).to have_field("Widget code", with: %(<script src="#{@base_url}/js/gumroad.js"></script>\n<gumroad-checkout product="#{@product.long_url}">\n  <a href="#{@product.long_url}">Buy</a>\n</gumroad-checkout>))
+
+      @creator.update!(embedded_checkout_sites: ["https://example.com"])
+      visit("/widgets")
+      select_tab("Checkout")
+      expect(page).to have_text("The checkout opens only on websites you added. Edit your websites in Settings.")
+    end
+
     it "allows creator to configure the overlay settings" do
       visit("/widgets")
 

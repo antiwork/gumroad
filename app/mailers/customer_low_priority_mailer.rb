@@ -12,7 +12,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
                                                      subscription_indian_card_mandate_invalid
                                                      subscription_charge_failed subscription_product_deleted subscription_renewal_reminder
                                                      subscription_charge_blocked_location
-                                                     subscription_price_change_notification subscription_ended free_trial_expiring_soon
+                                                     subscription_price_change_notification subscription_price_raised subscription_ended free_trial_expiring_soon
                                                      credit_card_expiring_membership subscription_early_fraud_warning_notification
                                                      subscription_giftee_added_card]
 
@@ -193,6 +193,18 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @new_price = price_with_tax_note(original_purchase, new_price)
     @payment_method = original_purchase.card_type.present? && original_purchase.card_visual.present? ? "#{original_purchase.card_type.upcase} *#{original_purchase.card_visual.delete("*").delete(" ")}" : nil
     @seller_name = original_purchase.seller.display_name
+    @delivery_options = { reply_to: @subscription.seller.support_or_form_email }
+  end
+
+  # After a change on the page that the seller's own site opened for the member.
+  def subscription_price_raised(subscription_id, previous:, current:)
+    @subscription = Subscription.find(subscription_id)
+    @subject = "Your membership has a new price"
+    @product = @subscription.link
+    purchase = @subscription.original_purchase
+    @previous_price, @new_price = [previous, current].map { |terms| price_with_tax_note(purchase, terms[:price_cents], recurrence: terms[:recurrence]) }
+    @next_payment_date = @subscription.end_time_of_subscription.strftime("%B %e, %Y")
+    @seller_name = purchase.seller.display_name
     @delivery_options = { reply_to: @subscription.seller.support_or_form_email }
   end
 
@@ -551,9 +563,14 @@ class CustomerLowPriorityMailer < ApplicationMailer
       end
     end
 
-    def price_with_tax_note(purchase, listed_cents)
+    def price_with_tax_note(purchase, listed_cents, recurrence: nil)
       paid_cents = purchase.later_charge_cents_for(listed_cents)
-      price = purchase.format_displayed_price_cents(paid_cents)
+      price =
+        if recurrence
+          formatted_price_in_currency_with_recurrence(paid_cents, purchase.displayed_price_currency_type, recurrence, nil)
+        else
+          purchase.format_displayed_price_cents(paid_cents)
+        end
       return price if !purchase.has_tax_label? || paid_cents < listed_cents
 
       "#{price} #{purchase.was_priced_tax_inclusive? ? "(including taxes)" : "(plus taxes)"}"

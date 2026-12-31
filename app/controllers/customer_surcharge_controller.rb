@@ -18,6 +18,7 @@ class CustomerSurchargeController < ApplicationController
     tax_rate = 0
     tax_included_rate = 0
     tax_removed_cents = 0
+    tax_inclusive_line_uids = []
     subtotal = 0
     commission_completion_cents = 0
     quote_line_items = []
@@ -66,6 +67,7 @@ class CustomerSurchargeController < ApplicationController
       end
       tax_included_rate += included_tax_cents
       tax_removed_cents += tax_result.removed_tax_cents
+      tax_inclusive_line_uids << item[:uid] if included_tax_cents > 0 || tax_result.removed_tax_cents > 0
       subtotal += tax_result.price_cents + included_tax_cents
       charge_details = buyer_currency_charge_details(product:, item:, surcharges:)
       unless charge_details
@@ -172,6 +174,8 @@ class CustomerSurchargeController < ApplicationController
       # Tax inside the listed prices that a business with a valid tax ID does not pay. The subtotal
       # is already without it.
       tax_removed_cents: tax_removed_cents.round.to_i,
+      # The browser sends this back with the order, see Order::CreateService#tax_moved_out_of_prices?.
+      tax_inclusive_line_uids: tax_inclusive_line_uids.compact,
       subtotal: subtotal.round.to_i,
       # Unlike the agreement total above, this includes only the tax due on an installment's
       # first payment. Payment surfaces must use the amount the charge path will create now.

@@ -54,8 +54,9 @@ import {
 } from "$app/components/Checkout/cartState";
 import {
   type CheckoutOffer,
+  crossSellsKeptWith,
   isOtherSellersOffer,
-  isReplacedBy,
+  itemsKeptWith,
   keepPickedLength,
   offerApplies,
   offersForCart,
@@ -181,6 +182,8 @@ type CheckoutIndexPageProps = {
 };
 
 const BUYER_CURRENCY_QUOTE_INVALID_ERROR_CODE = "buyer_currency_quote_invalid";
+const CHECKOUT_TOTAL_CHANGED_ERROR_CODE = "checkout_total_changed";
+const CHECKOUT_TOTAL_CHANGED_MESSAGE = "The total just changed. Please review it and try again.";
 const DUPLICATE_PURCHASE_CONFIRMATION_REQUIRED_ERROR_CODE = "duplicate_purchase_confirmation_required";
 
 function getCartItemUid(item: CartItem) {
@@ -780,6 +783,9 @@ const CheckoutIndexPage = () => {
                 discounted.discount?.type === "ppp" &&
                 item.price !== 0,
               acceptsPppDiscount: !!item.product.ppp_details && !cartForm.data.cart.rejectPppDiscount,
+              taxIncludedInPrice:
+                state.surcharges.type === "loaded" &&
+                !!state.surcharges.result.tax_inclusive_line_uids?.includes(getCartItemUid(item)),
               forceNewSubscription: item.force_new_subscription,
               restartIntent: item.restart_intent ?? null,
               confirmedDuplicatePurchase: confirmedDuplicateUids.has(getCartItemUid(item)),
@@ -834,13 +840,12 @@ const CheckoutIndexPage = () => {
       assert(isOpenTuple(results, 1), "startCartPayment returned empty results");
       if (embedded) tellParentOfPurchase(results);
 
-      if (
-        results.some(
-          ({ result }) =>
-            !result.success && "error_code" in result && result.error_code === BUYER_CURRENCY_QUOTE_INVALID_ERROR_CODE,
-        )
-      ) {
-        showAlert(BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE, "warning");
+      const errorCodes = results.map(({ result }) =>
+        !result.success && "error_code" in result ? result.error_code : null,
+      );
+      const totalChanged = errorCodes.includes(CHECKOUT_TOTAL_CHANGED_ERROR_CODE);
+      if (totalChanged || errorCodes.includes(BUYER_CURRENCY_QUOTE_INVALID_ERROR_CODE)) {
+        showAlert(totalChanged ? CHECKOUT_TOTAL_CHANGED_MESSAGE : BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE, "warning");
         dispatch({ type: "cancel" });
         const refreshedCart = withRefreshedOfferCodes(getLatestCart(), result.offerCodes);
         cartForm.setData({ cart: refreshedCart });
@@ -1151,7 +1156,10 @@ const CheckoutIndexPage = () => {
           if (repricedKey !== paymentLaneCartKeyFor(currentCartRef.current)) laneInvalidation.claim(repricedKey);
           cartForm.setData((prev) => ({ cart: { ...prev.cart, discountCodes } }));
         },
-        onUnrecoverable: (message) => showAlert(message, "error"),
+        onUnrecoverable: (message) => {
+          showAlert(message, "error");
+          dispatch({ type: "checkout-payment-refresh-failed" });
+        },
       }),
     );
   }, cart_save_debounce_ms);
@@ -1246,13 +1254,14 @@ const CheckoutIndexPage = () => {
         return {
           ...cartForm.data.cart,
           items: [
-            ...(currentOffer.replace_selected_products
-              ? cartForm.data.cart.items.filter((item) => !isReplacedBy(currentOffer, item))
-              : cartForm.data.cart.items),
+            ...itemsKeptWith(currentOffer, cartForm.data.cart),
             {
               ...currentOffer.offered_product,
               ...keepPickedLength(currentOffer, cartForm.data.cart),
-              product: { ...currentOffer.offered_product.product, cross_sells: [] },
+              product: {
+                ...currentOffer.offered_product.product,
+                cross_sells: crossSellsKeptWith(currentOffer, cartForm.data.cart),
+              },
               quantity: 1,
               // These reach the product's owner in their sale webhooks, so another seller must not get them.
               url_parameters:

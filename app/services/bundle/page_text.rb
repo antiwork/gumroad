@@ -20,6 +20,21 @@ class Bundle::PageText
     { type: "doc", content: } if RichContent.has_body_content?(content)
   end
 
+  # Each page as its text and files in the order buyers see them, for the preview. A list that holds a file comes
+  # before that file.
+  def pages_in_order
+    pages.map do |page|
+      nodes = [title_heading(page), *page.description].compact
+      parts = nodes.flat_map { |node| [[:text, text_in([node])], [:files, file_ids_in([node])]] }.reject { _2.empty? }
+      parts.chunk_while { |(kind, _), (next_kind, _)| kind == next_kind }.filter_map do |chunk|
+        content = chunk.flat_map(&:last)
+        next { file_ids: content } if chunk.first.first == :files
+
+        { text: { type: "doc", content: } } if RichContent.has_body_content?(content)
+      end
+    end
+  end
+
   # Which files buyers get stays the same. A page that shows files decides which ones they get
   # (UrlRedirect#alive_product_files), so one page keeps them. Without such a page, buyers get every file.
   def remove!
@@ -57,6 +72,14 @@ class Bundle::PageText
 
         content = text_in(node["content"])
         node.merge("content" => content) if content.any?
+      end
+    end
+
+    def file_ids_in(nodes)
+      nodes.flat_map do |node|
+        next [node.dig("attrs", "id")].compact if node["type"] == RichContent::FILE_EMBED_NODE_TYPE
+
+        node["content"].is_a?(Array) ? file_ids_in(node["content"]) : []
       end
     end
 
