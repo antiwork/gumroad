@@ -220,6 +220,11 @@ describe("BundleFilesEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Everything" }));
     await waitFor(() => expect(rows()).toEqual([]));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/bundles/bundle-id/product/add_file",
+      "/bundles/bundle-id/product/remove_file",
+      "/bundles/bundle-id/product/remove_file",
+    ]);
   });
 
   it("shows why the server refused a file, which trying again wouldn't change", async () => {

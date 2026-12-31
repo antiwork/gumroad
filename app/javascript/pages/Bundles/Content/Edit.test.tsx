@@ -132,8 +132,8 @@ describe("the Content tab of a bundle", () => {
     click("Share");
     expect(inertia.put).not.toHaveBeenCalled();
     expect(vi.mocked(showAlert).mock.calls).toEqual([
-      ["Some files aren't saved yet. Wait for them to finish, or remove them first.", "warning"],
-      ["Some files aren't saved yet. Wait for them to finish, or remove them first.", "warning"],
+      ["Some files aren't in the bundle yet. Check their status under Files.", "warning"],
+      ["Some files aren't in the bundle yet. Check their status under Files.", "warning"],
     ]);
 
     click("Upload finished");

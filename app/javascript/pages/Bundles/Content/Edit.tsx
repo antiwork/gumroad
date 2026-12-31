@@ -177,7 +177,7 @@ export default function BundlesContentEdit() {
   // Publishing and the other tabs leave this page, which ends the uploads; a plain save stays on it.
   const waitsForFiles = () => {
     if (hasUnsavedFiles) {
-      showAlert("Some files aren't saved yet. Wait for them to finish, or remove them first.", "warning");
+      showAlert("Some files aren't in the bundle yet. Check their status under Files.", "warning");
     }
     return hasUnsavedFiles;
   };

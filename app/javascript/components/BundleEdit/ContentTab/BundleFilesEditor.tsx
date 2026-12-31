@@ -143,7 +143,8 @@ export const BundleFilesEditor = ({
       const visit = event.detail.visit;
       if (visit.method !== "get" || visit.prefetch || visit.async || visit.preserveState === true) return;
       // eslint-disable-next-line no-alert
-      if (!window.confirm("Some files aren't saved yet. Leave this page and lose them?")) event.preventDefault();
+      if (!window.confirm("Some files aren't in the bundle yet. Leave this page and lose them?"))
+        event.preventDefault();
     });
 
     return () => {
