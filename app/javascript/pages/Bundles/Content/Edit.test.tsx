@@ -4,8 +4,10 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import BundlesContentEdit from "$app/pages/Bundles/Content/Edit";
+import { type RichContent } from "$app/parsers/richContent";
 
 import { type BundleFilesEditor } from "$app/components/BundleEdit/ContentTab/BundleFilesEditor";
+import { type BundlePageText, type BundlePageTextView } from "$app/components/BundleEdit/ContentTab/BundlePageText";
 import { type BundleEditLayout } from "$app/components/BundleEdit/Layout";
 import { type RetainedFile } from "$app/components/BundleEdit/RetainedFilesEditor";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -62,11 +64,21 @@ vi.mock("$app/components/BundleEdit/ContentTab/BundleFilesEditor", () => ({
     </section>
   ),
 }));
+vi.mock("$app/components/BundleEdit/ContentTab/BundlePageText", () => ({
+  BundlePageText: ({ onRemoved }: React.ComponentProps<typeof BundlePageText>) => (
+    <button onClick={onRemoved}>Text removed</button>
+  ),
+  BundlePageTextView: ({ text }: React.ComponentProps<typeof BundlePageTextView>) => (
+    <p>{text.content?.map((node) => node.text)}</p>
+  ),
+}));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 
 const savedFile: RetainedFile = { id: "file-1", name: "Everything", filetype: "zip", size: "9 GB" };
 
-const renderPage = ({ published = true, uploads = true, files = [savedFile] } = {}) => {
+const oldText: RichContent = { type: "doc", content: [{ type: "text", text: "Print at 300 dpi." }] };
+
+const renderPage = ({ published = true, uploads = true, files = [savedFile], text = oldText } = {}) => {
   inertia.props = {
     bundle: {
       name: "Design Toolkit",
@@ -84,13 +96,15 @@ const renderPage = ({ published = true, uploads = true, files = [savedFile] } = 
     skipped_buyers: null,
     ...(uploads && {
       file_uploads: { aws_access_key_id: "key", s3_url: "https://storage.example", user_id: "seller" },
+      page_text: text,
     }),
   };
   render(<BundlesContentEdit />);
 };
 
 const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
-const previewTitle = () => screen.getByRole("complementary").querySelector("h1")?.textContent;
+const preview = () => screen.getByRole("complementary");
+const previewTitle = () => preview().querySelector("h1")?.textContent;
 
 describe("the Content tab of a bundle", () => {
   beforeEach(() => {
@@ -121,7 +135,19 @@ describe("the Content tab of a bundle", () => {
     renderPage({ uploads: false });
 
     expect(screen.queryByRole("region", { name: "Files editor" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Text removed" })).toBeNull();
     expect(previewTitle()).toBe("Library");
+  });
+
+  it("previews the text the bundle's page still has until the seller removes it", () => {
+    renderPage();
+    expect(preview().textContent).toMatch(/Print at 300 dpi\..*Everything/u);
+
+    click("Text removed");
+
+    expect(preview().textContent).not.toContain("Print at 300 dpi.");
+    expect(screen.queryByRole("button", { name: "Text removed" })).toBeNull();
+    expect(previewTitle()).toBe("Design Toolkit");
   });
 
   it("holds back what leaves the page until every file is in the bundle", () => {

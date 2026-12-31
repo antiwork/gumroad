@@ -81,7 +81,7 @@ describe LinkPolicy do
     end
   end
 
-  permissions :edit?, :update? do
+  permissions :edit?, :update?, :remove_text? do
     context "when product belongs to seller" do
       let(:product) { create(:product, user: seller) }
       let(:collaborating_user) { create(:collaborator, seller:, products: [product]).affiliate_user }
