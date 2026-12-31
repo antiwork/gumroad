@@ -24,3 +24,9 @@ export const paymentElementRequiresBillingName = (type: string | null | undefine
 const CARD_PAYMENT_ELEMENT_TYPES = ["card", "link", "apple_pay", "google_pay"];
 
 export const isCardPaymentElementType = (type: string) => CARD_PAYMENT_ELEMENT_TYPES.includes(type);
+
+// Selections that open a window of their own. Browsers only allow that from the buyer's press itself, so
+// nothing may start these later.
+const PAYMENT_ELEMENT_TYPES_OPENING_A_WINDOW = ["apple_pay", "google_pay", "link"];
+
+export const paymentElementOpensWindow = (type: string) => PAYMENT_ELEMENT_TYPES_OPENING_A_WINDOW.includes(type);
