@@ -179,6 +179,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
   manage_session: null,
+  scheduled_change: null,
   ...overrides,
 });
 
@@ -957,5 +958,263 @@ describe("SubscriptionsManage selected plan for a new card's future charges", ()
       perceived_price_cents: 900,
     });
     expect(mocks.updateSubscription).toHaveBeenCalledWith(expect.objectContaining(preparedPlan()));
+  });
+});
+
+describe("SubscriptionsManage with a change that waits for the next renewal", () => {
+  beforeEach(() => {
+    mocks.updateSubscription.mockReset();
+    mocks.updateSubscription.mockResolvedValue({
+      type: "done",
+      message: "Your membership has been updated.",
+      next: null,
+    });
+  });
+  afterEach(cleanup);
+
+  const tier = (id: string, name: string, monthly: number, isPWYW = false) => ({
+    id,
+    name,
+    quantity_left: null,
+    description: null,
+    price_difference_cents: null,
+    recurrence_price_values: {
+      monthly: { price_cents: monthly, suggested_price_cents: null },
+      yearly: { price_cents: monthly * 10, suggested_price_cents: null },
+    },
+    is_pwyw: isPWYW,
+    duration_in_minutes: null,
+  });
+  const starter = tier("starter", "Starter", 500);
+  const starterLater = { option_id: "starter", name: "Starter", recurrence: "monthly", quantity: 1, price: 500 };
+
+  // The buyer has Crew, and chose Starter for the next renewal.
+  const waiting = ({
+    change = starterLater,
+    product = {},
+    ...overrides
+  }: { change?: object | null; product?: object } & Record<string, unknown> = {}) =>
+    pageProps({
+      product: {
+        ...pageProps().product,
+        is_tiered_membership: true,
+        price_cents: 0,
+        recurrences: [
+          { id: "price-monthly", recurrence: "monthly", price_cents: 0 },
+          { id: "price-yearly", recurrence: "yearly", price_cents: 0 },
+        ],
+        options: [starter, tier("crew", "Crew", 1200)],
+        ...product,
+      },
+      subscription: subscription({
+        option_id: "crew",
+        price: 1200,
+        original_price: 1200,
+        pre_discount_price: 1200,
+        end_time_of_subscription: "2099-01-30T12:00:00Z",
+        ...overrides,
+      }),
+      used_paypal: null,
+      used_card: savedCard,
+      scheduled_change: change,
+    });
+  const notice = () => screen.queryByText(/membership changes to/u)?.textContent;
+  const chosenTier = () => screen.getByRole("radio", { checked: true }).getAttribute("aria-label");
+  const amount = () => screen.getByLabelText("Name a fair price:");
+  const fill = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+  const submitted = async (label = "Update membership") => {
+    const button = await screen.findByRole("button", { name: label });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(1));
+    const [request]: unknown[] = mocks.updateSubscription.mock.lastCall ?? [];
+    return request;
+  };
+
+  it("opens on what waits, says so, and leaves it alone when the buyer only saves a card", async () => {
+    renderManage(waiting());
+    expect(notice()).toBe("Your membership changes to Starter on Jan 30, 2099. To keep what you have, choose Crew.");
+    expect(chosenTier()).toBe("Starter");
+
+    const request = await submitted();
+    expect(request).toMatchObject({
+      variants: ["crew"],
+      perceived_price_cents: 1200,
+      perceived_upgrade_price_cents: 0,
+    });
+    expect(request).not.toHaveProperty("keep_current_plan");
+  });
+
+  it.each([
+    { price: 1200, about: "at its present price" },
+    { price: 900, about: "at an older price that the buyer still has" },
+  ])("takes the change back when the buyer chooses the tier they have $about", async ({ price }) => {
+    renderManage(waiting({ price, original_price: price, pre_discount_price: price }));
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+
+    expect(await submitted()).toMatchObject({
+      variants: ["crew"],
+      perceived_price_cents: price,
+      perceived_upgrade_price_cents: 0,
+      keep_current_plan: true,
+    });
+  });
+
+  it("takes back fewer seats", async () => {
+    renderManage(
+      waiting({
+        product: { is_multiseat_license: true, options: [tier("crew", "Crew", 400)] },
+        change: { option_id: "crew", name: "Crew", recurrence: "monthly", quantity: 2, price: 800 },
+        quantity: 3,
+      }),
+    );
+    expect(notice()).toBe("Your membership changes to 2 seats on Jan 30, 2099. To keep 3 seats, choose 3.");
+    expect(screen.getByLabelText("Seats")).toHaveProperty("value", "2");
+
+    fill(screen.getByLabelText("Seats"), "3");
+    expect(await submitted()).toMatchObject({ quantity: 3, perceived_price_cents: 1200, keep_current_plan: true });
+  });
+
+  it("brings back the price that the buyer named for each plan", async () => {
+    renderManage(
+      waiting({
+        product: { options: [tier("starter", "Starter", 500, true), tier("crew", "Crew", 1200, true)] },
+        change: { ...starterLater, price: 700 },
+        price: 1500,
+        original_price: 1500,
+        pre_discount_price: 1500,
+      }),
+    );
+    expect(amount()).toHaveProperty("value", "7");
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(amount()).toHaveProperty("value", "15");
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    expect(amount()).toHaveProperty("value", "7");
+    // A price that the buyer clears stays empty.
+    fill(amount(), "");
+    expect(amount()).toHaveProperty("value", "");
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+
+    expect(await submitted()).toMatchObject({
+      variants: ["crew"],
+      price_range: 1500,
+      perceived_price_cents: 1500,
+      keep_current_plan: true,
+    });
+  });
+
+  it("brings back the price that the buyer named for each number of seats", async () => {
+    renderManage(
+      waiting({
+        product: { is_multiseat_license: true, options: [tier("crew", "Crew", 1200, true)] },
+        change: { option_id: "crew", name: "Crew", recurrence: "monthly", quantity: 2, price: 4000 },
+        price: 4500,
+        original_price: 4500,
+        pre_discount_price: 4500,
+        quantity: 3,
+      }),
+    );
+    const seats = screen.getByLabelText("Seats");
+    expect(amount()).toHaveProperty("value", "20");
+    fill(seats, "3");
+    expect(amount()).toHaveProperty("value", "15");
+    // The number of seats may pass others on its way.
+    fill(seats, "1");
+    fill(seats, "2");
+    expect(amount()).toHaveProperty("value", "20");
+    fill(seats, "1");
+    fill(seats, "3");
+    expect(amount()).toHaveProperty("value", "15");
+
+    expect(await submitted()).toMatchObject({
+      quantity: 3,
+      price_range: 4500,
+      perceived_price_cents: 4500,
+      keep_current_plan: true,
+    });
+  });
+
+  it("keeps the price that the buyer types while the seats change", async () => {
+    renderManage(
+      waiting({
+        product: { is_multiseat_license: true, options: [tier("crew", "Crew", 1200, true)] },
+        change: null,
+        price: 4500,
+        original_price: 4500,
+        pre_discount_price: 4500,
+        quantity: 3,
+      }),
+    );
+    const seats = screen.getByLabelText("Seats");
+    fill(amount(), "20");
+    fill(seats, "2");
+    fill(seats, "3");
+    expect(amount()).toHaveProperty("value", "20");
+    expect(await submitted()).toMatchObject({ quantity: 3, price_range: 6000, perceived_price_cents: 6000 });
+  });
+
+  it("names the new price when nothing else changes", async () => {
+    renderManage(
+      waiting({
+        product: { options: [tier("crew", "Crew", 1200, true)] },
+        change: { option_id: "crew", name: "Crew", recurrence: "monthly", quantity: 1, price: 1300 },
+        price: 1500,
+        original_price: 1500,
+        pre_discount_price: 1500,
+      }),
+    );
+    expect(notice()).toBe("Your membership changes to $13 a month on Jan 30, 2099.");
+    expect(amount()).toHaveProperty("value", "13");
+    // Another billing period and back brings the price that waits, not the one that the buyer pays now.
+    const period = screen.getByLabelText("Recurrence");
+    fill(period, "yearly");
+    expect(amount()).toHaveProperty("value", "");
+    fill(period, "monthly");
+    expect(amount()).toHaveProperty("value", "13");
+    expect(await submitted()).not.toHaveProperty("keep_current_plan");
+  });
+
+  it.each([
+    {
+      what: "the tier",
+      change: { ...starterLater, option_id: "gone", name: "Solo" },
+      sentence: "Your membership changes to Solo on Jan 30, 2099.",
+    },
+    {
+      what: "the billing period",
+      change: { ...starterLater, option_id: "crew", recurrence: "quarterly" },
+      sentence: "Your membership changes to quarterly on Jan 30, 2099.",
+    },
+    {
+      what: "the choice of seats",
+      change: { ...starterLater, quantity: 2 },
+      sentence: "Your membership changes to Starter, 2 seats on Jan 30, 2099.",
+    },
+  ])("only states the change when the seller no longer offers $what", async ({ change, sentence }) => {
+    renderManage(waiting({ change }));
+    expect(notice()).toBe(sentence);
+    expect(chosenTier()).toBe("Crew");
+    expect(await submitted()).not.toHaveProperty("keep_current_plan");
+  });
+
+  it("says that the change comes only after a restart when the membership is cancelled", async () => {
+    renderManage(waiting({ alive: false, pending_cancellation: true }));
+    expect(notice()).toBe(
+      "If you restart, your membership changes to Starter on Jan 30, 2099. To keep what you have, choose Crew.",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(await submitted("Restart membership")).toMatchObject({ variants: ["crew"], keep_current_plan: true });
+  });
+
+  it.each([
+    { state: "has ended", overrides: { alive: false }, label: "Restart membership" },
+    { state: "has a payment due", overrides: { is_overdue_for_charge: true }, label: "Update membership" },
+  ])("opens on the plan the buyer has when the membership $state", async ({ overrides, label }) => {
+    renderManage(waiting(overrides));
+    expect(notice()).toBeUndefined();
+    expect(chosenTier()).toBe("Crew");
+    const request = await submitted(label);
+    expect(request).toMatchObject({ variants: ["crew"], perceived_price_cents: 1200 });
+    expect(request).not.toHaveProperty("keep_current_plan");
   });
 });

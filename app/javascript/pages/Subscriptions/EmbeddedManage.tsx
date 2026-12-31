@@ -4,16 +4,12 @@ import { addMonths } from "date-fns";
 import * as React from "react";
 import { flushSync } from "react-dom";
 
-import { type ScheduledChange, useManagedSubscription } from "$app/pages/Subscriptions/Manage";
+import { useManagedSubscription } from "$app/pages/Subscriptions/Manage";
+import { every, getOnlyDifference, type Plan, seats } from "$app/pages/Subscriptions/plans";
 import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import { formatUSDCentsWithExpandedCurrencySymbol } from "$app/utils/currency";
-import {
-  numberOfMonthsInRecurrence,
-  type RecurrenceId,
-  recurrenceLabels,
-  recurrenceNames,
-} from "$app/utils/recurringPricing";
+import { numberOfMonthsInRecurrence, recurrenceLabels, recurrenceNames } from "$app/utils/recurringPricing";
 
 import { Button } from "$app/components/Button";
 import { useFrameAppearance } from "$app/components/Checkout/appearance";
@@ -55,21 +51,14 @@ import { RecaptchaDisclosure } from "$app/components/useRecaptcha";
 type Managed = ReturnType<typeof useManagedSubscription>;
 type Refusal = { message: string; html: boolean };
 
-const seats = (count: number) => (count === 1 ? "1 seat" : `${count} seats`);
-// "US$8" as in the checkout, where the plan's own price is "$8".
-const formatPrice = ({ product, formatPlanPrice }: Managed, cents: number) =>
-  product.currency_code === "usd" ? formatUSDCentsWithExpandedCurrencySymbol(cents) : formatPlanPrice(cents);
 const formatDay = (date: Date) =>
   date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-const every = (recurrence: RecurrenceId) => recurrenceLabels[recurrence].replace(/^a /u, "every ");
 
 const getMethod = (state: State) => {
   if (!requiresPayment(state)) return "none";
   if (state.paymentMethod === "paypal" && state.savedPayPal) return "paypal";
   return state.usingSavedCard ? "saved card" : "new card";
 };
-
-type Plan = Pick<ScheduledChange, "option_id" | "name" | "recurrence" | "quantity">;
 
 const getPlans = ({ product, subscription, recurrence, configuration: { selection } }: Managed) => {
   const getName = (optionId: string | null) => product.options.find(({ id }) => id === optionId)?.name ?? null;
@@ -83,39 +72,15 @@ const getPlans = ({ product, subscription, recurrence, configuration: { selectio
   return { current, chosen };
 };
 
-/** What `plan` has and `other` has not: its name, the words after "You keep", and the choice in its own field. */
-const getDifferences = (plan: Plan, other: Plan) =>
-  [
-    { differs: plan.option_id !== other.option_id, name: plan.name, kept: plan.name, choice: plan.name },
-    {
-      differs: plan.recurrence !== other.recurrence,
-      name: recurrenceNames[plan.recurrence].toLowerCase(),
-      kept: `paying ${every(plan.recurrence)}`,
-      choice: recurrenceNames[plan.recurrence],
-    },
-    {
-      differs: plan.quantity !== other.quantity,
-      name: seats(plan.quantity),
-      kept: seats(plan.quantity),
-      choice: plan.quantity,
-    },
-  ].filter(({ differs, name }) => differs && name);
-
-// Where the buyer names the price, a change can have no difference but the price.
-const getOnlyDifference = (plan: Plan, other: Plan) => {
-  const [difference, ...others] = getDifferences(plan, other);
-  return others.length > 0 ? undefined : difference;
-};
-
 /** The words for the buyer's choice. The sums come from `useManagedSubscription`, and today's total from the server. */
-const describeChange = (managed: Managed, scheduledChange: ScheduledChange | null, addsCard: boolean) => {
+const describeChange = (managed: Managed, addsCard: boolean) => {
   const { subscription, subscriptionEntity, restartable, recurrence, amountDueToday, totalPrice } = managed;
   const { current, chosen } = getPlans(managed);
   const paid = totalPrice === null ? "" : formatUSDCentsWithExpandedCurrencySymbol(totalPrice);
-  const takesBack = scheduledChange !== null && managed.samePlanAndPrice;
+  const takesBack = managed.takesBackChange;
   const samePlan = managed.samePlanAndPrice || managed.isScheduledPlan;
   const change = getOnlyDifference(chosen, current);
-  const kept = getOnlyDifference(current, takesBack ? scheduledChange : chosen)?.kept ?? "what you have";
+  const kept = getOnlyDifference(current, (takesBack && managed.scheduledChange) || chosen)?.kept ?? "what you have";
   const changesSeats = chosen.quantity !== current.quantity;
 
   const nextPayment =
@@ -137,7 +102,7 @@ const describeChange = (managed: Managed, scheduledChange: ScheduledChange | nul
   else if (amountDueToday > 0)
     note = `A new ${period ?? "billing period"} starts today.${
       managed.price - unused === amountDueToday && unused > 0
-        ? ` ${formatPrice(managed, unused)} off for unused time.`
+        ? ` ${managed.formatPlanPrice(unused)} off for unused time.`
         : ""
     }`;
   else if (subscription.is_in_free_trial) note = "Your free trial ends then.";
@@ -282,31 +247,18 @@ const SavedPayPalRow = ({ usesPayPal }: { usesPayPal: boolean }) => {
 
 const Notice = ({
   managed,
-  scheduledChange,
   done,
   price,
 }: {
   managed: Managed;
-  scheduledChange: ScheduledChange | null;
   done: string | null;
   price: string | null | undefined;
 }) => {
   const { product, subscription, subscriptionEntity, used_card, used_paypal, formattedSubscriptionEndDate } = managed;
   const kept = product.is_multiseat_license ? seats(subscription.quantity) : `your ${subscriptionEntity}`;
 
-  let scheduled = "";
-  if (scheduledChange) {
-    const { current } = getPlans(managed);
-    const names = getDifferences(scheduledChange, current).map(({ name }) => name);
-    const next =
-      names.join(", ") ||
-      `${formatPrice(managed, scheduledChange.price)} ${recurrenceLabels[scheduledChange.recurrence]}`;
-    const old = getOnlyDifference(current, scheduledChange);
-    scheduled = `Your ${subscriptionEntity} changes to ${next} on ${formattedSubscriptionEndDate}.`;
-    if (old) scheduled += ` To keep ${old.kept}, choose ${old.choice}.`;
-  }
-  let fact = scheduled;
-  if (done) fact = `${done} ${scheduled}`.trim();
+  let fact = managed.scheduledNotice;
+  if (done) fact = `${done} ${managed.scheduledNotice ?? ""}`.trim();
   else if (used_paypal && !used_paypal.usable)
     fact = `Your PayPal account${used_paypal.visual ? ` (${used_paypal.visual})` : ""} can't be used here any more. Add a card.`;
   else if (subscription.payment_method_confirmation_pending)
@@ -359,7 +311,7 @@ const Bill = ({ managed, words }: { managed: Managed; words: ReturnType<typeof d
           {loading ? (
             <Skeleton className="h-3 w-26" />
           ) : (
-            <span>{`${formatPrice(managed, renewalPrice)} ${recurrenceLabels[recurrence]}${vat > 0 ? " plus tax" : ""}`}</span>
+            <span>{`${managed.formatPlanPrice(renewalPrice)} ${recurrenceLabels[recurrence]}${vat > 0 ? " plus tax" : ""}`}</span>
           )}
         </div>
       ) : null}
@@ -398,7 +350,6 @@ const CancelStep = ({ managed, onKeep }: { managed: Managed; onKeep: () => void 
 
 const ManageFields = ({
   managed,
-  scheduledChange,
   words,
   done,
   error,
@@ -406,7 +357,6 @@ const ManageFields = ({
   onError,
 }: {
   managed: Managed;
-  scheduledChange: ScheduledChange | null;
   words: ReturnType<typeof describeChange>;
   done: string | null;
   error: Refusal | null;
@@ -454,7 +404,7 @@ const ManageFields = ({
               </span>
             </div>
             <div className="grid gap-0.5 text-right whitespace-nowrap">
-              <span className="font-semibold">{formatPrice(managed, subscription.price)}</span>
+              <span className="font-semibold">{managed.formatPlanPrice(subscription.price)}</span>
               <span className="text-sm text-muted">{recurrenceNames[subscription.recurrence]}</span>
             </div>
           </div>
@@ -462,7 +412,6 @@ const ManageFields = ({
         <Part hidden={cancelling}>
           <Notice
             managed={managed}
-            scheduledChange={scheduledChange}
             done={done}
             // Where the buyer has a choice, the price that they still pay stands with their tier.
             price={managed.warning ?? (hasChoices ? null : option?.status)}
@@ -476,7 +425,7 @@ const ManageFields = ({
           {product.is_multiseat_license ? (
             <ManageRow
               title="Seats"
-              detail={Number.isInteger(seatPrice) ? `${formatPrice(managed, seatPrice)} each` : null}
+              detail={Number.isInteger(seatPrice) ? `${managed.formatPlanPrice(seatPrice)} each` : null}
             >
               <SeatStepper
                 value={selection.quantity}
@@ -541,12 +490,10 @@ const ManageFields = ({
 };
 
 const ManageForm = ({
-  scheduledChange,
   quantity,
   done,
   onDone,
 }: {
-  scheduledChange: ScheduledChange | null;
   quantity: number | null;
   done: string | null;
   onDone: (done: string) => void;
@@ -554,7 +501,7 @@ const ManageForm = ({
   const [error, setError] = React.useState<Refusal | null>(null);
   const [finished, setFinished] = React.useState(false);
   const managed = useManagedSubscription({
-    frame: { scheduledChange, quantity },
+    frame: { quantity },
     onDone: () => {
       setFinished(true);
       onDone(words.done);
@@ -562,21 +509,13 @@ const ManageForm = ({
     onError: (message, { html = false, expired = false } = {}) =>
       expired ? router.reload() : setError({ message, html }),
   });
-  const words = describeChange(managed, scheduledChange, getMethod(managed.reducer[0]) === "new card");
+  const words = describeChange(managed, getMethod(managed.reducer[0]) === "new card");
   // What was refused is not what the buyer chooses now.
   React.useEffect(() => setError(null), [managed.configuration.selection]);
 
   return (
     <StateContext.Provider value={managed.reducer}>
-      <ManageFields
-        managed={managed}
-        scheduledChange={scheduledChange}
-        words={words}
-        done={done}
-        error={error}
-        finished={finished}
-        onError={setError}
-      />
+      <ManageFields managed={managed} words={words} done={done} error={error} finished={finished} onError={setError} />
     </StateContext.Provider>
   );
 };
@@ -588,7 +527,6 @@ export default function EmbeddedManage() {
     | {
         expired?: false;
         subscription: Pick<Managed["subscription"], "alive" | "pending_cancellation">;
-        scheduled_change: ScheduledChange | null;
       }
   >(usePage().props);
   const appearance = useFrameAppearance(true);
@@ -617,7 +555,6 @@ export default function EmbeddedManage() {
           ) : (
             <ManageForm
               key={form}
-              scheduledChange={props.scheduled_change}
               quantity={asked > 0 ? asked : null}
               done={changed.done}
               onDone={(done) => {

@@ -530,7 +530,7 @@ describe("EmbeddedManage", () => {
         scheduled: { ...own, option_id: "basic", name: "Basic", price: 12000 },
         label: "Change to Basic",
         kept: "Pro",
-        notice: "Your membership changes to Basic on Jan 30, 2099. To keep Pro, choose Pro.",
+        notice: "Your membership changes to Basic on Jan 30, 2099. To keep what you have, choose Pro.",
       },
       {
         what: "a shorter period",
@@ -554,7 +554,8 @@ describe("EmbeddedManage", () => {
         scheduled: { option_id: "basic", name: "Basic", recurrence: "monthly", quantity: 1, price: 400 },
         label: "Change membership",
         kept: "what you have",
-        notice: "Your membership changes to Basic, monthly, 1 seat on Jan 30, 2099.",
+        notice:
+          "Your membership changes to Basic, monthly, 1 seat on Jan 30, 2099. To keep what you have, choose Pro, yearly, 3 seats.",
       },
     ])("names $what", async ({ change, scheduled, label, kept, notice }) => {
       await open(yearlyPro());
@@ -618,6 +619,14 @@ describe("EmbeddedManage", () => {
       updated(ownPrice());
       await press("Pay US$6.08");
       await waitFor(() => expect(document.querySelector("[role=status] p")?.textContent).toBe("You paid US$6.08."));
+
+      // The seller's page may open it with the seats that the buyer has: they come with the price of today.
+      cleanup();
+      await open(ownPrice({ ...twoSeatsLater, price: 1200 }), "/manage?quantity=3");
+      expect(screen.getByLabelText("Name a fair price:")).toHaveProperty("value", "5");
+      expect(button("Keep 3 seats").disabled).toBe(false);
+      await press("Fewer seats");
+      expect(screen.getByLabelText("Name a fair price:")).toHaveProperty("value", "6");
     });
   });
 });
