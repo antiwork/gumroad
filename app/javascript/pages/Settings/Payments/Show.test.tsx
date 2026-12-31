@@ -238,6 +238,7 @@ describe("the clean prices toggle", () => {
     renderToggle(true);
     const toggle = screen.getByRole("switch", { name: "Show rounded prices in other currencies" });
     expect(toggle).toHaveProperty("checked", true);
+    expect(screen.getByText(/see a rounded price/u)).toBeTruthy();
     fireEvent.click(toggle);
     save();
     expect(mocks.put.mock.calls[0]?.[1]).toMatchObject({ disable_buyer_currency_rounding: true });
@@ -246,7 +247,7 @@ describe("the clean prices toggle", () => {
   it("keeps the old wording for sellers who do not have clean prices yet", () => {
     renderToggle(false);
     expect(screen.getByRole("switch", { name: "Keep price endings in local currency" })).toBeTruthy();
-    expect(screen.queryByText(/see a clean price/u)).toBeNull();
+    expect(screen.queryByText(/see a rounded price/u)).toBeNull();
   });
 });
 
