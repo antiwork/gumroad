@@ -240,7 +240,7 @@ export const useManagedSubscription = ({
   let currentPriceNote = " This price will remain the same when updating your payment method.";
   if (scheduledChange) currentPriceNote = "";
   else if (nextChargePrice > subscription.price)
-    currentPriceNote = ` Your next charge will be ${formatPriceCentsWithCurrencySymbol(product.currency_code, nextChargePrice, { symbolFormat: "long" })}.`;
+    currentPriceNote = ` Your next charge will be ${formatPlanPrice(nextChargePrice)}.`;
   const configurationSelectorProduct: ConfigurationSelectorProduct = {
     ...product,
     options: product.options.map((option) =>
@@ -249,11 +249,7 @@ export const useManagedSubscription = ({
             ...option,
             status:
               hasPriceChanged && !isResubscribing
-                ? `Your current plan is ${formatPriceCentsWithCurrencySymbol(
-                    product.currency_code,
-                    Math.round(currentSubscriptionUnitPrice),
-                    { symbolFormat: "long" },
-                  )} ${recurrenceLabels[subscription.recurrence]}, based on previous pricing.${currentPriceNote}`
+                ? `Your current plan is ${formatPlanPrice(Math.round(currentSubscriptionUnitPrice))} ${recurrenceLabels[subscription.recurrence]}, based on previous pricing.${currentPriceNote}`
                 : undefined,
           }
         : option,
@@ -345,7 +341,7 @@ export const useManagedSubscription = ({
     (hasPriceChanged || isRecurrenceChanged) &&
     !(keepsTrialPrice && samePlan)
   ) {
-    const price = `${formatPriceCentsWithCurrencySymbol(product.currency_code, discountedPriceCents, { symbolFormat: "long" })} ${recurrenceLabels[selection.recurrence ?? subscription.recurrence]}`;
+    const price = `${formatPlanPrice(discountedPriceCents)} ${recurrenceLabels[selection.recurrence ?? subscription.recurrence]}`;
     // A retired recurrence is only in the dropdown because it is currently this buyer's. Once the
     // plan change applies at renewal it stops being re-added, so they cannot switch back.
     const irreversible = isRecurrenceChanged && !subscription.current_recurrence_available;
