@@ -7,20 +7,19 @@ class SubmitToIndexnowJob
   ENDPOINT = "https://api.indexnow.org/indexnow"
   MAX_URLS_PER_SUBMISSION = 10_000
 
-  def self.enqueue_for_seller(seller)
-    seller.products.alive.in_batches(of: 500) do |batch|
-      perform_async(batch.ids)
-    end
-  rescue => e
-    # A search notification must not interrupt the receipt or the rest of the sale callbacks.
-    ErrorNotifier.notify(e, seller_id: seller.id)
-  end
-
   def perform(product_ids)
     key = GlobalConfig.get("INDEXNOW_KEY")
     return if key.blank? || $redis.exists?(RedisKey.indexnow_quota_exhausted)
 
-    urls = Link.where(id: Array.wrap(product_ids)).includes(:user).select { submittable?(_1) }.map(&:long_url).uniq
+    # The first sale or compliance approval can still be missing on a replica.
+    products = ApplicationRecord.connected_to(role: :writing) do
+      Link.where(id: Array.wrap(product_ids)).includes(:user).group_by(&:user).flat_map do |seller, links|
+        eligible = seller.search_indexable?
+        links.select { submittable?(_1, eligible:) }
+      end
+    end
+    by_url = products.index_by(&:long_url)
+    urls = by_url.keys
     return if urls.empty?
 
     # IndexNow requires every URL in a submission to share the `host` param — seller
@@ -51,23 +50,31 @@ class SubmitToIndexnowJob
         end
         # Other failures (upstream errors) raise so Sidekiq retries.
         raise "IndexNow submission failed: #{response.code}" unless response.success?
+
+        $redis.pipelined do |pipeline|
+          url_list.each do |url|
+            product = by_url.fetch(url)
+            marker = RedisKey.indexnow_submitted(product.id)
+            product.alive? ? pipeline.set(marker, "1", ex: 1.year.to_i) : pipeline.del(marker)
+          end
+        end
       end
     end
   end
 
   private
-    def submittable?(product)
+    def submittable?(product, eligible:)
       # A removed page could have been indexed before the seller lost eligibility.
-      return true unless product.alive?
+      return eligible || $redis.exists?(RedisKey.indexnow_submitted(product.id)) unless product.alive?
 
-      product.published? && !product.exclude_from_search? && product.user.search_indexable?
+      eligible && product.published? && !product.exclude_from_search?
     end
 
     def retry_after_seconds(header)
       return if header.blank?
 
       seconds = header.match?(/\A\d+\z/) ? header.to_i : (Time.httpdate(header) - Time.current).ceil
-      seconds.clamp(1, 1.day.to_i)
+      seconds.clamp(1, (2**63 - 1) / 1000 - Time.current.to_i - 1)
     rescue ArgumentError
       nil
     end

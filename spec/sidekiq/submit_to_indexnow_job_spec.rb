@@ -113,6 +113,12 @@ describe SubmitToIndexnowJob do
       expect($redis.ttl(RedisKey.indexnow_rate_limited(URI(product.long_url).host))).to be_within(3).of(120)
     end
 
+    it "respects a wait of more than one day" do
+      stub_request(:post, described_class::ENDPOINT).to_return(status: 429, headers: { "Retry-After" => "172800" })
+      described_class.new.perform([product.id])
+      expect($redis.ttl(RedisKey.indexnow_rate_limited(URI(product.long_url).host))).to be_within(3).of(172800)
+    end
+
     it "honors an HTTP date past the next midnight" do
       travel_to(Time.utc(2026, 12, 31, 23, 59)) do
         stub_request(:post, described_class::ENDPOINT).to_return(status: 429, headers: { "Retry-After" => 5.minutes.from_now.httpdate })
@@ -150,10 +156,19 @@ describe SubmitToIndexnowJob do
     end
 
     it "submits a removal even after the seller loses eligibility" do
-      product.update!(deleted_at: Time.current)
+      seller.update!(user_risk_state: "compliant")
       stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
       described_class.new.perform([product.id])
-      expect(stub).to have_been_requested
+      seller.update!(user_risk_state: "not_reviewed")
+      product.update!(deleted_at: Time.current)
+      described_class.new.perform([product.id])
+      expect(stub).to have_been_requested.twice
+    end
+
+    it "skips removals for sellers who were never eligible" do
+      product.update!(deleted_at: Time.current)
+      described_class.new.perform([product.id])
+      expect(WebMock).not_to have_requested(:post, described_class::ENDPOINT)
     end
 
     it "queues the seller's live products once on the first paid sale" do
@@ -161,8 +176,12 @@ describe SubmitToIndexnowJob do
       create(:product, user: seller, purchase_disabled_at: Time.current)
       product
       described_class.jobs.clear
+      SubmitSellerToIndexnowJob.jobs.clear
       create(:purchase, link: product, price_cents: 100)
       create(:purchase, link: other, price_cents: 100)
+      expect(SubmitSellerToIndexnowJob.jobs.pluck("args")).to eq([[seller.id]])
+      expect(described_class.jobs).to be_empty
+      SubmitSellerToIndexnowJob.drain
       expect(described_class.jobs.flat_map { _1["args"].first }).to match_array([product.id, other.id])
     end
 
@@ -170,7 +189,7 @@ describe SubmitToIndexnowJob do
       product
       described_class.jobs.clear
       seller.update!(user_risk_state: "compliant")
-      expect(described_class).to have_enqueued_sidekiq_job([product.id])
+      expect(SubmitSellerToIndexnowJob).to have_enqueued_sidekiq_job(seller.id)
     end
 
     it "submits their products once they have a non-free sale" do

@@ -4473,7 +4473,7 @@ class Purchase < ApplicationRecord
     return if seller.nil? || seller.compliant?
     return if seller.sales.successful.non_free.where("purchases.id < ?", id).exists?
 
-    SubmitToIndexnowJob.enqueue_for_seller(seller)
+    SubmitSellerToIndexnowJob.enqueue(seller_id)
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)
