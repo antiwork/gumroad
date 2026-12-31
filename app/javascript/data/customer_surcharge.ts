@@ -25,8 +25,8 @@ export type GetSurchargesRequest = {
     // The line after its discount, in the product's listed currency and without the tip. The
     // server prices the line from it exactly as the product page did.
     listed_line_price_cents?: number | undefined;
-    // The same line before its discount, sent only when it has one.
     page_rate_token?: string;
+    // The same line before its discount, sent only when it has one.
     undiscounted_line_price_cents?: number | undefined;
     // Commission lines: the tip the order puts on the deposit, and the line's discount code, so
     // the server can quote the deposit and completion the way Purchase and Commission charge them.
@@ -144,7 +144,7 @@ export const getSurcharges = async (data: GetSurchargesRequest, abortSignal?: Ab
     accept: "json",
     url: Routes.customer_surcharges_path(),
     abortSignal,
-    data,
+    data: { ...data, page_pricing_version: 2 },
   });
   if (response.status === 422) {
     const error = cast<{ shipping_error?: string } | null>(await response.json().catch(() => null));

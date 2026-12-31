@@ -70,6 +70,9 @@ class LinksController < ApplicationController
 
   layout "inertia", only: %i[index new show cart_items_count edit]
 
+  # Reload an older bundle before it calculates option prices with the new rounding rules.
+  inertia_config version: -> { "buyer-pricing-v2" if action_name == "show" && Checkout::PagePrice.enabled_for?(@product&.user) }
+
   def index
     authorize Link
 

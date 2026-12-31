@@ -420,6 +420,7 @@ describe CustomerSurchargeController, :vcr do
       allow(Checkout::PagePrice).to receive(:stored_rate).with(Currency::CAD).and_return(BigDecimal("0.8"))
 
       post "calculate_all", params: {
+        page_pricing_version: 2,
         products: [{ uid: "line-a", permalink: @product.unique_permalink, price: 19_98, listed_line_price_cents: 19_98, quantity: 2 }],
         buyer_currency: Currency::CAD,
       }, as: :json
@@ -444,7 +445,9 @@ describe CustomerSurchargeController, :vcr do
       }, as: :json
 
       # $7.99 is CA$9.99. The line starts from the CA$11.99 that $9.99 costs.
-      expect(response.parsed_body.dig("buyer_currency_quote", "line_allocations").sole).to include("price_cents" => 2 * 9_58)
+      line = response.parsed_body.dig("buyer_currency_quote", "line_allocations").sole
+      expect(line).to include("price_cents" => 2 * 9_58)
+      expect(line).not_to have_key("pricing")
     end
 
     it "refuses a quote when the price before the discount is negative" do
