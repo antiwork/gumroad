@@ -501,6 +501,8 @@ export const useManagedSubscription = ({
 
   async function pay() {
     if (state.status.type !== "finished") return;
+    // The card in a wallet is not the one that the card fields show, so its refusal must not mark them.
+    const usesCardFields = state.paymentMethod === "card";
     let cardRefusal: string | undefined;
     const result = await updateSubscription({
       cardParams:
@@ -540,7 +542,7 @@ export const useManagedSubscription = ({
         if (itemResult.success) {
           onDone(`Your ${subscriptionEntity} has been updated.`, null);
         } else {
-          if (itemResult.card_refused) cardRefusal = itemResult.error_message;
+          if (usesCardFields && itemResult.card_refused) cardRefusal = itemResult.error_message;
           onError(
             itemResult.error_message ??
               "We couldn't confirm your payment. Refresh this page to check your membership before you try again.",
@@ -555,7 +557,7 @@ export const useManagedSubscription = ({
         { html: true },
       );
     } else {
-      if (result.cardRefused) cardRefusal = result.message;
+      if (usesCardFields && result.cardRefused) cardRefusal = result.message;
       onError(result.message, {
         html: true,
         expired: result.expired ?? false,

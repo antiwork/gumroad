@@ -433,6 +433,22 @@ describe("SubscriptionsManage saved payment method", () => {
     expect(screen.getByLabelText("Card error").textContent).toBe("");
   });
 
+  it("leaves the card fields unmarked when another payment method was refused", async () => {
+    mocks.updateSubscription.mockResolvedValue({
+      type: "error",
+      message: "Your card was declined.",
+      cardRefused: true,
+    });
+    renderManage(pageProps());
+    await submitUpdate();
+    await waitFor(() =>
+      expect(showAlert).toHaveBeenCalledExactlyOnceWith("Your card was declined.", "error", { html: true }),
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Card" }));
+    expect((await screen.findByLabelText("Card error")).textContent).toBe("");
+  });
+
   it("names a PayPal account the seller can no longer charge and opens on the card fields instead", async () => {
     renderManage(pageProps({ used_paypal: { visual: "paypal-buyer@example.com", usable: false } }));
 
