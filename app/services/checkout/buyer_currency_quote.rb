@@ -67,7 +67,7 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
-                        :quantity, :listed_line_price_cents,
+                        :quantity, :listed_line_price_cents, :undiscounted_line_price_cents,
                         :included_tax_cents, :included_tax_rate, :removed_tax_cents, :removed_tax_rate,
                         :charge_included_tax_cents, :charge_removed_tax_cents,
                         keyword_init: true) do
@@ -97,7 +97,7 @@ class Checkout::BuyerCurrencyQuote
                             charge_tax_result: nil, charge_tip_cents: nil, charge_shipping_usd_cents: nil,
                             later_charge_kind: nil, later_charge_price_cents: nil, charge_now: true,
                             listed_currency_rate: nil, uid: nil, line_index: nil,
-                            quantity: nil, listed_line_price_cents: nil)
+                            quantity: nil, listed_line_price_cents: nil, undiscounted_line_price_cents: nil)
       price_cents = tax_result.price_cents.to_i
       # The submitted price and tip are buyer-controlled request params. A crafted
       # negative price would make clamp's bounds invalid (min > max) and raise, and a
@@ -147,8 +147,9 @@ class Checkout::BuyerCurrencyQuote
         later_charge_kind:,
         later_charge_price_cents:,
         listed_currency_rate:,
-        quantity: quantity.is_a?(String) || quantity.is_a?(Numeric) ? quantity.to_i : nil,
-        listed_line_price_cents: listed_line_price_cents.is_a?(String) || listed_line_price_cents.is_a?(Numeric) ? listed_line_price_cents.to_i : nil,
+        quantity: integer_param(quantity),
+        listed_line_price_cents: integer_param(listed_line_price_cents),
+        undiscounted_line_price_cents: integer_param(undiscounted_line_price_cents),
         australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate),
         # Part of the tax above, for a listed price that includes it. price_cents never holds tax.
         included_tax_cents: tax_result.included_tax_cents.to_i,
@@ -168,6 +169,11 @@ class Checkout::BuyerCurrencyQuote
       end
     end
     private_class_method :seller_responsible_for?
+
+    def self.integer_param(value)
+      value.to_i if value.is_a?(String) || value.is_a?(Numeric)
+    end
+    private_class_method :integer_param
 
     def canonical_component_cents
       [price_cents, tip_cents, seller_tax_cents, gumroad_tax_cents, shipping_cents]

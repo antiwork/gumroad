@@ -415,7 +415,7 @@ export const OptionRadioButton = ({
                 <s>{formatBuyerLocalOrSetPrice(priceCents, buyerLocalContext)}</s>{" "}
               </>
             ) : null}
-            {formatBuyerLocalOrSetPrice(discountedPriceCents, buyerLocalContext)}
+            {formatBuyerLocalOrSetPrice(discountedPriceCents, buyerLocalContext, { undiscountedCents: priceCents })}
             {isPWYW ? "+" : null}
             {recurrence
               ? isGift

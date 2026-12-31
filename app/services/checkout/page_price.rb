@@ -134,45 +134,58 @@ class Checkout::PagePrice
   end
 
   # What one unit costs, in the units Stripe charges. `listed_cents` is in the seller's currency.
-  def amount_cents(listed_cents)
-    amount_for_usd_cents((listed_cents / exchange_rate).round, listed_cents:)
-  end
-
-  # `listed_cents` tells which kind of price the seller chose, such as 9.99 or 10.
-  def amount_for_usd_cents(usd_cents, listed_cents: usd_cents)
-    exact_cents = StripeChargeProcessor.align_charge_amount_cents((usd_cents * rate).round, currency)
+  #
+  # `undiscounted_cents` is the listed price before a discount. `units` is for a discount that
+  # does not divide into equal unit prices: both amounts are then for that many units together.
+  def amount_cents(listed_cents, undiscounted_cents: listed_cents, units: 1, exchange_rate: self.exchange_rate)
+    exact_cents = StripeChargeProcessor.align_charge_amount_cents(((listed_cents / exchange_rate).round * rate).round, currency)
     return exact_cents if ending.nil?
 
-    Checkout::CleanPrice.call(
-      exact_cents:,
-      listed_cents:,
-      unit: StripeChargeProcessor.charge_subunit_to_unit(currency),
-      whole_units: whole_units?,
-      rules: ending_rules
-    )
+    if undiscounted_cents > listed_cents
+      full_cents = units * amount_cents(undiscounted_cents / units, exchange_rate:)
+      return round_discounted((full_cents * listed_cents).fdiv(undiscounted_cents), exact_cents:)
+    end
+
+    Checkout::CleanPrice.call(exact_cents:, listed_cents:, unit: charge_unit, whole_units: whole_units?, rules: ending_rules)
   end
 
   # The same amount in the units Gumroad stores and formats (they differ for the won).
-  def display_cents(listed_cents)
-    StripeChargeProcessor.money_subunits_from_charge_amount(amount_cents(listed_cents), currency)
+  def display_cents(listed_cents, undiscounted_cents: listed_cents)
+    StripeChargeProcessor.money_subunits_from_charge_amount(amount_cents(listed_cents, undiscounted_cents:), currency)
   end
 
   # Units of the buyer's currency for one unit of the listed currency, before any ending.
   def display_rate(product_currency)
-    self.class.subunit_to_unit(product_currency) * rate / exchange_rate / StripeChargeProcessor.charge_subunit_to_unit(currency)
+    self.class.subunit_to_unit(product_currency) * rate / exchange_rate / charge_unit
   end
 
   def as_json(*)
     {
       exchange_rate:,
       rate:,
-      subunit_to_unit: StripeChargeProcessor.charge_subunit_to_unit(currency),
+      subunit_to_unit: charge_unit,
       whole_units: whole_units?,
       ending: ending_rules,
     }
   end
 
   private
+    # A discount is taken from the clean price, as the buyer would work it out: 10% off €9 is
+    # €8.10. Made clean on its own, the discounted price could end where the full price does.
+    # Rounded down, so that a percentage is never less than it says, but not below what
+    # Gumroad's fee can pay for.
+    def round_discounted(cents, exact_cents:)
+      smallest_step = whole_units? ? charge_unit : 1
+      step = cents < ending_rules[:whole_price_from_units] * charge_unit ? smallest_step : charge_unit
+      lowest_cents = exact_cents - exact_cents * ending_rules[:max_down_per_thousand] / 1000
+
+      [(cents / step).floor * step, lowest_cents.fdiv(smallest_step).ceil * smallest_step].max
+    end
+
+    def charge_unit
+      StripeChargeProcessor.charge_subunit_to_unit(currency)
+    end
+
     def whole_units?
       StripeChargeProcessor::AMOUNT_DIVISIBLE_BY_100_CURRENCIES.include?(currency)
     end

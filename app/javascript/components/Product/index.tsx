@@ -560,6 +560,7 @@ export const Product = ({
         comparisonPriceCents !== null && discountedPriceCents < comparisonPriceCents ? comparisonPriceCents : undefined
       }
       price={discountedPriceCents}
+      undiscountedPrice={priceCents}
       url={product.long_url}
       isPayWhatYouWant={!!product.pwyw}
       isSalesLimited={product.is_sales_limited}
@@ -969,6 +970,7 @@ export const Product = ({
                   <b>
                     {formatBuyerLocalOrSetPrice(discountedPriceCents, buyerLocalContextFor(product), {
                       symbolFormat: "long",
+                      undiscountedCents: priceCents,
                     })}
                   </b>
                   .

@@ -11,8 +11,8 @@
 # utils/buyerLocalPricing.ts is the browser's copy, driven by .rules_for. Whole numbers only,
 # so both give the same cent. spec/fixtures/buyer_local_pricing.json holds the shared cases.
 class Checkout::CleanPrice
-  # How far a step wider than one unit may move the price. It is small so that these steps do
-  # not turn a discount of more than about 3% into the same price.
+  # How far a step wider than one unit may move the price. It is small because these steps move
+  # a high price by whole units, and Gumroad pays for each one the price goes down.
   WIDE_STEP_MAX_PER_THOUSAND = 15
 
   # From this many units a price ends in 9, not in .99.

@@ -72,16 +72,36 @@ const cleanPrice = (
   return exactCents;
 };
 
+// A discount is taken from the clean price, as the buyer would work it out: 10% off €9 is €8.10.
+const roundDiscounted = (
+  cents: number,
+  exactCents: number,
+  { ending: rules, whole_units, subunit_to_unit: unit }: BuyerLocalPricing,
+): number => {
+  if (!rules) return exactCents;
+
+  const smallestStep = whole_units ? unit : 1;
+  const step = cents < rules.whole_price_from_units * unit ? smallestStep : unit;
+  const lowestCents = exactCents - Math.floor((exactCents * rules.max_down_per_thousand) / 1000);
+  return Math.max(Math.floor(cents / step) * step, Math.ceil(lowestCents / smallestStep) * smallestStep);
+};
+
 // What one unit with this listed price costs in the buyer's currency. `exact` keeps the
 // converted amount, for amounts that are not the price of a product: "€5 off", an installment.
+// `undiscountedCents` is the listed price before a discount.
 export const buyerLocalPriceCents = (
   listedCents: number,
   pricing: BuyerLocalPricing,
-  { exact = false }: { exact?: boolean } = {},
+  { exact = false, undiscountedCents }: { exact?: boolean; undiscountedCents?: number | null | undefined } = {},
 ): number => {
   const usdCents = Math.round(listedCents / pricing.exchange_rate);
   const converted = Math.round(usdCents * pricing.rate);
   const exactCents =
     pricing.whole_units && converted > 0 ? Math.max(Math.round(converted / 100) * 100, 100) : converted;
-  return exact ? exactCents : cleanPrice(exactCents, listedCents, pricing);
+  if (exact) return exactCents;
+  if (undiscountedCents == null || undiscountedCents <= listedCents)
+    return cleanPrice(exactCents, listedCents, pricing);
+
+  const fullCents = buyerLocalPriceCents(undiscountedCents, pricing);
+  return roundDiscounted((fullCents * listedCents) / undiscountedCents, exactCents, pricing);
 };

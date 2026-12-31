@@ -45,7 +45,8 @@ describe Checkout::PagePrice do
 
         expect(JSON.parse(price.to_json)).to eq(pricing)
         shared_case["prices"].each do |example|
-          expect(price.amount_cents(example["listed"])).to eq(example["price"]), "listed #{example["listed"]}"
+          undiscounted_cents = example["undiscounted"] || example["listed"]
+          expect(price.amount_cents(example["listed"], undiscounted_cents:)).to eq(example["price"]), "listed #{example["listed"]} of #{undiscounted_cents}"
         end
       end
     end

@@ -57,8 +57,9 @@ describe "the product page price and the charged amount" do
     create(:product, user:, price_cents:, price_currency_type: currency)
   end
 
+  # A `price_cents` below the product's own price is a discount.
   def page_props(product, currency, price_cents: product.price_cents)
-    buyer_currency_display_props(product:, price_cents:, ip: "203.0.113.1", preferred_currency: currency)
+    buyer_currency_display_props(product:, price_cents:, undiscounted_price_cents: product.price_cents, ip: "203.0.113.1", preferred_currency: currency)
   end
 
   # In the units the page formats.
@@ -72,13 +73,16 @@ describe "the product page price and the charged amount" do
     get_usd_cents(product.price_currency_type, listed_cents)
   end
 
-  # One cart line, as CustomerSurchargeController builds it from what the browser sends.
-  def cart_line(product, unit_price_cents: product.price_cents, quantity: 1, send_listed_price: true, **attributes)
-    listed_line_price_cents = unit_price_cents * quantity
+  # One cart line, as CustomerSurchargeController builds it from what the browser sends. A price
+  # below the product's own price is a discount.
+  def cart_line(product, unit_price_cents: product.price_cents, quantity: 1, listed_line_price_cents: unit_price_cents * quantity, send_listed_price: true, **attributes)
+    undiscounted_line_price_cents = product.price_cents * quantity
+    discounted = undiscounted_line_price_cents > listed_line_price_cents
     Checkout::BuyerCurrencyQuote::LineItem.new(
       permalink: product.unique_permalink, product:, quantity:,
       price_cents: usd_cents_for(product, listed_line_price_cents),
-      listed_line_price_cents: send_listed_price ? listed_line_price_cents : nil,
+      listed_line_price_cents: (listed_line_price_cents if send_listed_price),
+      undiscounted_line_price_cents: (undiscounted_line_price_cents if send_listed_price && discounted),
       tip_cents: 0, seller_tax_cents: 0, gumroad_tax_cents: 0, shipping_cents: 0,
       **attributes
     )
@@ -142,16 +146,23 @@ describe "the product page price and the charged amount" do
       end
     end
 
-    it "is the same amount in #{currency.upcase} after an offer code" do
-      product = product_at(27_00)
-      # 15% off.
-      expect(charged_cents([cart_line(product, unit_price_cents: 22_95)], currency)).to eq(page_price_cents(product, currency, price_cents: 22_95))
+    it "is the same lower amount in #{currency.upcase} after an offer code" do
+      { 5_00 => 4_50, 4_99 => 4_49, 27_00 => 22_95, 199_00 => 159_20 }.each do |full_price_cents, price_cents|
+        product = product_at(full_price_cents)
+        discounted_page_price_cents = page_price_cents(product, currency, price_cents:)
+
+        expect(charged_cents([cart_line(product, unit_price_cents: price_cents)], currency)).to eq(discounted_page_price_cents), "USD #{price_cents}"
+        # Never a smaller discount than the offer code says.
+        expect(discounted_page_price_cents).to be_between(1, page_price_cents(product, currency) * price_cents / full_price_cents), "USD #{price_cents}"
+      end
     end
 
     it "is the page price times the quantity in #{currency.upcase}" do
       product = product_at(9_99)
 
-      expect(charged_cents([cart_line(product, quantity: 3)], currency)).to eq(3 * page_price_cents(product, currency))
+      [9_99, 8_99].each do |price_cents|
+        expect(charged_cents([cart_line(product, unit_price_cents: price_cents, quantity: 3)], currency)).to eq(3 * page_price_cents(product, currency, price_cents:))
+      end
     end
 
     it "is the sum of the page prices of two sellers in #{currency.upcase}" do
@@ -209,6 +220,14 @@ describe "the product page price and the charged amount" do
     end
   end
 
+  it "takes a discount on the whole line from the page price too" do
+    product = product_at(9_99)
+    # $1 off once, for three.
+    line = cart_line(product, quantity: 3, listed_line_price_cents: 28_97)
+
+    expect(charged_cents([line], "eur")).to eq(3 * page_price_cents(product, "eur") * 28_97 / 29_97)
+  end
+
   it "is the same amount for a product and an offer code when the seller turned price endings off" do
     seller.update!(disable_buyer_currency_rounding: true)
     product = product_at(27_00)
@@ -233,12 +252,54 @@ describe "the product page price and the charged amount" do
     expect(charged_cents([cart_line(product, send_listed_price: false)], "eur")).to eq(page_price_cents(product, "eur"))
   end
 
-  it "ignores a listed price that does not give the US dollar price" do
-    product = product_at(9_99)
-    line = cart_line(product)
+  it "is still the same amount when the hourly rate changes after the page was loaded" do
+    product = product_at(12_99, currency: "gbp")
+    lines = [cart_line(product), cart_line(product, unit_price_cents: 11_69)]
+    page_cents = [12_99, 11_69].map { |price_cents| page_price_cents(product, "eur", price_cents:) }
+    currency_namespace.set("GBP", "0.7412")
+
+    lines.zip(page_cents).each do |line, line_page_cents|
+      Current.reset
+      expect(charged_cents([line], "eur")).to eq(line_page_cents)
+    end
+  end
+
+  it "takes the amount from the US dollar price when the listed price does not give it" do
+    line = cart_line(product_at(9_99))
     line.listed_line_price_cents = 1_00
 
-    expect(charged_cents([line], "eur")).to eq(page_price_cents(product, "eur"))
+    # $9.99 is €8.41. The listed price only says that it does not end in 9.
+    expect(charged_cents([line], "eur")).to eq(8_00)
+  end
+
+  it "moves a price by no more than a price ending when the price before the discount is made up" do
+    [1, 10_00, 10_40, 99_99, 1_000_000_00].each do |undiscounted_line_price_cents|
+      line = cart_line(product_at(9_99))
+      line.undiscounted_line_price_cents = undiscounted_line_price_cents
+
+      expect(charged_cents([line], "eur")).to be_within(8_41 * 0.07).of(8_41), "before the discount: #{undiscounted_line_price_cents}"
+    end
+  end
+
+  context "with a product in the buyer's own currency beside a converted one" do
+    let(:product) { product_at(10_00, currency: "eur") }
+    let(:lines) { [cart_line(product), cart_line(product_at(9_99))] }
+
+    def charged_line_prices
+      Current.reset
+      charge(quote_for(lines, "eur"), lines, "eur").sole[:lines].map(&:presentment_price_cents)
+    end
+
+    it "charges the listed price" do
+      expect(charged_line_prices).to eq([10_00, page_price_cents(lines.last.product, "eur")])
+    end
+
+    it "converts the US dollar price when the hourly rate changed after the page was loaded" do
+      usd_cents = lines.first.price_cents
+      currency_namespace.set("EUR", "0.8412")
+
+      expect(charged_line_prices.first).to eq(StripeChargeProcessor.presentment_cents_for(usd_cents, BigDecimal(stripe_rates["eur"]), "eur"))
+    end
   end
 
   it "pays the seller from the US dollar price, and Gumroad's share carries the difference" do

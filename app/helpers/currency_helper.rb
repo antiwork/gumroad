@@ -196,7 +196,8 @@ module CurrencyHelper
     to_rate / from_rate
   end
 
-  def buyer_currency_display_props(product:, price_cents:, ip:, preferred_currency: nil, creator_opted_in: nil)
+  # `undiscounted_price_cents` is the listed price before a discount that `price_cents` holds.
+  def buyer_currency_display_props(product:, price_cents:, ip:, undiscounted_price_cents: price_cents, preferred_currency: nil, creator_opted_in: nil)
     product_currency = product.price_currency_type.to_s.downcase
     creator_opted_in = !product.user.disable_buyer_local_currency? && Feature.active?(:buyer_local_currency, product.user) if creator_opted_in.nil?
 
@@ -226,7 +227,7 @@ module CurrencyHelper
     if page_price
       # The price the checkout will charge, price ending included (Checkout::PagePrice).
       rate = page_price.display_rate(product_currency)
-      local_price_cents = page_price.display_cents(price_cents)
+      local_price_cents = page_price.display_cents(price_cents, undiscounted_cents: undiscounted_price_cents)
     else
       rate = buyer_local_currency_rate(from_currency: product_currency, to_currency: buyer_currency)
       return default_props if rate.blank?
