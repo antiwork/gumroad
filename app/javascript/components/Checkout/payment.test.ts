@@ -4416,6 +4416,35 @@ describe("a press on Pay while the price loads", () => {
     expect(priceArrives(configured).status).toEqual({ type: "offering" });
   });
 
+  describe("on an edited cart whose payment form is still to come", () => {
+    const edited = () => reduceCheckoutState(askedAgain(), { type: "invalidate-checkout-payment" });
+    const newPrice = loadedSurcharges({ subtotal: 2_000 }).result;
+
+    it("goes on at the new total when that was on screen at the press", () => {
+      const held = press(priceArrives(edited(), newPrice));
+      expect(isProcessing(held)).toBe(true);
+      expect(held.status).toEqual(untouched);
+      expect(configurationArrives(held).status).toEqual({ type: "offering" });
+    });
+
+    it("orders nothing at the total from before the edit when the new one was on screen at the press", () => {
+      const held = press(priceArrives(edited(), newPrice));
+      // The server can change the cart with its answer.
+      const repriced = reduceCheckoutState(held, { type: "update-products", products: held.products });
+      const changed = priceArrives(configurationArrives(repriced));
+      expect(changed.status).toEqual(untouched);
+      expect(changed.heldPress).toBe("priceChanged");
+    });
+
+    it("orders nothing at a new total that came after the press", () => {
+      const held = priceArrives(press(edited()), newPrice);
+      expect(isProcessing(held)).toBe(true);
+      const changed = configurationArrives(held);
+      expect(changed.status).toEqual(untouched);
+      expect(changed.heldPress).toBe("priceChanged");
+    });
+  });
+
   it("orders nothing when the payment form was replaced meanwhile, since the card in it is gone", () => {
     const held = press(reduceCheckoutState(askedAgain(), { type: "invalidate-checkout-payment" }));
     const replaced = configurationArrives(priceArrives(held), paymentElementClientConfirmConfig);

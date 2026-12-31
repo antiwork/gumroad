@@ -1387,6 +1387,21 @@ describe.each([false, true])("a press on Pay while the price loads (client-confi
     expect(order).toHaveBeenCalledOnce();
   });
 
+  it("goes on at the new price of an edited cart when the buyer pressed with it on screen", async () => {
+    const order = await open(1500);
+    answerLastSave({ checkout_payment: config(client) });
+    fireEvent.click(screen.getByRole("button", { name: "Quantity 2" }));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(screen.getByText("1500")).toBeTruthy();
+    press();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(order).not.toHaveBeenCalled();
+
+    answerLastSave({ checkout_payment: config(client) });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(order).toHaveBeenCalledOnce();
+  });
+
   it("forgets the press when the server does not say how to pay for an edited cart", async () => {
     const order = await open();
     answerLastSave({ checkout_payment: config(client) });

@@ -1720,9 +1720,9 @@ function keepsPaymentEntry(state: State) {
 }
 
 // Every amount and currency of this order the buyer can read, as one value to compare. Null while the
-// price is not settled, which is also when Pay shows no amount.
+// price is loading.
 function getPriceKey(state: State) {
-  if (state.surcharges.type !== "loaded" || state.checkoutPaymentStale) return null;
+  if (state.surcharges.type !== "loaded") return null;
   const { result } = state.surcharges;
   const buyerCurrency = canDisplayBuyerCurrencyQuote(state)
     ? getCheckoutBuyerCurrencyDisplay(result, {
@@ -1745,12 +1745,15 @@ function getPriceKey(state: State) {
 }
 
 function rememberSeenPrice(state: State) {
-  // Past "input" the buyer has pressed Pay already.
-  if (state.status.type !== "input") return;
+  // The buyer has pressed Pay already, and agreed to the price of that moment.
+  if (isProcessing(state)) return;
   const price = getPriceKey(state);
-  if (price !== null) state.seenPrice = price;
   // The notice is about the total on screen, so it leaves with that total.
-  else if (state.heldPress === "priceChanged") state.heldPress = undefined;
+  if (price === null && state.heldPress === "priceChanged") state.heldPress = undefined;
+  // An edited cart shows its price before the server has said how the cart is paid. When that answer failed, the
+  // seen price was forgotten, and stays so until an answer comes: a press would wait for ever (see canHoldPress).
+  const isAnswerMissing = state.checkoutPaymentStale && state.seenPrice === undefined;
+  if (price !== null && !isAnswerMissing) state.seenPrice = price;
 }
 
 // Keeps a press on Pay until the price is there. What the form misses is marked now, as after any press.
