@@ -3,6 +3,13 @@
 class Api::V2::OfferCodesController < Api::V2::BaseController
   RESULTS_PER_PAGE = 10
 
+  # amount_cents, amount_percentage, max_purchase_count and minimum_amount_cents are 4-byte
+  # integer columns; a value past that raises ActiveModel::RangeError when the save serializes
+  # its binds, after validation. Answer the v2 error instead of a 500.
+  rescue_from ActiveModel::RangeError do
+    render_response(false, message: "One or more numeric values are out of range.")
+  end
+
   before_action only: [:index, :show] do
     if product_scoped?
       doorkeeper_authorize!(*Doorkeeper.configuration.public_api_read_scopes.concat([:view_public]))
