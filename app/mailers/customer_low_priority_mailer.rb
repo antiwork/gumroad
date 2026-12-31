@@ -199,7 +199,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
   # After a change on the page that the seller's own site opened for the member.
   def subscription_price_raised(subscription_id, previous:, current:)
     @subscription = Subscription.find(subscription_id)
-    @subject = "Your membership price has changed"
+    @subject = "Your membership price went up"
     @product = @subscription.link
     purchase = @subscription.original_purchase
     @previous_price, @new_price = [previous, current].map { |terms| price_with_tax_note(purchase, terms[:price_cents], recurrence: terms[:recurrence]) }

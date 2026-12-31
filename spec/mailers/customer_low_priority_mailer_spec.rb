@@ -279,7 +279,7 @@ describe CustomerLowPriorityMailer do
 
     it "tells the member both prices, each with its own billing period, and how to undo the change" do
       expect(mail.to).to eq [subscription.email]
-      expect(mail.subject).to eq "Your membership price has changed"
+      expect(mail.subject).to eq "Your membership price went up"
       body = mail.body.encoded
       expect(body).to include purchase.link.name
       expect(body).to include "$5 a month"
