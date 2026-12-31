@@ -104,7 +104,7 @@ import { Label } from "$app/components/ui/Label";
 import { LinkButton } from "$app/components/ui/LinkButton";
 import { Radio } from "$app/components/ui/Radio";
 import { Select } from "$app/components/ui/Select";
-import { useOnChangeSync } from "$app/components/useOnChange";
+import { useOnChange, useOnChangeSync } from "$app/components/useOnChange";
 import {
   RECAPTCHA_CANCELLED_MESSAGE,
   RECAPTCHA_UNAVAILABLE_MESSAGE,
@@ -801,6 +801,8 @@ export const CreditCardContent = ({
   }, [dispatch, useSavedCard]);
 
   const [cardError, setCardError] = React.useState(false);
+  // CardElement says whether the card is complete only when that changes.
+  const cardElementCompleteRef = React.useRef(false);
   // The buyer types a card or takes the other one: what was refused is not what they pay with now.
   const markCard = (invalid: boolean) => {
     setCardError(invalid);
@@ -948,6 +950,25 @@ export const CreditCardContent = ({
       walletClickSubmitRef.current = null;
     };
   }, [walletClickSubmitRef]);
+
+  // A press on Pay that another field refuses never gets as far as the card, so the card is checked
+  // here too and the buyer sees everything that is missing at once. A wallet or Link is left alone:
+  // there, submit() starts its own window.
+  useOnChange(() => {
+    if (state.paymentMethod !== "card" || useSavedCard) return;
+    if (!usesPaymentElement) {
+      if (!cardElementCompleteRef.current) setCardError(true);
+      return;
+    }
+    const type = paymentElementTypeRef.current;
+    if (isWalletPaymentElementType(type) || type === "link") return;
+    paymentElementRef.current?.elements.submit().then(
+      ({ error }) => {
+        if (error) setCardError(true);
+      },
+      () => {},
+    );
+  }, [state.validationFailedCount]);
 
   React.useEffect(() => {
     onPaymentElementReadyChange?.(
@@ -1320,7 +1341,10 @@ export const CreditCardContent = ({
         <CreditCardInput
           savedCreditCard={state.savedCreditCard}
           disabled={isProcessing(state)}
-          onReady={(element) => (cardElementRef.current = element)}
+          onReady={(element) => {
+            cardElementRef.current = element;
+            cardElementCompleteRef.current = false;
+          }}
           invalid={cardError}
           error={state.cardRefusal}
           useSavedCard={useSavedCard}
@@ -1328,7 +1352,10 @@ export const CreditCardContent = ({
             setUseSavedCard(value);
             markCard(false);
           }}
-          onChange={(evt) => markCard(!!evt.error)}
+          onChange={(evt) => {
+            cardElementCompleteRef.current = evt.complete;
+            markCard(!!evt.error);
+          }}
           enableLink={cardElementLinkEnabled}
           savedCardAsRow={savedCardAsRow}
         />
