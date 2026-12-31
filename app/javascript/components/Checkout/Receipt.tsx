@@ -119,8 +119,9 @@ const FailedLineItemResultEntry = ({
 };
 
 const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result: SuccessfulLineItemResult }) => {
-  // TODO only do this for a logged-in user
+  const user = useLoggedInUser();
   const trackViewContentClick = () => {
+    if (!user) return;
     void trackUserProductAction({
       name: "receipt_view_content",
       permalink: result.permalink,
