@@ -830,7 +830,6 @@ export const ConfigurationSelector = React.forwardRef<
     // The discount for this selection is still being quoted, so its minimum price is not known yet.
     discountPending?: boolean | undefined;
     hidePrices?: boolean;
-    initialSelection?: PriceSelection;
     pwywMinimumPriceCents?: number;
     // The product page's buy button divides the box amount by the code before sending it, so its box — and hint —
     // hold the amount after the code. Checkout puts the box amount on the item price and applies the code on top.
@@ -848,7 +847,6 @@ export const ConfigurationSelector = React.forwardRef<
     rowDiscount,
     discountPending = false,
     hidePrices,
-    initialSelection,
     pwywMinimumPriceCents,
     pwywAmountIsAfterDiscount = false,
     isGift = false,
@@ -900,11 +898,6 @@ export const ConfigurationSelector = React.forwardRef<
           ).value,
     pwywMinimumPriceCents ?? discountedPriceCents,
   );
-  const usePreexistingPrice =
-    initialSelection &&
-    selection.recurrence === initialSelection.recurrence &&
-    selection.optionId === initialSelection.optionId &&
-    selection.quantity === initialSelection.quantity;
 
   // A new option or recurrence resets the amount, unless no choice can change the minimum.
   const priceAfterChoice = (current: PriceSelection["price"]): PriceSelection["price"] =>
@@ -953,7 +946,7 @@ export const ConfigurationSelector = React.forwardRef<
   const pwywInput = (
     <PWYWInput
       currencyCode={product.currency_code}
-      cents={usePreexistingPrice ? initialSelection.price.value : selection.price.value}
+      cents={selection.price.value}
       onChange={(newPriceCents) => {
         setCheckPriceWhenQuoted(false);
         update({ price: { value: newPriceCents, error: false } });

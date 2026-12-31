@@ -554,7 +554,8 @@ describe("EmbeddedManage", () => {
         scheduled: { option_id: "basic", name: "Basic", recurrence: "monthly", quantity: 1, price: 400 },
         label: "Change membership",
         kept: "what you have",
-        notice: "Your membership changes to Basic, monthly, 1 seat on Jan 30, 2099.",
+        notice:
+          "Your membership changes to Basic, monthly, 1 seat on Jan 30, 2099. To keep what you have, choose Pro, yearly, 3 seats.",
       },
     ])("names $what", async ({ change, scheduled, label, kept, notice }) => {
       await open(yearlyPro());
