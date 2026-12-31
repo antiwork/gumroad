@@ -42,6 +42,38 @@ describe GenerateSubscribePreviewJob do
     end
   end
 
+  describe "inactive accounts" do
+    before { allow(SubscribePreviewGeneratorService).to receive(:generate_pngs) }
+
+    it "skips a suspended account, including once retries are exhausted" do
+      user = create(:user, :suspended)
+
+      described_class.new.perform(user.id)
+      described_class.sidekiq_retries_exhausted_block.call({ "args" => [user.id] }, StandardError.new)
+
+      expect(SubscribePreviewGeneratorService).not_to have_received(:generate_pngs)
+      expect(user.reload.subscribe_preview).not_to be_attached
+    end
+
+    it "skips a deleted account" do
+      user = create(:user, :deleted)
+
+      described_class.new.perform(user.id)
+
+      expect(SubscribePreviewGeneratorService).not_to have_received(:generate_pngs)
+    end
+  end
+
+  it "reads the account from the primary database" do
+    allow(SubscribePreviewGeneratorService).to receive(:generate_pngs)
+    job = described_class.new
+    allow(job).to receive(:with_primary_database).and_return(create(:user, :suspended))
+
+    job.perform(user.id)
+
+    expect(job).to have_received(:with_primary_database)
+  end
+
   describe "avatar requirement" do
     let(:subscribe_preview) { File.binread("#{Rails.root}/spec/support/fixtures/subscribe_preview.png") }
 
