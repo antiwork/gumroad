@@ -180,6 +180,18 @@ export const startOrderCreation = async (
   // A restarted membership is paid at creation and has no purchase in the order, so the confirm
   // response cannot mention it. Without its create-time result the buyer sees it as failed.
   const createSuccesses: CartPurchaseResult["lineItems"] = {};
+  const resultAfterConfirm = (
+    line: (typeof requestData.lineItems)[number],
+    confirmed: Record<LineItemUid, ConfirmedPurchaseResponse | PurchaseErrorResponse>,
+  ) => {
+    const direct = confirmed[line.uid] ?? createFailures[line.uid];
+    if (direct) return direct;
+    const created = createSuccesses[line.uid];
+    // The legacy endpoint uses purchase IDs. A permalink cannot distinguish sibling variants.
+    if (created && requestData.lineItems.some((other) => other.uid !== line.uid && other.permalink === line.permalink))
+      return created;
+    return Object.values(confirmed).find((item) => item.permalink === line.permalink) ?? created;
+  };
   let retryOfferCodes = activeOfferCodes;
   let lastAuthError: StripeError | undefined;
   try {
@@ -347,13 +359,8 @@ export const startOrderCreation = async (
       }
       // Key by uid, not permalink (variants collide). Legacy ConfirmService keys by purchase
       // id — fall back to permalink matching or SCA outcomes (and error_message) are dropped.
-      const confirmLineItemResults = Object.values(confirmLineItems);
       const lineItems = requestData.lineItems.reduce<CartPurchaseResult["lineItems"]>((lineItems, lineItem) => {
-        const resultItem =
-          confirmLineItems[lineItem.uid] ??
-          createFailures[lineItem.uid] ??
-          createSuccesses[lineItem.uid] ??
-          confirmLineItemResults.find((item) => item.permalink === lineItem.permalink);
+        const resultItem = resultAfterConfirm(lineItem, confirmLineItems);
         if (resultItem) lineItems[lineItem.uid] = resultItem;
         return lineItems;
       }, {});
@@ -453,13 +460,8 @@ export const startOrderCreation = async (
           }
           recoveryConfirmItems[uid] = lineItem;
         }
-        const recoveryConfirmResults = Object.values(recoveryConfirmItems);
         const recoveryLineItems = requestData.lineItems.reduce<CartPurchaseResult["lineItems"]>((items, lineItem) => {
-          const resultItem =
-            recoveryConfirmItems[lineItem.uid] ??
-            createFailures[lineItem.uid] ??
-            createSuccesses[lineItem.uid] ??
-            recoveryConfirmResults.find((item) => item.permalink === lineItem.permalink);
+          const resultItem = resultAfterConfirm(lineItem, recoveryConfirmItems);
           if (resultItem) items[lineItem.uid] = resultItem;
           return items;
         }, {});
