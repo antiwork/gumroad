@@ -516,7 +516,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     context "when a Stripe webhook resumes payouts while the request is running" do
       before do
         user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE, payouts_paused_by_user: true)
-        allow(controller).to receive(:update_user_compliance_info).and_wrap_original do |original, *args|
+        allow_any_instance_of(UpdateUserComplianceInfo).to receive(:process).and_wrap_original do |original, *args|
           result = original.call(*args)
           # Another process clears the Stripe pause after this request loaded the seller.
           User.find(user.id).update!(payouts_paused_internally: false, payouts_paused_by: nil)
