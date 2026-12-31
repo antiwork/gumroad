@@ -80,6 +80,7 @@ module PurchaseErrorCode
   LULU_PAYMENT_ACCOUNT = "lulu_payment_account"
   LULU_PREORDER = "lulu_preorder"
   LULU_PRICE_TOO_LOW = "lulu_price_too_low"
+  CHECKOUT_TOTAL_CHANGED = "checkout_total_changed"
   # A Pix payment we refused before creating the intent because the charged total is outside
   # Stripe's Pix transaction window (see Checkout::PaymentMethodResolver::PIX_MIN/MAX_*). Stripe
   # would reject the confirm deterministically, so failing it here with its own code keeps the

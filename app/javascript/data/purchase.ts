@@ -93,6 +93,8 @@ export type PurchaseLineItemPayload = {
   referrer: string;
   isPppDiscounted: boolean;
   acceptsPppDiscount?: boolean;
+  // Whether the total that the buyer saw had this line's tax inside its price.
+  taxIncludedInPrice?: boolean;
   forceNewSubscription: boolean;
   restartIntent?: string | null;
   // Set once the buyer has explicitly confirmed a same-product repeat charge that
@@ -332,6 +334,7 @@ export const createPurchasesRequestData = (
       referrer: lineItem.referrer,
       is_purchasing_power_parity_discounted: lineItem.isPppDiscounted,
       accepts_purchasing_power_parity_discount: lineItem.acceptsPppDiscount,
+      tax_included_in_price: lineItem.taxIncludedInPrice,
       force_new_subscription: lineItem.forceNewSubscription || false,
       restart_intent: lineItem.restartIntent ?? undefined,
       confirmed_duplicate_purchase: lineItem.confirmedDuplicatePurchase,

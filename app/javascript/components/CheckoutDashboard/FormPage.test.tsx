@@ -47,6 +47,7 @@ const props = (giftingDisabled: boolean, user: Partial<FormPageProps["user"]> = 
     recommendation_type: "no_recommendations",
     recommend_free_products: null,
     tipping_enabled: false,
+    tax_inclusive_pricing_enabled: null,
     ach_payments_enabled: false,
     gifting_disabled: giftingDisabled,
     link_disabled: false,
@@ -144,6 +145,26 @@ describe("FormPage free product ranking", () => {
 
   it("hides the switch when the server does not offer it", () => {
     render(<FormPage {...props(false, { recommendation_type: "own_products" })} />);
+    expect(screen.queryByRole("switch", { name })).toBeNull();
+  });
+});
+
+describe("FormPage taxes", () => {
+  afterEach(cleanup);
+
+  const name = "Include tax in my prices";
+
+  it("shows the saved choice and lets the seller change it", () => {
+    render(<FormPage {...props(false, { tax_inclusive_pricing_enabled: false })} />);
+
+    expect(screen.getByRole("switch", { name })).toHaveProperty("checked", false);
+    fireEvent.click(screen.getByRole("switch", { name }));
+    expect(screen.getByRole("switch", { name })).toHaveProperty("checked", true);
+  });
+
+  it("hides the section when the server does not offer the setting", () => {
+    render(<FormPage {...props(false)} />);
+    expect(screen.queryByRole("heading", { name: "Taxes" })).toBeNull();
     expect(screen.queryByRole("switch", { name })).toBeNull();
   });
 });

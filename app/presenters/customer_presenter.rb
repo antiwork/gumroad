@@ -71,6 +71,7 @@ class CustomerPresenter
           cents_refundable: purchase.amount_refundable_cents_in_currency,
           currency_type: purchase.displayed_price_currency_type.to_s,
           recurrence: (purchase.subscription || purchase.price)&.recurrence,
+          is_single_charge: !!purchase.subscription&.single_charge?,
           tip_cents: listed_tip_cents,
         },
       quantity: purchase.quantity,
@@ -196,6 +197,7 @@ class CustomerPresenter
         cents: listed_price_cents,
         currency_type: purchase.displayed_price_currency_type.to_s,
         recurrence: (purchase.subscription || purchase.price)&.recurrence,
+        is_single_charge: !!purchase.subscription&.single_charge?,
       },
       is_bundle_purchase: purchase.is_bundle_purchase,
       subscription: purchase.subscription.present? ?

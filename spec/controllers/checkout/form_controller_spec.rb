@@ -85,6 +85,18 @@ describe Checkout::FormController do
       expect(seller.reload.recommend_free_products).to eq(false)
     end
 
+    it "saves the choice to include tax in the listed prices only while the feature is on" do
+      put :update, params: { user: { tax_inclusive_pricing_enabled: false } }
+      expect(seller.reload.tax_inclusive_pricing_enabled).to eq(true)
+
+      Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+      put :update, params: { user: { tax_inclusive_pricing_enabled: false } }
+      expect(seller.reload.tax_inclusive_pricing_enabled).to eq(false)
+
+      put :update, params: { user: { tax_inclusive_pricing_enabled: true } }
+      expect(seller.reload.tax_inclusive_pricing_enabled).to eq(true)
+    end
+
     it "updates custom fields and deletes ones that aren't included" do
       field = create(:custom_field, seller:)
       create(:custom_field, seller:)
