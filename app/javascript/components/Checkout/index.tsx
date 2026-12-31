@@ -1,4 +1,5 @@
 import { X } from "@boxicons/react";
+import { uniqBy } from "lodash-es";
 import * as React from "react";
 
 import { isWalletPaymentElementType } from "$app/data/card_payment_method_data";
@@ -287,14 +288,31 @@ const linkDiscountCodes = (url: URL, several: boolean) => {
 };
 
 // `mainProduct` was the last product in the cart that these add-ons are sold with.
-const removedAddOnsNotice = (mainProduct: CartItemProps["product"], addOns: CartItemProps["product"][]) => {
-  const names = [...new Set(addOns.map(({ name }) => name))];
+type RemovedAddOns = { mainProduct: CartItemProps["product"]; addOns: CartItemProps["product"][] };
+
+const RemovedAddOnsNotice = ({ mainProduct, addOns }: RemovedAddOns) => {
   const hasOtherMainProducts = addOns.some(
     ({ sold_with: soldWith }) => soldWith && (soldWith.any || soldWith.permalinks.length > 1),
   );
-  return `We also removed ${names.length > 3 ? `${names.length} products` : joinNames(names)}. ${
-    names.length > 1 ? "They're" : "It's"
-  } only sold with ${hasOtherMainProducts ? "certain products, such as " : ""}${mainProduct.name}.`;
+  return (
+    <>
+      We also removed{" "}
+      {addOns.length > 3
+        ? `${addOns.length} products`
+        : addOns.map(({ permalink, name, url }, index) => (
+            <React.Fragment key={permalink}>
+              {index > 0 ? (addOns.length > 2 ? ", " : " ") : null}
+              {index > 0 && index === addOns.length - 1 ? "and " : null}
+              <a href={url} className="underline">
+                {name}
+              </a>
+            </React.Fragment>
+          ))}
+      . {addOns.length > 1 ? "They're" : "It's"} only sold with{" "}
+      {hasOtherMainProducts ? "certain products, such as " : null}
+      {mainProduct.name}.
+    </>
+  );
 };
 
 export const Checkout = ({
@@ -809,7 +827,7 @@ export const Checkout = ({
   // Without any line a checkout in a frame has nothing to show and no way to another product.
   const canRemoveItem = (item: CartItemProps) => !embedded || cartItemsWithout(cart.items, item).length > 0;
   // What the last removal took along.
-  const [removedAddOns, setRemovedAddOns] = React.useState<{ notice: string; permalinks: string[] } | null>(null);
+  const [removedAddOns, setRemovedAddOns] = React.useState<RemovedAddOns | null>(null);
   const removedAddOnsRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
     if (removedAddOnsRef.current) scrollIntoView(removedAddOnsRef.current, { block: "nearest" });
@@ -828,12 +846,11 @@ export const Checkout = ({
           : (accepted_offer ?? null),
       })),
     });
-    const addOns = removedItems.flatMap((removed) => (removed === item ? [] : [removed.product]));
-    setRemovedAddOns(
-      addOns.length > 0
-        ? { notice: removedAddOnsNotice(item.product, addOns), permalinks: addOns.map(({ permalink }) => permalink) }
-        : null,
+    const addOns = uniqBy(
+      removedItems.flatMap((removed) => (removed === item ? [] : [removed.product])),
+      "permalink",
     );
+    setRemovedAddOns(addOns.length > 0 ? { mainProduct: item.product, addOns } : null);
   };
   // A sold-out line has quantity 0: a price of 0 and a button that buys nothing.
   const soldOut =
@@ -917,10 +934,13 @@ export const Checkout = ({
           </Alert>
         </div>
       ) : null}
-      {removedAddOns && !cart.items.some(({ product }) => removedAddOns.permalinks.includes(product.permalink)) ? (
+      {removedAddOns &&
+      !cart.items.some(({ product }) =>
+        removedAddOns.addOns.some(({ permalink }) => permalink === product.permalink),
+      ) ? (
         <div data-slot="checkout-page" className={classNames("px-4 pt-4", !compact && "md:px-16 md:pt-8")}>
           <Alert ref={removedAddOnsRef} variant="info" className="scroll-mt-4">
-            {removedAddOns.notice}
+            <RemovedAddOnsNotice {...removedAddOns} />
           </Alert>
         </div>
       ) : null}

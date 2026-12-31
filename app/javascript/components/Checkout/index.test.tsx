@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -2614,7 +2614,7 @@ describe("Checkout in a frame on the seller's site", () => {
 
 describe("Checkout with a product that isn't sold on its own", () => {
   const line = (name: string, overrides: Partial<CartProduct> = {}) =>
-    cartItem({ product: cartProduct({ id: `${name}-id`, permalink: name, name, ...overrides }) });
+    cartItem({ product: cartProduct({ id: `${name}-id`, permalink: name, name, url: `/l/${name}`, ...overrides }) });
   const course = line("Course");
   const other = line("Other", { creator: { id: "seller-b", name: "Seller B", profile_url: "#", avatar_url: "" } });
   const addOn = (name: string, soldWith: CartProduct["sold_with"] = { any: false, permalinks: ["Course"] }) =>
@@ -2667,9 +2667,20 @@ describe("Checkout with a product that isn't sold on its own", () => {
     expect(view.getByRole("alert").textContent).toBe(message);
   });
 
-  it("brings the message into view, and keeps it until the next removal or until the add-on is back", () => {
+  it("links each removed add-on to its page, which says what to buy it with", () => {
+    const { view, remove } = renderCart([course, addOn("Workbook"), addOn("Map")]);
+
+    remove(0);
+    const links = within(view.getByRole("alert")).getAllByRole("link");
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Workbook", "/l/Workbook"],
+      ["Map", "/l/Map"],
+    ]);
+  });
+
+  it("brings the message into view, and keeps it until the next removal or until an add-on is back", () => {
     const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
-    const { view, remove, updateCart } = renderCart([course, addOn("Workbook"), other, line("Last")]);
+    const { view, remove, updateCart } = renderCart([course, addOn("Workbook"), addOn("Map"), other, line("Last")]);
 
     remove(0);
     expect(scrollIntoView.mock.instances).toEqual([view.getByRole("alert")]);

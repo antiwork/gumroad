@@ -40,6 +40,7 @@ describe "Product sold only with other products", type: :system, js: true do
     within_cart_item("Photo course") { click_on "Remove" }
 
     expect(page).to have_alert(text: "We also removed Workbook. It's only sold with Photo course.")
+    expect(page).to have_link("Workbook", href: add_on.long_url)
     expect(page).to have_cart_item("Print set")
     expect(page).to_not have_cart_item("Workbook")
   end
