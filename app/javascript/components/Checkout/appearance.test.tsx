@@ -8,6 +8,7 @@ import { hexToRgb } from "$app/utils/color";
 import { Button } from "$app/components/Button";
 import { CartItemList } from "$app/components/CartItemList";
 import { mergeStripeAppearance, parseAppearance, useFrameAppearance } from "$app/components/Checkout/appearance";
+import { getCheckoutThemeColors } from "$app/components/Checkout/checkoutTheme";
 import { Alert } from "$app/components/ui/Alert";
 import { Card } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
@@ -332,8 +333,21 @@ describe("the look that a page around the checkout gives", () => {
     ]);
     expect(lines({})).toEqual([
       `:is(:is(${fields}),[data-slot=input-group-control])::placeholder` +
-        "{color:rgb(var(--color) / var(--gray-3))!important;opacity:1!important}",
+        "{color:rgb(0 0 0 / 0.6)!important;opacity:1!important}",
     ]);
+  });
+
+  it.each([
+    [{}, "0 0 0", 0.6, 0.6],
+    [{ theme: "night" }, "221 221 221", 0.6, 0.6],
+    [{ variables: { colorText: "#30313d" } }, "48 49 61", 0.7, 0.7],
+    [{ rules: { ".Page": { backgroundColor: "#ff90e8" } } }, "0 0 0", 0.65, 0.6],
+  ])("keeps secondary text readable on the page and in a field: %j", (value, color, text, placeholder) => {
+    const { css, theme } = parsed(value);
+
+    expect(css).toContain(`--color-muted:rgb(${color} / ${text});`);
+    expect(css).toContain(`::placeholder{color:rgb(${color} / ${placeholder})!important`);
+    expect(getCheckoutThemeColors(theme).placeholder).toBe(`rgb(${color.replaceAll(" ", ",")}, ${placeholder})`);
   });
 
   it("styles a state of a part", () => {
