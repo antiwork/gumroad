@@ -52,6 +52,16 @@ describe Product::AddOnOnly do
       expect(add_on.checkout_sold_with_props).to eq(any: false, permalinks: [main.unique_permalink, second_main.unique_permalink])
     end
 
+    it "keeps sold-out products eligible for past buyers but omits them from purchase suggestions" do
+      main.update!(max_purchase_count: 1)
+      main.update_column(:sales_count_for_inventory_cache, 1)
+      expect(add_on.sold_with_props).to eq(any: false, products: [])
+      expect(add_on.main_products).to include(main)
+
+      upsell.update!(universal: true, selected_products: [])
+      expect(add_on.sold_with_props).to eq(any: false, products: [])
+    end
+
     it "leaves out paused and deleted upsells" do
       upsell.update!(paused: true)
       expect(add_on.sold_with_props).to eq(any: false, products: [])

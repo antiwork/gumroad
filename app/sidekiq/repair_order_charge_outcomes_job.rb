@@ -33,6 +33,11 @@ class RepairOrderChargeOutcomesJob
   def perform
     ApplicationRecord.connected_to(role: :writing) do
       WithMaxExecutionTime.timeout_queries(seconds: QUERY_TIME_BUDGET) do
+        # A successful main purchase can leave an add-on pending without any checkout failure.
+        Purchase.in_progress.where(price_cents: 0, created_at: Purchase::UnstickStuckInProgressService::MAX_AGE.ago..).find_each do |purchase|
+          Purchase::SettleFreeAddOnService.new(purchase).perform if purchase.dependent_free_add_on?
+        end
+
         recent_ids, recent_after, recent_scan_to = recent_candidate_ids
         backlog_ids = backlog_candidate_ids(remaining_budget: MAX_BACKLOG_SCANNED - recent_ids.size)
 

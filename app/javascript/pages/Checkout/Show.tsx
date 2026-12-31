@@ -55,8 +55,9 @@ import {
 } from "$app/components/Checkout/cartState";
 import {
   type CheckoutOffer,
+  crossSellsKeptWith,
   isOtherSellersOffer,
-  isReplacedBy,
+  itemsKeptWith,
   keepPickedLength,
   offerApplies,
   offersForCart,
@@ -1245,13 +1246,14 @@ const CheckoutIndexPage = () => {
         return {
           ...cartForm.data.cart,
           items: [
-            ...(currentOffer.replace_selected_products
-              ? cartForm.data.cart.items.filter((item) => !isReplacedBy(currentOffer, item))
-              : cartForm.data.cart.items),
+            ...itemsKeptWith(currentOffer, cartForm.data.cart),
             {
               ...currentOffer.offered_product,
               ...keepPickedLength(currentOffer, cartForm.data.cart),
-              product: { ...currentOffer.offered_product.product, cross_sells: [] },
+              product: {
+                ...currentOffer.offered_product.product,
+                cross_sells: crossSellsKeptWith(currentOffer, cartForm.data.cart),
+              },
               quantity: 1,
               // These reach the product's owner in their sale webhooks, so another seller must not get them.
               url_parameters:

@@ -241,6 +241,19 @@ describe Order::CreateService, :vcr do
         expect(order.purchases.map(&:link)).to contain_exactly(product_1, product_2)
       end
 
+      it "does not charge a paid add-on if a shared discount limit rejects its main product" do
+        params[:line_items] = params[:line_items].first(3)
+        order, = Order::CreateService.new(params:).perform
+        code = create(:offer_code, user: seller_1, max_purchase_count: 1)
+        order.purchases.where(link: [product_2, product_3]).update_all(offer_code_id: code.id)
+        responses = Order::ChargeService.new(order: order.reload, params:).perform
+
+        expect(order.purchases.find_by!(link: product_2)).to be_failed
+        expect(order.purchases.find_by!(link: product_1)).to be_failed
+        expect(responses.fetch("unique-id-0")).to include(success: false)
+        expect(order.charges).to be_empty
+      end
+
       context "when the add-on is free" do
         before do
           product_1.update!(price_cents: 0, customizable_price: true)
@@ -270,6 +283,13 @@ describe Order::CreateService, :vcr do
           main.update_column(:purchase_state, "successful")
           2.times { RecordOrderChargeOutcomeJob.new.perform(order.id) }
           expect(add_on.reload).to be_successful
+        end
+
+        it "delivers it when the main product succeeds but the outcome job is lost" do
+          order, = Order::CreateService.new(params:).perform
+          order.purchases.find_by!(link: product_2).update_column(:purchase_state, "successful")
+          RepairOrderChargeOutcomesJob.new.perform
+          expect(order.purchases.find_by!(link: product_1)).to be_successful
         end
 
         it "delivers it when the main product is also free" do

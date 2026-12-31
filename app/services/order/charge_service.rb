@@ -27,6 +27,7 @@ class Order::ChargeService
     # requiring SCA — they are confirmed later via Order::ConfirmService)
     chargeable_purchases = order.purchases.reject { _1.processor_payment_intent.present? }
     rejected_by_offer_code_limit = Purchase.validate_offer_code_usage_across_line_items(chargeable_purchases)
+    rejected_add_ons = reject_add_ons_without_main_purchase(chargeable_purchases)
     purchases_by_seller = chargeable_purchases.group_by(&:seller_id)
 
     purchases_by_seller.each do |seller_id, seller_purchases|
@@ -82,6 +83,10 @@ class Order::ChargeService
                                                 card_data_handling_mode, card_data_handling_error,
                                                 chargeable_from_params, credit_card)
 
+      rejected_add_ons.concat(reject_add_ons_without_main_purchase(seller_purchases))
+      non_free_seller_purchases -= rejected_add_ons
+      next if non_free_seller_purchases.empty?
+
       # If all purchases are either free-trial or preorder authorizations
       # then we don't need to create a charge
       # but only setup a reusable payment method for the future charges.
@@ -129,7 +134,7 @@ class Order::ChargeService
       # `Purchase.validate_offer_code_usage_across_line_items` so their line items
       # get an error response in `charge_responses`.
       ensure_all_purchases_processed(
-        (non_free_seller_purchases || seller_purchases.select(&:in_progress?)) + (seller_purchases & rejected_by_offer_code_limit),
+        (non_free_seller_purchases || seller_purchases.select(&:in_progress?)) + (seller_purchases & (rejected_by_offer_code_limit + rejected_add_ons)),
         setup_only_group: setup_only_seller_group
       )
       seller_purchases.select(&:dependent_free_add_on?).each do |purchase|
@@ -138,6 +143,22 @@ class Order::ChargeService
     end
 
     charge_responses
+  end
+
+  def reject_add_ons_without_main_purchase(purchases)
+    purchases.select do |purchase|
+      next unless purchase.in_progress? && purchase.add_on_main_purchase_ids.present? && !purchase.free_purchase?
+      eligible = purchases.any? do |main|
+        purchase.add_on_main_purchase_ids.include?(main.id) && main.errors.empty? &&
+          (main.in_progress? || main.purchase_state.in?(Purchase::CHECKOUT_SUCCESS_STATES) || main.purchase_state == "test_successful")
+      end
+      next if eligible
+
+      purchase.error_code = PurchaseErrorCode::NOT_FOR_SALE
+      Purchase::MarkFailedService.new(purchase).perform
+      purchase.errors.add(:base, "The product this add-on needs was not purchased.")
+      true
+    end
   end
 
   def record_setup_charge_processor_error(purchase, error)

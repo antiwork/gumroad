@@ -25,9 +25,10 @@ module Product::AddOnOnly
 
   def sold_with_props
     any = offered_with_any_product?
+    available = main_products.order(:id).lazy.reject { _1.remaining_for_sale_count(use_loaded_counts: true) == 0 }
     {
-      any: any && main_products.exists?,
-      products: any ? [] : main_products.order(:id).map { { name: _1.name, url: _1.long_url } },
+      any: any && available.any?,
+      products: any ? [] : available.map { { name: _1.name, url: _1.long_url } }.to_a,
     }
   end
 
