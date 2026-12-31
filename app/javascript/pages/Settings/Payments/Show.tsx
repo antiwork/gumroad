@@ -336,7 +336,7 @@ export default function PaymentsPage() {
   const props = cast<PaymentsPageProps>(page.props);
   const errors = cast<{ base?: string[]; field?: string; status?: "info" } | undefined>(page.props.errors);
   const cleanPricesLabel = props.buyer_currency_clean_prices_enabled
-    ? "Show rounded prices in other currencies"
+    ? "Show rounded prices in local currency"
     : "Keep price endings in local currency";
 
   const [clientErrorMessage, setClientErrorMessage] = React.useState<ErrorMessageInfo | null>(null);
@@ -1720,7 +1720,7 @@ export default function PaymentsPage() {
                 />
                 <FieldsetDescription>
                   {props.buyer_currency_clean_prices_enabled
-                    ? "Buyers paying in another currency see a rounded price, like €8.99 instead of €8.53 for a $9.99 product. Your earnings from the sale stay the same whether the price is rounded up or down. Turn this off to show the exact converted amount."
+                    ? "Buyers see a rounded price in their local currency, like €8.99 instead of €8.53 for a $9.99 product. Your earnings from the sale stay the same whether the price is rounded up or down. Turn this off to show the exact converted amount."
                     : "Buyers charged in their own currency see the ending of the USD total rather than the exact converted amount: a $9.99 total shows €8.99 instead of €8.53, and a $10 total shows €9. When tax is added, the ending mirrored is the taxed total's, so a buyer paying in their own currency sees the same ending a buyer paying in USD would. Your earnings, taxes and payouts are unchanged — the difference is absorbed on our side."}
                 </FieldsetDescription>
               </Fieldset>

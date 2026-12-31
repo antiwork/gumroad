@@ -237,7 +237,7 @@ describe("the clean prices toggle", () => {
 
   it("is on by default and can be turned off", () => {
     renderToggle(true);
-    const toggle = screen.getByRole("switch", { name: "Show rounded prices in other currencies" });
+    const toggle = screen.getByRole("switch", { name: "Show rounded prices in local currency" });
     expect(toggle).toHaveProperty("checked", true);
     expect(screen.getByText(/see a rounded price/u)).toBeTruthy();
     fireEvent.click(toggle);
@@ -247,9 +247,9 @@ describe("the clean prices toggle", () => {
 
   it("appears as soon as local currency is turned on", () => {
     renderToggle(true, { localCurrencyOff: true });
-    expect(screen.queryByRole("switch", { name: "Show rounded prices in other currencies" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Show rounded prices in local currency" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: "Show buyers their local currency on product pages" }));
-    expect(screen.getByRole("switch", { name: "Show rounded prices in other currencies" })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Show rounded prices in local currency" })).toBeTruthy();
   });
 
   it("does not call the page price approximate, because the buyer pays that price", () => {
