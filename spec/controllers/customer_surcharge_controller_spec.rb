@@ -651,6 +651,51 @@ describe CustomerSurchargeController, :vcr do
       ).to eq([allocation])
     end
 
+    describe "a shipped cart on the listed-price card lane" do
+      let(:gbp_product) { create(:physical_product, user: @user, price_currency_type: Currency::GBP, price_cents: 45_00) }
+
+      before do
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, @user)
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
+        gbp_product.shipping_destinations.destroy_all
+        gbp_product.shipping_destinations << create(:shipping_destination, country_code: "GB", one_item_rate_cents: 4_00, multiple_items_rate_cents: 4_00)
+        allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::GBP).and_return("0.8")
+      end
+
+      def calculate_shipped_cart
+        post "calculate_all", params: {
+          products: [{ permalink: gbp_product.unique_permalink, price: 56_25, listed_price_cents: 45_00, quantity: 1 }],
+          country: "GB",
+          buyer_currency: Currency::GBP,
+          payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+          payment_element_mount_currency: Currency::GBP,
+          payment_element_direct_listed_currency: Currency::GBP,
+          payment_method_list_token: listed_payment_method_list_token(gbp_product, rate: "0.8"),
+        }, as: :json
+        response.parsed_body
+      end
+
+      it "offers the listed currency and signs a total that includes shipping when the seller's shipping flag is on" do
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, @user)
+
+        body = calculate_shipped_cart
+
+        expect(body.fetch("available_buyer_currencies").map { _1["code"] }).to include(Currency::GBP)
+        allocation = body.fetch("direct_listed_line_allocations").sole
+        expect(allocation).to include("price_cents" => 45_00, "shipping_cents" => 4_00)
+        expect(allocation["total_cents"]).to eq(49_00 + allocation["tax_cents"])
+        expect(
+          Checkout::DirectListedAmountToken.verify(body.fetch("direct_listed_amount_token"), sellers: [@user], currency: Currency::GBP)
+        ).to eq([allocation])
+      end
+
+      it "does not offer the listed currency while the seller's shipping flag is off" do
+        body = calculate_shipped_cart
+
+        expect(body.fetch("available_buyer_currencies").map { _1["code"] }).not_to include(Currency::GBP)
+      end
+    end
+
     it "signs only the paid allocation when the Element displays a paid and free line" do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       paid_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 10_00)

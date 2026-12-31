@@ -1816,6 +1816,30 @@ describe Checkout::StripePaymentPresenter do
       end
     end
 
+    it "tells the checkout that shipping is charged in the listed currency only when the seller has the shipping flag" do
+      seller, = buyer_currency_seller_with_product(price_currency_type: Currency::CAD, price_cents: 1500)
+      product = create(:physical_product, user: seller, price_currency_type: Currency::CAD, price_cents: 1500)
+      activate_buyer_currency_flags(seller)
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+      allow(Stripe).to receive(:api_key).and_return("sk_live_currency")
+      stub_geoip_country("24.48.0.1", "Canada")
+      platform_merchant_account
+      elements_options = -> { stripe_payment_props(add_products: [checkout_product_for(product)], ip: "24.48.0.1").fetch(:elements_options) }
+
+      expect(elements_options.call).to include(currency: Currency::CAD, direct_listed_card: true)
+      expect(elements_options.call).not_to have_key(:direct_listed_shipping)
+
+      Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+
+      expect(elements_options.call).to include(currency: Currency::CAD, direct_listed_card: true, direct_listed_shipping: true)
+    ensure
+      if seller
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+        deactivate_buyer_currency_flags(seller)
+      end
+    end
+
     it "mounts and displays a EUR listing in EUR for a Bulgarian card buyer in the direct-listed ramp" do
       seller, product = buyer_currency_seller_with_product(price_currency_type: Currency::EUR, price_cents: 1500)
       activate_buyer_currency_flags(seller)
