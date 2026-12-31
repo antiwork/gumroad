@@ -4,6 +4,13 @@ class SubmitSellerToIndexnowJob
   include Sidekiq::Job
   sidekiq_options retry: 3, queue: :low
 
+  # These notifications run after checkout or seller approval has already committed.
+  def self.report_enqueue_failure(error, seller_id:)
+    ErrorNotifier.notify(error, seller_id:)
+  rescue => notify_error
+    Rails.logger.error("Could not report IndexNow enqueue failure for seller #{seller_id}: #{notify_error.class}")
+  end
+
   def perform(seller_id, purchase_id = nil)
     ApplicationRecord.connected_to(role: :writing) do
       seller = User.find_by(id: seller_id)

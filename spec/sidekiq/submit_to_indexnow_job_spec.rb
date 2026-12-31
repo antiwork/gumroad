@@ -187,6 +187,13 @@ describe SubmitToIndexnowJob do
       expect { purchase.submit_products_after_first_sale }.not_to raise_error
     end
 
+    it "does not interrupt approval if the queue and the error reporter both fail" do
+      allow(SubmitSellerToIndexnowJob).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+      allow(ErrorNotifier).to receive(:notify).and_raise("Unavailable")
+      expect { seller.mark_compliant!(author_name: "Reviewer") }.not_to raise_error
+      expect(seller.reload).to be_compliant
+    end
+
     it "does not let a stale approval suppress the first paid sale" do
       product
       described_class.jobs.clear
