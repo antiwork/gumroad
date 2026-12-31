@@ -631,11 +631,15 @@ class Subscription::UpdaterService
       subscription.update!(former_card)
       upgrade_purchase.membership_card_awaiting_approval = true
       member = subscription.user
-      return if member.nil? || member.credit_card_id == former_account_card_id
+      return unless member && upgrade_purchase.credit_card_id && upgrade_purchase.credit_card_id != former_account_card_id
 
-      # A payment from the "card declined" email also replaces the card of the account.
-      member.update_column(:credit_card_id, former_account_card_id)
-      upgrade_purchase.account_card_awaiting_approval = true
+      # Only undo this payment's account change. Another checkout can save a card during the bank request.
+      member.with_lock do
+        if member.credit_card_id == upgrade_purchase.credit_card_id
+          member.update_column(:credit_card_id, former_account_card_id)
+          upgrade_purchase.account_card_awaiting_approval = { "user_id" => member.id, "credit_card_id" => former_account_card_id }
+        end
+      end
     end
 
     def validate_saved_indian_card_mandate!

@@ -732,6 +732,31 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
         expect { approve_in_browser }.to have_enqueued_mail(CustomerLowPriorityMailer, :subscription_giftee_added_card).with(@subscription.id)
       end
 
+      it "keeps a card another checkout saves while the bank processes this payment",
+         vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_pays_from_the_card_declined_email" } do
+        other_card = @former_card
+        allow_any_instance_of(described_class).to receive(:charge_user!).and_wrap_original do |method, *args|
+          method.call(*args).tap { @user.update!(credit_card: other_card) }
+        end
+        change_plan_on_new_card(declined: true)
+        expect(@user.reload.credit_card).to eq(other_card)
+        approve_in_browser
+        expect(@user.reload.credit_card).to eq(other_card)
+      end
+
+      it "keeps a card another checkout saves while the member approves",
+         vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_pays_from_the_card_declined_email" } do
+        change_plan_on_new_card(declined: true)
+        new_card = pending_purchase.credit_card
+        other_card = @former_card
+        @user.update!(credit_card: other_card)
+
+        approve_in_browser
+
+        expect(@subscription.reload.credit_card).to eq(new_card)
+        expect(@user.reload.credit_card).to eq(other_card)
+      end
+
       it "changes the card of the account only after approval when the member pays from the \"card declined\" email",
          vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_pays_from_the_card_declined_email" } do
         change_plan_on_new_card(declined: true)

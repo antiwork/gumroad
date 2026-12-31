@@ -2302,7 +2302,12 @@ class Subscription < ApplicationRecord
       giftee_added_card = credit_card_id.nil? && gift? && !is_resubscription_pending_confirmation?
       update!(credit_card: charge.credit_card)
       clear_indian_card_mandate_state!(expected_credit_card_id: credit_card_id)
-      charge.credit_card.users << user if charge.account_card_awaiting_approval
+      pending = charge.account_card_awaiting_approval
+      if pending && user && pending["user_id"] == user.id
+        user.with_lock do
+          charge.credit_card.users << user if user.credit_card_id == pending["credit_card_id"]
+        end
+      end
       charge.membership_card_awaiting_approval = nil
       charge.account_card_awaiting_approval = nil
       after_commit { CustomerLowPriorityMailer.subscription_giftee_added_card(id).deliver_later } if giftee_added_card
