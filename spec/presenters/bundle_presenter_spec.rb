@@ -212,6 +212,20 @@ describe BundlePresenter do
       expect(props.call).to include(page_text: nil, page_preview: [[{ text: { type: "doc", content: text } }]])
     end
 
+    it "offers to email buyers only to an account that can email them" do
+      Feature.activate_user(:bundle_pages, seller)
+      can_email = ->(user, as_seller = user) { described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:can_email_buyers] }
+      support = create(:team_membership, seller:, role: TeamMembership::ROLE_SUPPORT).user
+
+      create(:refunded_purchase, link: bundle)
+      expect(can_email.(seller)).to eq(false)
+
+      create(:purchase, link: bundle)
+      expect(can_email.(seller)).to eq(true)
+      expect([can_email.(create(:user)), can_email.(support, seller)]).to eq([false, false])
+      expect(described_class.new(bundle:).edit_content_props[:can_email_buyers]).to eq(false)
+    end
+
     it "still offers earlier buyers when the bundle purchases are current" do
       create(:purchase, link: bundle, created_at: 1.year.ago)
       create(:purchase, link: bundle, is_bundle_purchase: true)

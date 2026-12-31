@@ -162,7 +162,14 @@ class BundlePresenter
         # remove the text yet, but the preview shows it, because the bundle's page will.
         page_text: (page_text.document if bundle.is_bundle?),
         page_preview: page_text.pages_in_order,
+        can_email_buyers: can_email_buyers?(pundit_user),
       }
+    end
+
+    # A collaborator edits the bundle from their own account, which can't email the owner's buyers.
+    def can_email_buyers?(pundit_user)
+      pundit_user.present? && pundit_user.seller == bundle.user &&
+        Pundit.policy!(pundit_user, [Installment]).create? && bundle.purchases_with_content_access.exists?
     end
 
     def shared_props

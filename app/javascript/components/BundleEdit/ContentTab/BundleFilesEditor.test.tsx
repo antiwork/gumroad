@@ -58,15 +58,16 @@ const notes = new File(["pdf"], "Printing notes.pdf", { type: "application/pdf" 
 const onUnsavedChange = vi.fn<(hasUnsavedFiles: boolean) => void>();
 
 // Mirrors the Content tab, which lists the files it is told about.
-const Harness = () => {
+const Harness = ({ emailBuyersUrl = null }: { emailBuyersUrl?: string | null }) => {
   const [files, setFiles] = React.useState<RetainedFile[]>([]);
   return (
     <BundleFilesEditor
       bundleId="bundle-id"
       files={files}
       uploadConfig={{ aws_access_key_id: "key", s3_url: "https://storage.example", user_id: "seller" }}
+      emailBuyersUrl={emailBuyersUrl}
       onAdded={(file) => setFiles((current) => [...current, file])}
-      onRemoved={() => {}}
+      onRemoved={(id) => setFiles((current) => current.filter((file) => file.id !== id))}
       onUnsavedChange={onUnsavedChange}
     />
   );
@@ -325,6 +326,71 @@ describe("BundleFilesEditor", () => {
     move(navigation, 5);
     expect(window.confirm).toHaveBeenCalledTimes(2);
     expect(inertiaPopstate).toHaveBeenCalledTimes(2);
+  });
+
+  describe("the question about emailing buyers", () => {
+    const one = "File added. Would you like to email your customers about it?";
+    const several = "Files added. Would you like to email your customers about them?";
+    const question = () => screen.queryByText(/Would you like to email your customers/u)?.childNodes[0]?.textContent;
+    const answerWith = (...files: RetainedFile[]) =>
+      files.forEach((file) => fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, file })));
+    const notesFile: RetainedFile = { id: "file-2", name: "Printing notes", filetype: "pdf", size: "1 MB" };
+
+    it("comes once for a pick, after its last file, and follows the files that stay", async () => {
+      render(<Harness emailBuyersUrl="/emails/new" />);
+      expect(question()).toBeUndefined();
+      answerWith(savedFile, notesFile);
+      pick(everything, notes);
+
+      complete(0);
+      await screen.findByRole("button", { name: "Remove Everything" });
+      expect(question()).toBeUndefined();
+
+      complete(1);
+      await waitFor(() => expect(question()).toBe(several));
+      expect(screen.getByRole("link", { name: "Write email" }).getAttribute("href")).toBe("/emails/new");
+
+      for (const [name, rest] of [
+        ["Everything", one],
+        ["Printing notes", undefined],
+      ] as const) {
+        fireEvent.click(screen.getByRole("button", { name: `Remove ${name}` }));
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+        await waitFor(() => expect(question()).toBe(rest));
+      }
+    });
+
+    it("goes away with an answer and comes back for the next file only", async () => {
+      render(<Harness emailBuyersUrl="/emails/new" />);
+      answerWith(savedFile, notesFile);
+      pick(everything);
+      complete(0);
+      await waitFor(() => expect(question()).toBe(one));
+      fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+      expect(question()).toBeUndefined();
+
+      pick(notes);
+      complete(1);
+      await waitFor(() => expect(question()).toBe(one));
+      fireEvent.click(screen.getByRole("link", { name: "Write email" }));
+      await waitFor(() => expect(question()).toBeUndefined());
+    });
+
+    it("comes although another file failed", async () => {
+      render(<Harness emailBuyersUrl="/emails/new" />);
+      pick(everything, notes);
+      act(() => upload(1).onError());
+      complete(0);
+      await waitFor(() => expect(question()).toBe(one));
+    });
+
+    it("doesn't come when there is nobody to email", async () => {
+      render(<Harness />);
+      pick(everything);
+      complete(0);
+      await screen.findByRole("button", { name: "Remove Everything" });
+      expect(question()).toBeUndefined();
+    });
   });
 
   it("stops the uploads when the seller leaves anyway", () => {

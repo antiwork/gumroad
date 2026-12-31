@@ -42,6 +42,7 @@ type RetainedFilesEditorProps = {
     items: FileUpload[];
     onPick: (input: HTMLInputElement) => void;
     onDiscard: (id: string) => void;
+    notice: React.ReactNode;
   };
 };
 
@@ -166,6 +167,7 @@ export const RetainedFilesEditor = ({ bundleId, files, onRemoved, uploads }: Ret
           })}
         </ul>
       ) : null}
+      {uploads?.notice}
       {uploads ? <UploadFilesButton onPick={uploads.onPick} /> : null}
       {pendingRemoval ? (
         <Modal
