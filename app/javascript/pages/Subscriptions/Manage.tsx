@@ -140,8 +140,8 @@ export const useManagedSubscription = ({
   onDone,
   onError,
 }: {
-  // `quantity`: the seats that the seller's app opens the page with.
-  frame?: { quantity: number | null };
+  // What the seller's app asks for: the seats to open with, and its own word for a membership.
+  frame?: { quantity: number | null; noun: string };
   onDone: (message: string, next: string | null) => void;
   // With `cardRefused`, the card field says the message too.
   onError: (message: string, options?: { html?: boolean; expired?: boolean; cardRefused?: boolean }) => void;
@@ -164,7 +164,7 @@ export const useManagedSubscription = ({
 
   const url = new URL(useOriginalLocation());
 
-  const subscriptionEntity = subscription.is_installment_plan ? "installment plan" : "membership";
+  const subscriptionEntity = subscription.is_installment_plan ? "installment plan" : (frame?.noun ?? "membership");
   const restartable = !subscription.alive || subscription.pending_cancellation;
   const isResubscribing =
     !subscription.alive && !subscription.pending_cancellation && !subscription.is_installment_plan;

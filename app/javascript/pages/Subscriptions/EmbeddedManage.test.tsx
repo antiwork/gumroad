@@ -533,6 +533,71 @@ describe("EmbeddedManage", () => {
     );
   });
 
+  it("opens at the question whether to cancel, when the app asks for it, and asks only once", async () => {
+    await open(pageProps(), "/manage?quantity=5&step=cancel");
+    expect(words()).toContain("Cancel your membership?You keep 3 seats until Jan 30, 2099 and pay nothing more.");
+    // The buyer pressed nothing in the frame yet, so the focus stays in the app around it.
+    expect(document.activeElement).toBe(document.body);
+    expect(inertia.post).not.toHaveBeenCalled();
+
+    await press("Keep membership");
+    expect(words()).not.toContain("Cancel your membership?");
+    expect(document.activeElement?.textContent).toBe("Cancel membership");
+    updated(pageProps({ subscription: { quantity: 5, price: 2000, original_price: 2000 } }));
+    await press("Pay US$8.08");
+    await waitFor(() => expect(words()).toContain("You paid US$8.08. You have 5 seats now."));
+    expect(words()).not.toContain("Cancel your membership?");
+  });
+
+  it.each([
+    ["ends already", { alive: false, pending_cancellation: true }],
+    ["is an installment plan", { is_installment_plan: true, remaining_charges_count: 2 }],
+  ])("opens as usual where the app asks to cancel what %s", async (_what, subscription) => {
+    await open(pageProps({ subscription }), "/manage?step=cancel");
+
+    expect(screen.queryByRole("heading", { name: /^Cancel your/u })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(?:Cancel|Keep) /u })).toBeNull();
+  });
+
+  it("says subscription, when the seller's app does", async () => {
+    await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5&noun=subscription");
+    expect(button("Cancel subscription").disabled).toBe(false);
+    // The server knows only its own word.
+    mocks.updateSubscription.mockResolvedValue({
+      type: "error",
+      message: "Your membership has changed. Refresh the page and try again.",
+    });
+    await press("Pay US$8.08");
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Your subscription has changed. Refresh the page and try again.",
+      ),
+    );
+
+    await press("Cancel subscription");
+    expect(words()).toContain("Cancel your subscription?");
+    expect(button("Keep subscription").disabled).toBe(false);
+    inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
+    act(() => inertia.respond());
+    await waitFor(() => expect(button("Restart subscription").disabled).toBe(false));
+    expect(words()).not.toMatch(/membership/iu);
+    // A reload of the frame keeps the word.
+    expect(window.location.search).toBe("?manage_session=signed&embed=true&noun=subscription");
+  });
+
+  it("takes no other word from the link", async () => {
+    await open(pageProps(), "/manage?noun=trap");
+    expect(button("Cancel membership").disabled).toBe(false);
+    cleanup();
+
+    await open(
+      pageProps({ subscription: { is_installment_plan: true, remaining_charges_count: 2 } }),
+      "/manage?noun=subscription",
+    );
+    expect(button("Change installment plan").disabled).toBe(true);
+    expect(words()).not.toMatch(/subscription/u);
+  });
+
   it("says that the page has expired, once the server says so", async () => {
     mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Expired", expired: true });
     await open(pageProps(), "/manage?quantity=5");
