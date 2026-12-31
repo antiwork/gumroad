@@ -125,5 +125,52 @@ describe IbanBankAccount do
       expect(bank_account).not_to be_valid
       expect(bank_account.errors.full_messages.to_sentence).to eq("The account number is invalid.")
     end
+
+    context "when the IBAN's country needs Stripe's recipient service agreement" do
+      let(:user) { create(:user) }
+
+      {
+        "San Marino" => "SM86U0322509800000000270100",
+        "Monaco" => "MC5810096180790123456789085",
+        "Iceland" => "IS140159260076545510730339",
+      }.each do |iban_country, iban|
+        it "rejects an IBAN from #{iban_country} for a seller in Italy" do
+          create(:user_compliance_info, user:, country: "Italy")
+          bank_account = build(:european_bank_account, user:, account_number: iban)
+
+          expect(bank_account).not_to be_valid
+          expect(bank_account.errors.full_messages.to_sentence).to eq("We can't pay out to an IBAN from #{iban_country} on your account. Enter an IBAN from your own country instead.")
+        end
+      end
+
+      it "rejects it on a home-country bank account class too" do
+        create(:user_compliance_info, user:, country: "Denmark")
+        expect(build(:denmark_bank_account, user:, account_number: "IS140159260076545510730339")).not_to be_valid
+      end
+
+      it "uses the business country of a business seller" do
+        create(:user_compliance_info_business, user:, country: "San Marino", business_country: "Italy")
+        expect(build(:european_bank_account, user:, account_number: "SM86U0322509800000000270100")).not_to be_valid
+      end
+
+      it "accepts it for a seller whose own country has the agreement" do
+        create(:user_compliance_info, user:, country: "San Marino")
+        expect(build(:san_marino_bank_account, user:)).to be_valid
+      end
+
+      it "still accepts other SEPA IBANs for a seller in Italy" do
+        create(:user_compliance_info, user:, country: "Italy")
+        expect(build(:european_bank_account, user:, account_number: "LT121000011101001000")).to be_valid
+      end
+
+      it "lets a seller delete a row saved before this check" do
+        create(:user_compliance_info, user:, country: "Italy")
+        bank_account = build(:european_bank_account, user:, account_number: "SM86U0322509800000000270100")
+        bank_account.save!(validate: false)
+
+        expect { BankAccount.find(bank_account.id).mark_deleted! }.not_to raise_error
+        expect(bank_account.reload.deleted_at).to be_present
+      end
+    end
   end
 end
