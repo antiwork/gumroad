@@ -679,7 +679,10 @@ class User < ApplicationRecord
   after_update :update_alive_cart_email, if: :saved_change_to_email?
   # Inside the save, so an account change that moves a newsletter follow's outcome is ordered against retire!.
   after_save :fence_newsletter_cutover, if: :newsletter_eligibility_changed?
-  after_update_commit :submit_newly_indexable_products, if: -> { saved_change_to_user_risk_state?(to: "compliant") }
+  # The transition saves again to enable refunds, which replaces saved_changes before commit.
+  after_update if: -> { saved_change_to_user_risk_state?(to: "compliant") } do
+    AfterCommitEverywhere.after_commit { submit_newly_indexable_products if compliant? }
+  end
   after_commit :move_purchases_to_new_email, on: :update, if: :email_previously_changed?
   after_commit :make_affiliate_of_the_matching_approved_affiliate_requests, on: [:create, :update], if: ->(user) { user.confirmed_at_previously_changed? && user.confirmed? }
   after_commit :generate_subscribe_preview, on: [:create, :update], if: :should_subscribe_preview_be_regenerated?

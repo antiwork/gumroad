@@ -156,7 +156,7 @@ describe SubmitToIndexnowJob do
     end
 
     it "submits a removal even after the seller loses eligibility" do
-      seller.update!(user_risk_state: "compliant")
+      seller.mark_compliant!(author_name: "Reviewer")
       stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
       described_class.new.perform([product.id])
       seller.update!(user_risk_state: "not_reviewed")
@@ -203,7 +203,7 @@ describe SubmitToIndexnowJob do
     it "queues the products when the seller becomes compliant without a sale" do
       product
       described_class.jobs.clear
-      seller.update!(user_risk_state: "compliant")
+      seller.mark_compliant!(author_name: "Reviewer")
       expect(SubmitSellerToIndexnowJob).to have_enqueued_sidekiq_job(seller.id)
     end
 
