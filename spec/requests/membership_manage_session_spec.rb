@@ -242,6 +242,16 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(answer).not_to include("requires_member_confirmation")
     end
 
+    it "still asks when the seller's link has expired and the member's own access lets the request in" do
+      session = manage_session
+      allow_any_instance_of(PurchasesController).to receive(:manages_subscription?).and_return(true)
+      travel 2.hours
+      expect_any_instance_of(Subscription::UpdaterService).not_to receive(:charge_user!)
+      expect do
+        expect(update_membership(manage_session: session, **plan(quantity: 3), perceived_upgrade_price_cents: due_today(quantity: 3)).parsed_body).to include("requires_member_confirmation" => true)
+      end.to any_question
+    end
+
     it "asks nothing more of a member who opened the page with the link in an email" do
       allow_any_instance_of(PurchasesController).to receive(:manages_subscription?).and_return(true)
       expect_any_instance_of(Subscription::UpdaterService).to receive(:charge_user!).and_raise(Subscription::UpdateFailed, "Card declined.")

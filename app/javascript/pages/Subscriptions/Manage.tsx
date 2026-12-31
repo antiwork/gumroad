@@ -361,7 +361,9 @@ export const useManagedSubscription = ({
     manage_session !== null &&
     (restartable ||
       (amountDueToday > 0 && !(subscription.is_overdue_for_charge && (samePlanAndPrice || downgrade))) ||
-      (!isScheduledPlan && (!samePlanAndPrice || scheduled_change !== null) && isHigher));
+      (!isScheduledPlan &&
+        (!samePlanAndPrice || takesBackChange || (subscription.is_overdue_for_charge && scheduled_change !== null)) &&
+        isHigher));
   // After the change, the address still names it.
   const confirmsRequest =
     requestedSelection !== null &&
@@ -473,7 +475,7 @@ export const useManagedSubscription = ({
     canGift: false,
   };
   let payLabel = restartable ? `Restart ${subscriptionEntity}` : `Update ${subscriptionEntity}`;
-  if (asksMember) payLabel = "Email me a link to confirm";
+  if (asksMember) payLabel = `Email me a link to ${restartable ? "restart" : "confirm"}`;
   const reducer = createReducer({
     country: contact_info.country,
     email: contact_info.email,
@@ -818,7 +820,7 @@ export default function SubscriptionsManage() {
       {confirmsRequest ? (
         <CardContent>
           <Alert role="status" variant="info" className="grow text-pretty">
-            {`Review the change below. Nothing changes and you pay nothing until you press "${payLabel}".`}
+            {`To confirm this change, press "${payLabel}". You pay nothing until then.`}
           </Alert>
         </CardContent>
       ) : null}
@@ -840,7 +842,7 @@ export default function SubscriptionsManage() {
       <StateContext.Provider value={reducer}>
         {asksMember ? (
           <CardContent>
-            {`We'll email you a link to confirm this change. Nothing changes until then.${totalPrice ? ` You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} when you confirm.` : ""}`}
+            {`We'll email you a link. ${totalPrice ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} when you confirm.` : "Nothing changes until you confirm."}`}
           </CardContent>
         ) : totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
           <CardContent>

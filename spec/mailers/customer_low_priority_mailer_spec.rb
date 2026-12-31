@@ -287,7 +287,7 @@ describe CustomerLowPriorityMailer do
       body = Nokogiri::HTML(mail.body.encoded)
       expect(body.text).to include(product.name, "Nothing changes until you confirm")
       expect(body.css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }).to eq(
-        "Plan" => "Second Tier", "Seats" => "3 (now 1)", "New price" => "$48 a year", "Current price" => "$5 a month"
+        "Plan" => "Second Tier", "Seats" => "3 (you have 1 now)", "New price" => "$48 a year", "Price if you don't confirm" => "$5 a month"
       )
       link = URI.parse(body.at_xpath("//a[text()='Review and confirm']")["href"])
       expect(link.path).to eq "/subscriptions/#{subscription.external_id}/manage"
@@ -305,13 +305,13 @@ describe CustomerLowPriorityMailer do
       restart = mail(restart: true, price_cents: 5_00, recurrence: "monthly")
       expect(restart.subject).to eq "Confirm that you want to restart your membership"
       expect(restart.body.encoded).to include("asked to restart your membership")
-      expect(restart.body.encoded).not_to include("Current price")
+      expect(restart.body.encoded).not_to include("Price if")
     end
 
     it "leaves out the plan and the seats of a membership that has only one of each" do
       product.update!(is_multiseat_license: false)
       product.tiers.find_by!(name: "First Tier").mark_deleted!
-      expect(Nokogiri::HTML(mail.body.encoded).css("table.details th").map { _1.text.strip }).to eq ["New price", "Current price"]
+      expect(Nokogiri::HTML(mail.body.encoded).css("table.details th").map { _1.text.strip }).to eq ["New price", "Price if you don't confirm"]
     end
 
     it "says that taxes come on top" do

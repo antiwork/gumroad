@@ -1091,7 +1091,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     expect(request).not.toHaveProperty("keep_current_plan");
   });
 
-  const review = () => screen.queryByText(/^Review the change below\./u)?.textContent;
+  const review = () => screen.queryByText(/^To confirm this change,/u)?.textContent;
   const openFromEmail = (query: string) => window.history.replaceState(null, "", `/manage?token=mailed&${query}`);
   const onStarter = {
     change: null,
@@ -1100,6 +1100,14 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     original_price: 500,
     pre_discount_price: 500,
   };
+
+  it("asks nothing by email while the member keeps the plan and the change that waits is no longer sold", () => {
+    renderManage({ ...waiting({ product: { options: [tier("crew", "Crew", 1200)] } }), manage_session: "signed" });
+    expect(chosenTier()).toBe("Crew");
+    expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
+    expect(screen.queryByText(/We'll email you a link/u)).toBeNull();
+    expect(screen.getByLabelText("Saved credit card")).toBeTruthy();
+  });
 
   it("asks the member by email before a page from the seller's site makes them pay more", async () => {
     mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
@@ -1111,7 +1119,9 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
 
     fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
     expect(
-      await screen.findByText(/^We'll email you a link to confirm this change\. Nothing changes until then\./u),
+      await screen.findByText(
+        /^We'll email you a link\. (You'll be charged US\$[\d.]+ when|Nothing changes until) you confirm\.$/u,
+      ),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Saved credit card")).toBeNull();
 
@@ -1134,9 +1144,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     openFromEmail("option=crew&recurrence=yearly&quantity=1&price=12000");
     renderManage(waiting(onStarter));
     expect(chosenTier()).toBe("Crew");
-    expect(review()).toBe(
-      'Review the change below. Nothing changes and you pay nothing until you press "Update membership".',
-    );
+    expect(review()).toBe('To confirm this change, press "Update membership". You pay nothing until then.');
 
     fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
     expect(review()).toBeUndefined();

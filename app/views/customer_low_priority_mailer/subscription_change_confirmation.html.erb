@@ -2,9 +2,9 @@
   <% product_link = link_to @product.name, @product.long_url, target: "_blank" %>
   <p>
     <% if @restart %>
-      We were asked to restart your membership to <%= product_link %>. Nothing changes until you confirm.
+      We were asked to restart your membership for <%= product_link %>. Nothing changes until you confirm.
     <% else %>
-      We were asked to change your membership to <%= product_link %>. Nothing changes until you confirm.
+      We were asked to change your membership for <%= product_link %>. Nothing changes until you confirm.
     <% end %>
   </p>
   <table class="details">
@@ -26,14 +26,14 @@
     </tr>
     <% unless @restart %>
       <tr>
-        <th>Current price</th>
+        <th>Price if you don't confirm</th>
         <td><%= @current_price %></td>
       </tr>
     <% end %>
   </table>
   <p>The next page shows what you pay today before you confirm.</p>
   <p><%= link_to "Review and confirm", @edit_card_url, class: "button primary", target: "_blank" %></p>
-  <p>If you didn't ask for this, ignore this email. Your membership stays as it is.</p>
+  <p>If you didn't ask for this, ignore this email.</p>
 </div>
 
 <%= render("customer_mailer/product_questions_footer", seller_name: @seller_name) %>

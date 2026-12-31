@@ -207,7 +207,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @tier_name = BaseVariant.find_by_external_id(requested[:option_id])&.name if @product.is_tiered_membership? && @product.tiers.alive.many?
     if @product.is_multiseat_license?
       @seats = requested[:quantity].to_s
-      @seats += " (now #{purchase.quantity})" if !@restart && requested[:quantity].to_i != purchase.quantity
+      @seats += " (you have #{purchase.quantity} now)" if !@restart && requested[:quantity].to_i != purchase.quantity
     end
     @seller_name = purchase.seller.display_name
     @manage_params = { option: requested[:option_id], recurrence: requested[:recurrence], quantity: requested[:quantity], price: requested[:price_cents] }.compact

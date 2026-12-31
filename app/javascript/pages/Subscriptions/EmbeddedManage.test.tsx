@@ -214,6 +214,7 @@ const refusals = () =>
     .map(({ textContent }) => textContent)
     .filter((text) => !text.startsWith("A payment is due."));
 const askLabel = "Email me a link to confirm";
+const restartLabel = "Email me a link to restart";
 
 const messages = vi.fn();
 const sent = (type: string) => messages.mock.calls.filter(([message]) => cast<{ type: string }>(message).type === type);
@@ -320,7 +321,7 @@ describe("EmbeddedManage", () => {
 
     fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
     await waitFor(() => expect(button(askLabel).disabled).toBe(false));
-    expect(words()).toMatch(/Due when you confirm with US\$0\.71 taxUS\$8\.79After thatUS\$20 a month plus tax/u);
+    expect(words()).toMatch(/Due when you confirm, including US\$0\.71 taxUS\$8\.79After thatUS\$20 a month plus tax/u);
   });
 
   const single = { is_multiseat_license: false };
@@ -572,11 +573,12 @@ describe("EmbeddedManage", () => {
     expect(words()).toContain("Cancelled. You keep 3 seats until Jan 30, 2099.");
     expect(screen.queryByRole("button", { name: "Cancel membership" })).toBeNull();
     // It starts again with the seats that are paid, not with the number that the app asked for.
-    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
+    expect(words()).toContain("We'll email you a link. Your membership restarts when you confirm there.");
     expect(screen.getByLabelText("Seats")).toHaveProperty("value", "3");
     // A restart waits for the member too, also with fewer seats.
     fireEvent.click(button("Fewer seats"));
-    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
   });
 
   it("says about a cancellation only that, after a payment", async () => {
@@ -635,7 +637,7 @@ describe("EmbeddedManage", () => {
       fireEvent.click(cast<HTMLElement>(screen.getAllByRole("button", { name: "Cancel subscription" })[1])),
     );
 
-    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
     expect(window.location.href).toBe(new URL(address, window.location.origin).href);
     expect(window.history.length).toBe(steps);
   });
@@ -656,7 +658,7 @@ describe("EmbeddedManage", () => {
     expect(button("Keep subscription").disabled).toBe(false);
     inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
     act(() => inertia.respond());
-    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
     expect(words()).not.toMatch(/membership/iu);
     // A reload of the frame keeps the word.
     expect(window.location.search).toBe("?manage_session=signed&embed=true&noun=subscription");
@@ -751,7 +753,7 @@ describe("EmbeddedManage", () => {
       "an ended membership",
       { subscription: { alive: false, is_overdue_for_charge: true, end_time_of_subscription: "2020-01-30T12:00:00Z" } },
       "Your membership has ended.",
-      askLabel,
+      restartLabel,
     ],
     [
       "paused renewals",

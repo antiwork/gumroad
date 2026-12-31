@@ -195,7 +195,8 @@ class PurchasesController < ApplicationController
   def update_subscription
     previous_card_id = @subscription.credit_card_id
     # The seller's server gives out this link, so the member may not be the one who uses it.
-    opened_by_seller = @subscription.manage_session?(params[:manage_session])
+    # A link that has expired counts too: the page still says that it asks first.
+    opened_by_seller = params[:manage_session].present?
     subscription_params = permitted_subscription_params
     # The email that asks the member goes to this address, so the page cannot change it first.
     subscription_params[:contact_info]&.delete(:email) if opened_by_seller
@@ -567,7 +568,7 @@ class PurchasesController < ApplicationController
       requested = result[:requested]
       count = $redis.eval(Throttling::OPEN_WINDOW_SCRIPT, keys: [RedisKey.membership_confirmation_emails(@subscription.id)], argv: [1.hour.to_i]).to_i
       if count > MAX_CONFIRMATION_EMAILS_PER_HOUR
-        return { success: false, error_message: "We've already sent several emails about this membership. Use the link in the latest one, or try again in an hour." }
+        return { success: false, error_message: "We've already sent several emails about this membership. Use the link in the latest one." }
       end
 
       CustomerLowPriorityMailer.subscription_change_confirmation(@subscription.id, requested:).deliver_later(queue: "critical")
