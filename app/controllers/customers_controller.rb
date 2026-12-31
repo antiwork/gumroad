@@ -13,6 +13,7 @@ class CustomersController < Sellers::BaseController
   CUSTOMERS_PER_PAGE = 20
   # Keep pagination within Elasticsearch's index.max_result_window.
   MAX_RESULT_WINDOW = 10_000
+  PURCHASE_HISTORY_SIZE = 50
 
   layout "inertia", only: [:index, :show]
 
@@ -48,6 +49,7 @@ class CustomersController < Sellers::BaseController
              emails: build_customer_emails(purchase),
              missed_posts: InertiaRails.defer { presenter.missed_posts },
              charges: build_charges(purchase),
+             purchase_history: build_purchase_history(purchase),
              product_purchases: purchase.is_bundle_purchase ? purchase.product_purchases.map { CustomerPresenter.new(purchase: _1).customer(pundit_user:) } : [],
            }
   end
@@ -282,6 +284,39 @@ class CustomersController < Sellers::BaseController
       else
         []
       end
+    end
+
+    # The purchases that a search for this email shows in the sales list. This reads the database, not
+    # the search index, so that a purchase from a moment ago is already in it.
+    def build_purchase_history(purchase)
+      return { count: 0, purchases: [] } if purchase.email.blank?
+
+      purchases = current_seller.sales
+        .by_email(purchase.email)
+        .where(purchase_state: Purchase::NON_GIFT_SUCCESS_STATES)
+        .not_recurring_charge
+        .not_is_archived_original_subscription_purchase
+        .not_is_gift_receiver_purchase
+        .not_is_bundle_product_purchase
+        .not_is_commission_completion_purchase
+      newest = purchases
+        .includes(
+          :link,
+          :price,
+          commission_as_deposit: :completion_purchase,
+          subscription: [
+            :user,
+            {
+              link: :user,
+              original_purchase: [:link, :offer_code, { purchase_offer_code_discount: :offer_code }],
+              last_payment_option: [:price, :installment_plan, :installment_plan_snapshot],
+            }
+          ]
+        )
+        .order(created_at: :desc, id: :desc)
+        .limit(PURCHASE_HISTORY_SIZE)
+
+      { count: purchases.count, purchases: newest.map { CustomerPresenter.new(purchase: _1).purchase_history_item } }
     end
 
     def build_customer_emails(original_purchase)
