@@ -407,6 +407,44 @@ describe UrlRedirect do
       expect { bundle_purchase.url_redirect.bundle_archive }.not_to change { entity_archive_count }
     end
 
+    describe "#bundle_archive_offered?" do
+      let(:redirect) { bundle_purchase.url_redirect }
+      # Each check reads the records again, as a page load does: a redirect keeps its list of files.
+      let(:offered) { -> { UrlRedirect.find(redirect.id).bundle_archive_offered? } }
+
+      before do
+        add_member_files
+        bundle_purchase.create_artifacts_and_send_receipt!
+      end
+
+      it "is true until every attempt to build the ZIP has failed" do
+        expect(offered.call).to eq(true)
+
+        bundle_files = redirect.bundle_archive_product_files
+        2.times { redirect.product_files_archives.create!(product_files: bundle_files).mark_failed! }
+        expect(offered.call).to eq(false)
+      end
+
+      it "is false when the files are over the size limit of a bundle ZIP" do
+        largest = bundle.bundle_products.first.product.product_files.sole
+        largest.update!(size: UpdateProductFilesArchiveWorker::BUNDLE_ARCHIVE_FILE_SIZE_LIMIT)
+        expect(offered.call).to eq(true)
+
+        create(:product_file, link: bundle, size: 1)
+        expect(offered.call).to eq(false)
+      end
+
+      it "is false without files, and for the seller's test purchase" do
+        ProductFile.where(id: redirect.bundle_archive_product_files).find_each(&:mark_deleted!)
+        expect(offered.call).to eq(false)
+
+        create(:product_file, link: bundle)
+        expect(offered.call).to eq(true)
+        bundle_purchase.update_columns(purchase_state: "test_successful")
+        expect(offered.call).to eq(false)
+      end
+    end
+
     describe "#request_bundle_archive" do
       let(:redirect) { bundle_purchase.url_redirect }
 

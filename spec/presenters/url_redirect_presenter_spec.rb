@@ -240,6 +240,7 @@ describe UrlRedirectPresenter do
           last_content_page_id: nil,
           content_items: [],
           bundle_products: [],
+          is_bundle_page: false,
           posts: [],
           video_transcoding_info: nil,
           custom_receipt: nil,
@@ -680,6 +681,45 @@ describe UrlRedirectPresenter do
 
       instance = described_class.new(url_redirect: @url_redirect, logged_in_user: @user)
       expect(instance.download_page_with_content_props[:content][:download_all_button]).to be_nil
+    end
+
+    describe "the page of a bundle with its own files" do
+      let(:buyer) { create(:user) }
+      let(:bundle) { create(:product, :bundle) }
+      let(:purchase) { create(:purchase, link: bundle, purchaser: buyer) }
+
+      before do
+        create(:product_file, link: bundle)
+        Feature.activate_user(:bundle_pages, bundle.user)
+        purchase.create_artifacts_and_send_receipt!
+      end
+
+      def content_props(url_redirect = purchase.url_redirect)
+        described_class.new(url_redirect:, logged_in_user: buyer).download_page_with_content_props[:content]
+      end
+
+      it "has the products and one button for the ZIP of everything" do
+        expect(content_props[:is_bundle_page]).to eq(true)
+        expect(content_props[:bundle_products].map { _1[:name] }).to match_array(["Bundle Product 1", "Bundle Product 2"])
+        expect(content_props[:download_all_button]).to eq(name: "Bundle")
+      end
+
+      it "leaves the button out when the files are too large for a ZIP" do
+        bundle.product_files.sole.update!(size: UpdateProductFilesArchiveWorker::BUNDLE_ARCHIVE_FILE_SIZE_LIMIT + 1)
+
+        expect(content_props[:download_all_button]).to be_nil
+        expect(content_props[:content_items].size).to eq(1)
+      end
+
+      it "is not the page of a post sent to the bundle's buyers" do
+        post = create(:published_installment, link: bundle)
+        create(:product_file, link: nil, installment: post)
+
+        props = content_props(create(:url_redirect, installment: post, purchase:, link: bundle))
+        expect(props[:is_bundle_page]).to eq(false)
+        expect(props[:bundle_products]).to be_empty
+        expect(props[:download_all_button]).to eq(name: post.name)
+      end
     end
 
     it "includes 'membership' in props" do

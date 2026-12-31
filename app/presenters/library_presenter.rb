@@ -80,8 +80,9 @@ class LibraryPresenter
       unarchived_count = cards.count
     else
       visible = base.where.not(id: no_access_membership_purchase_ids(base))
-      # A buyer from before the product became a bundle also keeps the card for the original content.
-      cards = visible.where.not(id: replaced_ids - base.made_before_bundle.where(id: replaced_ids).ids)
+      # A bundle with a page of its own keeps its card next to the cards of its products.
+      replaced = base.where(id: replaced_ids)
+      cards = visible.where.not(id: replaced_ids - bundle_page_purchases(replaced, replaced.distinct.pluck(:link_id)).ids)
       archived_count = visible.is_archived.count
       unarchived_count = visible.not_is_archived.count
     end
@@ -176,7 +177,7 @@ class LibraryPresenter
       if bundle_ids.any?
         bundle_link_ids = bundle_ids.filter_map { Link.from_external_id(_1) }
         member_ids = BundleProductPurchase.joins(:bundle_purchase).where(purchases: { link_id: bundle_link_ids }).select(:product_purchase_id)
-        scope = scope.where(id: member_ids).or(scope.made_before_bundle.where(link_id: bundle_link_ids))
+        scope = scope.where(id: member_ids).or(bundle_page_purchases(scope.where(link_id: bundle_link_ids), bundle_link_ids))
       end
 
       if query.present?
@@ -430,6 +431,13 @@ class LibraryPresenter
         .pluck(:bundle_purchase_id)
     end
 
+    # The rows of `scope`, which are for the products `link_ids`, that `Purchase#opens_bundle_page?` is
+    # true for. Their card opens the page with the bundle's own content, so the two must agree.
+    def bundle_page_purchases(scope, link_ids)
+      links = Link.where(id: link_ids).includes(:user, :product_files).select(&:has_bundle_page?)
+      scope.made_before_bundle.or(scope.is_bundle_purchase.where(link_id: links))
+    end
+
     # Counts ignore the search query and creator/bundle selections (matching the
     # pre-pagination page, which derived them from the unfiltered result set), so a
     # buyer's other creators stay selectable while one is filtered.
@@ -486,12 +494,9 @@ class LibraryPresenter
         # Rendering never starts a build: the buyer's click does, through zip_status_url.
         matching = redirect.matching_bundle_archives(files)
         archive = matching.select(&:ready?).last
-        zip_unavailable_reason = nil
-        if archive.blank? && matching.any? && matching.none?(&:building?) && !redirect.bundle_archive_buildable?(matching)
-          # Retrying is over, so name the reason instead of dropping the row: a vanished ZIP block
-          # reads to the buyer as a missing file.
-          zip_unavailable_reason = matching.max_by(&:id).too_large? ? "too_large" : "failed"
-        end
+        # When retrying is over, name the reason instead of dropping the row: a vanished ZIP block
+        # reads to the buyer as a missing file.
+        zip_unavailable_reason = redirect.bundle_archive_unavailable_reason(matching)
 
         {
           id: link.external_id,
@@ -499,7 +504,7 @@ class LibraryPresenter
           download_url: archive.present? ? url_redirect_download_archive_path(redirect.token) : nil,
           zip_status_url: archive.blank? && zip_unavailable_reason.nil? ? url_redirect_download_archive_path(redirect.token, format: :json) : nil,
           zip_unavailable_reason:,
-          # The ZIP stays on offer because it is the only Library route to the bundle's own files.
+          # The ZIP stays on offer: a bundle without a page has no other Library route to its own files.
           omits_granted_files: redirect.bundle_archive_omits_granted_files?,
         }
       end

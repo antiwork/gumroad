@@ -1531,6 +1531,17 @@ describe LibraryPresenter do
         expect(ids).not_to include(purchase2.external_id)
       end
 
+      it "keeps the card of a bundle that has a page with its own files" do
+        [purchase1, purchase2].each { create(:product_file, link: _1.link) }
+        Feature.activate_user(:bundle_pages, purchase1.seller)
+        with_page = [purchase1, *purchase1.product_purchases].map(&:external_id)
+        without_page = purchase2.product_purchases.map(&:external_id)
+
+        expect(results.map { _1[:purchase][:id] }).to match_array([purchase.external_id, *with_page, *without_page])
+        expect(results(bundle_ids: [purchase1.link.external_id]).map { _1[:purchase][:id] }).to match_array(with_page)
+        expect(results(bundle_ids: [purchase2.link.external_id]).map { _1[:purchase][:id] }).to match_array(without_page)
+      end
+
       it "keeps a bundle purchase hidden when its member rows land on a later page" do
         create_list(:purchase, 15, purchaser: buyer) # push the bundle members past page 1
 

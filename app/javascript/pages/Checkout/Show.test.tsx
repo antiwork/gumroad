@@ -1677,6 +1677,44 @@ describe("checkout in a frame on the seller's site", () => {
   });
 });
 
+describe("a guest who bought one bundle", () => {
+  const buyBundle = async (hasBundlePage: boolean) => {
+    const goTo = vi.spyOn(window.location, "href", "set").mockImplementation(() => {});
+    mocks.props.checkout_payment = config(false);
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.order.mockResolvedValue({
+      lineItems: {
+        "test-product ": {
+          success: true,
+          id: "sale",
+          permalink: "test-product",
+          name: "Test product",
+          currency_type: "usd",
+          content_url: "https://gumroad.com/d/bundle",
+          bundle_products: [{ id: "loops", content_url: "https://gumroad.com/d/loops" }],
+          has_bundle_page: hasBundlePage,
+        },
+      },
+      canBuyerSignUp: true,
+      offerCodes: [],
+    });
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    return goTo;
+  };
+
+  it("goes to the page of a bundle with files of its own", async () => {
+    expect(await buyBundle(true)).toHaveBeenCalledExactlyOnceWith("https://gumroad.com/d/bundle?receipt=true");
+  });
+
+  it("stays and sees the products of any other bundle", async () => {
+    expect(await buyBundle(false)).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Temporary library" })).toBeTruthy();
+  });
+});
+
 describe("a link that names the buyer", () => {
   it("keeps the buyer's name for a retry after a declined order and a reload", async () => {
     const checkout = cast<Record<string, unknown>>(mocks.props.checkout);

@@ -4,9 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveLastContentPage } from "$app/data/products";
+import { bundleArchiveFailedMessage, getFolderArchiveDownloadUrl, saveLastContentPage } from "$app/data/products";
 
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
+import { resetZipDownloadsForTests } from "$app/components/Download/ZipDownloads";
 import { showAlert } from "$app/components/server-components/Alert";
 import { useIsAboveBreakpoint } from "$app/components/useIsAboveBreakpoint";
 
@@ -20,7 +21,8 @@ const mocks = vi.hoisted(() => ({
 // vite.config.ts's `define` replaces the bare `SSR` identifier at build time; vitest doesn't run it.
 vi.stubGlobal("SSR", false);
 
-vi.mock("$app/data/products", () => ({
+vi.mock("$app/data/products", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/data/products")>()),
   saveLastContentPage: mocks.saveLastContentPage,
   getFolderArchiveDownloadUrl: vi.fn(),
   getProductFileDownloadInfos: vi.fn(),
@@ -73,6 +75,7 @@ const content = (lastContentPageId: string | null): ContentProps => ({
   license: null,
   content_items: [],
   bundle_products: [],
+  is_bundle_page: false,
   posts: [],
   video_transcoding_info: null,
   custom_receipt: null,
@@ -240,6 +243,53 @@ describe("DownloadPage content navigation", () => {
     await waitFor(() => expect(scrollWithinScrollableAncestor).toHaveBeenCalled());
     const firstCall = vi.mocked(scrollWithinScrollableAncestor).mock.calls[0];
     expect(firstCall?.[0].dataset.contentPageId).toBe("page-c");
+  });
+});
+
+describe("DownloadPage bundle products", () => {
+  const bundle = (isBundlePage: boolean): ContentProps => ({
+    ...content(null),
+    bundle_products: [{ id: "loops", name: "Drum loops", thumbnail_url: null, url: "https://example.com/d/loops" }],
+    is_bundle_page: isBundlePage,
+  });
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/d/token");
+    vi.mocked(useIsAboveBreakpoint).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetZipDownloadsForTests();
+  });
+
+  it("puts the bundle's own content first, then the products in the bundle", () => {
+    const { container } = renderPage(bundle(true));
+
+    expect(screen.getByRole("heading", { name: "Products in this bundle" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View content" }).getAttribute("href")).toBe("https://example.com/d/loops");
+    const text = container.textContent;
+    expect(text.indexOf("Lesson 1 body")).toBeLessThan(text.indexOf("Drum loops"));
+  });
+
+  // A guest's page of a bundle with nothing of its own, or of a product sold before it became a bundle.
+  it("keeps the products above the content on any other page", () => {
+    const { container } = renderPage(bundle(false));
+
+    expect(screen.queryByRole("heading", { name: "Products in this bundle" })).toBeNull();
+    const text = container.textContent;
+    expect(text.indexOf("Drum loops")).toBeLessThan(text.indexOf("Lesson 1 body"));
+  });
+
+  it("downloads the whole bundle as one ZIP", async () => {
+    vi.stubGlobal("Routes", { url_redirect_download_archive_path: (token: string) => `/zip/${token}` });
+    vi.mocked(getFolderArchiveDownloadUrl).mockResolvedValue({ url: null, status: "failed", reason: "too_large" });
+    renderPage({ ...bundle(true), download_all_button: { name: "Drum bundle" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+
+    expect(await screen.findByText(bundleArchiveFailedMessage({ url: null, reason: "too_large" }))).toBeTruthy();
+    expect(getFolderArchiveDownloadUrl).toHaveBeenCalledWith("/zip/token", expect.any(AbortSignal));
   });
 });
 

@@ -888,7 +888,9 @@ const CheckoutIndexPage = () => {
           results.length === 1 &&
           firstResult.success &&
           firstResult.content_url != null &&
-          (!firstResult.bundle_products?.length || (user && !firstResult.test_purchase_notice))
+          (!firstResult.bundle_products?.length ||
+            firstResult.has_bundle_page ||
+            (user && !firstResult.test_purchase_notice))
         )
           redirectTo = "content-page";
         else if (
