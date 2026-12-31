@@ -2,7 +2,13 @@
 
 class CreateLuluPrintJobs < ActiveRecord::Migration[7.1]
   def change
-    create_table :lulu_print_jobs do |t|
+    # if_not_exists guards against preview databases that already applied this
+    # migration under its original version number (20270105000011) before it was
+    # renumbered after main. Those databases recorded the old number, so the new
+    # one reads as pending and re-runs create_table on a table that is already
+    # there; without the guard that aborts the run and cancels every later
+    # migration. A database that has the table already has its indexes too.
+    create_table :lulu_print_jobs, if_not_exists: true do |t|
       t.bigint :purchase_id, null: false
       t.bigint :base_variant_id, null: false
       t.string :external_id, null: false, index: { unique: true }
