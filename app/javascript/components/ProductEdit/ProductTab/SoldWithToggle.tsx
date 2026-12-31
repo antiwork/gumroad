@@ -34,7 +34,7 @@ export const SoldWithToggle = ({
   const isOffered = soldWith.any || soldWith.products.length > 0;
 
   return (
-    <div className="grid gap-2">
+    <div className="mb-4 grid gap-1">
       <Switch
         checked={enabled}
         onChange={(evt) => onChange(evt.target.checked)}
@@ -42,8 +42,8 @@ export const SoldWithToggle = ({
         aria-describedby={`${uid}-description`}
       />
       <FieldsetDescription id={`${uid}-description`}>
-        Buyers can only add this product at checkout, when they buy a product you offer it with. Use upsells to choose
-        those products.
+        Buyers can only add this product at checkout, when they buy a product you offer it with.
+        {enabled || isOffered ? null : " Use upsells to choose those products."}
       </FieldsetDescription>
       {/* Always mounted, so a screen reader announces what turning the switch on means. */}
       <div role="status" className="wrap-break-word empty:hidden">
@@ -52,7 +52,7 @@ export const SoldWithToggle = ({
             Offered at checkout with {mainProducts(soldWith)}. <UpsellsLink />
           </FieldsetDescription>
         ) : (
-          <Alert role="none" variant="warning">
+          <Alert role="none" variant="warning" className="mt-1">
             Nobody can buy this product until an active upsell offers it. <UpsellsLink />
           </Alert>
         )}

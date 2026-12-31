@@ -387,7 +387,7 @@ describe CheckoutController, type: :controller, inertia: true do
 
       get :show, params: { product: add_on.unique_permalink }
       expect(inertia.props[:checkout][:add_products]).to be_empty
-      expect(inertia.props[:sold_out_arrival]).to include(url: main_product.long_url, link_text: "View #{main_product.name}")
+      expect(inertia.props[:sold_out_arrival]).to include(url: main_product.long_url, link_text: main_product.name)
 
       cookies[:_gumroad_guid] = SecureRandom.uuid
       create(:cart, :guest, browser_guid: cookies[:_gumroad_guid]).tap { create(:cart_product, cart: _1, product: main_product) }

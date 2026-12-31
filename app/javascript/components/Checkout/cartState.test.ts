@@ -691,6 +691,8 @@ describe("a product that isn't sold on its own", () => {
     expect(cartItemsWithout([course, pro, workbook], course)).toEqual([pro, workbook]);
     expect(cartItemsWithout([course, workbook, other], course)).toEqual([other]);
     expect(cartItemsWithout([course, workbook], workbook)).toEqual([course]);
+    // It had no such product before either, so the removed one has nothing to do with it.
+    expect(cartItemsWithout([other, workbook], other)).toEqual([workbook]);
   });
 });
 

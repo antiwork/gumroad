@@ -158,8 +158,10 @@ export type ProductToAdd = {
 // Why a /checkout link added nothing. See CheckoutPresenter#sold_out_arrival_notice.
 export type ArrivalNotice = {
   message: string;
+  // The link comes after the message, and can be a part of its last sentence.
   url: string | null;
-  link_text?: string | null;
+  link_text?: string;
+  message_after_link?: string;
   variant?: "warning";
 };
 
@@ -224,10 +226,11 @@ export const lacksMainProduct = (
   );
 };
 
-// An add-on leaves the cart with the last product it is sold with.
+// An add-on leaves the cart with the last product it is sold with. One that had no such product
+// before doesn't: the removed product has nothing to do with it.
 export const cartItemsWithout = (items: CartItem[], removed: CartItem) => {
   const others = items.filter((item) => item !== removed);
-  return others.filter((item) => !lacksMainProduct(item, others));
+  return others.filter((item) => lacksMainProduct(item, items) || !lacksMainProduct(item, others));
 };
 
 export const ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE = "accepted_offer_unavailable";

@@ -500,20 +500,19 @@ class CheckoutPresenter
 
       # Checkout doesn't offer it either, so don't send the buyer to buy another product for it.
       sold_with = product.sold_with_props if product.alive? && product.remaining_for_sale_count != 0
-      if sold_with.nil? || (!sold_with[:any] && sold_with[:products].empty?)
-        return { message: "You can't buy #{product.name} right now.", url: nil, link_text: nil, variant: "warning" }
-      end
-
-      next_step, url, link_text = if sold_with[:any]
-        seller = product.user.name_or_username
-        ["Buy any other product from #{seller}, then add #{product.name} at checkout.", product.user.profile_url, "View products from #{seller}"]
+      reason = "#{product.name} isn't sold on its own, so we didn't add it to your cart."
+      last_step = ", then add #{product.name} at checkout."
+      notice = if sold_with.nil? || (!sold_with[:any] && sold_with[:products].empty?)
+        { message: "You can't buy #{product.name} right now.", url: nil }
+      elsif sold_with[:any]
+        { message: "#{reason} Buy any other product from", url: product.user.profile_url, link_text: product.user.name_or_username, message_after_link: last_step }
       elsif sold_with[:products].one?
         name, url = sold_with[:products].first.values_at(:name, :url)
-        ["Buy #{name}, then add #{product.name} at checkout.", url, "View #{name}"]
+        { message: "#{reason} Buy", url:, link_text: name, message_after_link: last_step }
       else
-        ["Choose a product to buy it with.", product.long_url, "See your choices"]
+        { message: reason, url: product.long_url, link_text: "Choose a product to buy it with", message_after_link: "." }
       end
-      { message: "#{product.name} isn't sold on its own, so we didn't add it to your cart. #{next_step}", url:, link_text:, variant: "warning" }
+      { **notice, variant: "warning" }
     end
 
     # No other product in the cart, so only an offer that sells it alone or an earlier purchase does.

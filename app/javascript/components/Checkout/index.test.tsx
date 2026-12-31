@@ -2616,40 +2616,77 @@ describe("Checkout with a product that isn't sold on its own", () => {
   const line = (name: string, overrides: Partial<CartProduct> = {}) =>
     cartItem({ product: cartProduct({ id: `${name}-id`, permalink: name, name, ...overrides }) });
   const course = line("Course");
-  const other = line("Other");
-  const addOn = (name: string) => line(name, { sold_with: { any: false, permalinks: ["Course"] } });
+  const other = line("Other", { creator: { id: "seller-b", name: "Seller B", profile_url: "#", avatar_url: "" } });
+  const addOn = (name: string, soldWith: CartProduct["sold_with"] = { any: false, permalinks: ["Course"] }) =>
+    line(name, { sold_with: soldWith });
   const renderCart = (items: CartItem[], props: Partial<React.ComponentProps<typeof Checkout>> = {}) => {
-    vi.mocked(showAlert).mockClear();
-    const updateCart = vi.fn<(updated: Partial<CartState>) => void>();
-    const view = render(
+    const page = (cart: CartState) => (
       <StateContext.Provider value={[buildState(), vi.fn()]}>
-        <Checkout discoverUrl="#" cart={{ items, discountCodes: [] }} updateCart={updateCart} {...props} />
-      </StateContext.Provider>,
+        <Checkout discoverUrl="#" cart={cart} updateCart={updateCart} {...props} />
+      </StateContext.Provider>
     );
+    // The buyer sees what is left after each change, as on the page.
+    const updateCart = vi.fn(({ items = [], discountCodes = [] }: Partial<CartState>) =>
+      view.rerender(page({ items, discountCodes })),
+    );
+    const view = render(page({ items, discountCodes: [] }));
     const remove = (index: number) => {
       const button = view.getAllByRole("button", { name: "Remove" })[index];
       if (button) fireEvent.click(button);
       return updateCart.mock.lastCall?.[0].items ?? [];
     };
-    return { view, remove };
+    return { view, remove, updateCart };
   };
 
   it.each([
-    [["Workbook"], "We also removed Workbook. It isn't sold on its own."],
-    [["Workbook", "Map"], "We also removed Workbook and Map. They aren't sold on their own."],
-    [["Workbook", "Map", "Kit", "Log"], "We also removed 4 products that aren't sold on their own."],
-  ])("takes %s out with the product it is sold with and says so", (names, message) => {
-    const { remove } = renderCart([course, other, ...names.map(addOn)]);
+    [[addOn("Workbook")], "We also removed Workbook. It's only sold with Course."],
+    [
+      [addOn("Workbook"), { ...addOn("Workbook"), option_id: "print" }],
+      "We also removed Workbook. It's only sold with Course.",
+    ],
+    [[addOn("Workbook"), addOn("Map")], "We also removed Workbook and Map. They're only sold with Course."],
+    [
+      ["Workbook", "Map", "Kit", "Log"].map((name) => addOn(name)),
+      "We also removed 4 products. They're only sold with Course.",
+    ],
+    [
+      [addOn("Workbook", { any: false, permalinks: ["Course", "Pro"] })],
+      "We also removed Workbook. It's only sold with certain products, such as Course.",
+    ],
+    [
+      [addOn("Workbook"), addOn("Map", { any: true, permalinks: [] })],
+      "We also removed Workbook and Map. They're only sold with certain products, such as Course.",
+    ],
+  ])("takes the add-ons out with the last product they are sold with (%#)", (addOns, message) => {
+    const { view, remove } = renderCart([course, other, ...addOns]);
 
     expect(remove(0).map(({ product }) => product.name)).toEqual(["Other"]);
-    expect(showAlert).toHaveBeenCalledExactlyOnceWith(message, "info");
+    expect(view.getByRole("alert").textContent).toBe(message);
   });
 
-  it("says nothing when the buyer removes only the product itself", () => {
-    const { remove } = renderCart([course, addOn("Workbook")]);
+  it("brings the message into view, and keeps it until the next removal or until the add-on is back", () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const { view, remove, updateCart } = renderCart([course, addOn("Workbook"), other, line("Last")]);
+
+    remove(0);
+    expect(scrollIntoView.mock.instances).toEqual([view.getByRole("alert")]);
+
+    act(() => updateCart({ items: [course, addOn("Workbook"), other] }));
+    expect(view.queryByRole("alert")).toBeNull();
+
+    act(() => updateCart({ items: [course, other] }));
+    expect(view.getByRole("alert")).toBeTruthy();
+    remove(1);
+    expect(view.queryByRole("alert")).toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    scrollIntoView.mockRestore();
+  });
+
+  it("says nothing when the buyer removes only the add-on", () => {
+    const { view, remove } = renderCart([course, addOn("Workbook")]);
 
     expect(remove(1).map(({ product }) => product.name)).toEqual(["Course"]);
-    expect(showAlert).not.toHaveBeenCalled();
+    expect(view.queryByRole("alert")).toBeNull();
   });
 
   it("drops an offer that a product taken out with the main one had made", () => {
@@ -2671,15 +2708,18 @@ describe("Checkout with a product that isn't sold on its own", () => {
   it("says why a link added nothing, with a way to the product to buy first", () => {
     const { view } = renderCart([], {
       soldOutArrival: {
-        message: "Workbook isn't sold on its own.",
+        message: "Workbook isn't sold on its own. Buy",
         url: "https://example.com/l/course",
-        link_text: "View Course",
+        link_text: "Course",
+        message_after_link: ", then add Workbook at checkout.",
         variant: "warning",
       },
     });
 
-    expect(view.getByRole("status").textContent).toBe("Workbook isn't sold on its own. View Course");
-    expect(view.getByRole("link", { name: "View Course" }).getAttribute("href")).toBe("https://example.com/l/course");
+    expect(view.getByRole("status").textContent).toBe(
+      "Workbook isn't sold on its own. Buy Course, then add Workbook at checkout.",
+    );
+    expect(view.getByRole("link", { name: "Course" }).getAttribute("href")).toBe("https://example.com/l/course");
   });
 
   it("shows no link when there is no product to buy first", () => {

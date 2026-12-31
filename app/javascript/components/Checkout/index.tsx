@@ -20,6 +20,7 @@ import {
   recurrenceDurationLabels,
   renewalReminderNotice,
 } from "$app/utils/recurringPricing";
+import { scrollIntoView } from "$app/utils/scrollIntoView";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import {
@@ -285,32 +286,15 @@ const linkDiscountCodes = (url: URL, several: boolean) => {
   return [...codes.values()].slice(0, MAX_LINK_DISCOUNT_CODES);
 };
 
-const removeCartItem = (cart: CartState, item: CartItemProps, updateCart: (updated: Partial<CartState>) => void) => {
-  const newItems = cartItemsWithout(cart.items, item);
-  const removedItems = cart.items.filter((i) => !newItems.includes(i));
-  updateCart({
-    discountCodes: cart.discountCodes.filter(({ products }) =>
-      Object.keys(products).some((permalink) => newItems.some((item) => item.product.permalink === permalink)),
-    ),
-    items: newItems.map(({ accepted_offer, ...rest }) => ({
-      ...rest,
-      accepted_offer: removedItems.some(({ product }) => product.id === accepted_offer?.original_product_id)
-        ? null
-        : (accepted_offer ?? null),
-    })),
-  });
-
-  const addOnNames = removedItems.flatMap((removed) => (removed === item ? [] : [removed.product.name]));
-  if (addOnNames.length === 1) {
-    showAlert(`We also removed ${joinNames(addOnNames)}. It isn't sold on its own.`, "info");
-  } else if (addOnNames.length > 1) {
-    showAlert(
-      addOnNames.length > 3
-        ? `We also removed ${addOnNames.length} products that aren't sold on their own.`
-        : `We also removed ${joinNames(addOnNames)}. They aren't sold on their own.`,
-      "info",
-    );
-  }
+// `mainProduct` was the last product in the cart that these add-ons are sold with.
+const removedAddOnsNotice = (mainProduct: CartItemProps["product"], addOns: CartItemProps["product"][]) => {
+  const names = [...new Set(addOns.map(({ name }) => name))];
+  const hasOtherMainProducts = addOns.some(
+    ({ sold_with: soldWith }) => soldWith && (soldWith.any || soldWith.permalinks.length > 1),
+  );
+  return `We also removed ${names.length > 3 ? `${names.length} products` : joinNames(names)}. ${
+    names.length > 1 ? "They're" : "It's"
+  } only sold with ${hasOtherMainProducts ? "certain products, such as " : ""}${mainProduct.name}.`;
 };
 
 export const Checkout = ({
@@ -824,6 +808,33 @@ export const Checkout = ({
     ) : null;
   // Without any line a checkout in a frame has nothing to show and no way to another product.
   const canRemoveItem = (item: CartItemProps) => !embedded || cartItemsWithout(cart.items, item).length > 0;
+  // What the last removal took along.
+  const [removedAddOns, setRemovedAddOns] = React.useState<{ notice: string; permalinks: string[] } | null>(null);
+  const removedAddOnsRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (removedAddOnsRef.current) scrollIntoView(removedAddOnsRef.current, { block: "nearest" });
+  }, [removedAddOns]);
+  const removeItem = (item: CartItemProps) => {
+    const newItems = cartItemsWithout(cart.items, item);
+    const removedItems = cart.items.filter((i) => !newItems.includes(i));
+    updateCart({
+      discountCodes: cart.discountCodes.filter(({ products }) =>
+        Object.keys(products).some((permalink) => newItems.some((item) => item.product.permalink === permalink)),
+      ),
+      items: newItems.map(({ accepted_offer, ...rest }) => ({
+        ...rest,
+        accepted_offer: removedItems.some(({ product }) => product.id === accepted_offer?.original_product_id)
+          ? null
+          : (accepted_offer ?? null),
+      })),
+    });
+    const addOns = removedItems.flatMap((removed) => (removed === item ? [] : [removed.product]));
+    setRemovedAddOns(
+      addOns.length > 0
+        ? { notice: removedAddOnsNotice(item.product, addOns), permalinks: addOns.map(({ permalink }) => permalink) }
+        : null,
+    );
+  };
   // A sold-out line has quantity 0: a price of 0 and a button that buys nothing.
   const soldOut =
     embedded &&
@@ -852,9 +863,7 @@ export const Checkout = ({
             <NavigationButton color="accent" href={restart.product.restart_url}>
               Review membership
             </NavigationButton>
-            {canRemoveItem(restart) ? (
-              <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
-            ) : null}
+            {canRemoveItem(restart) ? <Button onClick={() => removeItem(restart)}>Remove from cart</Button> : null}
           </div>
           {giftForm}
         </CartItemList>
@@ -892,6 +901,7 @@ export const Checkout = ({
                 <a href={soldOutArrival.url} className="underline">
                   {soldOutArrival.link_text ?? "View the product"}
                 </a>
+                {soldOutArrival.message_after_link}
               </>
             ) : null}
           </Alert>
@@ -904,6 +914,13 @@ export const Checkout = ({
             {ownedLines.every(({ item }) => canRemoveItem(item))
               ? ` Remove ${ownedNames.length > 1 ? "them" : "it"} from your cart if you don't want to buy again.`
               : null}
+          </Alert>
+        </div>
+      ) : null}
+      {removedAddOns && !cart.items.some(({ product }) => removedAddOns.permalinks.includes(product.permalink)) ? (
+        <div data-slot="checkout-page" className={classNames("px-4 pt-4", !compact && "md:px-16 md:pt-8")}>
+          <Alert ref={removedAddOnsRef} variant="info" className="scroll-mt-4">
+            {removedAddOns.notice}
           </Alert>
         </div>
       ) : null}
@@ -940,7 +957,7 @@ export const Checkout = ({
                     discountedPrice={linePrices[index]?.isDiscounted ? linePrices[index].price : null}
                     noCentsIfWhole={noCentsIfWhole}
                     updateCart={updateCart}
-                    canRemove={canRemoveItem(item)}
+                    onRemove={canRemoveItem(item) ? () => removeItem(item) : null}
                   />
                 ))}
                 {giftForm}
@@ -1431,7 +1448,7 @@ const CartItemComponent = ({
   presentmentPriceCents,
   discountedPrice = null,
   noCentsIfWhole,
-  canRemove,
+  onRemove,
 }: {
   item: CartItemProps;
   cart: CartState;
@@ -1447,7 +1464,7 @@ const CartItemComponent = ({
   // The line's price after discounts, already formatted in the displayed currency; null when no discount applies.
   discountedPrice?: string | null;
   noCentsIfWhole: boolean;
-  canRemove: boolean;
+  onRemove: (() => void) | null;
 }) => {
   const compact = useCheckoutAppearance()?.compact ?? false;
   const [editPopoverOpen, setEditPopoverOpen] = React.useState(false);
@@ -1693,8 +1710,8 @@ const CartItemComponent = ({
                 </PopoverContent>
               </Popover>
             ) : null}
-            {canRemove ? (
-              <Button className={cartActionButtonClasses} onClick={() => removeCartItem(cart, item, updateCart)}>
+            {onRemove ? (
+              <Button className={cartActionButtonClasses} onClick={onRemove}>
                 Remove
               </Button>
             ) : null}

@@ -414,6 +414,20 @@ describe("ProductTab sold only with other products", () => {
     expect(screen.getByRole("link", { name: "Manage upsells" }).getAttribute("href")).toBe("/checkout/upsells");
   });
 
+  it.each([
+    ["points to upsells before the switch is on and an upsell offers it", false, soldWith(), true],
+    ["leaves upsells out when an upsell offers it", false, soldWith("Course"), false],
+    ["leaves upsells out when the switch is on, because the notice links to them", true, soldWith(), false],
+  ])("%s", (_, enabled, context, pointsToUpsells) => {
+    renderProductTab({ ...product, add_on_only: enabled }, seller, vi.fn(), context);
+
+    expect(screen.getByText(/Buyers can only add this product at checkout/u).textContent).toBe(
+      `Buyers can only add this product at checkout, when they buy a product you offer it with.${
+        pointsToUpsells ? " Use upsells to choose those products." : ""
+      }`,
+    );
+  });
+
   it("offers no switch when the seller cannot limit how the product is sold", () => {
     renderProductTab(baseProduct);
 
