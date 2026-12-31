@@ -45,7 +45,7 @@ vi.mock("@inertiajs/react", () => ({
 }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 
-const NOT_ADDED = "Uploaded, but we couldn't add it to the bundle";
+const UNCONFIRMED = "Uploaded, but we couldn't confirm it was added";
 
 const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -94,7 +94,10 @@ describe("BundleFilesEditor", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     visits.listeners.clear();
-    vi.stubGlobal("Routes", { add_file_bundle_product_path: (id: string) => `/bundles/${id}/product/add_file` });
+    vi.stubGlobal("Routes", {
+      add_file_bundle_product_path: (id: string) => `/bundles/${id}/product/add_file`,
+      remove_file_bundle_product_path: (id: string) => `/bundles/${id}/product/remove_file`,
+    });
     fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse({ success: true, file: savedFile })));
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal(
@@ -159,23 +162,64 @@ describe("BundleFilesEditor", () => {
     await waitFor(() => expect(rows()).toEqual(["EverythingZIP · 9 GBRemove"]));
   });
 
-  it.each([
+  const unconfirmedAnswers: [string, () => Promise<Response>][] = [
     ["the server fails", () => Promise.resolve(jsonResponse({}, 500))],
     ["the connection drops", () => Promise.reject(new TypeError("Failed to fetch"))],
     ["the answer isn't the file", () => Promise.resolve(new Response("<html></html>", { status: 200 }))],
-  ])("adds the stored file again without a second upload when %s", async (_reason, respond) => {
+  ];
+
+  it.each(unconfirmedAnswers)(
+    "adds the stored file again without a second upload when %s",
+    async (_reason, respond) => {
+      fetchMock.mockImplementationOnce(respond);
+      render(<Harness />);
+      pick(everything);
+      complete();
+      await waitFor(() => expect(within(row("Everything")).getByRole("alert").textContent).toBe(UNCONFIRMED));
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again: Everything" }));
+
+      await waitFor(() => expect(rows()).toEqual(["EverythingZIP · 9 GBRemove"]));
+      expect(uploader.scheduleUpload).toHaveBeenCalledTimes(1);
+      const [first, second] = fetchMock.mock.calls.map(([, init]) => init?.body);
+      expect(second).toBe(first);
+    },
+  );
+
+  it.each(unconfirmedAnswers)("has the server remove a file it may have added when %s", async (_reason, respond) => {
     fetchMock.mockImplementationOnce(respond);
     render(<Harness />);
     pick(everything);
     complete();
-    await waitFor(() => expect(within(row("Everything")).getByRole("alert").textContent).toBe(NOT_ADDED));
+    await waitFor(() => expect(within(row("Everything")).getByRole("alert").textContent).toBe(UNCONFIRMED));
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again: Everything" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove Everything" }));
 
-    await waitFor(() => expect(rows()).toEqual(["EverythingZIP · 9 GBRemove"]));
-    expect(uploader.scheduleUpload).toHaveBeenCalledTimes(1);
-    const [first, second] = fetchMock.mock.calls.map(([, init]) => init?.body);
-    expect(second).toBe(first);
+    expect(rows()).toEqual(["EverythingRemoving..."]);
+    await waitFor(() => expect(rows()).toEqual([]));
+    const [url, init] = assertDefined(fetchMock.mock.calls[1]);
+    expect(url).toBe("/bundles/bundle-id/product/remove_file");
+    expect(JSON.parse(String(init?.body))).toEqual({ url: `https://storage.example/${upload().name}` });
+  });
+
+  it("keeps the file listed until the server confirms the removal", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(<Harness />);
+    pick(everything);
+    complete();
+    await waitFor(() => expect(within(row("Everything")).getByRole("alert").textContent).toBe(UNCONFIRMED));
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Everything" }));
+
+    await waitFor(() => expect(rows()).toEqual([`Everything${UNCONFIRMED}Try againRemove`]));
+    expect(showAlert).toHaveBeenCalledWith(
+      "We couldn't confirm the file was removed. Refresh the page to check.",
+      "error",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Everything" }));
+    await waitFor(() => expect(rows()).toEqual([]));
   });
 
   it("shows why the server refused a file, which trying again wouldn't change", async () => {
@@ -189,6 +233,7 @@ describe("BundleFilesEditor", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove Everything" }));
     expect(rows()).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("says when a file is too large and takes the others", () => {

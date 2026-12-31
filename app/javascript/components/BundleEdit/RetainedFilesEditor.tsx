@@ -28,10 +28,35 @@ export type FileUpload = {
   status:
     | { type: "uploading"; progress: UploadProgress | null } // null while it waits for the file before it
     | { type: "saving" }
+    | { type: "removing" }
     | { type: "failed"; message: string; retry: (() => void) | null }; // null when trying again wouldn't help
 };
 
 const UNCONFIRMED_REMOVAL_MESSAGE = "We couldn't confirm the file was removed. Refresh the page to check.";
+
+// Resolves to whether the file is gone, and tells the seller why when it isn't.
+export const removeBundleFile = async (bundleId: string, file: { file_id: string } | { url: string }) => {
+  try {
+    const response = await request({
+      method: "POST",
+      accept: "json",
+      url: Routes.remove_file_bundle_product_path(bundleId),
+      data: file,
+    });
+    const json = cast<{ success?: boolean; error_message?: string; error?: string }>(
+      await response.json().catch(() => ({})),
+    );
+    if (response.ok && json.success === true) return true;
+    // JSON refusals (Pundit's uses `error`) precede any write or follow its rollback; anything else is unconfirmed.
+    const refusal = response.ok ? null : (json.error_message ?? json.error ?? null);
+    showAlert(refusal ?? UNCONFIRMED_REMOVAL_MESSAGE, "error");
+  } catch (e) {
+    assertResponseError(e);
+    // request() throws on 5xx and lost connections, which can follow a committed deletion; a 429 is refused up front.
+    showAlert(e instanceof RateLimitError ? e.message : UNCONFIRMED_REMOVAL_MESSAGE, "error");
+  }
+  return false;
+};
 
 type RetainedFilesEditorProps = {
   bundleId: string;
@@ -60,27 +85,10 @@ export const RetainedFilesEditor = ({ bundleId, files, onRemoved, uploads }: Ret
     setRemovedName(null);
 
     try {
-      const response = await request({
-        method: "POST",
-        accept: "json",
-        url: Routes.remove_file_bundle_product_path(bundleId),
-        data: { file_id: file.id },
-      });
-      const json = cast<{ success?: boolean; error_message?: string; error?: string }>(
-        await response.json().catch(() => ({})),
-      );
-      if (response.ok && json.success === true) {
+      if (await removeBundleFile(bundleId, { file_id: file.id })) {
         onRemoved(file.id);
         setRemovedName(file.name);
-      } else {
-        // JSON refusals (Pundit's uses `error`) precede any write or follow its rollback; anything else is unconfirmed.
-        const refusal = response.ok ? null : (json.error_message ?? json.error ?? null);
-        showAlert(refusal ?? UNCONFIRMED_REMOVAL_MESSAGE, "error");
       }
-    } catch (e) {
-      assertResponseError(e);
-      // request() throws on 5xx and lost connections, which can follow a committed deletion; a 429 is refused up front.
-      showAlert(e instanceof RateLimitError ? e.message : UNCONFIRMED_REMOVAL_MESSAGE, "error");
     } finally {
       setIsRemoving(false);
       setPendingRemoval(null);
@@ -154,9 +162,11 @@ export const RetainedFilesEditor = ({ bundleId, files, onRemoved, uploads }: Ret
                     <span className="text-sm text-muted">
                       {status.type === "saving"
                         ? "Saving..."
-                        : status.progress
-                          ? summarizeUploadProgress(status.progress.percent, status.progress.bitrate, file.size)
-                          : "Waiting to upload..."}
+                        : status.type === "removing"
+                          ? "Removing..."
+                          : status.progress
+                            ? summarizeUploadProgress(status.progress.percent, status.progress.bitrate, file.size)
+                            : "Waiting to upload..."}
                     </span>
                   )}
                 </div>

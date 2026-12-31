@@ -359,6 +359,27 @@ describe Bundles::ProductController, inertia: true do
       expect(other.reload).to be_alive
     end
 
+    # What the editor sends when it never got the answer to add_file.
+    it "removes a file by its URL" do
+      kept = create(:product_file, link: bundle, url: "#{S3_BASE_URL}specs/vol-2.zip")
+
+      post :remove_file, params: { bundle_id: bundle.external_id, url: file.url }
+
+      expect(response).to be_successful
+      expect(file.reload).to be_deleted
+      expect(kept.reload).to be_alive
+    end
+
+    it "succeeds when the URL was never added to this bundle" do
+      other = create(:product_file, link: create(:product, user: seller), url: "#{S3_BASE_URL}specs/vol-2.zip")
+
+      post :remove_file, params: { bundle_id: bundle.external_id, url: other.url }
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("success" => true)
+      expect([file, other].map(&:reload)).to all(be_alive)
+    end
+
     it "removes a legacy file that no longer passes its own validations" do
       file.update_column(:isbn, "978-3-16-148410-0")
 

@@ -8,6 +8,7 @@ import { assertResponseError, request } from "$app/utils/request";
 
 import {
   type FileUpload,
+  removeBundleFile,
   type RetainedFile,
   RetainedFilesEditor,
 } from "$app/components/BundleEdit/RetainedFilesEditor";
@@ -18,8 +19,9 @@ import { useRefToLatest } from "$app/components/useRefToLatest";
 export type FileUploadConfig = { aws_access_key_id: string; s3_url: string; user_id: string };
 
 // The input stays with its files until they are in the bundle, because the browser can drop a picked file along with
-// the input it came from (see snapshotPickedFile).
-type PickedFile = FileUpload & { input: HTMLInputElement };
+// the input it came from (see snapshotPickedFile). `unconfirmedUrl` is set when the server may have added the file but
+// its answer never arrived.
+type PickedFile = FileUpload & { input: HTMLInputElement; unconfirmedUrl?: string | undefined };
 
 const WAITING: FileUpload["status"] = { type: "uploading", progress: null };
 
@@ -44,8 +46,10 @@ export const BundleFilesEditor = ({
   const [uploads, setUploads] = React.useState<PickedFile[]>([]);
   const uploadsRef = useRefToLatest(uploads);
 
-  const setStatus = (id: string, status: FileUpload["status"]) =>
-    setUploads((current) => current.map((upload) => (upload.id === id ? { ...upload, status } : upload)));
+  const setStatus = (id: string, status: FileUpload["status"], unconfirmedUrl?: string) =>
+    setUploads((current) =>
+      current.map((upload) => (upload.id === id ? { ...upload, status, unconfirmedUrl } : upload)),
+    );
   const dropUpload = (id: string) => setUploads((current) => current.filter((upload) => upload.id !== id));
 
   const addToBundle = async (id: string, file: File, url: string) => {
@@ -55,7 +59,7 @@ export const BundleFilesEditor = ({
     // Adding the same URL again is safe: the server returns the file it already has.
     const failed: FileUpload["status"] = {
       type: "failed",
-      message: "Uploaded, but we couldn't add it to the bundle",
+      message: "Uploaded, but we couldn't confirm it was added",
       retry: () => void addToBundle(id, file, url),
     };
     try {
@@ -72,11 +76,11 @@ export const BundleFilesEditor = ({
       } else if (response.status === 422 && json.error_message) {
         setStatus(id, { type: "failed", message: json.error_message, retry: null });
       } else {
-        setStatus(id, failed);
+        setStatus(id, failed, url);
       }
     } catch (e) {
       assertResponseError(e);
-      setStatus(id, failed);
+      setStatus(id, failed, url);
     }
   };
 
@@ -114,8 +118,14 @@ export const BundleFilesEditor = ({
     setUploads((current) => [...current, ...picked]);
   };
 
-  const handleDiscard = (id: string) => {
+  const handleDiscard = async (id: string) => {
     evaporateUploader.cancelUpload(id);
+    const upload = uploads.find((upload) => upload.id === id);
+    if (upload?.unconfirmedUrl) {
+      setStatus(id, { type: "removing" });
+      const isGone = await removeBundleFile(bundleId, { url: upload.unconfirmedUrl });
+      if (!isGone) return setStatus(id, upload.status, upload.unconfirmedUrl);
+    }
     dropUpload(id);
   };
 
@@ -147,7 +157,7 @@ export const BundleFilesEditor = ({
       bundleId={bundleId}
       files={files}
       onRemoved={onRemoved}
-      uploads={{ items: uploads, onPick: handlePick, onDiscard: handleDiscard }}
+      uploads={{ items: uploads, onPick: handlePick, onDiscard: (id) => void handleDiscard(id) }}
     />
   );
 };

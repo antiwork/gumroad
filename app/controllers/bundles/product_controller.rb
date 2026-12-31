@@ -127,10 +127,13 @@ class Bundles::ProductController < Bundles::BaseController
   def remove_file
     authorize @bundle
 
+    # An editor that never got add_file's answer only knows the URL, and there may be nothing to remove.
+    url = params[:url].presence&.to_s
     file = nil
     begin
       @bundle.with_lock do
-        file = @bundle.product_files.alive.find_by_external_id(params[:file_id])&.tap do |product_file|
+        files = @bundle.product_files.alive
+        file = (url ? files.find_by(url:) : files.find_by_external_id(params[:file_id]))&.tap do |product_file|
           # Unvalidated: a legacy file failing an unrelated validation must still be removable here.
           product_file.mark_deleted!(validate: false)
           @bundle.cached_alive_product_files = nil
@@ -147,7 +150,7 @@ class Bundles::ProductController < Bundles::BaseController
       ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id, commit_callback_failed: true)
       enqueue_pending_entity_archive_builds
     end
-    if file.nil?
+    if file.nil? && url.nil?
       return render json: { success: false, error_message: "That file is no longer attached to this bundle." },
                     status: :not_found
     end
