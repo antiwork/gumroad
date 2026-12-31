@@ -17,6 +17,8 @@ const inertia = vi.hoisted(() => {
   const host = {
     props: {},
     serverProps: {},
+    // The address that the router knows.
+    url: "",
     rerender: () => {},
     respond: (options: { onFinish?: () => void } = {}) => {
       host.props = host.serverProps;
@@ -33,16 +35,17 @@ const inertia = vi.hoisted(() => {
       host.post(form);
       options.onSuccess?.();
     },
+    replace: ({ url }: { url: string }) => {
+      host.url = url;
+      window.history.replaceState(null, "", url);
+    },
   };
   return host;
 });
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: inertia.props }),
   useForm: (form: object) => ({ post: (_path: string, options: object) => inertia.visit(form, options) }),
-  router: {
-    reload: inertia.reload,
-    replace: ({ url }: { url: string }) => window.history.replaceState(null, "", url),
-  },
+  router: { reload: inertia.reload, replace: inertia.replace },
   Head: () => null,
 }));
 
@@ -216,8 +219,11 @@ const Page = () => {
 };
 const open = async (props: Record<string, unknown>, address = "/manage?manage_session=signed&embed=true") => {
   window.history.replaceState(null, "", address);
+  inertia.url = window.location.href;
   inertia.props = inertia.serverProps = props;
   render(<Page />);
+  // Where the page changes its address on its own, the router goes back to the one that it knows.
+  if (window.location.href !== inertia.url) window.history.pushState(null, "", inertia.url);
   // The server's total.
   await waitFor(() => expect(document.querySelector("[aria-busy=true]")).toBeNull());
 };
@@ -545,8 +551,12 @@ describe("EmbeddedManage", () => {
   });
 
   it("opens at the question whether to cancel, when the app asks for it, and asks only once", async () => {
-    await open(pageProps(), "/manage?quantity=5&step=cancel");
+    const steps = window.history.length;
+    await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5&step=cancel");
     expect(words()).toContain("Cancel your membership?You keep 3 seats until Jan 30, 2099 and pay nothing more.");
+    // A reload of the frame does not ask again, and "Back" leaves the app's page.
+    expect(window.location.search).toBe("?manage_session=signed&embed=true");
+    expect(window.history.length).toBe(steps);
     // The buyer pressed nothing in the frame yet, so the focus stays in the app around it.
     expect(document.activeElement).toBe(document.body);
     expect(inertia.post).not.toHaveBeenCalled();

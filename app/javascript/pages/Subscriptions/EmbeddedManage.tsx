@@ -48,6 +48,7 @@ import { InputGroup } from "$app/components/ui/InputGroup";
 import { useOnChange } from "$app/components/useOnChange";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
 import { RecaptchaDisclosure } from "$app/components/useRecaptcha";
+import { useRunOnce } from "$app/components/useRunOnce";
 
 type Managed = ReturnType<typeof useManagedSubscription>;
 type Refusal = { message: string; html: boolean };
@@ -586,6 +587,9 @@ export default function EmbeddedManage() {
   >(usePage().props);
   const appearance = useFrameAppearance(true);
   const url = new URL(useOriginalLocation());
+  // The form took what only the first opening needs out of the address. The router has to know, or it brings the old
+  // address back as one more step in the history of the page around the frame.
+  useRunOnce(() => router.replace({ url: window.location.href, preserveScroll: true, preserveState: true }));
   const [changed, setChanged] = React.useState<{ times: number; done: string | null }>({ times: 0, done: null });
   const expired = props.expired ?? false;
   React.useEffect(() => {
