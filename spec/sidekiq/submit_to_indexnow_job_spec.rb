@@ -200,6 +200,17 @@ describe SubmitToIndexnowJob do
       expect(described_class.jobs.flat_map { _1["args"].first }).to match_array([product.id, other.id])
     end
 
+    it "submits only once if two first sales commit out of ID order" do
+      earlier = create(:purchase_in_progress, link: product, seller:, price_cents: 100)
+      described_class.jobs.clear
+      SubmitSellerToIndexnowJob.jobs.clear
+      create(:purchase, link: product, price_cents: 100)
+      SubmitSellerToIndexnowJob.drain
+      earlier.update!(purchase_state: "successful")
+      SubmitSellerToIndexnowJob.drain
+      expect(described_class.jobs.pluck("args")).to eq([[[product.id]]])
+    end
+
     it "still submits the products when approval follows the sale before the job runs" do
       product
       described_class.jobs.clear
@@ -240,7 +251,10 @@ describe SubmitToIndexnowJob do
     product
     described_class.jobs.clear
     stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
-    product.update!(exclude_from_search: true)
+    Link.transaction do
+      product.update!(exclude_from_search: true)
+      product.update!(max_purchase_count: 42)
+    end
     described_class.drain
     expect(stub).to have_been_requested.once
     product.update!(exclude_from_search: false)

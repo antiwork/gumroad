@@ -13,6 +13,11 @@ class SubmitSellerToIndexnowJob
         return unless seller.sales.successful.non_free.order(:id).pick(:id) == purchase_id
       end
 
+      # Purchases can commit out of ID order. Only the first job or its retry may queue the batch.
+      key = RedisKey.indexnow_seller_submission(seller_id)
+      claim = jid || SecureRandom.uuid
+      return unless $redis.set(key, claim, nx: true, ex: 1.hour.to_i) || $redis.get(key) == claim
+
       Link.alive.not_draft.where(user_id: seller_id).in_batches(of: 500) do |batch|
         SubmitToIndexnowJob.perform_async(batch.ids)
       end

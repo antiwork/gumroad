@@ -324,7 +324,12 @@ class Link < ApplicationRecord
   after_update :create_licenses_for_existing_customers,
                if: ->(link) { link.saved_change_to_is_licensed? && link.is_licensed? }
   after_update :delete_unused_prices, if: :saved_change_to_purchase_type?
-  after_commit :submit_to_indexnow, on: :update, if: :indexnow_submission_needed?
+  after_update if: :indexnow_submission_needed? do
+    @indexnow_pending ||= :update
+    @indexnow_pending = :search_change if search_exclusion_changed?
+  end
+  after_commit :submit_to_indexnow, if: -> { @indexnow_pending }
+  after_rollback -> { @indexnow_pending = nil }
   # Noted at save time: a later save in the same transaction resets saved_changes before commit.
   after_save -> { @watched_price_points_check_pending = true }, if: :watched_price_points_check_needed?
   after_commit :check_watched_price_points, if: -> { @watched_price_points_check_pending }
@@ -2515,7 +2520,9 @@ class Link < ApplicationRecord
     end
 
     def submit_to_indexnow
-      if search_exclusion_changed? && exclude_from_search?
+      search_changed = @indexnow_pending == :search_change
+      @indexnow_pending = nil
+      if search_changed && exclude_from_search?
         SubmitToIndexnowJob.perform_async([id], true)
       else
         SubmitToIndexnowJob.perform_async([id])
