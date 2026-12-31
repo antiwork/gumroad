@@ -62,6 +62,13 @@ describe Product::AddOnOnly do
       expect(add_on.sold_with_props).to eq(any: false, products: [])
     end
 
+    it "does not count drafts in universal offers" do
+      upsell.update!(universal: true, selected_products: [])
+      main.update!(draft: true)
+      expect(add_on.sold_with_props).to eq(any: false, products: [])
+      expect(add_on.available_as_add_on?(permalinks: [main.unique_permalink])).to be(false)
+    end
+
     it "leaves out paused and deleted upsells" do
       upsell.update!(paused: true)
       expect(add_on.sold_with_props).to eq(any: false, products: [])
@@ -143,6 +150,14 @@ describe Product::AddOnOnly do
 
       purchase.update!(stripe_refunded: true)
       expect(add_on.available_as_add_on?(permalinks: [], buyer:)).to be(false)
+    end
+
+    it "keeps guest purchases after sign-in without using another account on the browser" do
+      buyer = create(:user)
+      create(:free_purchase, link: main, purchaser: create(:user), browser_guid: "shared")
+      expect(add_on.available_as_add_on?(permalinks: [], buyer:, browser_guid: "shared")).to be(false)
+      create(:free_purchase, link: main, purchaser: nil, browser_guid: "shared")
+      expect(add_on.available_as_add_on?(permalinks: [], buyer:, browser_guid: "shared")).to be(true)
     end
 
     it "knows a guest by the browser" do

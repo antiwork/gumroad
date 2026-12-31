@@ -21,6 +21,8 @@ class ProductPresenter::ProductProps
     buyer_currency_display = buyer_currency_display_props(product:, price_cents: displayed_price_cents, ip: request.remote_ip, preferred_currency: buyer_currency_preference(request))
     options = product.options
     rental = product.rental
+    needs_main_product = product.sold_only_as_add_on? &&
+                         !product.main_product_bought?(buyer: pundit_user&.user, browser_guid: incoming_browser_guid(request))
     can_edit = pundit_user&.user ? Pundit.policy!(pundit_user, product).edit? : false
 
     {
@@ -66,7 +68,7 @@ class ProductPresenter::ProductProps
         hide_sold_out_variants: product.hide_sold_out_variants?,
         **(product.user.hides_wishlist_button? ? { hide_wishlist_button: true } : {}),
         **(product.layouts_enabled? ? { product_layout: product.product_layout } : {}),
-        **(product.sold_only_as_add_on? ? { sold_with: product.sold_with_props } : {}),
+        **(needs_main_product ? { sold_with: product.sold_with_props } : {}),
         native_type: product.native_type,
         preorder: product.is_in_preorder_state ? { release_date: product.preorder_link.release_at } : nil,
         duration_in_months: product.duration_in_months,

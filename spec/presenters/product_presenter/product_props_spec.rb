@@ -511,6 +511,16 @@ describe ProductPresenter::ProductProps do
       let(:product) { create(:product, user: seller, add_on_only: true) }
       let(:main_product) { create(:product, user: seller, name: "Photo course") }
 
+      it "lets a past buyer open checkout from the product page" do
+        Feature.activate_user(:add_on_only_products, seller)
+        create(:upsell, seller:, product:, cross_sell: true, selected_products: [main_product])
+        create(:free_purchase, link: main_product, purchaser: nil, browser_guid: "previous-guest")
+        allow(request).to receive(:cookie_jar).and_return({ _gumroad_guid: "previous-guest" })
+
+        props = presenter.props(seller_custom_domain_url: nil, request:, pundit_user: nil)
+        expect(props[:product]).not_to have_key(:sold_with)
+      end
+
       it "names the products that sell it only while the feature is on for the seller" do
         create(:upsell, seller:, product:, cross_sell: true, selected_products: [main_product])
         product_props = -> { described_class.new(product:).props(seller_custom_domain_url: nil, request:, pundit_user: nil)[:product] }

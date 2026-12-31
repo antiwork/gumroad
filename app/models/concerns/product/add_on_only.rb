@@ -17,7 +17,7 @@ module Product::AddOnOnly
   # Another add-on doesn't count, or two of them would sell each other. Checkout drops archived
   # products from a saved cart, so they don't count either.
   def main_products
-    products = user.products.alive.not_archived.not_add_on_only.where.not(id:)
+    products = user.products.alive.not_archived.not_draft.not_add_on_only.where.not(id:)
     return products if offered_with_any_product?
 
     products.where(id: offers_as_add_on.joins(:selected_products).select("upsells_selected_products.selected_product_id"))
@@ -47,7 +47,13 @@ module Product::AddOnOnly
   def main_product_bought?(buyer: nil, browser_guid: nil)
     return false if buyer.nil? && browser_guid.blank?
 
-    purchases = (buyer ? Purchase.where(purchaser_id: buyer.id) : Purchase.where(browser_guid:)).where(seller_id: user_id)
+    purchases = Purchase.where(purchaser_id: buyer.id) if buyer
+    if browser_guid.present?
+      browser_purchases = Purchase.where(browser_guid:)
+      # A shared browser cannot transfer a signed-in buyer's purchases to another account.
+      purchases = buyer ? purchases.or(browser_purchases.where(purchaser_id: nil)) : browser_purchases
+    end
+    purchases = purchases.where(seller_id: user_id)
     main_products.where(id: purchases.distinct.pluck(:link_id)).ids.each_slice(Cart::PURCHASE_LOOKUP_IN_LIST_BATCH_SIZE).any? do |ids|
       Cart.owned_purchases(ids).merge(purchases).exists?
     end
