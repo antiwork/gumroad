@@ -1033,7 +1033,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
 
   it("opens on what waits, says so, and leaves it alone when the buyer only saves a card", async () => {
     renderManage(waiting());
-    expect(notice()).toBe("Your membership changes to Starter on Jan 30, 2099. To keep Crew, choose Crew.");
+    expect(notice()).toBe("Your membership changes to Starter on Jan 30, 2099. To keep what you have, choose Crew.");
     expect(chosenTier()).toBe("Starter");
 
     const request = await submitted();
@@ -1099,6 +1099,37 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
       variants: ["crew"],
       price_range: 1500,
       perceived_price_cents: 1500,
+      keep_current_plan: true,
+    });
+  });
+
+  it("brings back the price that the buyer named for each number of seats", async () => {
+    renderManage(
+      waiting({
+        product: { is_multiseat_license: true, options: [tier("crew", "Crew", 1200, true)] },
+        change: { option_id: "crew", name: "Crew", recurrence: "monthly", quantity: 2, price: 4000 },
+        price: 4500,
+        original_price: 4500,
+        pre_discount_price: 4500,
+        quantity: 3,
+      }),
+    );
+    const seats = screen.getByLabelText("Seats");
+    expect(amount()).toHaveProperty("value", "20");
+    fill(seats, "3");
+    expect(amount()).toHaveProperty("value", "15");
+    // The number of seats may pass others on its way.
+    fill(seats, "1");
+    fill(seats, "2");
+    expect(amount()).toHaveProperty("value", "20");
+    fill(seats, "1");
+    fill(seats, "3");
+    expect(amount()).toHaveProperty("value", "15");
+
+    expect(await submitted()).toMatchObject({
+      quantity: 3,
+      price_range: 4500,
+      perceived_price_cents: 4500,
       keep_current_plan: true,
     });
   });
@@ -1169,7 +1200,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
   it("says that the change comes only after a restart when the membership is cancelled", async () => {
     renderManage(waiting({ alive: false, pending_cancellation: true }));
     expect(notice()).toBe(
-      "If you restart, your membership changes to Starter on Jan 30, 2099. To keep Crew, choose Crew.",
+      "If you restart, your membership changes to Starter on Jan 30, 2099. To keep what you have, choose Crew.",
     );
     fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
     expect(await submitted("Restart membership")).toMatchObject({ variants: ["crew"], keep_current_plan: true });

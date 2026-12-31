@@ -213,19 +213,22 @@ export const useManagedSubscription = ({
       },
     }),
   };
-  const [selection, setAnySelection] = React.useState<PriceSelection>(() => ({
-    ...(scheduledSelection ?? currentSelection),
-    ...(product.is_multiseat_license && frame?.quantity && { quantity: frame.quantity }),
-  }));
-  // Another tier or billing period empties the price. The plan that waits, and the one the buyer has, bring their own.
+  // The plan that waits, and the one the buyer has, bring their own price unless the buyer typed another.
+  const knownPlans = scheduledSelection ? [scheduledSelection, currentSelection] : [currentSelection];
+  const withKnownPrice = (next: PriceSelection, previous: PriceSelection) => {
+    const plan = knownPlans.find((known) => isSamePlan(known, next));
+    // Another tier or billing period empties the price. Another number of seats keeps it.
+    const isTyped = next.price.value !== null && !knownPlans.some(({ price }) => price.value === next.price.value);
+    return plan && !isTyped && !isSamePlan(plan, previous) ? { ...next, price: plan.price } : next;
+  };
+  const [selection, setAnySelection] = React.useState<PriceSelection>(() => {
+    const first = scheduledSelection ?? currentSelection;
+    return product.is_multiseat_license && frame?.quantity
+      ? withKnownPrice({ ...first, quantity: frame.quantity }, first)
+      : first;
+  });
   const setSelection: React.Dispatch<React.SetStateAction<PriceSelection>> = (action) =>
-    setAnySelection((previous) => {
-      const next = typeof action === "function" ? action(previous) : action;
-      const known = [scheduledSelection, currentSelection].find((plan) => plan && isSamePlan(plan, next));
-      return known && next.price.value === null && !isSamePlan(known, previous)
-        ? { ...next, price: known.price }
-        : next;
-    });
+    setAnySelection((previous) => withKnownPrice(typeof action === "function" ? action(previous) : action, previous));
   const currentOption = product.options.find(({ id }) => id === subscription.option_id);
   const currentSubscriptionUnitPrice = initialSubscriptionUnitPrice(subscription);
   const hasPriceChanged =

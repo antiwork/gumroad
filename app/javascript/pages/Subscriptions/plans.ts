@@ -59,6 +59,7 @@ export const describeScheduledChange = (
   const everythingKept = list(current, change);
   if (!offered || !everythingKept) return changes;
 
-  const { kept, choice } = getOnlyDifference(current, change) ?? { kept: "what you have", choice: everythingKept };
-  return `${changes} To keep ${kept}, choose ${choice}.`;
+  const { kept, choice } = getOnlyDifference(current, change) ?? { kept: everythingKept, choice: everythingKept };
+  // "To keep Crew, choose Crew" would say the name twice.
+  return `${changes} To keep ${kept === choice ? "what you have" : kept}, choose ${choice}.`;
 };
