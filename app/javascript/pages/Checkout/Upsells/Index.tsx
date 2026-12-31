@@ -4,7 +4,8 @@ import React from "react";
 import { default as UpsellsPage, UpsellsPageProps } from "$app/components/CheckoutDashboard/UpsellsPage";
 
 function Upsells() {
-  const { pages, upsells, products, pagination, can_offer_other_sellers_products } = usePage<UpsellsPageProps>().props;
+  const { pages, upsells, products, pagination, can_offer_other_sellers_products, can_reorder } =
+    usePage<UpsellsPageProps>().props;
 
   return (
     <UpsellsPage
@@ -13,6 +14,7 @@ function Upsells() {
       products={products}
       pagination={pagination}
       can_offer_other_sellers_products={can_offer_other_sellers_products}
+      can_reorder={can_reorder}
     />
   );
 }
