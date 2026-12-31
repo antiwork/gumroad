@@ -298,6 +298,7 @@ describe("checkout offer modals", () => {
         pay_in_installments: false,
         force_new_subscription: false,
       },
+      offered_product_cross_sell_ids: [],
       discount: null,
       ratings: null,
     };
@@ -348,6 +349,7 @@ describe("checkout offer modals", () => {
       text: "Upgrade",
       description: "Upgrade",
       offered_product: { ...item, accepted_offer: null },
+      offered_product_cross_sell_ids: [],
       discount: null,
       ratings: null,
     };
@@ -398,6 +400,7 @@ describe("checkout offer modals", () => {
         pay_in_installments: false,
         force_new_subscription: false,
       },
+      offered_product_cross_sell_ids: [],
       discount: null,
       ratings,
     });

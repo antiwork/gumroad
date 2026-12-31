@@ -1391,6 +1391,7 @@ const Form = ({
                       : 0,
                     accepted_offer: null,
                   },
+                  offered_product_cross_sell_ids: [],
                   discount: affiliateOffer
                     ? isSavedProduct && enteredDiscountCode && enteredDiscountCode === savedDiscountCode
                       ? upsell.discount

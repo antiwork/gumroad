@@ -437,6 +437,7 @@ it.each([false, true])("keeps the trial choice on the same product (same product
               text: "Try another membership",
               description: "",
               offered_product: offered,
+              offered_product_cross_sell_ids: [],
               discount: null,
               ratings: null,
             },
@@ -493,6 +494,7 @@ it.each([
         renews_after_duration: sellerDefault,
         product: { ...membership, id: "bigger-membership", permalink: "bigger-membership" },
       },
+      offered_product_cross_sell_ids: [],
       discount: null,
       ratings: null,
     };
@@ -573,6 +575,7 @@ it.each([true, false])("copies the URL parameters to a cross-sell of the same se
               text: "Add this",
               description: "",
               offered_product: offered,
+              offered_product_cross_sell_ids: [],
               discount: null,
               ratings: null,
             },
@@ -603,6 +606,8 @@ describe("queued offers", () => {
     sameOfferedProduct = false,
     bundledAddOn = false,
     laterAddOn = false,
+    sharedAddOn = false,
+    addOnIsStarterVersion = false,
     addOnSeller = "",
     paymentElementType = "card",
     checkoutPayment = config(false),
@@ -648,9 +653,14 @@ describe("queued offers", () => {
         },
         accepted_offer: null,
       },
+      offered_product_cross_sell_ids: replace && sharedAddOn ? ["add-on-offer"] : [],
       discount: null,
       ratings: null,
     });
+    const addOnOffer = {
+      ...crossSell("add-on-offer", sameOfferedProduct ? "complete" : "add-on", false),
+      ...(addOnIsStarterVersion ? { offered_product: { ...starter, option_id: "pro", accepted_offer: null } } : {}),
+    };
     const option = cast<CartItem["product"]["options"][number]>({ id: "basic", upsell_offered_variant_id: "pro" });
     const item: CartItem = {
       ...starter,
@@ -664,7 +674,7 @@ describe("queued offers", () => {
             }
           : {}),
         cross_sells: [
-          crossSell("add-on-offer", sameOfferedProduct ? "complete" : "add-on", false),
+          addOnOffer,
           crossSell("replacement-offer", "complete", true),
           ...(laterAddOn ? [crossSell("later-offer", "later", false)] : []),
         ],
@@ -707,6 +717,39 @@ describe("queued offers", () => {
 
   it("offers the replacement first and drops the add-on when it is accepted", async () => {
     await setUp();
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["complete"]);
+  });
+
+  it("offers an add-on that goes with the replacement too after the replacement is accepted", async () => {
+    await setUp({ sharedAddOn: true });
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBe("add-on-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["complete", "add-on"]);
+    expect(mocks.savedCarts.at(-1)?.items[1]?.accepted_offer).toMatchObject({
+      id: "add-on-offer",
+      original_product_id: "complete",
+    });
+  });
+
+  it("moves an add-on already in the cart to the replacement it goes with too", async () => {
+    await setUp({ acceptedAddOn: true, sharedAddOn: true });
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["add-on", "complete"]);
+    expect(mocks.savedCarts.at(-1)?.items[0]?.accepted_offer).toMatchObject({
+      id: "add-on-offer",
+      original_product_id: "complete",
+    });
+  });
+
+  it("does not offer another version of the product that the buyer just replaced", async () => {
+    await setUp({ sharedAddOn: true, addOnIsStarterVersion: true });
     expect(currentOffer()).toBe("replacement-offer");
     await click("Accept cross-sell");
     expect(currentOffer()).toBeUndefined();
@@ -1214,6 +1257,7 @@ it.each([
       ...original,
       product: { ...original.product, id: `offered-${id}`, permalink: `offered-${id}`, cross_sells: [] },
     },
+    offered_product_cross_sell_ids: [],
     discount: null,
     ratings: null,
   });
