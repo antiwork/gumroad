@@ -161,6 +161,7 @@ Rails.application.routes.draw do
         end
       end
       resources :upsells, only: [:index, :show, :create, :update, :destroy]
+      resources :checkout_links, only: [:create]
       resources :utm_links, only: [:index, :show, :create, :update, :destroy] do
         member do
           put "disable"

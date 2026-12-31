@@ -29,4 +29,12 @@ describe("public API documentation", () => {
       "put-/workflows/:workflow_id/emails/:email_id",
     ]);
   });
+
+  it("documents the checkout link endpoint in the section its sidebar entry opens", () => {
+    render(<Api />);
+
+    expect(document.querySelector('a[href="#checkout-links"]')?.textContent).toBe("Checkout links");
+    const endpoint = document.getElementById("checkout-links")?.querySelector("[id='post-/checkout_links']");
+    expect(endpoint?.textContent).toContain("https://api.gumroad.com/v2/checkout_links");
+  });
 });

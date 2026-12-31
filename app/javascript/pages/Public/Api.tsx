@@ -3,6 +3,7 @@ import React from "react";
 import { ApiResource } from "$app/components/ApiDocumentation/ApiResource";
 import { Authentication } from "$app/components/ApiDocumentation/Authentication";
 import { CommandLine } from "$app/components/ApiDocumentation/CommandLine";
+import { CreateCheckoutLink } from "$app/components/ApiDocumentation/Endpoints/CheckoutLinks";
 import { CreateCover, DeleteCover } from "$app/components/ApiDocumentation/Endpoints/Covers";
 import {
   CreateCustomField,
@@ -222,6 +223,10 @@ export default function Api() {
                 <CreateOfferCode />
                 <UpdateOfferCode />
                 <DeleteOfferCode />
+              </ApiResource>
+
+              <ApiResource name="Checkout links" id="checkout-links">
+                <CreateCheckoutLink />
               </ApiResource>
 
               <ApiResource name="UTM links" id="utm-links">
