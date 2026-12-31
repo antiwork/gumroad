@@ -47,6 +47,7 @@ import { scrollIntoView } from "$app/utils/scrollIntoView";
 
 import { Breaklines } from "$app/components/Breaklines";
 import { Button } from "$app/components/Button";
+import { ManageRow } from "$app/components/Checkout/ManageRow";
 import { FallbackOnError } from "$app/components/FallbackOnError";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { NumberInput } from "$app/components/NumberInput";
@@ -343,6 +344,9 @@ export const computeOptionPrice = (option: Option, selectedRecurrence: Recurrenc
   (selectedRecurrence !== null ? (option.recurrence_price_values?.[selectedRecurrence]?.price_cents ?? 0) : 0) +
   (option.price_difference_cents ?? 0);
 
+/** Rows have the price at the end of the line, and a label in front of each field. */
+export type ConfigurationLayout = "cards" | "rows";
+
 export const OptionRadioButton = ({
   disabled,
   selected,
@@ -361,6 +365,8 @@ export const OptionRadioButton = ({
   quantity = 1,
   hidePrice,
   includeInOffer = true,
+  layout = "cards",
+  formatPrice,
 }: {
   disabled?: boolean;
   selected: boolean;
@@ -379,10 +385,13 @@ export const OptionRadioButton = ({
   quantity?: number;
   hidePrice?: boolean | undefined;
   includeInOffer?: boolean;
+  layout?: ConfigurationLayout | undefined;
+  formatPrice?: ((cents: number) => string) | undefined;
 }) => {
   priceCents ??= 0;
   const { value: discountedPriceCents } = computeSelectionDiscountedPrice(priceCents, discount, product, quantity);
   const buyerLocalContext = buyerLocalContextFor(product);
+  formatPrice ??= (cents) => formatBuyerLocalOrSetPrice(cents, buyerLocalContext);
   // aria-label overrides the button's content for screen readers, so everything
   // rendered inside (price, stock, description) must be re-exposed via
   // aria-describedby or it is never announced.
@@ -390,9 +399,41 @@ export const OptionRadioButton = ({
   const priceId = hidePrice ? undefined : `${uid}-price`;
   const quantityLeftId = quantityLeft != null ? `${uid}-quantity-left` : undefined;
   const descriptionId = description ? `${uid}-description` : undefined;
-  const describedBy = [priceId, quantityLeftId, descriptionId].filter(Boolean).join(" ") || undefined;
+  const statusId = status ? `${uid}-status` : undefined;
+  const describedBy = [priceId, quantityLeftId, descriptionId, statusId].filter(Boolean).join(" ") || undefined;
+  const price = (
+    <>
+      {discountedPriceCents < priceCents ? (
+        <>
+          <s>{formatPrice(priceCents)}</s>{" "}
+        </>
+      ) : null}
+      {formatPrice(discountedPriceCents)}
+      {isPWYW ? "+" : null}
+    </>
+  );
+  const singleCharge = recurrence ? isSingleChargeDuration(recurrence, product.duration_in_months ?? null) : false;
+  const period = recurrence
+    ? isGift
+      ? ` for ${recurrenceDurationLabels[recurrence]}`
+      : ` ${singleCharge ? "once" : recurrenceLabels[recurrence]}`
+    : null;
+  const offerPrice = includeInOffer ? (
+    <>
+      <div itemProp="price" className="hidden">
+        {formatPriceCentsWithoutCurrencySymbolAndComma(currencyCode, discountedPriceCents)}
+      </div>
+      <div itemProp="priceCurrency" className="hidden">
+        {currencyCode}
+      </div>
+    </>
+  ) : null;
   return (
-    <Tab isSelected={selected} asChild className={recurrence ? "flex-col" : "max-sm:flex-wrap"}>
+    <Tab
+      isSelected={selected}
+      asChild
+      className={layout === "rows" ? undefined : recurrence ? "flex-col" : "max-sm:flex-wrap"}
+    >
       <Button
         role="radio"
         aria-checked={selected}
@@ -403,47 +444,55 @@ export const OptionRadioButton = ({
         {...(includeInOffer ? { itemProp: "offer", itemType: "https://schema.org/Offer", itemScope: true } : {})}
         className="items-start justify-start text-left"
       >
-        {status ? (
-          <Alert role="status" variant="info">
-            {status}
-          </Alert>
-        ) : null}
-        {hidePrice ? null : (
-          <Pill id={priceId} className="shrink-0 gap-1">
-            {discountedPriceCents < priceCents ? (
-              <>
-                <s>{formatBuyerLocalOrSetPrice(priceCents, buyerLocalContext)}</s>{" "}
-              </>
-            ) : null}
-            {formatBuyerLocalOrSetPrice(discountedPriceCents, buyerLocalContext)}
-            {isPWYW ? "+" : null}
-            {recurrence
-              ? isGift
-                ? ` for ${recurrenceDurationLabels[recurrence]}`
-                : ` ${isSingleChargeDuration(recurrence, product.duration_in_months ?? null) ? "once" : recurrenceLabels[recurrence]}`
-              : null}
-            {includeInOffer ? (
-              <>
-                <div itemProp="price" className="hidden">
-                  {formatPriceCentsWithoutCurrencySymbolAndComma(currencyCode, discountedPriceCents)}
+        {layout === "rows" ? (
+          <div className="grid w-full gap-1 text-sm leading-snug font-normal">
+            {/* A price that leaves the name less than half of the line goes below it. */}
+            <div className="flex flex-wrap items-baseline gap-x-4 text-base">
+              <h4 className="min-w-0 grow basis-1/2 text-base leading-snug font-semibold wrap-anywhere">{name}</h4>
+              {hidePrice ? null : (
+                <div id={priceId}>
+                  <span className="align-baseline font-semibold [&>s]:font-normal [&>s]:text-muted">{price}</span>
+                  <span className="align-baseline text-sm text-muted">{period}</span>
+                  {offerPrice}
                 </div>
-                <div itemProp="priceCurrency" className="hidden">
-                  {currencyCode}
-                </div>
-              </>
-            ) : null}
-          </Pill>
-        )}
-        {/* On phones the price keeps its line to itself when it would leave the name less than half of the row. */}
-        <div className="max-sm:grow max-sm:basis-1/2">
-          <h4>{name}</h4>
-          {quantityLeft != null ? <small id={quantityLeftId} className="block">{`${quantityLeft} left`}</small> : null}
-          {description ? (
-            <div id={descriptionId}>
-              <Breaklines text={description} />
+              )}
             </div>
-          ) : null}
-        </div>
+            {quantityLeft != null ? <div id={quantityLeftId}>{`${quantityLeft} left`}</div> : null}
+            {description ? (
+              <div id={descriptionId} className="text-muted">
+                <Breaklines text={description} />
+              </div>
+            ) : null}
+            {status ? <div id={statusId}>{status}</div> : null}
+          </div>
+        ) : (
+          <>
+            {status ? (
+              <Alert id={statusId} role="status" variant="info">
+                {status}
+              </Alert>
+            ) : null}
+            {hidePrice ? null : (
+              <Pill id={priceId} className="shrink-0 gap-1">
+                {price}
+                {period}
+                {offerPrice}
+              </Pill>
+            )}
+            {/* On phones the price keeps its line to itself when it would leave the name less than half of the row. */}
+            <div className="max-sm:grow max-sm:basis-1/2">
+              <h4>{name}</h4>
+              {quantityLeft != null ? (
+                <small id={quantityLeftId} className="block">{`${quantityLeft} left`}</small>
+              ) : null}
+              {description ? (
+                <div id={descriptionId}>
+                  <Breaklines text={description} />
+                </div>
+              ) : null}
+            </div>
+          </>
+        )}
       </Button>
     </Tab>
   );
@@ -836,6 +885,9 @@ export const ConfigurationSelector = React.forwardRef<
     pwywAmountIsAfterDiscount?: boolean;
     isGift?: boolean;
     showInstallmentPlan?: boolean;
+    layout?: ConfigurationLayout;
+    // For a page that writes its prices in another way than the store.
+    formatPrice?: (cents: number) => string;
   }
 >((props, ref) => {
   const {
@@ -851,6 +903,8 @@ export const ConfigurationSelector = React.forwardRef<
     pwywAmountIsAfterDiscount = false,
     isGift = false,
     showInstallmentPlan = false,
+    layout = "cards",
+    formatPrice,
   } = props;
   const update = (update: Partial<PriceSelection> | ((selection: PriceSelection) => Partial<PriceSelection>)) =>
     setSelection?.((prevSelection) => ({
@@ -906,6 +960,7 @@ export const ConfigurationSelector = React.forwardRef<
   const quantityInputUID = React.useId();
 
   const pwywInputRef = React.useRef<HTMLInputElement>(null);
+  const recurrenceSelectId = React.useId();
   const rootRef = React.useRef<HTMLDivElement>(null);
   React.useImperativeHandle(ref, () => ({
     focusRequiredInput: () => {
@@ -1048,21 +1103,35 @@ export const ConfigurationSelector = React.forwardRef<
     duration_in_months: durationForSelection(product, selection.renewsAfterDuration),
   };
 
+  const recurrenceSelect =
+    hasMultipleRecurrences && product.recurrences ? (
+      <TypeSafeOptionSelect
+        {...(layout === "rows"
+          ? { id: recurrenceSelectId, wrapperClassName: "min-w-40 shrink-0" }
+          : { "aria-label": isGift ? "Gift duration" : "Recurrence" })}
+        value={selection.recurrence ?? ""}
+        onChange={(recurrence) =>
+          update(({ price }) => ({ recurrence: recurrence || null, price: priceAfterChoice(price) }))
+        }
+        options={product.recurrences.enabled.map(({ recurrence }) => ({
+          id: recurrence,
+          label: isGift ? recurrenceDurationLabels[recurrence] : recurrenceNames[recurrence],
+        }))}
+      />
+    ) : null;
+
   return (
     <div ref={rootRef} className="contents max-sm:[&>*]:scroll-mt-28">
-      {hasMultipleRecurrences && product.recurrences ? (
-        <TypeSafeOptionSelect
-          aria-label={isGift ? "Gift duration" : "Recurrence"}
-          value={selection.recurrence ?? ""}
-          onChange={(recurrence) =>
-            update(({ price }) => ({ recurrence: recurrence || null, price: priceAfterChoice(price) }))
-          }
-          options={product.recurrences.enabled.map(({ recurrence }) => ({
-            id: recurrence,
-            label: isGift ? recurrenceDurationLabels[recurrence] : recurrenceNames[recurrence],
-          }))}
-        />
-      ) : null}
+      {layout === "rows" && recurrenceSelect ? (
+        <ManageRow
+          title={<label htmlFor={recurrenceSelectId}>{isGift ? "Gift duration" : "Billing period"}</label>}
+          detail={null}
+        >
+          {recurrenceSelect}
+        </ManageRow>
+      ) : (
+        recurrenceSelect
+      )}
       {hasRentOption && product.rental ? (
         <Tabs
           variant="buttons"
@@ -1110,7 +1179,9 @@ export const ConfigurationSelector = React.forwardRef<
             role="radiogroup"
             aria-label={optionSetLabel(product)}
             className="md:grid-flow-row"
-            style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(15rem, 100%), 1fr))" }}
+            style={
+              layout === "rows" ? undefined : { gridTemplateColumns: "repeat(auto-fit, minmax(min(15rem, 100%), 1fr))" }
+            }
             itemProp="offers"
             itemType="https://schema.org/AggregateOffer"
             itemScope
@@ -1154,6 +1225,8 @@ export const ConfigurationSelector = React.forwardRef<
                       !option.recurrence_price_values?.[selection.recurrence])
                   }
                   includeInOffer={optionPurchasable(option)}
+                  layout={layout}
+                  formatPrice={formatPrice}
                 />
               ))}
             <div itemProp="offerCount" className="hidden">
