@@ -184,6 +184,14 @@ describe Integrations::DiscordController do
 
       expect(response).to redirect_to(oauth_redirect_integrations_discord_index_url(host: custom_domain.domain, params: { code: "test_code" }))
     end
+
+    it "falls back to the subdomain when state says custom domain but the seller has none" do
+      user = create(:user, username: "test")
+
+      get :oauth_redirect, format: :json, params: { code: "test_code", state: { seller_id: ObfuscateIds.encrypt(user.id), is_custom_domain: true }.to_json }
+
+      expect(response).to redirect_to(oauth_redirect_integrations_discord_index_url(host: user.subdomain, params: { code: "test_code" }))
+    end
   end
 
   describe "POST join_server" do

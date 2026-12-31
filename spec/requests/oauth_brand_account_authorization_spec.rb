@@ -27,22 +27,22 @@ describe "OAuth authorization for a brand account", type: :request do
     body
   end
 
-  def csrf_token
+  def csrf_token(action)
     doc = Nokogiri::HTML(response.body)
-    node = doc.at_css("input[name='authenticity_token']") || doc.at_css("meta[name='csrf-token']")
-    node["value"] || node["content"]
+    input = doc.at_css("form[action='#{action}'] input[name='authenticity_token']")
+    (input && input["value"]) || doc.at_css("meta[name='csrf-token']")["content"]
   end
 
   def decide_device(user_code, decision)
     get oauth_device_authorization_path, params: { user_code: }
-    post oauth_device_authorization_path, params: { user_code:, decision:, consented_account:, authenticity_token: csrf_token }
+    post oauth_device_authorization_path, params: { user_code:, decision:, consented_account:, authenticity_token: csrf_token(oauth_device_authorization_path) }
   end
 
   def authorize_code(app, scope)
     get oauth_authorization_path, params: { response_type: "code", client_id: app.uid, redirect_uri: app.redirect_uri, scope: }
     return unless response.ok?
 
-    post oauth_authorization_path, params: { response_type: "code", client_id: app.uid, redirect_uri: app.redirect_uri, scope:, consented_account: consented_account, authenticity_token: csrf_token }
+    post oauth_authorization_path, params: { response_type: "code", client_id: app.uid, redirect_uri: app.redirect_uri, scope:, consented_account: consented_account, authenticity_token: csrf_token(oauth_authorization_path) }
   end
 
   def consented_account
@@ -126,7 +126,7 @@ describe "OAuth authorization for a brand account", type: :request do
       approved_account = consented_account
       select_account(other_brand.id)
 
-      post oauth_device_authorization_path, params: { user_code: body["user_code"], decision: "approve", consented_account: approved_account, authenticity_token: csrf_token }
+      post oauth_device_authorization_path, params: { user_code: body["user_code"], decision: "approve", consented_account: approved_account, authenticity_token: csrf_token(oauth_device_authorization_path) }
 
       expect(response).to redirect_to(oauth_device_authorization_path(user_code: body["user_code"]))
       expect(OauthDeviceAuthorization.last).to be_pending
@@ -311,7 +311,7 @@ describe "OAuth authorization for a brand account", type: :request do
       approved_account = consented_account
       select_account(other_brand.id)
 
-      post oauth_authorization_path, params: params.merge(consented_account: approved_account, authenticity_token: csrf_token)
+      post oauth_authorization_path, params: params.merge(consented_account: approved_account, authenticity_token: csrf_token(oauth_authorization_path))
 
       expect(response).to redirect_to(%r{/oauth/authorize})
       expect(cli.access_grants.count).to eq(0)

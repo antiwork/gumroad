@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -11,13 +11,11 @@ afterEach(cleanup);
 
 type Product = AnalyticsReturningCustomers["products"][number];
 
+const counts = { customers: 8, returned_within_30_days: 1, returned_within_60_days: 2, returned_within_90_days: 4 };
 const product = (overrides: Partial<Product>): Product => ({
   product_permalink: "guide",
   product_name: "Guide",
-  customers: 8,
-  returned_within_30_days: 1,
-  returned_within_60_days: 2,
-  returned_within_90_days: 4,
+  ...counts,
   ...overrides,
 });
 
@@ -27,13 +25,18 @@ const data: AnalyticsReturningCustomers = {
     product({}),
     product({ product_permalink: "course", product_name: "Course", customers: 1000, returned_within_90_days: 100 }),
   ],
+  referrers: [
+    { ...counts, referrer: "direct", customers: 500 },
+    { ...counts, referrer: "Twitter" },
+  ],
 };
 
 const props = { locale: "en-US", mayStillGrow: false };
 
+const table = (title = "By product") => screen.getByRole("table", { name: `Returning customers ${title}` });
 // Each cell repeats its column label for the mobile layout, so a value reads as "Customers8".
-const rows = () =>
-  [...document.querySelectorAll("tbody tr")].map((row) =>
+const rows = (title?: string) =>
+  [...table(title).querySelectorAll("tbody tr")].map((row) =>
     [...row.querySelectorAll("td")].map((cell) => cell.textContent.trim()),
   );
 const names = () => rows().map((row) => row[0]);
@@ -53,10 +56,39 @@ describe("ReturningCustomersTable", () => {
     ]);
   });
 
-  it("filters the rows by product but not the summary", () => {
+  it("shows the new customers of each referrer under the names of the referrer table", () => {
+    render(<ReturningCustomersTable data={data} selectedProducts={["guide"]} {...props} />);
+
+    expect(rows("By referrer")).toEqual([
+      [
+        "ReferrerDirect, email, IM",
+        "New customers500",
+        "Back in 30 days0.2% (1)",
+        "Back in 60 days0.4% (2)",
+        "Back in 90 days0.8% (4)",
+      ],
+      [
+        "ReferrerTwitter",
+        "New customers8",
+        "Back in 30 days12.5% (1)",
+        "Back in 60 days25% (2)",
+        "Back in 90 days50% (4)",
+      ],
+    ]);
+  });
+
+  it("says when everyone who paid in the range had bought before", () => {
+    render(<ReturningCustomersTable data={{ ...data, referrers: [] }} selectedProducts={["guide"]} {...props} />);
+
+    expect(screen.getByText("No new customers in this date range.")).toBeTruthy();
+    expect(names()).toEqual(["ProductGuide"]);
+  });
+
+  it("filters the product rows but not the referrers or the summary", () => {
     render(<ReturningCustomersTable data={data} selectedProducts={["guide"]} {...props} />);
 
     expect(names()).toEqual(["ProductGuide"]);
+    expect(rows("By referrer")).toHaveLength(2);
     expect(summary()).toEqual(["300 of 1,200 (25%)", "$4,000.50 of $10,000 (40%)"]);
     expect(screen.getByText("Across all your products, not just the ones you selected")).toBeTruthy();
   });
@@ -64,7 +96,7 @@ describe("ReturningCustomersTable", () => {
   it("sorts by the percentage, not the count", () => {
     render(<ReturningCustomersTable data={data} selectedProducts={["guide", "course"]} {...props} />);
 
-    const sort = screen.getByRole("button", { name: /Back in 90 days/u });
+    const sort = within(table()).getByRole("button", { name: /Back in 90 days/u });
     fireEvent.click(sort);
     expect(names()).toEqual(["ProductCourse", "ProductGuide"]);
     fireEvent.click(sort);
@@ -111,6 +143,7 @@ describe("ReturningCustomersTable", () => {
     const empty = {
       summary: { customers: 0, returning_customers: 0, revenue_cents: 0, returning_revenue_cents: 0 },
       products: [],
+      referrers: [],
     };
     render(<ReturningCustomersTable data={empty} selectedProducts={["guide"]} {...props} mayStillGrow />);
 
@@ -123,6 +156,7 @@ describe("ReturningCustomersTable", () => {
     const zero = {
       summary: { customers: 1, returning_customers: 0, revenue_cents: 0, returning_revenue_cents: 0 },
       products: [product({ customers: 0, returned_within_30_days: 0 })],
+      referrers: [],
     };
     render(<ReturningCustomersTable data={zero} selectedProducts={["guide"]} {...props} />);
 

@@ -68,7 +68,9 @@ describe "Partner migration seller flow", type: :system, js: true, skip_ssrf_stu
     expect(page).to have_current_path(products_path)
     migration = PartnerMigration.sole
     expect(PartnerMigrationImportJob).to have_enqueued_sidekiq_job(migration.id)
-    visit logout_path
+    toggle_disclosure seller.display_name
+    click_on "Logout"
+    expect(page).to have_content("Log in")
     PartnerMigrationImportJob.new.perform(migration.id)
     PartnerMigrationNotificationJob.new.perform(migration.id)
     mail = ActionMailer::Base.deliveries.find { _1.subject == "Your products are ready to review" }

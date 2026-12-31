@@ -93,6 +93,8 @@ export type PurchaseLineItemPayload = {
   referrer: string;
   isPppDiscounted: boolean;
   acceptsPppDiscount?: boolean;
+  // Whether the total that the buyer saw had this line's tax inside its price.
+  taxIncludedInPrice?: boolean;
   forceNewSubscription: boolean;
   restartIntent?: string | null;
   // Set once the buyer has explicitly confirmed a same-product repeat charge that
@@ -332,6 +334,7 @@ export const createPurchasesRequestData = (
       referrer: lineItem.referrer,
       is_purchasing_power_parity_discounted: lineItem.isPppDiscounted,
       accepts_purchasing_power_parity_discount: lineItem.acceptsPppDiscount,
+      tax_included_in_price: lineItem.taxIncludedInPrice,
       force_new_subscription: lineItem.forceNewSubscription || false,
       restart_intent: lineItem.restartIntent ?? undefined,
       confirmed_duplicate_purchase: lineItem.confirmedDuplicatePurchase,
@@ -464,7 +467,7 @@ export const createPurchasesRequestData = (
 // We need to trigger that action and confirm the payment
 export const confirmLineItem = async (
   lineItemResult: PurchaseRequiresCardSetupResponse | PurchaseRequiresCardActionResponse,
-): Promise<LineItemResult> => {
+): Promise<LineItemResult & { card_refused?: boolean }> => {
   try {
     const stripeConnectAccountId = lineItemResult.purchase.stripe_connect_account_id;
     const stripe = stripeConnectAccountId
@@ -479,16 +482,23 @@ export const confirmLineItem = async (
       // TS can't figure out that the above condition is exhaustive
       throw new Error("Unreachable");
     }
-    return await confirmPaymentAfterAction({
+    const result = await confirmPaymentAfterAction({
       purchaseId: lineItemResult.purchase.id,
       clientSecret: lineItemResult.client_secret,
       stripeError: stripeResult.error,
     });
+    return !result.success && isCardRefusal(stripeResult.error) ? { ...result, card_refused: true } : result;
   } catch (error) {
     assertResponseError(error);
     return { success: false };
   }
 };
+
+// The bank declined the card, or the buyer did not pass the check of the bank.
+const isCardRefusal = (error: StripeError | undefined) =>
+  error?.type === "card_error" ||
+  error?.code === "payment_intent_authentication_failure" ||
+  error?.code === "setup_intent_authentication_failure";
 
 // SCA for single-product purchases may require further user action
 // This endpoint is used to confirm the purchase after the action had been performed

@@ -171,11 +171,12 @@ class BaseVariant < ApplicationRecord
   end
 
   # +subscribed+: the viewer already holds this tier, so a close doesn't apply to them.
-  def to_option(subscription_attrs: nil, subscribed: false)
+  # +use_loaded_counts+: for a page that has just loaded this record, so the count needs no query of its own.
+  def to_option(subscription_attrs: nil, subscribed: false, use_loaded_counts: false)
     {
       id: external_id,
       name: name == "Untitled" ? link.name : name || "",
-      quantity_left: !subscribed && closed_to_new_buyers? ? 0 : quantity_left,
+      quantity_left: !subscribed && closed_to_new_buyers? ? 0 : quantity_left(use_loaded_counts:),
       description: description || "",
       price_difference_cents:,
       recurrence_price_values: link.is_tiered_membership ? recurrence_price_values(subscription_attrs:) : nil,

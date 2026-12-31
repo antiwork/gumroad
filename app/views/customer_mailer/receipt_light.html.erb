@@ -47,7 +47,14 @@
     <% end %>
   </p>
   <% if item_props[:custom_receipt_note].present? %>
-    <%= simple_format(item_props[:custom_receipt_note]) %>
+    <%# dir="auto" on the container plus per-block direction below lets email clients pick
+        text direction per paragraph from its first strong character, so a custom receipt note
+        in Arabic or Hebrew reads right-to-left while Latin-script text is unaffected
+        (gumroad-private#7112). This layout carries no stylesheet, so the attributes are the
+        whole fix here. %>
+    <div class="rich-text" dir="auto">
+      <%= with_per_block_text_direction(simple_format(item_props[:custom_receipt_note])) %>
+    </div>
   <% end %>
 <% end %>
 

@@ -31,6 +31,10 @@ describe CheckoutFunnelRollupJob, :elasticsearch_wait_for_refresh do
     travel_to(now)
   end
 
+  it "runs on the long workers, which deploys do not restart" do
+    expect(described_class.sidekiq_options["queue"]).to eq(:long)
+  end
+
   it "counts unique visitors, not page loads" do
     3.times { visit(product, "g1") }
     visit(product, "g2")

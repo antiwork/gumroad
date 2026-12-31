@@ -2,6 +2,7 @@ import { Head } from "@inertiajs/react";
 import * as React from "react";
 
 import { type Result } from "$app/components/Checkout/cartState";
+import { useIsRecaptchaChallengeOpen } from "$app/components/recaptchaChallenge";
 import { useElementDimensions } from "$app/components/useElementDimensions";
 import { useRunOnce } from "$app/components/useRunOnce";
 
@@ -22,8 +23,8 @@ export const scrollToTopOfFrame = () => {
   tellParent({ type: "scroll-into-view", top: 0, bottom: 0 });
 };
 
-/** The seller's app reads the new state from its own server, and can open an expired page again. */
-export const tellParentOfMembership = (type: "updated" | "cancelled" | "expired") => tellParent({ type });
+/** The seller's app reads the new state from its own server. It can open an expired page again, but not an ended one. */
+export const tellParentOfMembership = (type: "updated" | "cancelled" | "expired" | "ended") => tellParent({ type });
 
 const LoadingPartsContext = React.createContext<React.Dispatch<React.SetStateAction<number>> | null>(null);
 
@@ -43,16 +44,21 @@ export const useHoldsBackReady = (loading: boolean) => {
 // How long the height has to stay the same before the form counts as complete.
 const SETTLED_AFTER_MS = 150;
 
+// Google's picture test is up to 580 pixels tall. It opens over the form, and a shorter frame cuts it off.
+const RECAPTCHA_CHALLENGE_HEIGHT = 600;
+
 export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode }) => {
   const ref = React.useRef<HTMLDivElement>(null);
   const height = useElementDimensions(ref)?.height;
+  const isChallengeOpen = useIsRecaptchaChallengeOpen();
   const [loadingParts, setLoadingParts] = React.useState(0);
   const [ready, setReady] = React.useState(false);
 
   useRunOnce(() => tellParent({ type: "loaded" }));
   React.useEffect(() => {
-    if (height !== undefined) tellParent({ type: "height", height });
-  }, [height]);
+    if (height === undefined) return;
+    tellParent({ type: "height", height: isChallengeOpen ? Math.max(height, RECAPTCHA_CHALLENGE_HEIGHT) : height });
+  }, [height, isChallengeOpen]);
   React.useEffect(() => {
     if (loadingParts > 0) return;
     const timer = setTimeout(() => setReady(true), SETTLED_AFTER_MS);
@@ -68,7 +74,7 @@ export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode 
   }, [ready]);
 
   return (
-    // flow-root keeps the receipt's margins inside the height that we report.
+    // flow-root keeps the margins of what is inside in the height that we report.
     <div ref={ref} className="flow-root">
       {/* A link that opened in the frame would replace the checkout, with no way back. */}
       <Head>

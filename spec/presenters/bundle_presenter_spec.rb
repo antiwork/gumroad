@@ -130,6 +130,13 @@ describe BundlePresenter do
       expect(described_class.new(bundle:).edit_product_props[:description_image_gallery_enabled]).to eq(true)
     end
 
+    it "leaves the bundle's own files to the Content tab only when the seller has the flag" do
+      expect(described_class.new(bundle:).edit_product_props[:bundle]).not_to have_key(:page_enabled)
+
+      Feature.activate_user(:bundle_pages, bundle.user)
+      expect(described_class.new(bundle:).edit_product_props[:bundle][:page_enabled]).to eq(true)
+    end
+
     it "lists the files the bundle itself still carries, so the editor can remove them" do
       file = create(
         :product_file,
@@ -176,6 +183,47 @@ describe BundlePresenter do
       expect(props[:products_count]).to be_a(Integer)
       expect(props[:has_outdated_purchases]).to be_in([true, false])
       expect(props).not_to include(:currency_type, :thumbnail, :taxonomies, :refund_policies)
+    end
+
+    it "takes uploads into the signed-in seller's folder only when the bundle's seller has the flag" do
+      expect(described_class.new(bundle:).edit_content_props).not_to have_key(:file_uploads)
+
+      Feature.activate_user(:bundle_pages, seller)
+      collaborator = create(:user)
+      upload_folder = ->(as) { described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user: as, seller: as))[:file_uploads][:user_id] }
+
+      expect(described_class.new(bundle:).edit_content_props[:file_uploads]).to eq(
+        aws_access_key_id: AWS_ACCESS_KEY, s3_url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}", user_id: seller.external_id
+      )
+      expect([seller, collaborator].map(&upload_folder)).to eq([seller.external_id, collaborator.external_id])
+    end
+
+    it "shows the text the bundle's page still has only when the seller has the flag" do
+      text = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Hello!" }] }]
+      create(:product_rich_content, entity: bundle, description: text)
+      props = -> { described_class.new(bundle: Link.find(bundle.id)).edit_content_props }
+
+      expect(described_class.new(bundle:).edit_content_props.keys).not_to include(:page_text, :page_preview)
+
+      Feature.activate_user(:bundle_pages, seller)
+      expect(props.call).to include(page_text: { type: "doc", content: text }, page_preview: [[{ text: { type: "doc", content: text } }]])
+
+      bundle.update!(is_bundle: false)
+      expect(props.call).to include(page_text: nil, page_preview: [[{ text: { type: "doc", content: text } }]])
+    end
+
+    it "offers to email buyers only to an account that can email them" do
+      Feature.activate_user(:bundle_pages, seller)
+      can_email = ->(user, as_seller = user) { described_class.new(bundle:).edit_content_props(pundit_user: SellerContext.new(user:, seller: as_seller))[:can_email_buyers] }
+      support = create(:team_membership, seller:, role: TeamMembership::ROLE_SUPPORT).user
+
+      create(:refunded_purchase, link: bundle)
+      expect(can_email.(seller)).to eq(false)
+
+      create(:purchase, link: bundle)
+      expect(can_email.(seller)).to eq(true)
+      expect([can_email.(create(:user)), can_email.(support, seller)]).to eq([false, false])
+      expect(described_class.new(bundle:).edit_content_props[:can_email_buyers]).to eq(false)
     end
 
     it "still offers earlier buyers when the bundle purchases are current" do

@@ -9,6 +9,7 @@ import { Button } from "$app/components/Button";
 import { CartItemList } from "$app/components/CartItemList";
 import { mergeStripeAppearance, parseAppearance, useFrameAppearance } from "$app/components/Checkout/appearance";
 import { getCheckoutThemeColors } from "$app/components/Checkout/checkoutTheme";
+import { ManageRow } from "$app/components/Checkout/ManageRow";
 import { Alert } from "$app/components/ui/Alert";
 import { Card } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
@@ -61,6 +62,7 @@ const Page = () => (
       <Label title="other label">City</Label>
     </Fieldset>
     <Button color="primary" title="pay" />
+    <Button color="accent" title="view content" />
     <Button title="apply" />
     <button data-slot="payment-method" role="radio" aria-checked title="paypal" />
     <Alert title="alert">Your card was declined.</Alert>
@@ -91,7 +93,7 @@ describe("the parts of the checkout that a rule can name", () => {
     [".CheckboxInput", ["checkbox"]],
     [".CheckboxInput--checked", ["checkbox"]],
     [".CheckboxLabel", ["checkbox label"]],
-    [".Button", ["pay"]],
+    [".Button", ["pay", "view content"]],
     [".SecondaryButton", ["apply"]],
     [".AccordionItem", ["paypal"]],
     [".AccordionItem--selected", ["paypal"]],
@@ -238,6 +240,29 @@ describe("the look that a page around the checkout gives", () => {
     ]);
   });
 
+  it("starts the words under a row where the row does, however far the page insets those under a field", () => {
+    const { css } = parsed({ rules: { ".Error": { paddingLeft: "16px" } } });
+
+    render(
+      <>
+        <style>{css}</style>
+        <Fieldset state="danger">
+          <Input aria-invalid />
+          <FieldsetDescription title="under a field">Enter a valid email address.</FieldsetDescription>
+        </Fieldset>
+        <Fieldset state="danger">
+          <ManageRow title="Visa •••• 4242" detail="Expires 12/30">
+            <Button>Change card</Button>
+          </ManageRow>
+          <FieldsetDescription title="under a row">Your card was declined.</FieldsetDescription>
+        </Fieldset>
+      </>,
+    );
+    expect(
+      ["under a field", "under a row"].map((title) => getComputedStyle(screen.getByTitle(title)).paddingLeft),
+    ).toEqual(["16px", "0px"]);
+  });
+
   it("outlines a checkbox and a switch that are off in the muted color where the border is faint", () => {
     const muted = "#62626a";
     const borders = (given: { theme?: string; variables?: object; rules?: object }) => {
@@ -363,7 +388,7 @@ describe("the look that a page around the checkout gives", () => {
     const input = ":is([data-slot=input],[data-slot=input-group],[data-slot=select],[data-slot=textarea])";
     expect(css.split("\n")).toEqual(
       expect.arrayContaining([
-        "[data-slot=button][data-color=primary]:hover{opacity:0.9!important}",
+        "[data-slot=button]:is([data-color=primary],[data-color=accent]):hover{opacity:0.9!important}",
         `${input}:focus-within{box-shadow:0 0 0 2px #111113!important}`,
         `${input}:is([aria-invalid=true],:has([aria-invalid=true]),.danger *):focus-within{border-color:#d22b2b!important}`,
         `${input}::placeholder{color:#62626a!important}`,
@@ -512,8 +537,12 @@ describe("labels inside the fields", () => {
       rules: { ".Label--floating": { color: "#62626A" }, ".Label--resting": { color: "#A6A6AF" } },
     });
 
-    expect(css).toMatch(/^\[data-slot=fieldset-title\]:has\([^{]+\):not\(:has\([^{]+\)\)\{.*color:#62626A!important/mu);
-    expect(css).toMatch(/^\[data-slot=fieldset-title\]:has\([^{]+value=""[^{]+\)\{.*color:#A6A6AF!important/mu);
+    expect(css).toMatch(
+      /^\[data-slot=fieldset-title\]:not\(\[data-too-long\]\):has\([^{]+\):not\(:has\([^{]+\)\)\{.*color:#62626A!important/mu,
+    );
+    expect(css).toMatch(
+      /^\[data-slot=fieldset-title\]:not\(\[data-too-long\]\):has\([^{]+value=""[^{]+\)\{.*color:#A6A6AF!important/mu,
+    );
   });
 
   it.each([{}, { labels: "above" }])("are above for %j, whatever a rule says about a label inside", (given) => {

@@ -56,6 +56,22 @@ describe DominicanRepublicBankAccount do
     it "rejects a bank code with a trailing newline" do
       expect(build(:dominican_republic_bank_account, bank_code: "123\n")).not_to be_valid
     end
+
+    it "does not re-validate a pre-existing code on an unrelated save" do
+      ba = build(:dominican_republic_bank_account, bank_code: "2")
+      ba.save!(validate: false)
+
+      expect(ba.mark_deleted!).to be_truthy
+      expect(ba.reload).to be_deleted
+    end
+
+    it "still rejects a code the save is changing" do
+      ba = build(:dominican_republic_bank_account, bank_code: "123")
+      ba.save!(validate: false)
+
+      ba.bank_code = "2"
+      expect(ba).not_to be_valid
+    end
   end
 
   describe "#validate_branch_code" do
@@ -74,6 +90,14 @@ describe DominicanRepublicBankAccount do
     it "rejects a branch code with a trailing newline" do
       expect(build(:dominican_republic_bank_account, branch_code: "12345\n")).not_to be_valid
     end
+
+    it "does not re-validate a pre-existing branch code on an unrelated save" do
+      ba = build(:dominican_republic_bank_account, branch_code: "XXXX")
+      ba.save!(validate: false)
+
+      expect(ba.mark_deleted!).to be_truthy
+      expect(ba.reload).to be_deleted
+    end
   end
 
   describe "#validate_account_number" do
@@ -90,6 +114,14 @@ describe DominicanRepublicBankAccount do
 
       bank_account.account_number = "1234567890123456789012345678" # 28 digits
       expect(bank_account).to be_valid
+    end
+
+    it "does not re-validate a pre-existing account number on an unrelated save" do
+      ba = build(:dominican_republic_bank_account, account_number: "invalid123")
+      ba.save!(validate: false)
+
+      expect(ba.mark_deleted!).to be_truthy
+      expect(ba.reload).to be_deleted
     end
   end
 end

@@ -74,6 +74,8 @@ type ProductPageProps = {
     hide_bundle_product_reviews: boolean;
     public_files: PublicFileWithStatus[];
     retained_files: RetainedFile[];
+    // Set when the Content tab has the files instead.
+    page_enabled?: boolean;
     is_published: boolean;
     publish_schedule?: PublishSchedule | null;
     can_create_publish_schedule?: boolean;
@@ -486,11 +488,13 @@ export default function BundlesProductEdit() {
             setCustomAttributes={(custom_attributes) => form.setData("custom_attributes", custom_attributes)}
           />
         </section>
-        <RetainedFilesEditor
-          bundleId={id}
-          files={retainedFiles}
-          onRemoved={(fileId) => setRetainedFiles((files) => files.filter((file) => file.id !== fileId))}
-        />
+        {bundle.page_enabled ? null : (
+          <RetainedFilesEditor
+            bundleId={id}
+            files={retainedFiles}
+            onRemoved={(fileId) => setRetainedFiles((files) => files.filter((file) => file.id !== fileId))}
+          />
+        )}
         <section className="grid gap-8 border-t border-border p-4 md:p-8">
           <h2>Settings</h2>
           <Fieldset>

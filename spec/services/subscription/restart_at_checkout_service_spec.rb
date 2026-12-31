@@ -907,8 +907,13 @@ describe Subscription::RestartAtCheckoutService do
           end
         end
 
-        context "when the feature is off again" do
+        context "when the seller has the setting off again" do
           let(:sold_tax_inclusive) { true }
+
+          before do
+            Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+            seller.update!(tax_inclusive_pricing_enabled: false)
+          end
 
           it "adds the tax on top, as checkout shows it" do
             expect(restart_charge { restart_at_checkout }).to have_attributes(gumroad_tax_cents: 200, total_transaction_cents: 1_200)

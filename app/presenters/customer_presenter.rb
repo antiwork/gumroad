@@ -71,6 +71,7 @@ class CustomerPresenter
           cents_refundable: purchase.amount_refundable_cents_in_currency,
           currency_type: purchase.displayed_price_currency_type.to_s,
           recurrence: (purchase.subscription || purchase.price)&.recurrence,
+          is_single_charge: !!purchase.subscription&.single_charge?,
           tip_cents: listed_tip_cents,
         },
       quantity: purchase.quantity,
@@ -163,8 +164,9 @@ class CustomerPresenter
   end
 
   def download_count
-    return nil if purchase.is_bundle_purchase?
     product = purchase.link
+    # Without files of its own a bundle has nothing to download: each of its products has its own count.
+    return nil if purchase.is_bundle_purchase? && !product.has_bundle_page?
     return nil if product.native_type == Link::NATIVE_TYPE_COFFEE
 
     purchase.url_redirect&.uses || 0
@@ -182,6 +184,30 @@ class CustomerPresenter
       is_upgrade_purchase: purchase.is_upgrade_purchase?,
       chargedback: purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?,
       paypal_refund_expired: purchase.paypal_refund_expired?,
+    }
+  end
+
+  # The part of `customer` that one row of the purchase history needs.
+  def purchase_history_item
+    {
+      id: purchase.external_id,
+      product: { name: purchase.link.name },
+      created_at: purchase.created_at.iso8601,
+      price: {
+        cents: listed_price_cents,
+        currency_type: purchase.displayed_price_currency_type.to_s,
+        recurrence: (purchase.subscription || purchase.price)&.recurrence,
+        is_single_charge: !!purchase.subscription&.single_charge?,
+      },
+      is_bundle_purchase: purchase.is_bundle_purchase,
+      subscription: purchase.subscription.present? ?
+        {
+          status: purchase.subscription.status,
+          is_installment_plan: purchase.subscription.is_installment_plan,
+        } : nil,
+      refunded: purchase.stripe_refunded?,
+      partially_refunded: purchase.stripe_partially_refunded?,
+      chargedback: purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?,
     }
   end
 

@@ -18,6 +18,8 @@ import {
   getReusablePaymentRequestPaymentMethodResult,
   type NewCardSelectedPaymentMethod,
   type NewPaymentElementSelectedPaymentMethod,
+  type NewPayPalNativeSelectedPaymentMethod,
+  type SavedSelectedPaymentMethod,
 } from "$app/data/payment_method_result";
 
 import { type Product } from "$app/components/Checkout/payment";
@@ -255,5 +257,27 @@ describe("getReusablePaymentMethodResult", () => {
       email: "checkout@example.com",
       billingInfo: { country: "IN", state: "KA", postal_code: "560001" },
     });
+  });
+});
+
+// With overloads, a union argument matched the catch-all signature, so the result was typed as
+// every result type. The generic signature returns only the results of the given methods.
+describe("result types", () => {
+  it("returns only the saved and PayPal result types for a union of those payment methods", async () => {
+    const selected: SavedSelectedPaymentMethod | NewPayPalNativeSelectedPaymentMethod =
+      Math.random() > 0.5
+        ? { type: "saved" }
+        : {
+            type: "paypal-native",
+            info: { kind: "oneTime", orderId: "1", email: "", country: "US" },
+            keepOnFile: null,
+          };
+
+    const result = await getPaymentMethodResult(selected);
+    const narrowed:
+      | Awaited<ReturnType<typeof getPaymentMethodResult<SavedSelectedPaymentMethod>>>
+      | Awaited<ReturnType<typeof getPaymentMethodResult<NewPayPalNativeSelectedPaymentMethod>>> = result;
+
+    void narrowed;
   });
 });

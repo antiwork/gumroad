@@ -107,6 +107,12 @@ export const fetchAnalyticsDataByCheckout = ({ startTime, endTime }: { startTime
   return { response, abort };
 };
 
+export type AnalyticsReturnCounts = {
+  customers: number;
+  returned_within_30_days: number;
+  returned_within_60_days: number;
+  returned_within_90_days: number;
+};
 export type AnalyticsReturningCustomers = {
   summary: {
     customers: number;
@@ -114,14 +120,8 @@ export type AnalyticsReturningCustomers = {
     revenue_cents: number;
     returning_revenue_cents: number;
   };
-  products: {
-    product_permalink: string;
-    product_name: string;
-    customers: number;
-    returned_within_30_days: number;
-    returned_within_60_days: number;
-    returned_within_90_days: number;
-  }[];
+  products: ({ product_permalink: string; product_name: string } & AnalyticsReturnCounts)[];
+  referrers: ({ referrer: string } & AnalyticsReturnCounts)[];
 };
 
 export const fetchAnalyticsDataByCustomer = ({ startTime, endTime }: { startTime: string; endTime: string }) => {

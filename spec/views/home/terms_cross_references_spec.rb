@@ -133,7 +133,7 @@ describe "app/views/home/terms.html.erb cross-references" do
 
   it "points every subsection cite at a subsection that exists" do
     cited = cited_numbers('\d{1,2}\.\d{1,2}')
-    expect(cited.sort).to eq(["10.5", "10.7", "10.8", "11.3", "11.4", "12.1", "25.1", "25.4", "25.5", "25.9", "3.4", "4.1", "6.1", "6.4"])
+    expect(cited.sort).to eq(["10.5", "10.7", "10.8", "10.9", "11.3", "11.4", "12.1", "25.1", "25.4", "25.5", "25.9", "3.4", "4.1", "6.1", "6.4"])
 
     missing = cited - subsections.keys
     expect(missing).to be_empty, "cited but absent: #{missing.inspect}"

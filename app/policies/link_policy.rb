@@ -68,7 +68,15 @@ class LinkPolicy < ApplicationPolicy
     update?
   end
 
+  def add_file?
+    update?
+  end
+
   def remove_file?
+    update?
+  end
+
+  def remove_text?
     update?
   end
 

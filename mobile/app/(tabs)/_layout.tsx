@@ -45,9 +45,9 @@ const iosTabColor = Platform.OS === "ios" ? DynamicColorIOS({ light: "black", da
 export default function TabsLayout() {
   const pathname = usePathname();
   const activeTrack = useActiveTrack();
-  const [background, bodyBg, foreground] = useCSSVariable([
+  const [background, secondary, foreground] = useCSSVariable([
     "--color-background",
-    "--color-body-bg",
+    "--color-secondary",
     "--color-foreground",
   ]) as string[];
 
@@ -62,8 +62,8 @@ export default function TabsLayout() {
     <NativeTabs
       minimizeBehavior="never"
       backgroundColor={Platform.OS === "android" ? background : undefined}
-      indicatorColor={bodyBg}
-      rippleColor={bodyBg}
+      indicatorColor={secondary}
+      rippleColor={secondary}
       labelVisibilityMode="labeled"
       tintColor={tabColor}
       iconColor={tabColor}

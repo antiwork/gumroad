@@ -55,9 +55,9 @@ class SubscriptionsController < ApplicationController
     else
       set_subscription_confirmed_redirect_cookie
     end
-    return render inertia: "Subscriptions/EmbeddedManage", props: { **props, manage_session:, scheduled_change: } if embedded?
 
-    render inertia: "Subscriptions/Manage", props: { **props, manage_session: }
+    render inertia: embedded? ? "Subscriptions/EmbeddedManage" : "Subscriptions/Manage",
+           props: { **props, manage_session:, scheduled_change: }
   end
 
   private
@@ -94,10 +94,12 @@ class SubscriptionsController < ApplicationController
         preserve_schemes: true,
         frame_ancestors: EmbeddedCheckoutSites.frame_ancestors([@subscription.link.user])
       )
-      return if @subscription.manageable? && @subscription.manage_session?(params[:manage_session])
-
       # The browser would refuse to show the page that emails a link inside a frame.
-      render inertia: "Subscriptions/EmbeddedManage", props: { expired: true }
+      return render(inertia: "Subscriptions/EmbeddedManage", props: { expired: true }) unless @subscription.manage_session?(params[:manage_session])
+      return if @subscription.manageable?
+
+      ended = @subscription.is_installment_plan? && @subscription.charges_completed? ? "paid_off" : "ended"
+      render inertia: "Subscriptions/EmbeddedManage", props: { ended:, is_installment_plan: @subscription.is_installment_plan? }
     end
 
     def manage_page_path = manage_subscription_path(@subscription.external_id, params.permit(:manage_session, :embed))

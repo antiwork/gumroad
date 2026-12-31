@@ -8,9 +8,10 @@ import * as React from "react";
 import { Customer, Query, SortKey, getPagedCustomers } from "$app/data/customers";
 import { CurrencyCode, formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 import { asyncVoid } from "$app/utils/promise";
-import { RecurrenceId, recurrenceLabels } from "$app/utils/recurringPricing";
+import { formatRecurrence, RecurrenceId } from "$app/utils/recurringPricing";
 import { AbortError, assertResponseError } from "$app/utils/request";
 
+import { SaleStatusPills } from "$app/components/Audience/SaleStatusPills";
 import { Button, NavigationButton } from "$app/components/Button";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
 import { DateInput } from "$app/components/DateInput";
@@ -59,9 +60,14 @@ export type CustomerPageProps = {
 
 const year = new Date().getFullYear();
 
-const formatPrice = (priceCents: number, currencyType: CurrencyCode, recurrence?: RecurrenceId | null) =>
+const formatPrice = (
+  priceCents: number,
+  currencyType: CurrencyCode,
+  recurrence?: RecurrenceId | null,
+  isSingleCharge = false,
+) =>
   `${formatPriceCentsWithCurrencySymbol(currencyType, priceCents, { symbolFormat: "long" })}${
-    recurrence ? ` ${recurrenceLabels[recurrence]}` : ""
+    recurrence ? ` ${formatRecurrence(recurrence, isSingleCharge)}` : ""
   }`;
 
 const CustomersPage = ({
@@ -497,6 +503,7 @@ const CustomersPage = ({
                     customer.price.cents,
                     customer.price.currency_type,
                     customer.price.recurrence,
+                    customer.price.is_single_charge,
                   );
                   const createdAt = new Date(customer.created_at);
                   return (
@@ -527,45 +534,7 @@ const CustomersPage = ({
                       {showNameColumn ? <TableCell>{customer.name}</TableCell> : null}
                       <TableCell>
                         {customer.product.name}
-                        {customer.subscription?.is_installment_plan ? (
-                          <Pill size="small" className="ml-2">
-                            Installments
-                          </Pill>
-                        ) : null}
-                        {customer.is_bundle_purchase ? (
-                          <Pill size="small" className="ml-2">
-                            Bundle
-                          </Pill>
-                        ) : null}
-                        {customer.subscription ? (
-                          !customer.subscription.is_installment_plan && customer.subscription.status !== "alive" ? (
-                            <Pill size="small" className="ml-2">
-                              {customer.subscription.status === "payment_method_update_required"
-                                ? "Payment update required"
-                                : customer.subscription.status === "pending_failure"
-                                  ? "Failure pending"
-                                  : "Inactive"}
-                            </Pill>
-                          ) : null
-                        ) : (
-                          <>
-                            {customer.partially_refunded ? (
-                              <Pill size="small" className="ml-2">
-                                Partially refunded
-                              </Pill>
-                            ) : null}
-                            {customer.refunded ? (
-                              <Pill size="small" className="ml-2">
-                                Refunded
-                              </Pill>
-                            ) : null}
-                            {customer.chargedback ? (
-                              <Pill size="small" className="ml-2">
-                                Chargedback
-                              </Pill>
-                            ) : null}
-                          </>
-                        )}
+                        <SaleStatusPills sale={customer} />
                         {customer.utm_link ? (
                           <Pill size="small" className="ml-2">
                             UTM
