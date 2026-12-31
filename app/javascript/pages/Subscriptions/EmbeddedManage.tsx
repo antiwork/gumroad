@@ -10,7 +10,7 @@ import { every, getOnlyDifference, type Plan, seats } from "$app/pages/Subscript
 import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import { formatUSDCentsWithExpandedCurrencySymbol } from "$app/utils/currency";
-import { numberOfMonthsInRecurrence, recurrenceLabels, recurrenceNames } from "$app/utils/recurringPricing";
+import { formatRecurrence, numberOfMonthsInRecurrence, recurrenceNames } from "$app/utils/recurringPricing";
 
 import { Button } from "$app/components/Button";
 import { useFrameAppearance } from "$app/components/Checkout/appearance";
@@ -333,7 +333,7 @@ const Bill = ({
           {loading ? (
             <Skeleton className="h-3 w-26" />
           ) : (
-            <span>{`${managed.formatPlanPrice(renewalPrice)} ${recurrenceLabels[recurrence]}${vat > 0 ? " plus tax" : ""}`}</span>
+            <span>{`${managed.formatPlanPrice(renewalPrice)} ${formatRecurrence(recurrence, managed.subscription.is_single_charge)}${vat > 0 ? " plus tax" : ""}`}</span>
           )}
         </div>
       ) : null}
