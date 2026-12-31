@@ -736,6 +736,14 @@ describe("queued offers", () => {
     });
   });
 
+  it("does not offer an add-on that the accepted bundle already contains", async () => {
+    await setUp({ sharedAddOn: true, bundledAddOn: true });
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["second", "complete"]);
+  });
+
   it("moves an add-on already in the cart to the replacement it goes with too", async () => {
     await setUp({ acceptedAddOn: true, sharedAddOn: true });
     expect(currentOffer()).toBe("replacement-offer");
