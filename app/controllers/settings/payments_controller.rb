@@ -158,7 +158,7 @@ class Settings::PaymentsController < Settings::BaseController
     with_transaction_if(current_seller.stripe_account.blank? && !current_seller.stripe_connect_blocks_managed_account? && stored_military_zip_field(compliance_info).present?) do
       current_seller.tos_agreements.create!(ip: request.remote_ip)
 
-      return unless update_payout_method
+      return unless update_payout_method(legal_country_after_save)
 
       # Log the audit note as soon as the payout method has actually changed —
       # not only at the end of the action — so a later validation failure
@@ -612,8 +612,8 @@ class Settings::PaymentsController < Settings::BaseController
       condition ? ActiveRecord::Base.transaction(&block) : yield
     end
 
-    def update_payout_method
-      result = UpdatePayoutMethod.new(user_params: params, seller: current_seller).process
+    def update_payout_method(legal_country_after_save)
+      result = UpdatePayoutMethod.new(user_params: params, seller: current_seller, legal_country_after_save:).process
 
       return true if result[:success]
 

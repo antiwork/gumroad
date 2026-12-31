@@ -2164,6 +2164,32 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    describe "changing the legal country and bank account together" do
+      include_context "with Stripe API stubs"
+
+      it "checks the IBAN against the new business country before replacing the bank" do
+        allow(Rails.env).to receive(:production?).and_return(true)
+        user = create(:user)
+        create(:user_compliance_info, user:, country: "San Marino")
+        sign_in user
+        iban = "SM86U0322509800000000270100"
+
+        expect do
+          put :update, params: {
+            user: { is_business: true, business_country: "IT", country: "SM" },
+            bank_account: {
+              type: EuropeanBankAccount.name,
+              account_number: iban,
+              account_number_confirmation: iban,
+              account_holder_full_name: "Example Seller",
+            },
+          }
+        end.not_to change(BankAccount, :count)
+
+        expect(session[:inertia_errors][:base].first).to include("We can't pay out to an IBAN from San Marino")
+      end
+    end
+
     describe "UAE bank account missing from the payout directory" do
       include_context "with Stripe API stubs"
 
