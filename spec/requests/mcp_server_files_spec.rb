@@ -237,6 +237,16 @@ describe "MCP server product files" do
       expect(files.last.position).to eq((existing.position || 0) + 1)
     end
 
+    it "adds the file once when the same call is repeated" do
+      # Each call stores its own copy, and storage gives copies with the same bytes the same tag.
+      allow_any_instance_of(ProductFile).to receive(:s3_object).and_return(double(etag: "same-bytes"))
+
+      2.times { call_tool("add_file", { id: @product.unique_permalink, content: "a,b\n1,2\n", filename: "export.csv" }) }
+
+      expect(@stored_objects.size).to eq(2)
+      expect(@product.reload.alive_product_files.sole.s3_key).to eq(@stored_objects.last[:key])
+    end
+
     it "uses the display name for a link with no filename in it" do
       url = "https://example.com/"
       stub_remote_file(url, "blah.txt", "text/plain")

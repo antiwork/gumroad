@@ -196,6 +196,131 @@ describe Bundles::ProductController, inertia: true do
     end
   end
 
+  describe "POST add_file" do
+    let(:file_name) { "everything.zip" }
+    let(:file_url) { "#{S3_BASE_URL}attachments/#{seller.external_id}/#{SecureRandom.hex}/original/#{file_name}" }
+    let(:request_params) { { bundle_id: bundle.external_id, url: file_url, name: "Everything", size: 9.gigabytes } }
+
+    before { Feature.activate_user(:bundle_pages, seller) }
+
+    it_behaves_like "authorize called for action", :post, :add_file do
+      let(:policy_klass) { LinkPolicy }
+      let(:record) { bundle }
+    end
+
+    it "adds the uploaded file to the bundle and answers with its row for the editor" do
+      member_files = bundle.bundle_products.map { create(:product_file, link: _1.product) }
+
+      post :add_file, params: request_params
+
+      file = bundle.reload.alive_product_files.sole
+      expect(file).to have_attributes(url: file_url, display_name: "Everything", size: 9.gigabytes)
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq(
+        "success" => true,
+        "file" => { "id" => file.external_id, "name" => "Everything", "filetype" => "zip", "size" => "9 GB" }
+      )
+      expect(member_files.map(&:reload)).to all(be_alive)
+    end
+
+    it "opens the bundle's page to people who already bought it" do
+      purchase = create(:purchase, link: bundle, is_bundle_purchase: true)
+
+      expect { post :add_file, params: request_params }
+        .to change { Purchase.find(purchase.id).opens_bundle_page? }.from(false).to(true)
+    end
+
+    context "when the file name has characters that mean something in a URL" do
+      let(:file_name) { "100% best #1?.zip" }
+
+      it "keeps the URL of the stored file" do
+        post :add_file, params: request_params
+
+        expect(response).to be_successful
+        expect(bundle.reload.alive_product_files.sole.url).to eq(file_url)
+      end
+    end
+
+    it "answers a repeated request with the same file" do
+      2.times { post :add_file, params: request_params }
+
+      expect(response).to be_successful
+      expect(response.parsed_body["file"]["id"]).to eq(bundle.reload.product_files.sole.external_id)
+    end
+
+    it "is not found without the feature" do
+      Feature.deactivate_user(:bundle_pages, seller)
+
+      expect { post :add_file, params: request_params }.to raise_error(ActionController::RoutingError)
+
+      expect(bundle.reload.product_files).to be_empty
+    end
+
+    {
+      "another seller's upload" => -> { "#{S3_BASE_URL}attachments/#{create(:user).external_id}/#{SecureRandom.hex}/original/everything.zip" },
+      "a link to another site" => -> { "https://example.com/attachments/#{seller.external_id}/#{SecureRandom.hex}/original/everything.zip" },
+      "a path that climbs out of the seller's folder" => -> { "#{S3_BASE_URL}attachments/#{seller.external_id}/../#{create(:user).external_id}/original/everything.zip" },
+      "no upload" => -> { "" },
+    }.each do |what, url|
+      it "refuses #{what}" do
+        post :add_file, params: request_params.merge(url: instance_exec(&url))
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body).to eq("success" => false, "error_message" => "We couldn't add this file. Rename it and upload it again.")
+        expect(bundle.reload.product_files).to be_empty
+      end
+    end
+
+    it "says why when the file cannot be saved" do
+      allow_any_instance_of(Product::AttachUploadedFile).to receive(:perform).and_raise(ActiveRecord::RecordInvalid.new(bundle.tap { _1.errors.add(:base, "No room") }))
+
+      post :add_file, params: request_params
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq("success" => false, "error_message" => "We couldn't add this file: No room")
+    end
+
+    it "says what to do next when there is no reason to give" do
+      allow_any_instance_of(Product::AttachUploadedFile).to receive(:perform).and_raise(ActiveRecord::RecordNotSaved.new("Failed to save the record"))
+
+      post :add_file, params: request_params
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq("success" => false, "error_message" => "We couldn't add this file. Remove it and upload it again.")
+    end
+
+    it "answers with the file and reports the error when a job cannot be queued after the commit" do
+      allow_any_instance_of(ProductFile).to receive(:schedule_file_analyze).and_raise(Redis::CannotConnectError, "redis is down")
+      expect(ErrorNotifier).to receive(:notify).with(
+        instance_of(Redis::CannotConnectError),
+        hash_including(product_id: bundle.id, seller_id: seller.id, commit_callback_failed: true)
+      )
+
+      post :add_file, params: request_params
+
+      expect(response).to be_successful
+      expect(response.parsed_body["file"]["id"]).to eq(bundle.reload.alive_product_files.sole.external_id)
+    end
+
+    context "with a collaborator signed in" do
+      let(:collaborator) { create(:collaborator, seller:, products: [bundle]).affiliate_user }
+
+      before { sign_in collaborator }
+
+      it "takes an upload from the collaborator's folder, not from the owner's" do
+        cookies.encrypted[:current_seller_id] = collaborator.id
+
+        post :add_file, params: request_params
+        expect(response).to have_http_status(:unprocessable_entity)
+
+        own_url = file_url.sub(seller.external_id, collaborator.external_id)
+        post :add_file, params: request_params.merge(url: own_url)
+        expect(response).to be_successful
+        expect(bundle.reload.alive_product_files.sole.url).to eq(own_url)
+      end
+    end
+  end
+
   describe "POST remove_file" do
     let!(:file) { create(:product_file, link: bundle, url: "#{S3_BASE_URL}specs/vol-1.zip") }
 
@@ -232,6 +357,27 @@ describe Bundles::ProductController, inertia: true do
 
       expect(response).to have_http_status(:not_found)
       expect(other.reload).to be_alive
+    end
+
+    # What the editor sends when it never got the answer to add_file.
+    it "removes a file by its URL" do
+      kept = create(:product_file, link: bundle, url: "#{S3_BASE_URL}specs/vol-2.zip")
+
+      post :remove_file, params: { bundle_id: bundle.external_id, url: file.url }
+
+      expect(response).to be_successful
+      expect(file.reload).to be_deleted
+      expect(kept.reload).to be_alive
+    end
+
+    it "succeeds when the URL was never added to this bundle" do
+      other = create(:product_file, link: create(:product, user: seller), url: "#{S3_BASE_URL}specs/vol-2.zip")
+
+      post :remove_file, params: { bundle_id: bundle.external_id, url: other.url }
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("success" => true)
+      expect([file, other].map(&:reload)).to all(be_alive)
     end
 
     it "removes a legacy file that no longer passes its own validations" do

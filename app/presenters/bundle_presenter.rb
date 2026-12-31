@@ -45,6 +45,8 @@ class BundlePresenter
       has_pre_bundle_purchases:,
       # Lazy so the page's product search doesn't recompute it. Inertia runs this in the controller, hence the local.
       skipped_buyers: -> { skipped_purchases.props(pundit_user:) if has_pre_bundle_purchases },
+      # This tab takes new files only when it gets this key.
+      **(Feature.active?(:bundle_pages, bundle.user) ? { file_uploads: file_uploads_props(pundit_user) } : {}),
     )
   end
 
@@ -112,6 +114,15 @@ class BundlePresenter
     )
   end
 
+  def self.file_props(file)
+    {
+      id: file.external_id,
+      name: file.name_displayable,
+      filetype: file.filetype,
+      size: file.size_displayable,
+    }
+  end
+
   private
     # A custom HTML page replaces the product page, so a layout would change nothing.
     def custom_page_active?
@@ -138,15 +149,13 @@ class BundlePresenter
       }
     end
 
-    def retained_files_props
-      bundle.alive_product_files.map do |file|
-        {
-          id: file.external_id,
-          name: file.name_displayable,
-          filetype: file.filetype,
-          size: file.size_displayable,
-        }
-      end
+    def file_uploads_props(pundit_user)
+      {
+        aws_access_key_id: AWS_ACCESS_KEY,
+        s3_url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}",
+        # A collaborator's uploads go to their own folder, not the bundle owner's.
+        user_id: (pundit_user&.seller || bundle.user).external_id,
+      }
     end
 
     def shared_props
@@ -187,7 +196,7 @@ class BundlePresenter
           collaborating_user: collaborator.present? ? UserPresenter.new(user: collaborator).author_byline_props : nil,
           public_files: bundle.alive_public_files.attached.map { PublicFilePresenter.new(public_file: _1).props },
           # A converted bundle keeps files of its own; its members' files are separate.
-          retained_files: retained_files_props,
+          retained_files: bundle.alive_product_files.map { self.class.file_props(_1) },
           default_offer_code: default_offer_code ? {
             id: default_offer_code.external_id,
             code: default_offer_code.code,
@@ -203,6 +212,8 @@ class BundlePresenter
         props[:bundle][:hide_bundle_item_strikethrough] = true if Feature.active?(:hide_bundle_item_strikethrough, bundle.user)
         # The editor offers the Receipt tab only when it gets this key.
         props[:bundle][:receipt_tab_enabled] = true if Feature.active?(:bundle_combined_receipt, bundle.user)
+        # With this key the Content tab shows the bundle's own files, and the Product tab doesn't.
+        props[:bundle][:page_enabled] = true if Feature.active?(:bundle_pages, bundle.user)
       end
     end
 end

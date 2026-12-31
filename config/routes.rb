@@ -1004,8 +1004,9 @@ Rails.application.routes.draw do
     resources :bundles, only: [] do
       scope module: :bundles do
         resource :product, only: [:edit, :update], controller: "product" do
-          # Its own request: the product form is the bundle save, and a retained file is not
-          # part of it. See Bundles::ProductController#remove_file.
+          # Their own requests: the product form is the bundle save, and the bundle's own files are
+          # not part of it. See Bundles::ProductController#add_file and #remove_file.
+          post :add_file
           post :remove_file
         end
         resource :content, only: [:edit, :update], controller: "content" do
