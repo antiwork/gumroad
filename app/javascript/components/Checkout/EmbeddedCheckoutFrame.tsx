@@ -68,7 +68,7 @@ export const EmbeddedCheckoutFrame = ({ children }: { children: React.ReactNode 
   }, [ready]);
 
   return (
-    // flow-root keeps the receipt's margins inside the height that we report.
+    // flow-root keeps the margins of what is inside in the height that we report.
     <div ref={ref} className="flow-root">
       {/* A link that opened in the frame would replace the checkout, with no way back. */}
       <Head>

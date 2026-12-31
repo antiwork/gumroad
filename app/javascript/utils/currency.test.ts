@@ -6,6 +6,7 @@ import {
   formatMinorUnitPriceWithIntl,
   getIsSingleUnitCurrency,
   getMinPriceCents,
+  withExpandedUSDSymbol,
 } from "$app/utils/currency";
 
 describe("findCurrencyByCode", () => {
@@ -112,5 +113,17 @@ describe("formatMinorUnitPriceWithIntl", () => {
 
   it("keeps a zero-decimal currency whole even when the caller asks for cents", () => {
     expect(formatMinorUnitPriceWithIntl("krw", 1_000_000, 100, { noCentsIfWhole: false })).toBe("₩10,000");
+  });
+});
+
+describe("withExpandedUSDSymbol", () => {
+  it.each([
+    ["$12 a month", "usd", "US$12 a month"],
+    ["$0", "USD", "US$0"],
+    ["CAD$12", "cad", "CAD$12"],
+    ["$12", "CAD", "$12"],
+    ["", "usd", ""],
+  ])("writes %j in %s as %j", (formattedPrice, currencyCode, expected) => {
+    expect(withExpandedUSDSymbol(formattedPrice, currencyCode)).toBe(expected);
   });
 });
