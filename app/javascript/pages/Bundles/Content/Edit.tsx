@@ -10,7 +10,7 @@ import {
   type SkippedBuyers,
 } from "$app/components/BundleEdit/ContentTab/BundleContentUpdatedStatus";
 import { BundleFilesEditor, type FileUploadConfig } from "$app/components/BundleEdit/ContentTab/BundleFilesEditor";
-import { BundlePagePreview } from "$app/components/BundleEdit/ContentTab/BundlePagePreview";
+import { BundlePagePreview, type PagePart } from "$app/components/BundleEdit/ContentTab/BundlePagePreview";
 import { BundlePageText } from "$app/components/BundleEdit/ContentTab/BundlePageText";
 import { BundleProductItem } from "$app/components/BundleEdit/ContentTab/BundleProductItem";
 import { BundleProductSelector } from "$app/components/BundleEdit/ContentTab/BundleProductSelector";
@@ -51,9 +51,10 @@ type ContentPageProps = {
   has_bundle_purchases: boolean;
   has_pre_bundle_purchases: boolean;
   skipped_buyers: SkippedBuyers | null;
-  // Both are absent when this seller's bundles don't have a page of their own yet.
+  // All three are absent when this seller's bundles don't have a page of their own yet.
   file_uploads?: FileUploadConfig;
   page_text?: RichContent | null;
+  page_preview?: PagePart[][];
   search_data?: {
     products: BundleProduct[];
     has_more: boolean;
@@ -82,6 +83,7 @@ export default function BundlesContentEdit() {
     skipped_buyers,
     file_uploads,
     page_text = null,
+    page_preview = [],
     search_data: initialSearchData,
   } = props;
 
@@ -97,6 +99,9 @@ export default function BundlesContentEdit() {
   const [hasUnsavedFiles, setHasUnsavedFiles] = React.useState(false);
   const [isTextRemoved, setIsTextRemoved] = React.useState(false);
   const text = isTextRemoved ? null : page_text;
+  const previewPages = isTextRemoved
+    ? page_preview.map((parts) => parts.filter((part) => "file_ids" in part))
+    : page_preview;
 
   const form = useForm<ContentFormData>({
     products: bundle.products,
@@ -244,7 +249,7 @@ export default function BundlesContentEdit() {
       receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       preview={
         file_uploads && files.length > 0 ? (
-          <BundlePagePreview name={bundle.name} text={text} files={files} products={form.data.products} />
+          <BundlePagePreview name={bundle.name} pages={previewPages} files={files} products={form.data.products} />
         ) : (
           <div>
             <header>

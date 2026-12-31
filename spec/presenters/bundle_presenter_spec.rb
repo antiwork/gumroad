@@ -201,15 +201,15 @@ describe BundlePresenter do
     it "shows the text the bundle's page still has only when the seller has the flag" do
       text = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Hello!" }] }]
       create(:product_rich_content, entity: bundle, description: text)
-      page_text = -> { described_class.new(bundle: Link.find(bundle.id)).edit_content_props[:page_text] }
+      props = -> { described_class.new(bundle: Link.find(bundle.id)).edit_content_props }
 
-      expect(described_class.new(bundle:).edit_content_props).not_to have_key(:page_text)
+      expect(described_class.new(bundle:).edit_content_props.keys).not_to include(:page_text, :page_preview)
 
       Feature.activate_user(:bundle_pages, seller)
-      expect(page_text.call).to eq(type: "doc", content: text)
+      expect(props.call).to include(page_text: { type: "doc", content: text }, page_preview: [[{ text: { type: "doc", content: text } }]])
 
       bundle.update!(is_bundle: false)
-      expect(page_text.call).to be_nil
+      expect(props.call).to include(page_text: nil, page_preview: [[{ text: { type: "doc", content: text } }]])
     end
 
     it "still offers earlier buyers when the bundle purchases are current" do
