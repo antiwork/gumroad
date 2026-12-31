@@ -53,13 +53,12 @@ describe Settings::TeamPresenter::MemberInfo::InvitationInfo do
                                    })
       end
 
-      context "when invitation has wip role" do
+      context "when invitation has the marketing role" do
         before do
-          # TODO: update once marketing role is no longer WIP
           team_invitation.update_attribute(:role, TeamMembership::ROLE_MARKETING)
         end
 
-        it "includes wip role in options" do
+        it "includes the marketing role in options" do
           info = Settings::TeamPresenter::MemberInfo.build_invitation_info(pundit_user:, team_invitation:)
           expect(info.to_hash).to eq({
                                        type: "invitation",
