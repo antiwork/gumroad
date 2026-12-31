@@ -280,35 +280,35 @@ describe("EmbeddedManage", () => {
       { id: "price-yearly", recurrence: "yearly", price_cents: 4000 },
     ],
   };
+  const nothingYet = "No changes to save yet.";
   it.each([
-    ["seats", {}, "Change membership", "Choose another number of seats first."],
-    ["tiers", { product: { ...tiers, ...periods, ...single } }, "Change membership", "Choose another plan first."],
-    ["tiers and seats", { product: tiers }, "Change membership", "Choose another plan or number of seats first."],
-    ["periods", { product: { ...periods, ...single } }, "Change membership", "Choose another billing period first."],
+    ["seats", {}, "Change membership", nothingYet],
+    ["tiers", { product: { ...tiers, ...single } }, "Change membership", nothingYet],
+    ["periods", { product: { ...periods, ...single } }, "Change membership", nothingYet],
     [
       "a price of their own",
       { product: { options: [{ ...seat, is_pwyw: true }], ...single } },
       "Change membership",
-      "Choose another price first.",
+      nothingYet,
     ],
-    ["only another card", { product: single }, "Save card", "Change your card first."],
+    ["only another card", { product: single }, "Save card", nothingYet],
     [
       "a card in place of PayPal",
       { product: single, used_card: null, used_paypal: { visual: "hal@example.com", usable: true } },
       "Save card",
-      "Switch to a card first.",
+      nothingYet,
     ],
     [
       "a card that brings the renewals back",
       { product: tiers, subscription: { payment_method_update_required: true } },
       "Save card",
-      "Change your card first.",
+      nothingYet,
     ],
     [
       "seats in a free trial",
       { subscription: { is_in_free_trial: true } },
       "Change membership",
-      "Your free trial ends then. Choose another number of seats first.",
+      `Your free trial ends then. ${nothingYet}`,
     ],
     [
       "seats that wait already",
@@ -566,7 +566,7 @@ describe("EmbeddedManage", () => {
         subscription: { is_installment_plan: true, quantity: 1, remaining_charges_count: 2 },
       }),
     );
-    expect(note("Save card")).toBe("2 payments left. Change your card first.");
+    expect(note("Save card")).toBe("2 payments left. No changes to save yet.");
     expect(screen.queryByLabelText("Seats")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Cancel/u })).toBeNull();
     expect(button("Save card").disabled).toBe(true);

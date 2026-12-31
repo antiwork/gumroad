@@ -72,15 +72,13 @@ const getPlans = ({ product, subscription, recurrence, configuration: { selectio
   return { current, chosen };
 };
 
-/** What the buyer can choose besides seats and card. Installments keep the plan they were sold with. */
-const getPlanChoices = ({ product, subscription }: Managed) => {
-  const choices: string[] = [];
-  if (subscription.is_installment_plan) return choices;
-  if (product.options.length > 1) choices.push("plan");
-  else if (product.recurrences.length > 1) choices.push("billing period");
-  if (product.pwyw || product.options.find(({ id }) => id === subscription.option_id)?.is_pwyw) choices.push("price");
-  return choices;
-};
+/** Whether the buyer can choose more than seats and card. Installments keep the plan they were sold with. */
+const hasPlanChoices = ({ product, subscription }: Managed) =>
+  !subscription.is_installment_plan &&
+  (product.options.length > 1 ||
+    product.recurrences.length > 1 ||
+    !!product.pwyw ||
+    !!product.options.find(({ id }) => id === subscription.option_id)?.is_pwyw);
 
 /** The words for the buyer's choice. The sums come from `useManagedSubscription`, and today's total from the server. */
 const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) => {
@@ -94,9 +92,8 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
   const changesSeats = chosen.quantity !== current.quantity;
   const addsCard = method === "new card";
   const unchanged = samePlan && !takesBack && !restartable && !addsCard && amountDueToday === 0;
-  const choices = getPlanChoices(managed);
-  if (product.is_multiseat_license) choices.push("number of seats");
-  const onlyCardChanges = choices.length === 0 || subscription.payment_method_update_required;
+  const onlyCardChanges =
+    (!hasPlanChoices(managed) && !product.is_multiseat_license) || subscription.payment_method_update_required;
 
   const nextPayment =
     amountDueToday > 0
@@ -144,10 +141,8 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
 
   if (unchanged && label) {
     // Why the button is off.
-    let first = `Choose another ${new Intl.ListFormat("en", { type: "disjunction" }).format(choices)} first.`;
-    if (onlyCardChanges) first = method === "paypal" ? "Switch to a card first." : "Change your card first.";
-    else if (managed.isScheduledPlan) first = "This change is already saved.";
-    note = note ? `${note} ${first}` : first;
+    const reason = managed.isScheduledPlan ? "This change is already saved." : "No changes to save yet.";
+    note = note ? `${note} ${reason}` : reason;
   }
 
   return { label, done, note, nextPayment, showsRenewal: chargesLeft !== 0 && managed.renewalPrice > 0, unchanged };
@@ -414,7 +409,7 @@ const ManageFields = ({
     configuration.product,
     product.options.find(({ id }) => id === selection.optionId) ?? null,
   );
-  const hasPlanChoices = getPlanChoices(managed).length > 0;
+  const choosesPlan = hasPlanChoices(managed);
 
   return (
     <div ref={formRef}>
@@ -440,9 +435,9 @@ const ManageFields = ({
             managed={managed}
             done={done}
             // Where the buyer has a choice, the price that they still pay stands with their tier.
-            price={managed.warning ?? (hasPlanChoices ? null : option?.status)}
+            price={managed.warning ?? (choosesPlan ? null : option?.status)}
           />
-          {hasPlanChoices ? (
+          {choosesPlan ? (
             <ConfigurationSelector
               {...configuration}
               product={{ ...configuration.product, is_multiseat_license: false }}
