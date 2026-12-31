@@ -7,7 +7,7 @@ class SubmitToIndexnowJob
   ENDPOINT = "https://api.indexnow.org/indexnow"
   MAX_URLS_PER_SUBMISSION = 10_000
 
-  def perform(product_ids)
+  def perform(product_ids, search_removal = false)
     key = GlobalConfig.get("INDEXNOW_KEY")
     return if key.blank? || $redis.exists?(RedisKey.indexnow_quota_exhausted)
 
@@ -16,8 +16,8 @@ class SubmitToIndexnowJob
       Link.where(id: Array.wrap(product_ids)).includes(:user).group_by(&:user).flat_map do |seller, links|
         eligible = seller.search_indexable?
         # Older submissions predate the per-product marker. A compliance record proves prior eligibility.
-        allow_removals = eligible || (links.any? { !_1.alive? } && seller.comments.exists?(comment_type: Comment::COMMENT_TYPE_COMPLIANT))
-        links.select { submittable?(_1, eligible:, allow_removals:) }
+        allow_removals = eligible || ((search_removal || links.any? { !_1.alive? }) && seller.comments.exists?(comment_type: Comment::COMMENT_TYPE_COMPLIANT))
+        links.select { submittable?(_1, eligible:, allow_removals:, search_removal:) }
       end
     end
     by_url = products.index_by(&:long_url)
@@ -57,7 +57,7 @@ class SubmitToIndexnowJob
           url_list.each do |url|
             product = by_url.fetch(url)
             marker = RedisKey.indexnow_submitted(product.id)
-            product.alive? ? pipeline.set(marker, "1", ex: 1.year.to_i) : pipeline.del(marker)
+            product.alive? && !product.exclude_from_search? ? pipeline.set(marker, "1", ex: 1.year.to_i) : pipeline.del(marker)
           end
         end
       end
@@ -65,9 +65,11 @@ class SubmitToIndexnowJob
   end
 
   private
-    def submittable?(product, eligible:, allow_removals:)
+    def submittable?(product, eligible:, allow_removals:, search_removal:)
       # A removed page could have been indexed before the seller lost eligibility.
-      return allow_removals || $redis.exists?(RedisKey.indexnow_submitted(product.id)) unless product.alive?
+      if !product.alive? || (search_removal && product.exclude_from_search?)
+        return allow_removals || $redis.exists?(RedisKey.indexnow_submitted(product.id))
+      end
 
       eligible && product.published? && !product.exclude_from_search?
     end

@@ -2494,7 +2494,7 @@ class Link < ApplicationRecord
     # Publish/unpublish flips these columns; content edits to a live listing also
     # warrant a ping so search engines re-crawl the updated page.
     def indexnow_submission_needed?
-      saved_change_to_purchase_disabled_at? || saved_change_to_deleted_at? || saved_change_to_draft? ||
+      saved_change_to_purchase_disabled_at? || saved_change_to_deleted_at? || saved_change_to_draft? || search_exclusion_changed? ||
         (published? && (saved_change_to_name? || saved_change_to_description? || saved_change_to_custom_permalink?))
     end
 
@@ -2510,8 +2510,16 @@ class Link < ApplicationRecord
       CheckWatchedPricePointsJob.enqueue_for(user_id)
     end
 
+    def search_exclusion_changed?
+      saved_change_to_flags? && (flags_before_last_save.to_i ^ flags.to_i).anybits?(Link.flag_mapping["flags"][:exclude_from_search])
+    end
+
     def submit_to_indexnow
-      SubmitToIndexnowJob.perform_async([id])
+      if search_exclusion_changed? && exclude_from_search?
+        SubmitToIndexnowJob.perform_async([id], true)
+      else
+        SubmitToIndexnowJob.perform_async([id])
+      end
     end
 
     # Looks up a purchase of this product by external id and verifies the caller also

@@ -9,7 +9,7 @@ class SubmitSellerToIndexnowJob
       seller = User.find_by(id: seller_id)
       return unless seller
       if purchase_id
-        return if seller.compliant?
+        # Approval skips its own notification if the first sale has already committed.
         return unless seller.sales.successful.non_free.order(:id).pick(:id) == purchase_id
       end
 

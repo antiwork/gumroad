@@ -200,6 +200,16 @@ describe SubmitToIndexnowJob do
       expect(described_class.jobs.flat_map { _1["args"].first }).to match_array([product.id, other.id])
     end
 
+    it "still submits the products when approval follows the sale before the job runs" do
+      product
+      described_class.jobs.clear
+      SubmitSellerToIndexnowJob.jobs.clear
+      create(:purchase, link: product, price_cents: 100)
+      seller.reload.mark_compliant!(author_name: "Reviewer")
+      SubmitSellerToIndexnowJob.drain
+      expect(described_class.jobs.pluck("args")).to eq([[[product.id]]])
+    end
+
     it "keeps the sale notification when the purchase saves again before commit" do
       purchase = create(:purchase_in_progress, link: product, seller:, price_cents: 100)
       Purchase.transaction do
@@ -224,6 +234,18 @@ describe SubmitToIndexnowJob do
 
       expect(stub).to have_been_requested
     end
+  end
+
+  it "requests a recrawl when the seller hides or restores a live page in search" do
+    product
+    described_class.jobs.clear
+    stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
+    product.update!(exclude_from_search: true)
+    described_class.drain
+    expect(stub).to have_been_requested.once
+    product.update!(exclude_from_search: false)
+    described_class.drain
+    expect(stub).to have_been_requested.twice
   end
 
   it "does not submit a live product that is excluded from search" do
