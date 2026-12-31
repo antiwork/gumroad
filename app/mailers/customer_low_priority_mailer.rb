@@ -204,7 +204,11 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @subject = @restart ? "Confirm that you want to restart your membership" : "Confirm the change to your membership"
     purchase = @subscription.original_purchase
     @current_price, @new_price = [@subscription.next_payment_terms, requested].map { |terms| price_with_tax_note(purchase, terms[:price_cents], recurrence: terms[:recurrence]) }
-    @tier_name = BaseVariant.find_by_external_id(requested[:option_id])&.name if @product.is_tiered_membership? && @product.tiers.alive.many?
+    if @product.is_tiered_membership? && @product.tiers.alive.many?
+      @tier_name = BaseVariant.find_by_external_id(requested[:option_id])&.name
+      current_tier_name = @subscription.tier&.name
+      @tier_name += " (you have #{current_tier_name} now)" if !@restart && @tier_name && current_tier_name && current_tier_name != @tier_name
+    end
     if @product.is_multiseat_license?
       @seats = requested[:quantity].to_s
       @seats += " (you have #{purchase.quantity} now)" if !@restart && requested[:quantity].to_i != purchase.quantity

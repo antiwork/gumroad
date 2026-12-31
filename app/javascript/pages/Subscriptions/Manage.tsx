@@ -200,7 +200,8 @@ export const useManagedSubscription = ({
     product.recurrences.some(({ recurrence }) => recurrence === plan.recurrence) &&
     (product.is_multiseat_license || plan.quantity === subscription.quantity);
   const offeredChange = scheduledChange && isOffered(scheduledChange) ? scheduledChange : null;
-  // The change to confirm, from the link in the email that asks the member.
+  // The change to confirm, from the link in the email that asks the member. The checkout state takes it out of the
+  // address when the page opens, so the page does not choose it again after a save.
   const requestedChange = manage_session === null ? getRequestedChange(url.searchParams, product.recurrences) : null;
 
   const currentSelection: PriceSelection = {
@@ -367,7 +368,6 @@ export const useManagedSubscription = ({
       (!isScheduledPlan &&
         (!samePlanAndPrice || takesBackChange || (subscription.is_overdue_for_charge && scheduled_change !== null)) &&
         isHigher));
-  // After the change, the address still names it.
   const confirmsRequest =
     requestedSelection !== null &&
     isSamePlan(selection, requestedSelection) &&
@@ -823,7 +823,7 @@ export default function SubscriptionsManage() {
       {confirmsRequest ? (
         <CardContent>
           <Alert role="status" variant="info" className="grow text-pretty">
-            {`To confirm this change, press "${payLabel}". You pay nothing until then.`}
+            {`To confirm, press "${payLabel}". Nothing changes until then.`}
           </Alert>
         </CardContent>
       ) : null}
@@ -845,7 +845,7 @@ export default function SubscriptionsManage() {
       <StateContext.Provider value={reducer}>
         {asksMember ? (
           <CardContent>
-            {`We'll email you a link. ${totalPrice ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} when you confirm.` : "Nothing changes until you confirm."}`}
+            {`We'll email you a link. ${totalPrice ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} if you confirm today.` : "Nothing changes until you confirm."}`}
           </CardContent>
         ) : totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
           <CardContent>

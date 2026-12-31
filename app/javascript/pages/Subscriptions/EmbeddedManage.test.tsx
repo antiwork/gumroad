@@ -267,7 +267,7 @@ describe("EmbeddedManage", () => {
     await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5");
 
     expect(words()).toMatch(
-      /Due when you confirmUS\$8\.08After thatUS\$20 a monthWe'll email you a link\. Nothing changes until you confirm there\./u,
+      /Due if you confirm todayUS\$8\.08After thatUS\$20 a monthWe'll email you a link\. Nothing changes until you confirm there\./u,
     );
     // The member pays on Gumroad's own page.
     expect(words()).not.toContain("4242");
@@ -332,7 +332,9 @@ describe("EmbeddedManage", () => {
 
     fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
     await waitFor(() => expect(button(askLabel).disabled).toBe(false));
-    expect(words()).toMatch(/Due when you confirm, including US\$0\.71 taxUS\$8\.79After thatUS\$20 a month plus tax/u);
+    expect(words()).toMatch(
+      /Due if you confirm today, including US\$0\.71 taxUS\$8\.79After thatUS\$20 a month plus tax/u,
+    );
   });
 
   const single = { is_multiseat_license: false };
@@ -585,7 +587,7 @@ describe("EmbeddedManage", () => {
     expect(screen.queryByRole("button", { name: "Cancel membership" })).toBeNull();
     // It starts again with the seats that are paid, not with the number that the app asked for.
     await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
-    expect(words()).toContain("We'll email you a link. Your membership restarts when you confirm there.");
+    expect(words()).toContain("You pay this only if you restart. We'll email you a link to confirm.");
     expect(screen.getByLabelText("Seats")).toHaveProperty("value", "3");
     // A restart waits for the member too, also with fewer seats.
     fireEvent.click(button("Fewer seats"));
@@ -833,9 +835,9 @@ describe("EmbeddedManage", () => {
     expect(words().replaceAll("US$", "")).not.toContain("$");
 
     fireEvent.click(screen.getByRole("radio", { name: /Pro/u }));
-    await waitFor(() => expect(words()).toContain("Due when you confirmUS$15.08"));
+    await waitFor(() => expect(words()).toContain("Due if you confirm todayUS$15.08"));
     fireEvent.change(screen.getByLabelText("Billing period"), { target: { value: "yearly" } });
-    await waitFor(() => expect(words()).toContain("Due when you confirmUS$258.08After thatUS$270 a year"));
+    await waitFor(() => expect(words()).toContain("Due if you confirm todayUS$258.08After thatUS$270 a year"));
   });
 
   describe("the words for a change that waits for the renewal", () => {
@@ -936,7 +938,7 @@ describe("EmbeddedManage", () => {
       expect(button("Change membership").disabled).toBe(true);
 
       fireEvent.change(screen.getByLabelText("Name a fair price:"), { target: { value: "6" } });
-      await waitFor(() => expect(words()).toContain("Due when you confirmUS$6.08"));
+      await waitFor(() => expect(words()).toContain("Due if you confirm todayUS$6.08"));
       expect(button(askLabel).disabled).toBe(false);
 
       // The seller's page may open it with the seats that the buyer has: they come with the price of today.

@@ -1101,7 +1101,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     expect(request).not.toHaveProperty("keep_current_plan");
   });
 
-  const review = () => screen.queryByText(/^To confirm this change,/u)?.textContent;
+  const review = () => screen.queryByText(/^To confirm,/u)?.textContent;
   const openFromEmail = (query: string) => window.history.replaceState(null, "", `/manage?token=mailed&${query}`);
   const onStarter = {
     change: null,
@@ -1130,7 +1130,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
     expect(
       await screen.findByText(
-        /^We'll email you a link\. (You'll be charged US\$[\d.]+ when|Nothing changes until) you confirm\.$/u,
+        /^We'll email you a link\. (You'll be charged US\$[\d.]+ if you confirm today|Nothing changes until you confirm)\.$/u,
       ),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Saved credit card")).toBeNull();
@@ -1154,12 +1154,23 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     openFromEmail("option=crew&recurrence=yearly&quantity=1&price=12000");
     renderManage(waiting(onStarter));
     expect(chosenTier()).toBe("Crew");
-    expect(review()).toBe('To confirm this change, press "Update membership". You pay nothing until then.');
+    expect(review()).toBe('To confirm, press "Update membership". Nothing changes until then.');
 
     fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
     expect(review()).toBeUndefined();
     fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
     expect(await submitted()).toMatchObject({ variants: ["crew"], perceived_price_cents: 12000 });
+  });
+
+  it("forgets the change from the email once the buyer saved another choice", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "done", message: "Saved.", next: null });
+    vi.mocked(inertia.visit).mockClear();
+    openFromEmail("option=crew&recurrence=monthly&quantity=1&price=1200");
+    renderManage(waiting(onStarter));
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    await submitted();
+    await waitFor(() => expect(inertia.visit).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(inertia.visit).mock.lastCall?.[0]).toMatch(/\/manage$/u);
   });
 
   it("opens from the email on the price that the buyer named for all seats", async () => {

@@ -296,6 +296,12 @@ describe CustomerLowPriorityMailer do
       )
     end
 
+    it "names the plan that the member has now beside another plan" do
+      other = product.tiers.find_by!(name: "First Tier")
+      expect(Nokogiri::HTML(mail(option_id: other.external_id).body.encoded).text).to include "First Tier (you have Second Tier now)"
+      expect(Nokogiri::HTML(mail(option_id: other.external_id, restart: true).body.encoded).text).not_to include "you have Second Tier now"
+    end
+
     it "keeps the link of an earlier email about the same membership" do
       link = -> { Rack::Utils.parse_query(URI.parse(Nokogiri::HTML(mail.body.encoded).at_xpath("//a[text()='Review and confirm']")["href"]).query)["token"] }
       expect(link.()).to eq link.()
