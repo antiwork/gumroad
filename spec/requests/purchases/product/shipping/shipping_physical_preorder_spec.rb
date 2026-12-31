@@ -17,10 +17,10 @@ describe("Product Page - Shipping physical preoder", type: :system, js: true, sh
       expect(page).to have_text("Total US$20", normalize_ws: true)
     end
 
-    expect(page.all(:css, ".receipt-price")[0].text).to eq("$16")
+    expect(page.all(:css, ".receipt-price")[0].text).to eq("US$16")
 
     expect(page.all(:css, ".product-name")[1].text).to eq("Shipping")
-    expect(page.all(:css, ".receipt-price")[1].text).to eq("$4")
+    expect(page.all(:css, ".receipt-price")[1].text).to eq("US$4")
 
     purchase = Purchase.last
     preorder = Preorder.last
@@ -50,7 +50,7 @@ describe("Product Page - Shipping physical preoder", type: :system, js: true, sh
     check_out(@product, is_free: true)
 
     expect(page).to have_text("You signed up with #{@creator.name_or_username} for free")
-    expect(page).to have_text("physical preorder $0", normalize_ws: true)
+    expect(page).to have_text("physical preorder US$0", normalize_ws: true)
 
     purchase = Purchase.last
     preorder = Preorder.last
@@ -93,9 +93,9 @@ describe("Product Page - Shipping physical preoder", type: :system, js: true, sh
     end
 
     expect(page).to have_text("Your purchase was successful!")
-    expect(page).to have_text("physical preorder $16", normalize_ws: true)
-    expect(page).to have_text("Shipping $4", normalize_ws: true)
-    expect(page).to have_text("Sales tax $1.07", normalize_ws: true)
+    expect(page).to have_text("physical preorder US$16", normalize_ws: true)
+    expect(page).to have_text("Shipping US$4", normalize_ws: true)
+    expect(page).to have_text("Sales tax US$1.07", normalize_ws: true)
 
     purchase = Purchase.last
     preorder = Preorder.last
@@ -127,10 +127,10 @@ describe("Product Page - Shipping physical preoder", type: :system, js: true, sh
       expect(page).to have_text("Total US$37", normalize_ws: true)
     end
 
-    expect(page.all(:css, ".receipt-price")[0].text).to eq("$32")
+    expect(page.all(:css, ".receipt-price")[0].text).to eq("US$32")
 
     expect(page.all(:css, ".product-name")[1].text).to eq("Shipping")
-    expect(page.all(:css, ".receipt-price")[1].text).to eq("$5")
+    expect(page.all(:css, ".receipt-price")[1].text).to eq("US$5")
 
     purchase = Purchase.last
     preorder = Preorder.last
