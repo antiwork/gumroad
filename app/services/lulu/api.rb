@@ -40,6 +40,23 @@ class Lulu::Api
     post_json("/cover-dimensions/", { pod_package_id:, interior_page_count: })
   end
 
+  # Gets a token, so that a problem with it shows before the first request that matters.
+  def authenticate
+    access_token
+    nil
+  end
+
+  # Lulu makes a new job for every call, also for the same external_id. It gets the files after it answers.
+  def create_print_job(**job) = post_json("/print-jobs/", job)
+
+  def print_job(id) = get("/print-jobs/#{id}/")
+
+  # Newest first. `search` also looks in other fields, so compare the external_id of each result.
+  def print_jobs(**query) = get("/print-jobs/?#{query.to_query}")
+
+  # Lulu answers 400 when it is too late, and when the job is already cancelled.
+  def cancel_print_job(id) = send_json(:put, "/print-jobs/#{id}/status/", { name: "CANCELED" })
+
   private
     # Lulu's token lasts an hour, so do not keep an instance for longer than a request or a job.
     def access_token
@@ -55,8 +72,10 @@ class Lulu::Api
 
     def get(path) = request(:get, path, headers: authorization)
 
-    def post_json(path, body)
-      request(:post, path, headers: { **authorization, "Content-Type" => "application/json" }, body: body.to_json)
+    def post_json(path, body) = send_json(:post, path, body)
+
+    def send_json(method, path, body)
+      request(method, path, headers: { **authorization, "Content-Type" => "application/json" }, body: body.to_json)
     end
 
     def authorization = { "Authorization" => "Bearer #{access_token}" }

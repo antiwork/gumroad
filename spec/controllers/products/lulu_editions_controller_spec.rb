@@ -48,6 +48,16 @@ describe Products::LuluEditionsController do
     expect(version.reload.lulu_edition).to be_nil
   end
 
+  it "refuses a seller whose sales go to their own Stripe account" do
+    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+
+    put :update, params: { **request_params, **book_format, interior_url: pages_url }, as: :json
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.parsed_body["error"]).to include("does not work with your own Stripe account")
+    expect(version.reload.lulu_edition).to be_nil
+  end
+
   it "shows no minimum if the fees consume all the proceeds" do
     seller.update!(custom_fee_per_thousand: 971)
     create(:lulu_edition, :passed, base_variant: version)

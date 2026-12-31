@@ -513,6 +513,14 @@ reindex_recommendable_products:
 recalculate_recent_wishlist_follower_count:
   cron: "0 15 * * 6" # UTC 15:00 SAT
   class: RecalculateRecentWishlistFollowerCountJob
+process_lulu_print_jobs:
+  cron: "*/10 * * * *" # Every 10 minutes
+  class: ProcessLuluPrintJobJob
+  description: Sends the sold copies that still wait to Lulu, and cancels the ones that were refunded
+find_unknown_lulu_print_jobs:
+  cron: "45 9 * * *" # UTC 09:45
+  class: FindUnknownLuluPrintJobsJob
+  description: Tells the team about a book that Lulu prints and we did not record
 refresh_lulu_shipping_rates:
   cron: "30 9 * * 0" # UTC 09:30 SUN
   class: RefreshLuluShippingRatesJob

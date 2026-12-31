@@ -218,6 +218,7 @@ class Order::ChargeService
 
       purchase.check_for_blocked_customer_emails
       purchase.validate_purchasing_power_parity
+      purchase.validate_lulu_copies_are_paid_for
     end
 
     chargeable

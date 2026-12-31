@@ -52,6 +52,22 @@ describe Lulu::Api do
     expect(api.cover_validation(2)).to eq("status" => "ERROR")
   end
 
+  it "creates, reads, finds and cancels a print job" do
+    headers = { "Authorization" => "Bearer lulu-token" }
+    jobs_url = "#{described_class::BASE_URL}/print-jobs/"
+    stub_request(:post, jobs_url).with(headers:, body: { external_id: "a" }.to_json).to_return(json({ id: 1 }, status: 201))
+    stub_request(:get, "#{jobs_url}1/").with(headers:).to_return(json({ id: 1 }))
+    stub_request(:get, jobs_url).with(headers:, query: { search: "a", page: 1 }).to_return(json({ results: [] }))
+    stub_request(:put, "#{jobs_url}1/status/").with(headers:, body: { name: "CANCELED" }.to_json).to_return(json({ name: "CANCELED" }))
+
+    api.authenticate
+    expect(api.create_print_job(external_id: "a")).to eq("id" => 1)
+    expect(api.print_job(1)).to eq("id" => 1)
+    expect(api.print_jobs(search: "a", page: 1)).to eq("results" => [])
+    expect(api.cancel_print_job(1)).to eq("name" => "CANCELED")
+    expect(a_request(:post, token_url)).to have_been_made.once
+  end
+
   it "raises without a request when a credential is not set" do
     allow(GlobalConfig).to receive(:get).and_call_original
     allow(GlobalConfig).to receive(:get).with("LULU_CLIENT_SECRET").and_return(nil)

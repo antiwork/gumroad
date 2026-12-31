@@ -1,0 +1,79 @@
+# frozen_string_literal: true
+
+# Sells copies that Lulu prints. Lulu charges us for each one, so a sale is refused when it does not pay for its copies.
+module Purchase::LuluPrinting
+  extend ActiveSupport::Concern
+
+  include JsonData
+
+  included do
+    has_many :lulu_print_jobs
+
+    # What Lulu prints for this sale: the files and the format as they were when the buyer paid.
+    attr_json_data_accessor :lulu_copies
+
+    after_commit :process_lulu_print_jobs, on: :update, if: -> { stripe_refunded_previously_changed? || chargeback_date_previously_changed? }
+  end
+
+  # Runs again when the payment account is known, because our fee and the seller's account depend on it.
+  def validate_lulu_copies_are_paid_for
+    return if lulu_copies.blank? || errors.present?
+
+    if charged_using_sellers_own_account?
+      refuse_lulu_copies(PurchaseErrorCode::LULU_PAYMENT_ACCOUNT, "The printed copy of #{link.name} can't be bought with this payment method. Try another one.")
+    elsif price_cents - tax_cents - fee_cents - affiliate_credit_cents + Purchase::BUYER_CURRENCY_QUOTE_ROUNDING_SLACK_CENTS < lulu_copies.sum { _1["quoted_cost_cents"] }
+      message = if is_installment_payment
+        "The printed copy of #{link.name} can't be bought in installments. Pay in full to get it."
+      else
+        "The price of #{link.name} is too low to print and ship a copy. Remove any discount, or choose a version that is not printed."
+      end
+      refuse_lulu_copies(PurchaseErrorCode::LULU_PRICE_TOO_LOW, message)
+    end
+  end
+
+  private
+    def record_lulu_copies
+      # Later charges and the gift's receiver belong to a sale that already has its copies.
+      return if errors.present? || !is_printed_edition_purchase? || is_test_purchase? || does_not_count_towards_max_purchases
+
+      copies = if link.is_bundle?
+        link.printed_bundle_products.map { [_1.variant, quantity * _1.quantity] }
+      else
+        variant_attributes.map { [_1, quantity] }
+      end
+      copies.select! { |version, _| version.current_lulu_edition }
+      return if copies.empty?
+
+      if is_preorder_authorization
+        return refuse_lulu_copies(PurchaseErrorCode::LULU_PREORDER, "The printed copy of #{link.name} can't be preordered. Choose another version.")
+      end
+      address_error = Lulu::Address.new(self).error
+      return refuse_lulu_copies(PurchaseErrorCode::LULU_ADDRESS, address_error) if address_error
+
+      self.lulu_copies = copies.map do |version, copies_count|
+        edition = version.current_lulu_edition
+        {
+          base_variant_id: version.id,
+          quantity: copies_count,
+          quoted_cost_cents: edition.cost_cents_to(shipping_country_code, quantity: copies_count, zip_code:),
+          **edition.slice(:pod_package_id, :interior_url, :interior_md5, :cover_url, :cover_md5),
+        }.stringify_keys
+      end
+    end
+
+    def create_lulu_print_jobs
+      lulu_copies&.each do |copy|
+        lulu_print_jobs.create_with(shipping_level: Lulu::CostQuoteService::CHEAPEST_SHIPPING_LEVEL, **copy).find_or_create_by!(base_variant_id: copy["base_variant_id"])
+      end
+    end
+
+    # A refund or a dispute cancels a copy that Lulu has not started.
+    def process_lulu_print_jobs
+      lulu_print_jobs.each(&:process_later) if lulu_copies.present? && chargedback_not_reversed_or_refunded?
+    end
+
+    def refuse_lulu_copies(error_code, message)
+      self.error_code = error_code
+      errors.add(:base, message)
+    end
+end
