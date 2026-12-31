@@ -42,7 +42,7 @@ module PurchaseErrorCode
   BANK_DID_NOT_APPROVE_ERROR_CODES = [
     AUTHENTICATION_REQUIRED, "card_declined_#{AUTHENTICATION_REQUIRED}", BROWSER_AUTHENTICATION_FAILURE
   ].freeze
-  MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE = "Your bank did not approve this payment, so you were not charged. Use a different card to complete this update."
+  MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE = "Your bank did not approve this payment, so you were not charged. Use a different card and try again."
   CREDIT_CARD_NOT_PROVIDED = "credit_card_not_provided"
   OFFER_CODE_INACTIVE = "offer_code_inactive"
   OFFER_CODE_INSUFFICIENT_QUANTITY = "offer_code_insufficient_quantity"
