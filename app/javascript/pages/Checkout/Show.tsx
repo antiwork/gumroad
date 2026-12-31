@@ -68,7 +68,7 @@ import {
 import {
   type CheckoutStyle,
   CheckoutThemeProvider,
-  getCheckoutIndicatorCss,
+  getCheckoutThemeCss,
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
@@ -1319,7 +1319,7 @@ const CheckoutIndexPage = () => {
         <style>{appearance.css}</style>
       ) : checkoutStyle ? (
         <Head>
-          <style>{`${checkoutStyle.css}\n${getCheckoutIndicatorCss(checkoutStyle.theme)}`}</style>
+          <style>{`${checkoutStyle.css}\n${getCheckoutThemeCss(checkoutStyle.theme)}`}</style>
         </Head>
       ) : null}
       <Frame>

@@ -283,7 +283,7 @@ describe("PaymentElementInput", () => {
     ]);
     expect(elementsRender.options?.appearance?.variables).toMatchObject({
       colorText: "rgb(0,0,0)",
-      colorTextPlaceholder: "rgb(0,0,0, 0.5)",
+      colorTextPlaceholder: "rgb(0,0,0, 0.6)",
       colorBackground: "rgb(248,239,227)",
       colorDanger: "rgb(155,28,18)",
       colorPrimary: "rgb(0,0,0)",

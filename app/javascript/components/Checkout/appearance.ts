@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { getContrastColor, hexToRgb } from "$app/utils/color";
+import { getContrastColor, getMutedOpacity, hexToRgb } from "$app/utils/color";
 import { hasType, isNumber, isRecord, isString } from "$app/utils/guards";
 
 import { type CheckoutTheme } from "$app/components/Checkout/checkoutTheme";
@@ -343,10 +343,14 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     ["warning", variables.colorWarning],
     ["contrast-warning", getContrastColor(variables.colorWarning)],
   ];
+  const pageColor = rules[".Page"]?.backgroundColor ?? given.colorBackground ?? (dark ? "#242423" : "#f4f4f0");
+  const muted = (...backgrounds: string[]) =>
+    `rgb(${hexToRgb(text)} / ${Math.max(...backgrounds.map((background) => getMutedOpacity(text, background)))})`;
   const root: [string, string][] = [
     ["color-scheme", dark ? "dark" : "light"],
-    ["--body-bg", rules[".Page"]?.backgroundColor ?? given.colorBackground ?? (dark ? "#242423" : "#f4f4f0")],
+    ["--body-bg", pageColor],
     ["--border-alpha", borderAlpha],
+    ["--color-muted", muted(pageColor, variables.colorBackground)],
     ["--button-hover-offset", "0rem"],
     ...channels.map(([name, color]): [string, string] => [`--${name}`, hexToRgb(color)]),
     ...Object.entries(variables).map(([name, text]): [string, string] => [`--${name}`, text]),
@@ -359,7 +363,7 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
   const baseRules: Rules = compact ? { ...BASE_RULES, ...COMPACT_RULES } : BASE_RULES;
   // Off, a checkbox or a switch is only its outline, and the border of a look can be too faint to show it.
   const faintBorder = dark || given.colorBorder !== undefined;
-  const { focusOutline, focusBoxShadow, colorTextPlaceholder = "rgb(var(--color) / var(--gray-3))" } = given;
+  const { focusOutline, focusBoxShadow, colorTextPlaceholder = muted(variables.colorBackground) } = given;
   const css = [
     `:root{${root.map(([name, text]) => `${name}:${text}`).join(";")}}`,
     ...Object.entries(baseRules).map(([selector, declarations]) => cssRule(selector, declarations)),
