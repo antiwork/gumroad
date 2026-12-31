@@ -114,6 +114,28 @@ const getRecipientType = (audienceType: AudienceType, boughtItems: ProductOrVari
 const selectableProductOptions = (options: ProductOrVariantOption[], alwaysIncludeIds: string[]) =>
   options.filter((option) => alwaysIncludeIds.includes(option.id) || !option.archived);
 
+// How buyers get a bundle's new files. It doesn't mention the receipt: one sent before the bundle had files of its own
+// links only to its products.
+const getBundleUpdateDirections = (bundleName: string): JSONContent[] => [
+  {
+    type: "paragraph",
+    content: [
+      { type: "text", text: "To get it, go to your " },
+      { type: "text", text: "Gumroad Library", marks: [{ type: "link", attrs: { href: Routes.library_url() } }] },
+      { type: "text", text: ` and open ${bundleName}.` },
+    ],
+  },
+  {
+    type: "paragraph",
+    content: [
+      {
+        type: "text",
+        text: "No Gumroad account? Sign up with the email address you used to buy the bundle, and it will be in your Library.",
+      },
+    ],
+  },
+];
+
 const getBundleMarketingMessage = (searchParams: URLSearchParams, host: string, protocol: string) => {
   const bundleName = searchParams.get("bundle_name");
   const bundlePermalink = searchParams.get("bundle_permalink");
@@ -458,7 +480,8 @@ export const EmailForm = ({ context, installment, singleCustomerRecipient = null
       return;
     }
 
-    if (template === "content_updates" && permalink) {
+    const isBundleUpdate = template === "bundle_content_updates";
+    if ((template === "content_updates" || isBundleUpdate) && permalink) {
       const bought = searchParams.getAll("bought[]");
       form.setData("installment.name", `New content added to ${productName}`);
       setBought(bought);
@@ -497,15 +520,19 @@ export const EmailForm = ({ context, installment, singleCustomerRecipient = null
                 },
               ],
             },
-            {
-              type: "paragraph",
-              content: [
-                {
-                  type: "text",
-                  text: "You can access it by visiting your Gumroad Library or through the link in your email receipt.",
-                },
-              ],
-            },
+            ...(isBundleUpdate
+              ? getBundleUpdateDirections(productName ?? "the bundle")
+              : [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "text",
+                        text: "You can access it by visiting your Gumroad Library or through the link in your email receipt.",
+                      },
+                    ],
+                  },
+                ]),
           ],
         }),
       );

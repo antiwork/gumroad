@@ -51,10 +51,11 @@ type ContentPageProps = {
   has_bundle_purchases: boolean;
   has_pre_bundle_purchases: boolean;
   skipped_buyers: SkippedBuyers | null;
-  // All three are absent when this seller's bundles don't have a page of their own yet.
+  // All four are absent when this seller's bundles don't have a page of their own yet.
   file_uploads?: FileUploadConfig;
   page_text?: RichContent | null;
   page_preview?: PagePart[][];
+  can_email_buyers?: boolean;
   search_data?: {
     products: BundleProduct[];
     has_more: boolean;
@@ -84,6 +85,7 @@ export default function BundlesContentEdit() {
     file_uploads,
     page_text = null,
     page_preview = [],
+    can_email_buyers = false,
     search_data: initialSearchData,
   } = props;
 
@@ -287,6 +289,15 @@ export default function BundlesContentEdit() {
               bundleId={id}
               files={files}
               uploadConfig={file_uploads}
+              emailBuyersUrl={
+                can_email_buyers
+                  ? Routes.new_email_path({
+                      template: "bundle_content_updates",
+                      product: unique_permalink,
+                      bought: [unique_permalink],
+                    })
+                  : null
+              }
               onAdded={(file) => setFiles((current) => [...current.filter(({ id }) => id !== file.id), file])}
               onRemoved={(fileId) => setFiles((current) => current.filter(({ id }) => id !== fileId))}
               onUnsavedChange={setHasUnsavedFiles}
