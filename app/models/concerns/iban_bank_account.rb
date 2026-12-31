@@ -62,11 +62,9 @@ module IbanBankAccount
       return unless will_save_change_to_account_number?
       return unless Country.new(iban_country).supports_stripe_cross_border_payouts?
 
-      # Stripe fixes the agreement at account creation. Before that, the bank save can survive
-      # a failed compliance update, so both the current and proposed countries must qualify.
-      account_country = user&.stripe_account&.country.presence
-      countries = account_country ? [account_country] : [user&.alive_user_compliance_info&.legal_entity_country_code, legal_country_after_save]
-      return if countries.compact_blank.all? { Country.new(_1).supports_stripe_cross_border_payouts? }
+      # Stripe fixes the agreement at account creation. Until then, the form saves both changes together.
+      country = user&.stripe_account&.country.presence || legal_country_after_save.presence || user&.alive_user_compliance_info&.legal_entity_country_code
+      return if country.blank? || Country.new(country).supports_stripe_cross_border_payouts?
 
       errors.add(:base, "We can't pay out to an IBAN from #{ISO3166::Country[iban_country].common_name} on your account. Enter an IBAN from your own country instead.")
     end

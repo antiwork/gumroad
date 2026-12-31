@@ -151,11 +151,14 @@ class Settings::PaymentsController < Settings::BaseController
       end
     end
 
-    # Only a seller without a Stripe account and with a saved military ZIP gets the transaction: if the save
-    # would create the account from that ZIP, it rolls back. Later saves send updates to Stripe and must not roll back.
+    # Until Stripe fixes the agreement, the new country and the bank that depends on it must save together.
+    new_account = current_seller.stripe_account.blank?
+    bank_country_change = new_account && params.dig(:bank_account, :account_number).present? &&
+                          legal_country_after_save.present? && legal_country_after_save != compliance_info.legal_entity_country_code
+    check_military_zip = new_account && !current_seller.stripe_connect_blocks_managed_account? && stored_military_zip_field(compliance_info).present?
     create_stripe_account = false
     military_zip_field = nil
-    with_transaction_if(current_seller.stripe_account.blank? && !current_seller.stripe_connect_blocks_managed_account? && stored_military_zip_field(compliance_info).present?) do
+    with_transaction_if(bank_country_change || check_military_zip) do
       current_seller.tos_agreements.create!(ip: request.remote_ip)
 
       return unless update_payout_method(legal_country_after_save)
@@ -166,7 +169,15 @@ class Settings::PaymentsController < Settings::BaseController
       # method change without an attribution record.
       log_payout_settings_update_by_non_owner if is_changing_payout_method
 
-      return unless update_user_compliance_info
+      unless update_user_compliance_info
+        raise ActiveRecord::Rollback if bank_country_change
+        return
+      end
+
+      if bank_country_change && current_seller.reload.alive_user_compliance_info&.legal_entity_country_code != legal_country_after_save
+        redirect_with_error("We could not save your country. Check your country and try again.")
+        raise ActiveRecord::Rollback
+      end
 
       log_payout_settings_update_by_non_owner if params[:user].present?
 
@@ -212,6 +223,7 @@ class Settings::PaymentsController < Settings::BaseController
         raise ActiveRecord::Rollback if military_zip_field
       end
     end
+    return if performed?
     return redirect_with_error(MILITARY_ZIP_MESSAGE, field: military_zip_field) if military_zip_field
 
     # Once the user has submitted all their information, and a bank account record was created for them,

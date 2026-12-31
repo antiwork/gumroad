@@ -167,13 +167,6 @@ describe IbanBankAccount do
         expect(build(:san_marino_bank_account, user:)).to be_valid
       end
 
-      it "does not rely on a business country that has not been saved" do
-        create(:user_compliance_info, user:, country: "Italy")
-        bank_account = build(:san_marino_bank_account, user:, legal_country_after_save: "SM")
-
-        expect(bank_account).not_to be_valid
-      end
-
       it "accepts it for a seller whose own country has the agreement" do
         create(:user_compliance_info, user:, country: "San Marino")
         expect(build(:san_marino_bank_account, user:)).to be_valid

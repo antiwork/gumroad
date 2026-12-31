@@ -2167,6 +2167,43 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     describe "changing the legal country and bank account together" do
       include_context "with Stripe API stubs"
 
+      context "when the seller becomes eligible for the recipient agreement" do
+        let(:user) { create(:user) }
+        let(:request_params) do
+          {
+            user: { is_business: true, business_country: "SM", country: "IT" },
+            bank_account: {
+              type: SanMarinoBankAccount.name,
+              bank_code: "BASMSMSM",
+              account_number: "SM86U0322509800000000270100",
+              account_number_confirmation: "SM86U0322509800000000270100",
+              account_holder_full_name: "Example Seller",
+            },
+          }
+        end
+
+        before do
+          allow(Rails.env).to receive(:production?).and_return(true)
+          create(:user_compliance_info, user:, country: "Italy")
+          sign_in user
+        end
+
+        it "saves the new country and bank together" do
+          allow(StripeMerchantAccountManager).to receive(:create_account)
+          put :update, params: request_params
+
+          expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("SM")
+          expect(user.active_bank_account).to be_a(SanMarinoBankAccount)
+        end
+
+        it "rolls back the bank if the new country fails validation" do
+          allow(UpdateUserComplianceInfo).to receive(:new).and_return(instance_double(UpdateUserComplianceInfo, process: { success: false, error_message: "Invalid address" }))
+          expect { put :update, params: request_params }.not_to change(BankAccount, :count)
+          expect(session[:inertia_errors][:base]).to eq(["Invalid address"])
+          expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("IT")
+        end
+      end
+
       it "checks the IBAN against the new business country before replacing the bank" do
         allow(Rails.env).to receive(:production?).and_return(true)
         user = create(:user)
