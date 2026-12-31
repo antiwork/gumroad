@@ -46,6 +46,7 @@ type FormData = {
     recommendation_type: RecommendationType;
     recommend_free_products: boolean | null;
     tipping_enabled: boolean;
+    tax_inclusive_pricing_enabled: boolean | null;
     ach_payments_enabled: boolean;
     gifting_disabled: boolean;
     link_disabled: boolean;
@@ -63,6 +64,7 @@ export type FormPageProps = {
     recommendation_type: RecommendationType;
     recommend_free_products: boolean | null;
     tipping_enabled: boolean;
+    tax_inclusive_pricing_enabled: boolean | null;
     ach_payments_enabled: boolean;
     gifting_disabled: boolean;
     link_disabled: boolean;
@@ -83,6 +85,7 @@ const FormPage = ({
     recommendation_type,
     recommend_free_products,
     tipping_enabled,
+    tax_inclusive_pricing_enabled,
     ach_payments_enabled,
     gifting_disabled,
     link_disabled,
@@ -111,6 +114,7 @@ const FormPage = ({
       recommendation_type,
       recommend_free_products,
       tipping_enabled,
+      tax_inclusive_pricing_enabled,
       ach_payments_enabled,
       gifting_disabled,
       link_disabled,
@@ -186,6 +190,7 @@ const FormPage = ({
   const recommendationType = form.data.user.recommendation_type;
   const recommendFreeProducts = form.data.user.recommend_free_products;
   const tippingEnabled = form.data.user.tipping_enabled;
+  const taxInclusivePricingEnabled = form.data.user.tax_inclusive_pricing_enabled;
   const achPaymentsEnabled = form.data.user.ach_payments_enabled;
   const giftingDisabled = form.data.user.gifting_disabled;
   const linkDisabled = form.data.user.link_disabled;
@@ -464,6 +469,27 @@ const FormPage = ({
               label="Allow customers to purchase your products as gifts"
             />
           </section>
+          {taxInclusivePricingEnabled !== null ? (
+            <section className="space-y-4 border-b border-border p-4 md:p-8">
+              <header className="flex items-center justify-between">
+                <h2>Taxes</h2>
+                <a href="/help/article/121-sales-tax-on-gumroad" target="_blank" rel="noreferrer">
+                  Learn more
+                </a>
+              </header>
+              <div className="space-y-2">
+                <Switch
+                  checked={taxInclusivePricingEnabled}
+                  onChange={(e) => updateUserData({ tax_inclusive_pricing_enabled: e.target.checked })}
+                  label="Include tax in my prices"
+                />
+                <p className="text-muted">
+                  Customers outside the US and Canada pay exactly the price you set. VAT or GST comes out of that price
+                  instead of being added at checkout, so you earn less on those sales.
+                </p>
+              </div>
+            </section>
+          ) : null}
           <section className="space-y-4 border-b border-border p-4 md:p-8">
             <header>
               <h2>Payment methods</h2>
