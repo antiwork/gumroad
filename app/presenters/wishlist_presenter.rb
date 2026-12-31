@@ -262,7 +262,8 @@ class WishlistPresenter
         created_at: wishlist_product.created_at,
         purchasable: wishlist_product.product.alive? && wishlist_product.product.published? && wishlist_product.variant_available? &&
           available_on_its_own?(wishlist_product.product, request:, buyer: pundit_user&.user),
-        giftable: wishlist_product.product.can_gift? && wishlist_product.variant_available? && wishlist.user != pundit_user&.seller,
+        giftable: wishlist_product.product.can_gift? && !wishlist_product.product.sold_only_as_add_on? &&
+          wishlist_product.variant_available? && wishlist.user != pundit_user&.seller,
       }
     end
 end

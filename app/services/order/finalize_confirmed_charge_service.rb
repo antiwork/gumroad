@@ -32,15 +32,13 @@ class Order::FinalizeConfirmedChargeService
     # Id order keeps concurrent finalizers from deadlocking: each holds one purchase while fee
     # allocation updates its siblings.
     purchases_to_finalize = (@charge.present? ? charge.purchases : order.purchases).sort_by(&:id)
-    purchases_to_finalize.each do |purchase|
-      if purchase.dependent_free_add_on?
-        responses[cart_item_uid(purchase)] = free_add_on_response(purchase)
-        next
-      end
+    add_ons, purchases = purchases_to_finalize.partition(&:dependent_free_add_on?)
+    purchases.each do |purchase|
       result = Purchase::FinalizeConfirmedChargeService.new(purchase:, charge_intent:).perform
       failed_purchases << purchase if result.present? && result != :pending
       responses[cart_item_uid(purchase)] = response_for(purchase, result)
     end
+    add_ons.each { |purchase| responses[cart_item_uid(purchase)] = free_add_on_response(purchase) }
     @offer_codes = Order::OfferCodeRecoveryService.merge_responses(
       Order::OfferCodeRecoveryService.new(order:, failed_purchases:).perform,
       Order::OfferCodeRecoveryService.revalidate_retry_candidates(

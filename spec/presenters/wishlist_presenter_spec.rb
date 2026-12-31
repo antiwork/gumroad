@@ -348,9 +348,11 @@ describe WishlistPresenter do
         wishlist.wishlist_products.second.product.unpublish!
         main = create(:product, user: add_on.user)
         create(:upsell, seller: add_on.user, product: add_on, cross_sell: true, selected_products: [main])
-        create(:free_purchase, link: main, purchaser: pundit_user.user)
+        buyer = create(:user)
+        create(:free_purchase, link: main, purchaser: buyer)
 
-        props = described_class.new(wishlist:).public_props(request: nil, pundit_user:)
+        props = described_class.new(wishlist:).public_props(request: nil, pundit_user: SellerContext.new(user: buyer, seller: buyer))
+        expect(props[:items].first[:giftable]).to be(false)
         expect(props[:checkout_enabled]).to be(true)
         expect(props[:items].first[:purchasable]).to be(true)
       end

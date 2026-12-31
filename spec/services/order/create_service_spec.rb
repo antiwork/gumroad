@@ -241,6 +241,37 @@ describe Order::CreateService, :vcr do
         expect(order.purchases.map(&:link)).to contain_exactly(product_1, product_2)
       end
 
+      it "refuses a client-confirm charge for an add-on whose main product still needs a trial setup" do
+        params[:line_items] = params[:line_items].first(2)
+        order, = Order::CreateService.new(params:).perform
+        main = order.purchases.find_by!(link: product_2)
+        main.update!(is_free_trial_purchase: true)
+        service = Order::PreparePaymentIntentService.new(order: order.reload, params:, confirmation_token: "ctoken_test")
+        expect(service).not_to receive(:retrieve_payment_method_preview)
+
+        responses = service.perform
+
+        expect(order.charges).to be_empty
+        expect(order.purchases.find_by!(link: product_1)).to be_failed
+        expect(responses.fetch("unique-id-0")).to include(success: false)
+      end
+
+      it "does not touch the separate membership payment while preparing its paid add-on" do
+        params[:line_items] = params[:line_items].first(2)
+        order, = Order::CreateService.new(params:).perform
+        main = order.purchases.find_by!(link: product_2)
+        main.create_processor_payment_intent!(intent_id: "pi_pending_restart")
+        service = Order::PreparePaymentIntentService.new(order: order.reload, params:, confirmation_token: "ctoken_test")
+        expect(service).not_to receive(:retrieve_payment_method_preview)
+
+        responses = service.perform
+
+        expect(main.reload).to be_in_progress
+        expect(order.charges).to be_empty
+        expect(responses.keys).to eq(["unique-id-0"])
+        expect(responses.fetch("unique-id-0")).to include(success: false)
+      end
+
       it "keeps a paid add-on retryable until a separate membership payment is approved" do
         params[:line_items] = params[:line_items].first(2)
         order, = Order::CreateService.new(params:).perform
@@ -295,6 +326,24 @@ describe Order::CreateService, :vcr do
           main.update_column(:purchase_state, "successful")
           2.times { RecordOrderChargeOutcomeJob.new.perform(order.id) }
           expect(add_on.reload).to be_successful
+        end
+
+        it "confirms the main product first even when the add-on loads first" do
+          order, = Order::CreateService.new(params:).perform
+          add_on = order.purchases.find_by!(link: product_1)
+          main = order.purchases.find_by!(link: product_2)
+          order.purchases.load_target.replace([add_on, main])
+          confirmation = instance_double(Purchase::ConfirmService, already_completed?: false)
+          allow(Purchase::ConfirmService).to receive(:new).with(purchase: main, params:).and_return(confirmation)
+          allow(confirmation).to receive(:perform) do
+            main.update_column(:purchase_state, "successful")
+            nil
+          end
+
+          responses, = Order::ConfirmService.new(order:, params:).perform
+
+          expect(add_on.reload).to be_successful
+          expect(responses.fetch(add_on.id)).not_to have_key(:processing)
         end
 
         it "delivers it when the main product succeeds but the outcome job is lost" do

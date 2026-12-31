@@ -51,6 +51,7 @@ class Order::PreparePaymentIntentService
     return responses if block_invalid_buyer_currency_quote_signature
     return responses if block_unexpected_buyer_currency_quote
     return responses if block_multiple_sellers
+    return responses if block_add_ons_without_main_purchase
     return responses if block_unverifiable_remount_method_list
     return responses if block_ineligible_for_client_confirm
     return responses if block_purchases_with_blocked_customer_emails
@@ -95,7 +96,7 @@ class Order::PreparePaymentIntentService
       @purchases_to_charge ||= order.purchases.select do |purchase|
         purchase.in_progress? && purchase.errors.empty? &&
           !purchase.free_purchase? && !purchase.is_test_purchase? &&
-          !purchase.is_free_trial_purchase? && !purchase.is_preorder_authorization?
+          !purchase.is_free_trial_purchase? && !purchase.is_preorder_authorization? && purchase.processor_payment_intent.nil?
       end
     end
 
@@ -121,6 +122,21 @@ class Order::PreparePaymentIntentService
     # in a different currency from the Element that minted the ConfirmationToken.
     def charge_purchases
       @charge_purchases ||= purchases_to_charge + free_or_test_purchases.select { _1.seller_id == seller.id }
+    end
+
+    def block_add_ons_without_main_purchase
+      add_ons = purchases_to_charge.select { _1.add_on_main_purchase_ids.present? }
+      return false if add_ons.empty?
+
+      # An unfinished trial or a separate membership restart is outside this PaymentIntent.
+      eligible_ids = order.purchases.filter_map do |purchase|
+        purchase.id if purchase.purchase_state.in?(Purchase::ALL_SUCCESS_STATES_EXCEPT_PREORDER_AUTH) || purchase.purchase_state == "test_successful"
+      end
+      eligible_ids.concat(purchases_to_charge.map(&:id))
+      return false if add_ons.all? { _1.add_on_main_purchase_ids.intersect?(eligible_ids) }
+
+      fail_purchases_with("Buy the required product first. Then try this add-on again.")
+      true
     end
 
     # One ConfirmationToken funds one PaymentIntent, so re-check the single-seller constraint

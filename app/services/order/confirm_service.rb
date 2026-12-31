@@ -49,11 +49,8 @@ class Order::ConfirmService
       RetryPendingMandateChargeJob.perform_in(RetryPendingMandateChargeJob::RETRY_INTERVAL, order.id, params[:buyer_currency_quote].presence)
     end
 
-    order.purchases.each do |purchase|
-      if purchase.dependent_free_add_on?
-        purchase_responses[purchase.id] = free_add_on_response(purchase)
-        next
-      end
+    add_ons, purchases = order.purchases.partition(&:dependent_free_add_on?)
+    purchases.each do |purchase|
       error =
         if setup_charge_results.key?(purchase.id)
           result = setup_charge_results[purchase.id]
@@ -95,6 +92,8 @@ class Order::ConfirmService
         purchase_responses[purchase.id] = purchase.purchase_response
       end
     end
+
+    add_ons.each { |purchase| purchase_responses[purchase.id] = free_add_on_response(purchase) }
 
     offer_codes = offer_codes.filter_map do |offer_code, products|
       response = { code: offer_code, result: OfferCodeDiscountComputingService.new(offer_code, products, buyer: order.purchaser).process }
