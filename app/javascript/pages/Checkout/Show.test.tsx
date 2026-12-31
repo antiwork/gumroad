@@ -899,6 +899,15 @@ describe("queued offers", () => {
     expect(savedPermalinks()).toEqual(["test-product", "add-on"]);
   });
 
+  it("still offers that replacement when the accepted add-on goes with it too", async () => {
+    await setUp({ sharedAddOn: true, order: ["add-on-offer", "replacement-offer"] });
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["add-on", "complete"]);
+  });
+
   it("does not offer a product an accepted offer already added", async () => {
     await setUp({ sameOfferedProduct: true });
     await click("Accept cross-sell");
