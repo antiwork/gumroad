@@ -473,7 +473,11 @@ const FormPage = ({
             <section className="space-y-4 border-b border-border p-4 md:p-8">
               <header className="flex items-center justify-between">
                 <h2>Taxes</h2>
-                <a href="/help/article/121-sales-tax-on-gumroad" target="_blank" rel="noreferrer">
+                <a
+                  href="/help/article/121-sales-tax-on-gumroad#include-tax-in-your-prices"
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   Learn more
                 </a>
               </header>
@@ -484,8 +488,8 @@ const FormPage = ({
                   label="Include tax in my prices"
                 />
                 <p className="text-muted">
-                  Customers outside the US and Canada pay exactly the price you set. VAT or GST comes out of that price
-                  instead of being added at checkout, so you earn less on those sales.
+                  When this is on, customers outside the US and Canada pay exactly the price you set. VAT or GST comes
+                  out of that price, so you earn less on those sales.
                 </p>
               </div>
             </section>
