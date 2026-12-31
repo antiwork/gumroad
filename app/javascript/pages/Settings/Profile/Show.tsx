@@ -536,10 +536,7 @@ export default function SettingsPage() {
                     disabled={!canUpdate}
                     label="Hide the wishlist button on your product pages"
                   />
-                  <FieldsetDescription>
-                    Removes "Add to wishlist" from all your product pages. Products that buyers already saved stay in
-                    their wishlists.
-                  </FieldsetDescription>
+                  <FieldsetDescription>Products that buyers already saved stay in their wishlists.</FieldsetDescription>
                 </Fieldset>
               ) : null}
             </section>
