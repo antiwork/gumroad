@@ -131,6 +131,8 @@ export type CrossSell = {
   text: string;
   description: string;
   offered_product: ProductToAdd;
+  // The offers that the offered product carries too.
+  offered_product_cross_sell_ids: string[];
   discount: Discount | null;
   ratings: { average: number; count: number } | null;
 };

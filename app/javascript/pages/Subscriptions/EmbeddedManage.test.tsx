@@ -172,6 +172,7 @@ const pageProps = ({
     end_time_of_subscription: "2099-01-30T12:00:00Z",
     successful_purchases_count: 2,
     remaining_charges_count: null,
+    is_single_charge: false,
     is_in_free_trial: false,
     is_test: false,
     is_overdue_for_charge: false,
@@ -276,6 +277,16 @@ describe("EmbeddedManage", () => {
     expect(button("Change membership").disabled).toBe(true);
     // The page needs its session and `embed` to open again, but not the number that it opened with.
     expect(window.location.search).toBe("?manage_session=signed&embed=true");
+  });
+
+  it("says once for the payment after a free trial when the membership charges a single time", async () => {
+    await open(
+      pageProps({ subscription: { is_in_free_trial: true, remaining_charges_count: 1, is_single_charge: true } }),
+    );
+
+    fireEvent.click(button("Fewer seats"));
+    await waitFor(() => expect(words()).toMatch(/US\$8 once/u));
+    expect(words()).not.toMatch(/US\$8 a month/u);
   });
 
   it("starts fewer seats with the next renewal, and shows the tax of a payment today", async () => {
@@ -644,6 +655,19 @@ describe("EmbeddedManage", () => {
     await waitFor(() => expect(words()).toBe("This page has expired. Open it again to make changes."));
     expect(sent("expired")).toHaveLength(1);
     expect(sent("cancelled")).toHaveLength(0);
+  });
+
+  it.each([
+    ["/manage", { ended: "ended", is_installment_plan: false }, "This membership has ended."],
+    ["/manage?noun=subscription", { ended: "ended", is_installment_plan: false }, "This subscription has ended."],
+    ["/manage", { ended: "ended", is_installment_plan: true }, "This installment plan has ended."],
+    ["/manage", { ended: "paid_off", is_installment_plan: true }, "This installment plan is paid off."],
+  ])("says at %s that nothing is left to manage", async (address, props, text) => {
+    await open(props, address);
+
+    expect(words()).toBe(text);
+    expect(sent("ended")).toHaveLength(1);
+    expect(sent("expired")).toHaveLength(0);
   });
 
   it("keeps the saved PayPal account until the buyer wants a card, and offers no other account", async () => {

@@ -58,6 +58,14 @@ class CustomerLowPriorityMailerPreview < ActionMailer::Preview
     CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: Subscription.last&.id, new_price: 15_99)
   end
 
+  def subscription_price_raised
+    CustomerLowPriorityMailer.subscription_price_raised(
+      Subscription.last&.id,
+      previous: { price_cents: 5_00, recurrence: "monthly" },
+      current: { price_cents: 48_00, recurrence: "yearly" }
+    )
+  end
+
   def subscription_early_fraud_warning_notification
     CustomerLowPriorityMailer.subscription_early_fraud_warning_notification(Subscription.last&.purchases&.last&.id)
   end

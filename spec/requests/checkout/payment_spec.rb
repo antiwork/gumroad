@@ -59,6 +59,30 @@ describe "Checkout payment", :js, type: :system do
     expect(@product.sales.successful.count).to eq(1)
   end
 
+  it "keeps a press on Pay while the price loads, and orders only at the total the buyer has read" do
+    @product.user.update!(tipping_enabled: true)
+    visit @product.long_url
+    add_to_cart(@product)
+    fill_checkout_form(@product, email: "buyer@example.com")
+    allow_any_instance_of(CustomerSurchargeController).to receive(:calculate_all).and_wrap_original do |original, *|
+      sleep 2
+      original.call
+    end
+
+    choose "20%"
+    click_on "Pay"
+    expect(page).to have_button("Updating total…", disabled: true)
+    expect(page).to have_text("The total changed, so you haven't been charged yet.")
+    expect(page).to have_button("Pay US$12")
+    expect(@product.sales.count).to eq(0)
+
+    fill_in "Email address", with: "other@example.com"
+    click_on "Pay"
+    expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to other@example.com", visible: :all, wait: 60)
+    expect(@product.sales.successful.count).to eq(1)
+    expect(@product.sales.successful.last.price_cents).to eq(1200)
+  end
+
   context "email typo suggestions" do
     it "disables the payment button until typo suggestion is resolved" do
       visit @product.long_url

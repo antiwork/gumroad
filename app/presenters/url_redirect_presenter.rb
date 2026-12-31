@@ -277,6 +277,7 @@ class UrlRedirectPresenter
           name: member.link.name,
           thumbnail_url: member.link.thumbnail_or_cover_url,
           url: member.url_redirect.download_page_url,
+          url_redirect_external_id: member.url_redirect.external_id,
         }
       end
     end

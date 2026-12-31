@@ -46,6 +46,11 @@ const SCOPES = [
     description:
       "write access to refund the user's products' sales, revoke or restore buyer access, and resend purchase receipts to customers.",
   },
+  {
+    name: "manage_memberships",
+    description:
+      "opens the page where a member changes the plan, seats or card of a membership, or cancels it. No other scope opens that page.",
+  },
 ];
 
 export const Scopes = () => (

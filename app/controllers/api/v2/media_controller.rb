@@ -79,12 +79,6 @@ class Api::V2::MediaController < Api::V2::BaseController
       PublicFile.alive.where(seller: current_resource_owner, resource: current_resource_owner)
     end
 
-    # 403 with the standard v2 `{ success: false, message: ... }` body. Rendering from a
-    # before_action halts the request, so the action never runs for inactive accounts.
-    def render_account_inactive
-      render json: { success: false, message: "Your account is not active." }, status: :forbidden
-    end
-
     def media_json(public_file)
       PublicFilePresenter.new(public_file:).props.merge(
         file_group: public_file.file_group,

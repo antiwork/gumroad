@@ -630,10 +630,13 @@ class ContactingCreatorMailer < ApplicationMailer
     can_refund = can.("edit_sales", "refund_sales", "mobile_api")
     can_send_emails = can.("edit_emails")
     can_edit_products = can.("edit_products")
+    # This endpoint refuses the `account` scope.
+    can_manage_memberships = token.scopes.exists?("manage_memberships")
     @abilities = [
       ("refund your sales" if can_refund),
       ("send emails to your audience" if can_send_emails),
       ("change your products" if can_edit_products),
+      ("change and cancel memberships" if can_manage_memberships),
       ("read your sales, including buyer details" if can.("view_sales", "mobile_api")),
       ("see your payouts" if can.("view_payouts")),
       ("see your tax forms" if can.("view_tax_data") && @seller.tax_center_enabled?),
@@ -642,6 +645,7 @@ class ContactingCreatorMailer < ApplicationMailer
       ("refunds" if can_refund),
       ("emails to your audience" if can_send_emails),
       ("product changes" if can_edit_products),
+      ("membership changes" if can_manage_memberships),
     ].compact
     @url = url.to_s if url.to_s.match?(%r{\Ahttps://((gist\.)?github\.com|(www\.)?npmjs\.com|registry\.npmjs\.org)/})
     @revoked_on = token.revoked_at.utc.strftime("%B %-d, %Y")
