@@ -254,6 +254,7 @@ describe AnalyticsController do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body["summary"]).to include("customers" => 0, "returning_customers" => 0)
         expect(response.parsed_body["products"]).to eq([])
+        expect(response.parsed_body["referrers"]).to eq([])
       end
 
       it "returns 504 when the range holds too many orders" do

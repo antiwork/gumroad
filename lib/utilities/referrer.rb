@@ -19,4 +19,12 @@ class Referrer
 
     domain.presence || DEFAULT_VALUE
   end
+
+  # What analytics calls a purchase's or a page view's `referrer_domain`.
+  def self.name_for(domain)
+    return DEFAULT_VALUE if domain.blank?
+    return "Recommended by Gumroad" if domain == REFERRER_DOMAIN_FOR_GUMROAD_RECOMMENDED_PRODUCTS
+
+    COMMON_REFERRERS_NAMES[domain] || domain
+  end
 end
