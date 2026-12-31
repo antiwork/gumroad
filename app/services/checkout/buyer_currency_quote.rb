@@ -375,6 +375,19 @@ class Checkout::BuyerCurrencyQuote
     raise InvalidToken, "total mismatch" unless signed_charge_total_cents == canonical_total_cents.to_i
     raise InvalidToken, "stripe account mismatch" unless charge_payload.fetch("stripe_account_id") == merchant_account.charge_processor_merchant_id
     raise InvalidToken, "line items mismatch" unless signed_charge_line_items == normalize_canonical_line_items(canonical_line_items)
+    if charge_payload["canonical_line_components"].is_a?(Array)
+      charge_payload.fetch("canonical_line_components").zip(canonical_line_items).each do |signed, item|
+        next unless signed.key?("quantity")
+
+        purchase = item[:purchase]
+        raise InvalidToken, "quantity mismatch" unless purchase && purchase.quantity == signed["quantity"]
+        next unless signed.key?("undiscounted_line_price_cents")
+
+        # The USD total alone cannot prove which tier or discount the buyer chose.
+        full_price = purchase.minimum_paid_price_cents_per_unit_before_discount * purchase.quantity
+        raise InvalidToken, "price before discount mismatch" unless full_price == signed["undiscounted_line_price_cents"]
+      end
+    end
     if charge_payload.key?("later_charge_presentments")
       signed_later_charges = charge_payload.fetch("later_charge_presentments").map do |presentment|
         [presentment.fetch("permalink").to_s, presentment.fetch("canonical_price_cents").to_i]
@@ -1004,6 +1017,8 @@ class Checkout::BuyerCurrencyQuote
             uid: line_item.uid.presence,
             line_index: line_item.line_index,
             permalink: line_item.permalink.to_s,
+            quantity: ([line_item.quantity.to_i, 1].max if page_allocation),
+            undiscounted_line_price_cents: (line_item.undiscounted_line_price_cents if page_allocation),
             price_cents: components[0].to_i,
             tip_cents: components[1].to_i,
             seller_tax_cents: components[2].to_i,

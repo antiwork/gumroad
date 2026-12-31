@@ -115,7 +115,7 @@ describe "the product page price and the charged amount" do
       purchases = seller_lines.map { purchase_for(_1, merchant_account) }
       locked_quote = Checkout::BuyerCurrencyQuote.verify!(
         token: quote.token, seller: user, merchant_account:, currency:, canonical_total_cents: total_cents,
-        canonical_line_items: seller_lines.map { { permalink: _1.permalink, total_cents: _1.canonical_total_cents } }
+        canonical_line_items: purchases.map { { permalink: _1.link.unique_permalink, total_cents: _1.total_transaction_cents, purchase: _1 } }
       )
       result = Charge::PresentmentOrchestrator.new(
         charge: create(:charge, order:, seller: user, merchant_account:, amount_cents: total_cents, gumroad_amount_cents: total_cents / 5),
@@ -260,6 +260,9 @@ describe "the product page price and the charged amount" do
 
     lines.zip(page_cents).each do |line, line_page_cents|
       Current.reset
+      price = quote_for([line], "eur").line_allocations.first.page_price
+      expect(price.as_json[:exchange_rate]).to eq(line.listed_line_price_cents.fdiv(line.price_cents))
+      expect(price.amount_cents(product.price_cents)).to eq(page_cents.first)
       expect(charged_cents([line], "eur")).to eq(line_page_cents)
     end
   end
@@ -268,17 +271,22 @@ describe "the product page price and the charged amount" do
     line = cart_line(product_at(9_99))
     line.listed_line_price_cents = 1_00
 
-    # $9.99 is €8.41. The listed price only says that it does not end in 9.
-    expect(charged_cents([line], "eur")).to eq(8_00)
+    expect(charged_cents([line], "eur")).to eq(page_price_cents(line.product, "eur"))
   end
 
-  it "moves a price by no more than a price ending when the price before the discount is made up" do
-    [1, 10_00, 10_40, 99_99, 1_000_000_00].each do |undiscounted_line_price_cents|
-      line = cart_line(product_at(9_99))
-      line.undiscounted_line_price_cents = undiscounted_line_price_cents
-
-      expect(charged_cents([line], "eur")).to be_within(8_41 * 0.07).of(8_41), "before the discount: #{undiscounted_line_price_cents}"
+  it "rejects a quote with a made-up price before discount" do
+    [1, 3].each do |quantity|
+      line = cart_line(product_at(9_99), quantity:)
+      line.undiscounted_line_price_cents = 19_99 * quantity
+      expect { charged_cents([line], "eur") }.to raise_error(Checkout::BuyerCurrencyQuote::InvalidToken, "price before discount mismatch")
     end
+  end
+
+  it "rejects a different quantity for the same line total" do
+    line = cart_line(product_at(9_99), quantity: 2)
+    quote = quote_for([line], "eur")
+    line.quantity = 1
+    expect { charge(quote, [line], "eur") }.to raise_error(Checkout::BuyerCurrencyQuote::InvalidToken, "quantity mismatch")
   end
 
   # Units of a made-up quantity cost less than a cent each, or lose a part of one to rounding.

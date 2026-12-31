@@ -137,6 +137,10 @@ class Checkout::PagePrice
     @ending = ending
   end
 
+  def with_exchange_rate(value)
+    self.class.new(currency:, fx_rate:, exchange_rate: value, rate:, ending:)
+  end
+
   # What one unit costs, in the units Stripe charges. `listed_cents` is in the seller's currency.
   #
   # `undiscounted_cents` is the listed price before a discount. `units` is for a discount that

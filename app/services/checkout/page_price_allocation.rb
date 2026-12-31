@@ -60,7 +60,16 @@ class Checkout::PagePriceAllocation
 
     def page_prices
       @page_prices ||= line_items.map do |line_item|
-        Checkout::PagePrice.for(product: line_item.product, merchant_account:, buyer_currency:, native_eur:)
+        product = line_item.product
+        price = Checkout::PagePrice.for(product:, merchant_account:, buyer_currency:, native_eur:)
+        next price if price.nil? || product.price_currency_type.to_s.downcase.in?([Currency::USD.downcase, buyer_currency.downcase])
+
+        # The hourly rate can change after the page loads. Return the same rate we charge at.
+        usd = line_item.listed_price_usd_cents
+        listed = line_item.listed_line_price_cents.to_i
+        next price unless usd.positive? && listed.positive? && !gives_usd_cents?(listed, price.exchange_rate, usd)
+
+        price.with_exchange_rate(listed.fdiv(usd))
       end
     end
 
@@ -116,28 +125,26 @@ class Checkout::PagePriceAllocation
       return 0 unless usd_cents.positive?
 
       listed_cents = line_item.listed_line_price_cents.to_i
-      listed_in_buyer_currency = line_item.product.price_currency_type.to_s.casecmp?(buyer_currency)
-      exchange_rate = page_price.exchange_rate
-      unless listed_cents.positive? && gives_usd_cents?(listed_cents, listed_in_buyer_currency ? listed_exchange_rate : exchange_rate, usd_cents)
-        return presentment_cents_at(fx_rate, usd_cents) if listed_in_buyer_currency
-
-        # The hourly rate changed since the page was loaded. This is the rate the browser used.
-        listed_cents = usd_cents unless listed_cents.positive?
-        exchange_rate = listed_cents.fdiv(usd_cents)
+      listed_currency = line_item.product.price_currency_type.to_s
+      if listed_currency.casecmp?(buyer_currency)
+        return presentment_cents_at(fx_rate, usd_cents) unless listed_cents.positive? && gives_usd_cents?(listed_cents, listed_exchange_rate, usd_cents)
+      elsif listed_currency.casecmp?(Currency::USD)
+        listed_cents = usd_cents
+      elsif !listed_cents.positive?
+        listed_cents = (usd_cents * page_price.exchange_rate).round
       end
 
       quantity = [line_item.quantity.to_i, 1].max
       undiscounted_cents = [line_item.undiscounted_line_price_cents.to_i, listed_cents].max
       price_cents =
         if (listed_cents % quantity).zero?
-          quantity * page_price.amount_cents(listed_cents / quantity, undiscounted_cents: undiscounted_cents / quantity, exchange_rate:)
+          quantity * page_price.amount_cents(listed_cents / quantity, undiscounted_cents: undiscounted_cents / quantity)
         else
-          page_price.amount_cents(listed_cents, undiscounted_cents:, units: quantity, exchange_rate:)
+          page_price.amount_cents(listed_cents, undiscounted_cents:, units: quantity)
         end
 
-      # Only the browser says how many units there are and what they cost before a discount. Made-up
-      # numbers can lower the charge by about as much as a price ending can, and no more.
-      [price_cents, page_price.lowest_line_cents(listed_cents, exchange_rate:)].max
+      # Bound the preview too. The signed quote checks both inputs against the purchase before payment.
+      [price_cents, page_price.lowest_line_cents(listed_cents)].max
     end
 
     def gives_usd_cents?(listed_cents, exchange_rate, usd_cents)
