@@ -147,9 +147,9 @@ export const ReturningCustomersTable = ({
         </a>
       </h2>
       <p className="max-w-prose">
-        A customer is one email address. They come back when they pay for another order on a later day. A membership or
-        installment plan counts once, on the day of its first payment. Free orders and fully refunded orders don't
-        count. That's why revenue here can differ from your total above.
+        A customer is one email address. They come back when they pay for another order on a later day. Membership
+        renewals, later installments, free orders, and fully refunded orders don't count. That's why revenue here can
+        differ from your total above.
       </p>
       {summary ? (
         <>
@@ -173,8 +173,8 @@ export const ReturningCustomersTable = ({
             </dl>
           </div>
           <p className="max-w-prose">
-            The tables below show how many customers bought anything from you again within 30, 60, and 90 days. The
-            number of customers is in parentheses.
+            The tables below show the percentage of customers who bought anything from you again within 30, 60, and 90
+            days. The number of customers is in parentheses.
             {mayStillGrow
               ? " Some of these customers bought less than 90 days ago, so the percentages can still go up."
               : null}
@@ -182,7 +182,7 @@ export const ReturningCustomersTable = ({
           <ReturnRatesTable
             sectionTitleId={titleId}
             title="By referrer"
-            description="See which referrers bring customers who buy again. Each customer whose first paid order from you was in this date range counts once, under the referrer of that order, whichever product it was for."
+            description="See which referrers bring customers who buy again. This covers new customers in this date range, across all your products. Each one counts once, under the referrer of their first paid order."
             nameHeader="Referrer"
             customersHeader="New customers"
             rows={referrerRows}
@@ -193,7 +193,7 @@ export const ReturningCustomersTable = ({
           <ReturnRatesTable
             sectionTitleId={titleId}
             title="By product"
-            description="See which products customers come back after. This covers only the products you selected, but customers can come back for any of your products."
+            description="See which of your selected products lead customers to buy from you again, whatever they buy next."
             nameHeader="Product"
             customersHeader="Customers"
             rows={productRows}

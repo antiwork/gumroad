@@ -16,6 +16,7 @@ class CreatorAnalytics::ReturningCustomers
   EMAIL_SOURCE = { email: { terms: { field: "email.raw", script: { source: "_value", lang: "painless" } } } }.freeze
 
   SUBSCRIPTION_SOURCE = { subscription_id: { terms: { field: "subscription_id" } } }.freeze
+  ORIGINAL = { term: { not_subscription_or_original_subscription_purchase: true } }.freeze
 
   Order = Struct.new(:day, :first_at, :product_id, :referrer, :cents)
 
@@ -100,9 +101,6 @@ class CreatorAnalytics::ReturningCustomers
     # Reads past the end of the range so that its last customers get their full return window too.
     def orders_by_email
       @_orders_by_email ||= begin
-        range = CreatorAnalytics::DateQuery.day_range(
-          field: :created_at, start_date:, end_date: end_date + RETURN_WINDOWS_IN_DAYS.max, timezone: seller.timezone
-        )
         sources = [
           EMAIL_SOURCE,
           { day: { date_histogram: { field: "created_at", calendar_interval: "day", time_zone: seller.timezone_id, format: "yyyy-MM-dd" } } },
@@ -115,7 +113,7 @@ class CreatorAnalytics::ReturningCustomers
           amount_refunded_cents_total: { sum: { field: "amount_refunded_cents" } },
         }
         result = Hash.new { |hash, email| hash[email] = [] }
-        each_bucket(filters: [range, first_payments_filter], sources:, aggs:, max_pages: MAX_ORDER_PAGES) do |bucket|
+        each_bucket(filters: [in_range_or_window, first_payments_filter], sources:, aggs:, max_pages: MAX_ORDER_PAGES) do |bucket|
           email, day, product_id, referrer_domain = bucket["key"].values_at("email", "day", "product_id", "referrer_domain")
           cents = bucket["price_cents_total"]["value"].to_i - bucket["amount_refunded_cents_total"]["value"].to_i
           result[email] << Order.new(Date.iso8601(day), bucket["first_at"]["value"], product_id, Referrer.name_for(referrer_domain), cents)
@@ -125,36 +123,48 @@ class CreatorAnalytics::ReturningCustomers
     end
 
     def customers_from_before
-      @_customers_from_before ||= begin
-        before = CreatorAnalytics::DateQuery.before_day(field: :created_at, date: start_date, timezone: seller.timezone)
-        orders_in_range.keys.each_slice(VALUES_PER_QUERY).with_object(Set.new) do |emails, result|
-          filters = [before, { terms: { "email.raw" => emails } }]
-          each_bucket(filters:, sources: [EMAIL_SOURCE]) { result << _1["key"]["email"] }
-        end
+      @_customers_from_before ||= orders_in_range.keys.each_slice(VALUES_PER_QUERY).with_object(Set.new) do |emails, result|
+        filters = [before_range, { terms: { "email.raw" => emails } }]
+        each_bucket(filters:, sources: [EMAIL_SOURCE]) { result << _1["key"]["email"] }
       end
     end
 
     # Leaves out renewals and later installments. The first payment is the original purchase, unless
-    # that one was never charged: at the start of a free trial, and after a change of plan, which puts
-    # an uncharged original in the place of the paid one.
+    # nothing was paid for that one: a free trial, a free first month, or the uncharged original that
+    # takes the place of the paid one after a change of plan.
     def first_payments_filter
       { bool: { should: [
-        { term: { not_subscription_or_original_subscription_purchase: true } },
-        { terms: { id: first_payment_ids_without_paid_original } },
+        ORIGINAL,
+        *first_payment_ids_without_paid_original.each_slice(VALUES_PER_QUERY).map { |ids| { terms: { id: ids } } },
       ] } }
     end
 
     def first_payment_ids_without_paid_original
-      subscription_ids = []
-      never_charged = { state: "not_charged", exclude_non_original_subscription_purchases: true }
-      each_bucket(options: never_charged, sources: [SUBSCRIPTION_SOURCE]) { subscription_ids << _1["key"]["subscription_id"] }
-
-      subscription_ids.each_slice(VALUES_PER_QUERY).with_object([]) do |ids, result|
-        # Refunded payments too, or the next renewal would pass for the first payment.
-        paid = SEARCH_OPTIONS.slice(:state, :price_greater_than).merge(subscription_ids: ids)
-        aggs = { first_payment_id: { min: { field: "id" } } }
-        each_bucket(options: paid, sources: [SUBSCRIPTION_SOURCE], aggs:) { result << _1["first_payment_id"]["value"].to_i }
+      # Refunded payments too, or the next renewal would pass for the first payment.
+      options = SEARCH_OPTIONS.slice(:state, :price_greater_than)
+      aggs = { first_payment_id: { min: { field: "id" } } }
+      ids = {}
+      each_bucket(options:, filters: [in_range_or_window, { bool: { must_not: ORIGINAL } }], sources: [SUBSCRIPTION_SOURCE], aggs:) do |bucket|
+        ids[bucket["key"]["subscription_id"]] = bucket["first_payment_id"]["value"].to_i
       end
+
+      ids.keys.each_slice(VALUES_PER_QUERY) do |subscription_ids|
+        paid_earlier = { bool: { should: [ORIGINAL, before_range] } }
+        each_bucket(options: options.merge(subscription_ids:), filters: [paid_earlier], sources: [SUBSCRIPTION_SOURCE]) do |bucket|
+          ids.delete(bucket["key"]["subscription_id"])
+        end
+      end
+      ids.values
+    end
+
+    def in_range_or_window
+      CreatorAnalytics::DateQuery.day_range(
+        field: :created_at, start_date:, end_date: end_date + RETURN_WINDOWS_IN_DAYS.max, timezone: seller.timezone
+      )
+    end
+
+    def before_range
+      CreatorAnalytics::DateQuery.before_day(field: :created_at, date: start_date, timezone: seller.timezone)
     end
 
     def each_bucket(sources:, options: SEARCH_OPTIONS, filters: [], aggs: {}, max_pages: nil, &)
