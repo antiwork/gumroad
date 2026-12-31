@@ -25,7 +25,14 @@ module Purchase::LuluPrinting
       message = if is_installment_payment
         "The printed copy of #{link.name} can't be bought in installments. Pay in full to get it."
       else
-        "We can't print and ship #{link.name} at this price. #{offer_code ? "Remove the discount to buy the printed copy." : "Choose another version."}"
+        next_step = if offer_code
+          "Remove the discount to buy the printed copy."
+        elsif link.is_bundle?
+          "Ask the creator to change the price."
+        else
+          "Choose another version."
+        end
+        "We can't print and ship #{link.name} at this price. #{next_step}"
       end
       refuse_lulu_copies(PurchaseErrorCode::LULU_PRICE_TOO_LOW, message)
     end

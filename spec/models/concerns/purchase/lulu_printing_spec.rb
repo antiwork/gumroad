@@ -92,7 +92,9 @@ describe Purchase::LuluPrinting do
       expect(purchase.lulu_print_jobs.map { [_1.base_variant, _1.quantity, _1.quoted_cost_cents] }).to match_array([[paperback, 2, 2 * 855 + 767], [hardcover, 1, 855 + 629]])
 
       bundle.update!(price_cents: 20_00)
-      expect(refusal(link: bundle, variant: nil, bundle_products:)).to include(error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW)
+      expect(refusal(link: bundle, variant: nil, bundle_products:)).to include(
+        error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, error_message: "We can't print and ship #{bundle.name} at this price. Ask the creator to change the price."
+      )
     end
   end
 
