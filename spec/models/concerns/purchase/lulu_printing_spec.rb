@@ -123,6 +123,20 @@ describe Purchase::LuluPrinting do
       )
     end
 
+    it "counts the VAT that comes out of a price with tax included" do
+      create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false)
+      product.shipping_destinations << create(:shipping_destination, country_code: "GB", one_item_rate_cents: 5_00)
+      product.update!(price_cents: 11_00)
+      Feature.activate_user(TaxInclusivePricing::FEATURE, seller)
+      london = { city: "London", state: "London", zip_code: "SW1A 2AA", country: "GB" }
+
+      expect(refusal(shipping: london)).to include(error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW)
+
+      # The buyer pays the VAT on top, so all of the price is there for the copy.
+      seller.update!(tax_inclusive_pricing_enabled: false)
+      expect(buy(shipping: london)).to have_attributes(gumroad_tax_cents: be_positive, lulu_copies: be_present)
+    end
+
     it "counts the share of an affiliate" do
       product.update!(price_cents: lowest_price)
       affiliate = create(:direct_affiliate, seller:, affiliate_basis_points: 50_00, products: [product])

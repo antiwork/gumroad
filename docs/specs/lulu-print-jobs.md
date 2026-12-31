@@ -130,7 +130,7 @@ Publishing refuses nothing. The seller can change the price or a file after it, 
 
 - For a sale by the seller: (cost + 80 cents + fees x shipping) / (1 - fees), where the fees are ours and the card's.
 - For a sale through Discover: (cost + 30% x shipping) / (1 - 30%).
-- For the UK, that price plus VAT, because VAT is part of the price that the buyer sees.
+- For the UK, that price plus VAT when the seller chose prices that include tax, because the VAT then comes out of the price.
 
 A share for an affiliate or a collaborator is not in it, and the editor says so. Checkout counts it.
 
