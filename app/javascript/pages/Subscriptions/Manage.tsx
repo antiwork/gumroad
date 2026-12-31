@@ -140,8 +140,8 @@ export const useManagedSubscription = ({
   onDone,
   onError,
 }: {
-  // `quantity`: the seats that the seller's app opens the page with.
-  frame?: { quantity: number | null };
+  // What the seller's app asks for: the seats to open with, and its own word for a membership.
+  frame?: { quantity: number | null; noun: string };
   onDone: (message: string, next: string | null) => void;
   // With `cardRefused`, the card field says the message too.
   onError: (message: string, options?: { html?: boolean; expired?: boolean; cardRefused?: boolean }) => void;
@@ -164,7 +164,7 @@ export const useManagedSubscription = ({
 
   const url = new URL(useOriginalLocation());
 
-  const subscriptionEntity = subscription.is_installment_plan ? "installment plan" : "membership";
+  const subscriptionEntity = subscription.is_installment_plan ? "installment plan" : (frame?.noun ?? "membership");
   const restartable = !subscription.alive || subscription.pending_cancellation;
   const isResubscribing =
     !subscription.alive && !subscription.pending_cancellation && !subscription.is_installment_plan;
@@ -577,8 +577,15 @@ export const useManagedSubscription = ({
 
   const cancelForm = useForm({ manage_session, ...(frame && { embed: true }) });
   const unsubscribe = () => {
+    const address = window.location.href;
     cancelForm.post(Routes.unsubscribe_by_user_subscription_path(subscription.id), {
       preserveScroll: true,
+      // The answer comes with a plain address. A frame goes back to its own, which has the seller's look and word, and
+      // adds no step to the history of the page around it.
+      ...(frame && {
+        replace: true,
+        onSuccess: () => router.replace({ url: address, preserveScroll: true, preserveState: true }),
+      }),
       onError: () => showAlert("Sorry, something went wrong.", "error"),
     });
   };
