@@ -17,7 +17,8 @@ module Product::AddOnOnly
   # Another add-on doesn't count, or two of them would sell each other. Checkout drops archived
   # products from a saved cart, so they don't count either.
   def main_products
-    products = user.products.alive.not_archived.not_draft.not_add_on_only.where.not(id:)
+    # A preorder only authorizes a future payment. It cannot cover an add-on due now.
+    products = user.products.alive.not_archived.not_draft.not_add_on_only.not_is_in_preorder_state.where.not(id:)
     return products if offered_with_any_product?
 
     products.where(id: offers_as_add_on.joins(:selected_products).select("upsells_selected_products.selected_product_id"))
@@ -55,7 +56,7 @@ module Product::AddOnOnly
     end
     purchases = purchases.where(seller_id: user_id)
     main_products.where(id: purchases.distinct.pluck(:link_id)).ids.each_slice(Cart::PURCHASE_LOOKUP_IN_LIST_BATCH_SIZE).any? do |ids|
-      Cart.owned_purchases(ids).merge(purchases).exists?
+      Cart.owned_purchases(ids).merge(purchases).where.not(purchase_state: "preorder_authorization_successful").exists?
     end
   end
 

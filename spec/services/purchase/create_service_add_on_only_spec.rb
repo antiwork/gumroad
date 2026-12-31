@@ -60,6 +60,15 @@ describe Purchase::CreateService, "product sold only with other products" do
     expect_refused(buy(cart_items: [{ permalink: main_product.unique_permalink, price_cents: main_product.price_cents }]))
   end
 
+  it "refuses an unpaid preorder both in the cart and from an earlier visit" do
+    authorization = create(:purchase_in_progress, link: main_product, purchaser: buyer, is_preorder_authorization: true)
+    expect_refused(buy(placed_purchases: [authorization]))
+
+    authorization.update_column(:purchase_state, "preorder_authorization_successful")
+    expect_refused(buy(buyer:, email: buyer.email))
+    expect_refused(buy(placed_purchases: [authorization]))
+  end
+
   it "sells it next to a product it is sold with" do
     expect_sold(buy(placed_purchases: [create(:purchase, link: main_product)]))
   end

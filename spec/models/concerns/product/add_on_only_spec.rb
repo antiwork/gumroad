@@ -37,6 +37,12 @@ describe Product::AddOnOnly do
   end
 
   describe "#sold_with_props" do
+    it "does not suggest a preorder as a qualifying product" do
+      main.update!(is_in_preorder_state: true)
+      expect(add_on.sold_with_props).to eq(any: false, products: [])
+      expect(add_on).not_to be_available_as_add_on(permalinks: [main.unique_permalink])
+    end
+
     it "lists the products whose upsells offer the add-on" do
       second_main = create(:product, user: seller, name: "Pro package")
       create(:upsell, seller:, product: add_on, cross_sell: true, selected_products: [second_main, main])

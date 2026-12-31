@@ -578,12 +578,12 @@ class Purchase::CreateService < Purchase::BaseService
       return if accepted_offer&.sells_alone?(product) || product.main_product_bought?(buyer:, browser_guid: purchase.browser_guid)
 
       # Keep the qualifying lines at checkout. The seller can change the offer before the bank answers.
-      placed = params.fetch(:placed_purchases, [])
+      placed = params.fetch(:placed_purchases, []).reject(&:is_preorder_authorization?)
       main_ids = product.main_products.where(id: placed.map(&:link_id)).ids
       if main_ids.any?
         qualifying = placed.select { main_ids.include?(_1.link_id) }
         # A restart that already succeeded is not charged through the new order.
-        return if qualifying.any? { _1.purchase_state.in?(Purchase::CHECKOUT_SUCCESS_STATES) }
+        return if qualifying.any? { _1.purchase_state.in?(Purchase::ALL_SUCCESS_STATES_EXCEPT_PREORDER_AUTH) }
 
         purchase.add_on_main_purchase_ids = qualifying.map(&:id)
         return

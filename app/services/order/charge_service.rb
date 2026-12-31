@@ -149,8 +149,8 @@ class Order::ChargeService
     purchases.select do |purchase|
       next unless purchase.in_progress? && purchase.add_on_main_purchase_ids.present? && !purchase.free_purchase?
       eligible = purchases.any? do |main|
-        purchase.add_on_main_purchase_ids.include?(main.id) && main.errors.empty? &&
-          (main.in_progress? || main.purchase_state.in?(Purchase::CHECKOUT_SUCCESS_STATES) || main.purchase_state == "test_successful")
+        purchase.add_on_main_purchase_ids.include?(main.id) && main.errors.empty? && !main.is_preorder_authorization? &&
+          (main.in_progress? || main.purchase_state.in?(Purchase::ALL_SUCCESS_STATES_EXCEPT_PREORDER_AUTH) || main.purchase_state == "test_successful")
       end
       next if eligible
 
