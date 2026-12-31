@@ -24,7 +24,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -159,7 +159,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -192,7 +192,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -235,7 +235,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -276,7 +276,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -322,7 +322,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -368,7 +368,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -404,7 +404,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -500,7 +500,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [
@@ -596,7 +596,7 @@
         ],
         "wide_step_max_per_thousand": 15,
         "whole_price_from_units": 100,
-        "max_down_per_thousand": 90
+        "max_down_per_thousand": 68
       }
     },
     "prices": [

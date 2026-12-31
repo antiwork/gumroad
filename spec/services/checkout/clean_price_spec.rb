@@ -3,7 +3,7 @@
 require "spec_helper"
 
 describe Checkout::CleanPrice do
-  def clean(exact_cents, listed:, currency: Currency::EUR, max_down_per_thousand: 90)
+  def clean(exact_cents, listed:, currency: Currency::EUR, max_down_per_thousand: 68)
     described_class.call(
       exact_cents:,
       listed_cents: listed,

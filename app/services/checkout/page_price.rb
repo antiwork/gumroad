@@ -24,6 +24,11 @@ class Checkout::PagePrice
   # move of the live rate since the last refresh, so this part of the fee is kept for it.
   RATE_DRIFT_HEADROOM_PER_THOUSAND = 10
 
+  # Where the tax is inside the listed price (docs/taxes.md), the fee is a share of the price
+  # without it. The page cannot know the tax a buyer will owe, so every price leaves room for the
+  # highest VAT there is, 27% in Hungary.
+  HIGHEST_INCLUDED_TAX_RATE = BigDecimal("0.27")
+
   Ending = Struct.new(:max_down_per_thousand, keyword_init: true)
 
   class << self
@@ -111,7 +116,7 @@ class Checkout::PagePrice
 
         fee_per_thousand = Checkout::PresentmentRounding.absorbable_gumroad_cents(
           seller: product.user,
-          canonical_price_and_tip_cents: 1000,
+          canonical_price_and_tip_cents: (1000 / (1 + HIGHEST_INCLUDED_TAX_RATE)).floor,
           merchant_account:
         )
         Ending.new(max_down_per_thousand: [fee_per_thousand - RATE_DRIFT_HEADROOM_PER_THOUSAND, 0].max)

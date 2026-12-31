@@ -32,6 +32,7 @@ describe "the product page price and the charged amount" do
   end
 
   before do
+    Current.reset
     @saved_rates = market_rates.keys.index_with { currency_namespace.get(_1.upcase) }
     market_rates.each { |currency, rate| currency_namespace.set(currency.upcase, rate) }
     stripe_rates.each { |currency, rate| Checkout::PagePrice.store_rate(currency, BigDecimal(rate)) }
@@ -300,6 +301,19 @@ describe "the product page price and the charged amount" do
       expect(allocation.presentment_listed_tip_cents).to eq(40_00)
       expect(allocation.presentment_listed_price_cents + allocation.presentment_tip_cents - 40_00).to eq(page_price_cents(product, "twd"))
       expect(allocation.presentment_removed_tax_cents).to eq(152_00)
+    end
+
+    context "with the highest VAT, which leaves the smallest fee" do
+      let(:stripe_rates) { super().merge("eur" => "1.1429") }
+      let(:product) { product_at(5_00) }
+
+      it "still charges the page price" do
+        lines = [cart_line(product, price_cents: 3_94, gumroad_tax_cents: 1_06, included_tax_cents: 1_06, included_tax_rate: BigDecimal("0.27"))]
+
+        # $5 is €4.37. €4 is within the limit for small prices, but Gumroad's fee cannot pay for it.
+        expect(page_cents).to eq(4_50)
+        expect(charged_cents(lines, "eur")).to eq(page_cents)
+      end
     end
 
     it "charges a business with a tax ID the page price without the tax" do
