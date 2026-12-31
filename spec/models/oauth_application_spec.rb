@@ -89,6 +89,11 @@ describe OauthApplication do
       expect(public_api_read_scopes - public_scopes).to be_empty
     end
 
+    it "does not let a token for memberships read the shop" do
+      expect(public_scopes).to include(:manage_memberships)
+      expect(public_api_read_scopes).not_to include(:manage_memberships)
+    end
+
     it "includes public scopes in user-created applications" do
       public_scopes.each do |scope|
         expect(@oauth_application.scopes).to include(scope.to_s)
