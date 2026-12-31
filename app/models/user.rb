@@ -722,6 +722,7 @@ class User < ApplicationRecord
     after_transition %i[suspended_for_fraud suspended_for_tos_violation not_reviewed] => %i[compliant on_probation], :do => :unblock_seller_ip!
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => :compliant, do: :enable_sellers_other_accounts
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :create_updated_stripe_apple_pay_domain
+    after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :enqueue_subscribe_preview_refresh
     after_transition %i[suspended_for_fraud suspended_for_tos_violation flagged_for_fraud flagged_for_tos_violation] => %i[compliant on_probation],
                      :do => :remove_from_gmail_abuse_filter
 
@@ -2281,6 +2282,7 @@ class User < ApplicationRecord
 
     def should_subscribe_preview_be_regenerated?
       previously_new_record? ||
+        (alive? && saved_change_to_deleted_at?) ||
         %w[name username bio].intersect?(saved_changes.keys) ||
         %w[font background_color highlight_color].intersect?(seller_profile.saved_changes.keys) ||
         avatar_changed

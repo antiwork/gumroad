@@ -2,6 +2,8 @@
 
 class GenerateSubscribePreviewJob
   include Sidekiq::Job
+  include DatabaseRoleRouting
+
   sidekiq_options retry: 5, queue: :low, lock: :until_executed
 
   # Normal attempts insist on the avatar, so a slow CDN gets another try rather
@@ -12,7 +14,10 @@ class GenerateSubscribePreviewJob
   end
 
   def perform(user_id, require_avatar: true)
-    user = User.find(user_id)
+    # A lagging replica could still show a just-reinstated account as suspended, and skipping it is final.
+    user = with_primary_database { User.find(user_id) }
+    # The preview page 404s for these accounts. Reinstating one enqueues this job again.
+    return unless user.account_active?
 
     image = SubscribePreviewGeneratorService.generate_pngs([user], require_avatar:).first
 
