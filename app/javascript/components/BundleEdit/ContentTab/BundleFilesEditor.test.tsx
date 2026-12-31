@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { assertDefined } from "$app/utils/assert";
+import { installPopstateClaims } from "$app/utils/popstateClaims";
 
 import { BundleFilesEditor } from "$app/components/BundleEdit/ContentTab/BundleFilesEditor";
 import { type RetainedFile } from "$app/components/BundleEdit/RetainedFilesEditor";
@@ -70,6 +71,11 @@ const Harness = () => {
     />
   );
 };
+
+// As in the browser, where these are installed before Inertia listens for Back and Forward.
+installPopstateClaims();
+const inertiaPopstate = vi.fn<() => void>();
+window.addEventListener("popstate", inertiaPopstate);
 
 describe("BundleFilesEditor", () => {
   let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
@@ -279,6 +285,46 @@ describe("BundleFilesEditor", () => {
     await waitFor(() => expect(onUnsavedChange).toHaveBeenLastCalledWith(false));
     expect(visitGoesAhead()).toBe(true);
     expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+  });
+
+  // The browser moves first and tells the page afterwards.
+  const move = (navigation: EventTarget & { currentEntry: { index: number } }, to: number) => {
+    const from = navigation.currentEntry;
+    navigation.currentEntry = { index: to };
+    navigation.dispatchEvent(Object.assign(new Event("currententrychange"), { from }));
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
+
+  it.each([
+    ["Back", 4],
+    ["Forward", 6],
+    ["a jump over several entries", 2],
+  ])("asks once on %s, and stays when the seller declines", async (_name, target) => {
+    const navigation = Object.assign(new EventTarget(), { currentEntry: { index: 5 } });
+    vi.stubGlobal("navigation", navigation);
+    const go = vi
+      .spyOn(window.history, "go")
+      .mockImplementation((delta = 0) => move(navigation, navigation.currentEntry.index + delta));
+    render(<Harness />);
+    pick(everything);
+
+    move(navigation, target);
+
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(navigation.currentEntry.index).toBe(5);
+    expect(inertiaPopstate).not.toHaveBeenCalled();
+
+    vi.mocked(window.confirm).mockReturnValue(true);
+    move(navigation, target);
+    expect(navigation.currentEntry.index).toBe(target);
+    expect(inertiaPopstate).toHaveBeenCalledTimes(1);
+
+    complete();
+    await waitFor(() => expect(onUnsavedChange).toHaveBeenLastCalledWith(false));
+    move(navigation, 5);
+    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(inertiaPopstate).toHaveBeenCalledTimes(2);
   });
 
   it("stops the uploads when the seller leaves anyway", () => {

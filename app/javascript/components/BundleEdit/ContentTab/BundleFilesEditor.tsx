@@ -4,6 +4,7 @@ import * as React from "react";
 import { cast } from "$app/utils/cast";
 import FileUtils from "$app/utils/file";
 import { getMimeType } from "$app/utils/mimetypes";
+import { claimPopstate } from "$app/utils/popstateClaims";
 import { assertResponseError, request } from "$app/utils/request";
 
 import {
@@ -22,6 +23,9 @@ export type FileUploadConfig = { aws_access_key_id: string; s3_url: string; user
 // the input it came from (see snapshotPickedFile). `unconfirmedUrl` is set when the server may have added the file but
 // its answer never arrived.
 type PickedFile = FileUpload & { input: HTMLInputElement; unconfirmedUrl?: string | undefined };
+
+// eslint-disable-next-line no-alert
+const confirmLeaving = () => window.confirm("Some files aren't in the bundle yet. Leave this page and lose them?");
 
 const WAITING: FileUpload["status"] = { type: "uploading", progress: null };
 
@@ -142,9 +146,7 @@ export const BundleFilesEditor = ({
     const removeInertiaListener = router.on("before", (event) => {
       const visit = event.detail.visit;
       if (visit.method !== "get" || visit.prefetch || visit.async || visit.preserveState === true) return;
-      // eslint-disable-next-line no-alert
-      if (!window.confirm("Some files aren't in the bundle yet. Leave this page and lose them?"))
-        event.preventDefault();
+      if (!confirmLeaving()) event.preventDefault();
     });
 
     return () => {
@@ -152,6 +154,35 @@ export const BundleFilesEditor = ({
       removeInertiaListener();
     };
   }, [hasUnsavedFiles]);
+
+  // Back and Forward start no visit, so Inertia fires no `before` for them. When this hears of one, the browser has
+  // moved already, so staying means moving back by as many entries.
+  const hasUnsavedFilesRef = useRefToLatest(hasUnsavedFiles);
+  React.useEffect(() => {
+    const navigation = "navigation" in window ? window.navigation : null;
+    // Without the Navigation API, take each move for one step back, the usual case.
+    let entriesToReturn = 1;
+    const recordMove = ({ from }: NavigationCurrentEntryChangeEvent) => {
+      entriesToReturn = from.index - (navigation?.currentEntry?.index ?? 0);
+    };
+    navigation?.addEventListener("currententrychange", recordMove);
+
+    let isReturning = false;
+    const releaseClaim = claimPopstate(() => {
+      if (isReturning) {
+        isReturning = false;
+        return true;
+      }
+      if (!hasUnsavedFilesRef.current || confirmLeaving()) return false;
+      isReturning = true;
+      window.history.go(entriesToReturn);
+      return true;
+    });
+    return () => {
+      navigation?.removeEventListener("currententrychange", recordMove);
+      releaseClaim();
+    };
+  }, []);
 
   return (
     <RetainedFilesEditor

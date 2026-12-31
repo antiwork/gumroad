@@ -150,6 +150,7 @@ class BundlePresenter
     end
 
     def bundle_page_props(pundit_user)
+      page_text = Bundle::PageText.new(bundle)
       {
         file_uploads: {
           aws_access_key_id: AWS_ACCESS_KEY,
@@ -157,8 +158,10 @@ class BundlePresenter
           # A collaborator's uploads go to their own folder, not the bundle owner's.
           user_id: (pundit_user&.seller || bundle.user).external_id,
         },
-        # Until a product's first save here makes it a bundle, this is still its own content page.
-        page_text: (Bundle::PageText.new(bundle).document if bundle.is_bundle?),
+        # Until a product's first save here makes it a bundle, this is still its own content page. The seller can't
+        # remove the text yet, but the preview shows it, because the bundle's page will.
+        page_text: (page_text.document if bundle.is_bundle?),
+        page_preview: page_text.pages_in_order,
       }
     end
 
