@@ -185,6 +185,29 @@ class CustomerPresenter
     }
   end
 
+  # The part of `customer` that one row of the purchase history needs.
+  def purchase_history_item
+    {
+      id: purchase.external_id,
+      product: { name: purchase.link.name },
+      created_at: purchase.created_at.iso8601,
+      price: {
+        cents: listed_price_cents,
+        currency_type: purchase.displayed_price_currency_type.to_s,
+        recurrence: (purchase.subscription || purchase.price)&.recurrence,
+      },
+      is_bundle_purchase: purchase.is_bundle_purchase,
+      subscription: purchase.subscription.present? ?
+        {
+          status: purchase.subscription.status,
+          is_installment_plan: purchase.subscription.is_installment_plan,
+        } : nil,
+      refunded: purchase.stripe_refunded?,
+      partially_refunded: purchase.stripe_partially_refunded?,
+      chargedback: purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?,
+    }
+  end
+
   private
     # Completions are excluded from the sales-list query so they don't get their own
     # row; fold a charged completion into the deposit row so the list matches the
