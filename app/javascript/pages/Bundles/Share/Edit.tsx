@@ -70,6 +70,7 @@ type SharePageProps = {
   sales_count_for_inventory: number;
   ratings: RatingsWithPercentages;
   seller_refund_policy_enabled: boolean;
+  hide_wishlist_button?: boolean;
   seller_refund_policy: Pick<RefundPolicy, "title" | "fine_print">;
   custom_html_pages_enabled: boolean;
   has_custom_landing_page: boolean;
@@ -99,6 +100,7 @@ export default function BundlesShareEdit() {
     sales_count_for_inventory,
     ratings,
     seller_refund_policy_enabled,
+    hide_wishlist_button,
     seller_refund_policy,
     custom_html_pages_enabled,
     has_custom_landing_page,
@@ -152,6 +154,7 @@ export default function BundlesShareEdit() {
           ratings={ratings}
           sellerRefundPolicyEnabled={seller_refund_policy_enabled}
           sellerRefundPolicy={seller_refund_policy}
+          hideWishlistButton={hide_wishlist_button ?? false}
         />
       }
       onSave={handleSave}

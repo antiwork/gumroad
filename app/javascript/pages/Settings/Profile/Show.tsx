@@ -528,6 +528,20 @@ export default function SettingsPage() {
                   from Pages.
                 </FieldsetDescription>
               </Fieldset>
+              {profileSettings.hide_wishlist_button !== null ? (
+                <Fieldset>
+                  <ToggleSettingRow
+                    value={profileSettings.hide_wishlist_button}
+                    onChange={(value) => updateProfileSettings({ hide_wishlist_button: value })}
+                    disabled={!canUpdate}
+                    label="Hide the wishlist button on your product pages"
+                  />
+                  <FieldsetDescription>
+                    Removes "Add to wishlist" from all your product pages. Products that buyers already saved stay in
+                    their wishlists.
+                  </FieldsetDescription>
+                </Fieldset>
+              ) : null}
             </section>
           ) : tab === "design" ? (
             <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">

@@ -38,6 +38,27 @@ describe Wishlists::ProductsController do
       )
     end
 
+    context "when the seller hides the wishlist button" do
+      let(:request_params) { { wishlist_id: wishlist.external_id, wishlist_product: { product_id: product.external_id } } }
+
+      before { product.user.update!(hide_wishlist_button: true) }
+
+      it "refuses a new product and keeps the ones already saved" do
+        Feature.activate_user(:wishlist_button_setting, product.user)
+        saved = create(:wishlist_product, wishlist:, product: create(:product, user: product.user))
+
+        expect { post :create, params: request_params }.not_to change(WishlistProduct, :count)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.parsed_body["error"]).to eq("This product can't be added to a wishlist.")
+        expect(saved.reload).to be_alive
+      end
+
+      it "adds the product while the feature is off" do
+        expect { post :create, params: request_params }.to change(WishlistProduct, :count).by(1)
+      end
+    end
+
     it "sets variant and recurrence" do
       product = create(:subscription_product_with_versions)
 
