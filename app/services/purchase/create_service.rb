@@ -438,6 +438,11 @@ class Purchase::CreateService < Purchase::BaseService
       length_error = restart_length_mismatch_message(restartable_subscription)
       return nil, length_error if length_error.present?
 
+      # A restart charges separately before the rest of this order can succeed.
+      if purchase.add_on_main_purchase_ids.present?
+        return nil, "Buy the required product first. Then restart this membership."
+      end
+
       result = Subscription::RestartAtCheckoutService.new(
         subscription: restartable_subscription,
         product: product,

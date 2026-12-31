@@ -5611,6 +5611,21 @@ describe Purchase::CreateService, :vcr do
 
       let(:restart_params) { membership_params.merge(restart_intent: Checkout::RestartIntentToken.issue(product: membership_product, buyer:)) }
 
+      it "waits for the main purchase before restarting an add-on membership", vcr: { cassette_name: setup_cassette } do
+        Feature.activate_user(:add_on_only_products, user)
+        membership_product.update!(add_on_only: true)
+        main = create(:product, user:)
+        create(:upsell, seller: user, product: membership_product, cross_sell: true, selected_products: [main])
+        pending = create(:purchase_in_progress, link: main, purchaser: buyer)
+        expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+        purchase, error = described_class.new(product: membership_product, params: restart_params.merge(placed_purchases: [pending]), buyer:).perform
+
+        expect(purchase).to be_nil
+        expect(error).to eq("Buy the required product first. Then restart this membership.")
+        expect(subscription.reload).not_to be_alive
+      end
+
       %i[signed_in guest].each do |mode|
         it "stops a free trial checkout before a paid restart (#{mode})", vcr: { cassette_name: setup_cassette } do
           travel 2.months

@@ -344,6 +344,17 @@ describe WishlistPresenter do
         expect(props[:checkout_enabled]).to eq(true)
       end
 
+      it "allows the buyer to check out a list of add-ons when they already own the main product" do
+        wishlist.wishlist_products.second.product.unpublish!
+        main = create(:product, user: add_on.user)
+        create(:upsell, seller: add_on.user, product: add_on, cross_sell: true, selected_products: [main])
+        create(:free_purchase, link: main, purchaser: pundit_user.user)
+
+        props = described_class.new(wishlist:).public_props(request: nil, pundit_user:)
+        expect(props[:checkout_enabled]).to be(true)
+        expect(props[:items].first[:purchasable]).to be(true)
+      end
+
       it "disables checkout when the list has nothing else to buy" do
         wishlist.wishlist_products.second.product.unpublish!
         expect(described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:checkout_enabled]).to eq(false)

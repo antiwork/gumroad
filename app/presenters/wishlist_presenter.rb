@@ -79,7 +79,7 @@ class WishlistPresenter
       can_follow: pundit_user&.seller != wishlist.user,
       can_edit: pundit_user&.user ? Pundit.policy!(pundit_user, wishlist).update? : false,
       discover_opted_out: pundit_user&.user && Pundit.policy!(pundit_user, wishlist).update? ? wishlist.discover_opted_out? : nil,
-      checkout_enabled: checkout_enabled?,
+      checkout_enabled: checkout_enabled?(request:, buyer: pundit_user&.user),
     }.merge(items_with_pagination)
 
     props[:layout] = layout if layout.present?
@@ -130,11 +130,17 @@ class WishlistPresenter
   end
 
   private
-    # A list of only add-ons has nothing to buy them with.
-    def checkout_enabled?
+    def checkout_enabled?(request:, buyer:)
       products = wishlist.alive_wishlist_products.available_to_buy
       products.merge(Link.not_add_on_only).any? ||
-        products.merge(Link.add_on_only).preload(product: :user).any? { !_1.product.sold_only_as_add_on? }
+        products.merge(Link.add_on_only).preload(product: :user).any? { available_on_its_own?(_1.product, request:, buyer:) }
+    end
+
+    def available_on_its_own?(product, request:, buyer:)
+      return true unless product.sold_only_as_add_on?
+
+      browser_guid = request&.cookie_jar&.[](:_gumroad_guid) unless request&.env&.[](ApplicationController::MINTED_GUMROAD_GUID_ENV_KEY)
+      product.main_product_bought?(buyer:, browser_guid:)
     end
 
     # The card renders imagery for the last four products on the list. Discover's
@@ -205,7 +211,7 @@ class WishlistPresenter
         public_item_props(
           wishlist_product:,
           request:,
-          current_seller: pundit_user&.seller,
+          pundit_user:,
           recommended_by:
         )
       end
@@ -235,7 +241,7 @@ class WishlistPresenter
       }
     end
 
-    def public_item_props(wishlist_product:, request:, current_seller:, recommended_by:)
+    def public_item_props(wishlist_product:, request:, pundit_user:, recommended_by:)
       {
         id: wishlist_product.external_id,
         product: ProductPresenter.card_for_web(
@@ -255,8 +261,8 @@ class WishlistPresenter
         rent: wishlist_product.rent,
         created_at: wishlist_product.created_at,
         purchasable: wishlist_product.product.alive? && wishlist_product.product.published? && wishlist_product.variant_available? &&
-          !wishlist_product.product.sold_only_as_add_on?,
-        giftable: wishlist_product.product.can_gift? && wishlist_product.variant_available? && wishlist.user != current_seller,
+          available_on_its_own?(wishlist_product.product, request:, buyer: pundit_user&.user),
+        giftable: wishlist_product.product.can_gift? && wishlist_product.variant_available? && wishlist.user != pundit_user&.seller,
       }
     end
 end

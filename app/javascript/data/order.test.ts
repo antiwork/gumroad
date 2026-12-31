@@ -485,6 +485,51 @@ describe("startOrderCreation", () => {
     expect(result.offerCodes).toEqual([]);
   });
 
+  it("returns both receipts when a free add-on waits for the main card payment", async () => {
+    vi.stubGlobal("Routes", { orders_path: () => "/orders", confirm_order_path: () => "/orders/1/confirm" });
+    requestMock.mockReset();
+    getStripeInstanceMock.mockResolvedValue(cast<Stripe>({ confirmCardPayment: vi.fn().mockResolvedValue({}) }));
+    const main = requestData.lineItems.at(0);
+    if (!main) throw new Error("Missing test line item");
+    const addOn = { ...main, uid: "extra ", permalink: "extra" };
+    const order = { success: true, can_buyer_sign_up: false, offer_codes: [] };
+    requestMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...order,
+          line_items: {
+            [main.uid]: {
+              success: true,
+              requires_card_action: true,
+              client_secret: "pi_secret",
+              intent_id: "pi",
+              intent_type: "payment",
+              order: { id: "order-token", stripe_connect_account_id: null },
+            },
+            [addOn.uid]: {
+              success: true,
+              processing: true,
+              waiting_for_main_purchase: true,
+              permalink: addOn.permalink,
+            },
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...order,
+          line_items: {
+            [main.uid]: confirmedPurchase(main.permalink),
+            [addOn.uid]: confirmedPurchase(addOn.permalink),
+          },
+        }),
+      );
+
+    const result = await startOrderCreation({ ...requestData, lineItems: [main, addOn] }, []);
+    expect(result.lineItems[addOn.uid]).toMatchObject({ success: true, permalink: addOn.permalink });
+    expect(result.lineItems[main.uid]).toMatchObject({ success: true, permalink: main.permalink });
+  });
+
   it("keeps both confirmed lines when the cart holds two variants of the same product", async () => {
     vi.stubGlobal("Routes", {
       orders_path: () => "/orders",

@@ -31,7 +31,12 @@ type OrderRequiresCardSetupResponse = {
   permalink?: string;
   order: { id: string; stripe_connect_account_id: string | null };
 };
-type ProcessingPurchaseResponse = { success: true; processing: true; permalink: string };
+type ProcessingPurchaseResponse = {
+  success: true;
+  processing: true;
+  waiting_for_main_purchase?: boolean;
+  permalink: string;
+};
 // #create may return `processing` when an India off-session debit is scheduled without an auth
 // pause — include it in the union so callers handle a scheduled debit instead of reporting a failure.
 type LineItemResponse =
@@ -188,7 +193,9 @@ export const startOrderCreation = async (
     // it; keep its create-time failure or it becomes indistinguishable from a processing line.
     for (const [uid, lineItem] of Object.entries(response.line_items)) {
       if (!lineItem.success) createFailures[uid] = lineItem;
-      else if ("processing" in lineItem) processingPermalinks.add(lineItem.permalink);
+      // A free add-on has no debit of its own. Confirmation can still deliver it or reject it.
+      else if ("processing" in lineItem && !lineItem.waiting_for_main_purchase)
+        processingPermalinks.add(lineItem.permalink);
     }
     retryOfferCodes = mergeOfferCodes(
       offerCodesForSCALineItems(requestData, response.line_items, activeOfferCodes),
@@ -251,7 +258,8 @@ export const startOrderCreation = async (
         const followOnIntents = Object.values(orderConfirmResponse.line_items).filter(doesLineItemRequireSCA);
         if (followOnIntents.length === 0) break;
         for (const [, lineItem] of Object.entries(orderConfirmResponse.line_items)) {
-          if ("processing" in lineItem && lineItem.success) processingPermalinks.add(lineItem.permalink);
+          if ("processing" in lineItem && lineItem.success && !lineItem.waiting_for_main_purchase)
+            processingPermalinks.add(lineItem.permalink);
         }
         const followOnToConfirm = [
           ...new Map(followOnIntents.map((item) => [item.client_secret, item] as const)).values(),
@@ -291,7 +299,8 @@ export const startOrderCreation = async (
         if (followOnError) break;
       }
       for (const [, lineItem] of Object.entries(orderConfirmResponse.line_items)) {
-        if ("processing" in lineItem && lineItem.success) processingPermalinks.add(lineItem.permalink);
+        if ("processing" in lineItem && lineItem.success && !lineItem.waiting_for_main_purchase)
+          processingPermalinks.add(lineItem.permalink);
       }
       const leftoverScaAfterConfirm = Object.values(orderConfirmResponse.line_items).filter(doesLineItemRequireSCA);
       // A processing sibling must not leave an uncharged setup group in_progress forever: cancel
@@ -374,7 +383,7 @@ export const startOrderCreation = async (
       };
       return ensureValidCartResult(requestData, result);
     }
-    if (processingPermalinks.size > 0) {
+    if (Object.values(response.line_items).some((lineItem) => "processing" in lineItem)) {
       // No SCA pause, but a group's off-session debit is already scheduled: same pending
       // outcome as a processing confirm; only lines that failed at creation stay retryable.
       throwPaymentProcessingOutcome(requestData, createFailures, response.offer_codes);

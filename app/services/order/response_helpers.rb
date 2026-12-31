@@ -21,7 +21,7 @@ module Order::ResponseHelpers
 
     def free_add_on_response(purchase)
       Purchase::SettleFreeAddOnService.new(purchase).perform
-      return { success: true, processing: true, permalink: purchase.link.unique_permalink } if purchase.in_progress?
+      return { success: true, processing: true, waiting_for_main_purchase: true, permalink: purchase.link.unique_permalink } if purchase.in_progress?
       return error_response("The product this add-on needs was not purchased.", purchase:) if purchase.failed?
 
       purchase.purchase_response

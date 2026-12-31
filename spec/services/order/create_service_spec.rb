@@ -289,7 +289,7 @@ describe Order::CreateService, :vcr do
           responses = service.perform
           add_on = order.purchases.find_by!(link: product_1)
           expect(add_on).to be_in_progress
-          expect(responses.fetch("unique-id-0")).to include(processing: true)
+          expect(responses.fetch("unique-id-0")).to include(processing: true, waiting_for_main_purchase: true)
 
           main = order.purchases.find_by!(link: product_2)
           main.update_column(:purchase_state, "successful")
