@@ -1411,15 +1411,23 @@ describe CheckoutPresenter do
 
   describe "#embeddable?" do
     let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
-    let(:seller) { create(:user) }
+    let(:seller) { create(:user, embedded_checkout_sites: ["https://example.com"]) }
     let(:product) { create(:product, user: seller) }
-    let(:other_product) { create(:product) }
+    let(:other_product) { create(:product, user: create(:user, embedded_checkout_sites: ["https://example.com"])) }
 
     before { Feature.activate_user(:embedded_checkout, seller) }
 
     it "needs the flag on the seller of every product in the link" do
       expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "needs a website from the seller of every product in the link" do
+      Feature.activate_user(:embedded_checkout, other_product.user)
+      other_product.user.update!(embedded_checkout_sites: [])
 
       expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)

@@ -765,6 +765,22 @@ describe Link do
     end
   end
 
+  describe "#cart_item choices that a link can switch off" do
+    it "reads force_new_subscription as true or false" do
+      membership = create(:membership_product)
+
+      chosen = ["true", "false", nil].map { membership.cart_item(force_new_subscription: _1)[:force_new_subscription] }
+      expect(chosen).to eq([true, false, false])
+    end
+
+    it "reads pay_in_installments as true or false" do
+      product = create(:product, :with_installment_plan, user: create(:user, :eligible_for_service_products), price_cents: 30_00)
+
+      chosen = ["true", "false", nil].map { product.cart_item(pay_in_installments: _1)[:pay_in_installments] }
+      expect(chosen).to eq([true, false, false])
+    end
+  end
+
   describe "membership length choice" do
     let(:product) { create(:membership_product, duration_in_months: 6, membership_length_choice_enabled: true) }
 
