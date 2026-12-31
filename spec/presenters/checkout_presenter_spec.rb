@@ -380,6 +380,21 @@ describe CheckoutPresenter do
       expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first[:product][:cross_sells]).to be_empty
     end
 
+    it "lists the offers that the offered product carries too" do
+      seller = create(:named_user)
+      product, upgrade, add_on = create_list(:product, 3, user: seller)
+      cross_sell = ->(**options) { create(:upsell, seller:, product: add_on, cross_sell: true, **options) }
+      upgrade_offer = cross_sell.(product: upgrade, selected_products: [product], replace_selected_products: true)
+      shared_offer = cross_sell.(selected_products: [product, upgrade])
+      universal_offer = cross_sell.(universal: true)
+      cross_sell.(selected_products: [product])
+      cross_sell.(selected_products: [product, upgrade], paused: true)
+
+      cross_sells = @instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:cross_sells]
+      expect(cross_sells.find { _1[:id] == upgrade_offer.external_id }[:offered_product_cross_sell_ids])
+        .to contain_exactly(shared_offer.external_id, universal_offer.external_id)
+    end
+
     context "when a cross-sell offers an affiliated product" do
       let(:seller) { create(:named_user) }
       let(:product) { create(:product, user: seller) }
@@ -818,6 +833,7 @@ describe CheckoutPresenter do
                   minimum_amount_cents: nil,
                 },
                 offered_product: @instance.checkout_product(offered_product, offered_product.cart_item({}), {}, include_cross_sells: false),
+                offered_product_cross_sell_ids: [],
               },
             ],
             bundle_products: [],

@@ -17,6 +17,7 @@ const addOn = (id: string, position: number | null): CrossSell => ({
   text: "",
   description: "",
   offered_product: { ...cartItem(`${id}-product`), accepted_offer: null },
+  offered_product_cross_sell_ids: [],
   discount: null,
   ratings: null,
 });
