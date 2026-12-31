@@ -1133,6 +1133,13 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
       }),
     );
     expect(notice()).toBe("Your membership changes to $13 a month on Jan 30, 2099.");
+    expect(amount()).toHaveProperty("value", "13");
+    // Another billing period and back brings the price that waits, not the one that the buyer pays now.
+    const period = screen.getByLabelText("Recurrence");
+    fill(period, "yearly");
+    expect(amount()).toHaveProperty("value", "");
+    fill(period, "monthly");
+    expect(amount()).toHaveProperty("value", "13");
     expect(await submitted()).not.toHaveProperty("keep_current_plan");
   });
 

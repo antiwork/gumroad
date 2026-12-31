@@ -217,11 +217,11 @@ export const useManagedSubscription = ({
     ...(scheduledSelection ?? currentSelection),
     ...(product.is_multiseat_license && frame?.quantity && { quantity: frame.quantity }),
   }));
-  // Another tier or billing period empties the price. The plan that the buyer has, or waits for, has its own.
+  // Another tier or billing period empties the price. The plan that waits, and the one the buyer has, bring their own.
   const setSelection: React.Dispatch<React.SetStateAction<PriceSelection>> = (action) =>
     setAnySelection((previous) => {
       const next = typeof action === "function" ? action(previous) : action;
-      const known = [currentSelection, scheduledSelection].find((plan) => plan && isSamePlan(plan, next));
+      const known = [scheduledSelection, currentSelection].find((plan) => plan && isSamePlan(plan, next));
       return known && next.price.value === null && !isSamePlan(known, previous)
         ? { ...next, price: known.price }
         : next;
@@ -754,7 +754,7 @@ export default function SubscriptionsManage() {
 
       {scheduledNotice ? (
         <CardContent>
-          <Alert role="status" variant="info" className="grow">
+          <Alert role="status" variant="info" className="grow text-pretty">
             {scheduledNotice}
           </Alert>
         </CardContent>
