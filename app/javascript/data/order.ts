@@ -179,7 +179,8 @@ export const startOrderCreation = async (
   const createFailures: CartPurchaseResult["lineItems"] = {};
   // A restarted membership is paid at creation and has no purchase in the order, so the confirm
   // response cannot mention it. Without its create-time result the buyer sees it as failed.
-  const createSuccesses: CartPurchaseResult["lineItems"] = {};
+  const createSuccesses: Record<LineItemUid, ConfirmedPurchaseResponse> = {};
+  const createdIds = new Set<string>();
   const resultAfterConfirm = (
     line: (typeof requestData.lineItems)[number],
     confirmed: Record<LineItemUid, ConfirmedPurchaseResponse | PurchaseErrorResponse>,
@@ -187,10 +188,17 @@ export const startOrderCreation = async (
     const direct = confirmed[line.uid] ?? createFailures[line.uid];
     if (direct) return direct;
     const created = createSuccesses[line.uid];
-    // The legacy endpoint uses purchase IDs. A permalink cannot distinguish sibling variants.
-    if (created && requestData.lineItems.some((other) => other.uid !== line.uid && other.permalink === line.permalink))
-      return created;
-    return Object.values(confirmed).find((item) => item.permalink === line.permalink) ?? created;
+    // Purchase IDs let a later failure override the exact variant that succeeded at creation.
+    const results = Object.values(confirmed);
+    if (created) {
+      const match = results.find((item) => item.id === created.id);
+      if (match) return match;
+      if (requestData.lineItems.some((other) => other.uid !== line.uid && other.permalink === line.permalink))
+        return created;
+    }
+    return (
+      results.find((item) => item.permalink === line.permalink && (!item.id || !createdIds.has(item.id))) ?? created
+    );
   };
   let retryOfferCodes = activeOfferCodes;
   let lastAuthError: StripeError | undefined;
@@ -204,7 +212,10 @@ export const startOrderCreation = async (
     for (const [uid, lineItem] of Object.entries(response.line_items)) {
       if (!lineItem.success) createFailures[uid] = lineItem;
       else if ("processing" in lineItem) processingPermalinks.add(lineItem.permalink);
-      else if (!doesLineItemRequireSCA(lineItem)) createSuccesses[uid] = lineItem;
+      else if (!doesLineItemRequireSCA(lineItem)) {
+        createSuccesses[uid] = lineItem;
+        createdIds.add(lineItem.id);
+      }
     }
     retryOfferCodes = mergeOfferCodes(
       offerCodesForSCALineItems(requestData, response.line_items, activeOfferCodes),

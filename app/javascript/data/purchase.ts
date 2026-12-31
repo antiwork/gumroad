@@ -187,6 +187,7 @@ export type CartPurchaseResult = {
 
 export type PurchaseErrorResponse = {
   success: false;
+  id?: string;
   permalink?: string | null;
   error_message: string;
   name: string | null;

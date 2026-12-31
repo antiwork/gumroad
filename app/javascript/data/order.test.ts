@@ -750,14 +750,14 @@ describe("startOrderCreation", () => {
     });
   });
 
-  it("uses a later confirmation failure for a line that succeeded at creation", async () => {
+  it.each(["product-a", "product-b"])("matches a later failure with a sibling on %s", async (permalink) => {
     vi.stubGlobal("Routes", {
       orders_path: () => "/orders",
       confirm_order_path: (id: string) => `/orders/${id}/confirm`,
     });
     const first = requestData.lineItems.at(0);
     if (!first) throw new Error("Missing test line item");
-    const second = { ...first, uid: "product-b", permalink: "product-b" };
+    const second = { ...first, uid: "another-line", permalink };
     getStripeInstanceMock.mockResolvedValue(
       cast<Stripe>({ confirmCardPayment: vi.fn().mockResolvedValue({ paymentIntent: { id: "pi" } }) }),
     );
@@ -767,7 +767,7 @@ describe("startOrderCreation", () => {
         jsonResponse({
           success: true,
           line_items: {
-            [first.uid]: confirmedPurchase(first.permalink),
+            [first.uid]: { ...confirmedPurchase(first.permalink), id: "created-purchase" },
             [second.uid]: {
               success: true,
               requires_card_action: true,
@@ -785,6 +785,7 @@ describe("startOrderCreation", () => {
           line_items: {
             "123": {
               success: false,
+              id: "created-purchase",
               permalink: first.permalink,
               error_message: "Payment failed.",
               name: null,
