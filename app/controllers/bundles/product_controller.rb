@@ -119,7 +119,7 @@ class Bundles::ProductController < Bundles::BaseController
     render json: { success: true, file: BundlePresenter.file_props(file) }
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
     reason = e.record&.errors&.full_messages&.first
-    render json: { success: false, error_message: reason ? "We couldn't add this file: #{reason}" : "We couldn't add this file to the bundle." },
+    render json: { success: false, error_message: reason ? "We couldn't add this file: #{reason}" : "We couldn't add this file. Remove it and upload it again." },
            status: :unprocessable_entity
   end
 
