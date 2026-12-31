@@ -331,9 +331,7 @@ const Bill = ({
         {loading ? (
           <Skeleton className="h-3 w-16" />
         ) : (
-          <span className="font-semibold whitespace-nowrap">
-            {formatUSDCentsWithExpandedCurrencySymbol(totalPrice)}
-          </span>
+          <span className="shrink-0 font-semibold">{formatUSDCentsWithExpandedCurrencySymbol(totalPrice)}</span>
         )}
       </div>
       {words.showsRenewal ? (
