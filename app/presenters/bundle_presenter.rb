@@ -45,8 +45,8 @@ class BundlePresenter
       has_pre_bundle_purchases:,
       # Lazy so the page's product search doesn't recompute it. Inertia runs this in the controller, hence the local.
       skipped_buyers: -> { skipped_purchases.props(pundit_user:) if has_pre_bundle_purchases },
-      # This tab takes new files only when it gets this key.
-      **(Feature.active?(:bundle_pages, bundle.user) ? { file_uploads: file_uploads_props(pundit_user) } : {}),
+      # This tab edits the bundle's own page only when it gets these keys.
+      **(Feature.active?(:bundle_pages, bundle.user) ? bundle_page_props(pundit_user) : {}),
     )
   end
 
@@ -149,12 +149,16 @@ class BundlePresenter
       }
     end
 
-    def file_uploads_props(pundit_user)
+    def bundle_page_props(pundit_user)
       {
-        aws_access_key_id: AWS_ACCESS_KEY,
-        s3_url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}",
-        # A collaborator's uploads go to their own folder, not the bundle owner's.
-        user_id: (pundit_user&.seller || bundle.user).external_id,
+        file_uploads: {
+          aws_access_key_id: AWS_ACCESS_KEY,
+          s3_url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}",
+          # A collaborator's uploads go to their own folder, not the bundle owner's.
+          user_id: (pundit_user&.seller || bundle.user).external_id,
+        },
+        # Until a product's first save here makes it a bundle, this is still its own content page.
+        page_text: (Bundle::PageText.new(bundle).document if bundle.is_bundle?),
       }
     end
 

@@ -1,15 +1,13 @@
 import { Paperclip, X } from "@boxicons/react";
 import * as React from "react";
 
-import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
 import FileUtils from "$app/utils/file";
-import { assertResponseError, RateLimitError, request } from "$app/utils/request";
 import { summarizeUploadProgress } from "$app/utils/summarizeUploadProgress";
 
+import { removeFromBundle } from "$app/components/BundleEdit/removeFromBundle";
 import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
-import { showAlert } from "$app/components/server-components/Alert";
 import { Alert } from "$app/components/ui/Alert";
 import { FieldsetDescription } from "$app/components/ui/Fieldset";
 import { type UploadProgress } from "$app/components/useConfigureEvaporate";
@@ -32,31 +30,8 @@ export type FileUpload = {
     | { type: "failed"; message: string; retry: (() => void) | null }; // null when trying again wouldn't help
 };
 
-const UNCONFIRMED_REMOVAL_MESSAGE = "We couldn't confirm the file was removed. Refresh the page to check.";
-
-// Resolves to whether the file is gone, and tells the seller why when it isn't.
-export const removeBundleFile = async (bundleId: string, file: { file_id: string } | { url: string }) => {
-  try {
-    const response = await request({
-      method: "POST",
-      accept: "json",
-      url: Routes.remove_file_bundle_product_path(bundleId),
-      data: file,
-    });
-    const json = cast<{ success?: boolean; error_message?: string; error?: string }>(
-      await response.json().catch(() => ({})),
-    );
-    if (response.ok && json.success === true) return true;
-    // JSON refusals (Pundit's uses `error`) precede any write or follow its rollback; anything else is unconfirmed.
-    const refusal = response.ok ? null : (json.error_message ?? json.error ?? null);
-    showAlert(refusal ?? UNCONFIRMED_REMOVAL_MESSAGE, "error");
-  } catch (e) {
-    assertResponseError(e);
-    // request() throws on 5xx and lost connections, which can follow a committed deletion; a 429 is refused up front.
-    showAlert(e instanceof RateLimitError ? e.message : UNCONFIRMED_REMOVAL_MESSAGE, "error");
-  }
-  return false;
-};
+export const removeBundleFile = (bundleId: string, file: { file_id: string } | { url: string }) =>
+  removeFromBundle("file", Routes.remove_file_bundle_product_path(bundleId), file);
 
 type RetainedFilesEditorProps = {
   bundleId: string;
