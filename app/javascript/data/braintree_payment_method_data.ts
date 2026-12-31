@@ -4,6 +4,15 @@ import { request } from "$app/utils/request";
 
 type BraintreeTransientCustomerToken = { transient_customer_store_key: string | null };
 
+// The reusable PayPal token could not be created, either because the server refused the nonce or
+// because the token request failed. Carries the server's own explanation in `message`.
+export class BraintreePaymentTokenError extends Error {
+  constructor(message: string) {
+    super(`Could not get reusable PayPal Braintree token: ${message}`);
+    this.name = "BraintreePaymentTokenError";
+  }
+}
+
 // A nonce can only be tokenized once and will err on subsequent attempts, therefore we will cache the transient token
 const cache = new Map<string, BraintreeTransientCustomerToken>();
 
@@ -44,8 +53,7 @@ export const prepareBraintreePaymentMethodData = async ({
   const tokenResult = await tokenizeBraintreeNonce(braintreeNonce);
 
   if (tokenResult.type === "error") {
-    // TODO: consider an error type for this instead?
-    throw new Error(`Could not get reusable PayPal Braintree token: ${tokenResult.message}`);
+    throw new BraintreePaymentTokenError(tokenResult.message);
   }
 
   return {
