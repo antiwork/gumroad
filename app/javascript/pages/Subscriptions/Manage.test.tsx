@@ -1014,6 +1014,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
       message: "Your membership has been updated.",
       next: null,
     });
+    window.history.replaceState(null, "", "/manage");
   });
   afterEach(cleanup);
 
@@ -1088,6 +1089,94 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
       perceived_upgrade_price_cents: 0,
     });
     expect(request).not.toHaveProperty("keep_current_plan");
+  });
+
+  const review = () => screen.queryByText(/^Review the change below\./u)?.textContent;
+  const openFromEmail = (query: string) => window.history.replaceState(null, "", `/manage?token=mailed&${query}`);
+  const onStarter = {
+    change: null,
+    option_id: "starter",
+    price: 500,
+    original_price: 500,
+    pre_discount_price: 500,
+  };
+
+  it("asks the member by email before a page from the seller's site makes them pay more", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    vi.mocked(showAlert).mockClear();
+    vi.mocked(inertia.visit).mockClear();
+    renderManage({ ...waiting(onStarter), manage_session: "signed" });
+    expect(screen.getByLabelText("Saved credit card")).toBeTruthy();
+    expect(screen.getByLabelText("Email address")).toHaveProperty("disabled", true);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(
+      await screen.findByText(/^We'll email you a link to confirm this change\. Nothing changes until then\./u),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Saved credit card")).toBeNull();
+
+    expect(await submitted("Email me a link to confirm")).toMatchObject({
+      variants: ["crew"],
+      manage_session: "signed",
+      perceived_price_cents: 1200,
+    });
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("We emailed a link.", "success"));
+    expect(inertia.visit).not.toHaveBeenCalled();
+  });
+
+  it("does not ask before a cheaper plan", async () => {
+    renderManage({ ...waiting({ change: null }), manage_session: "signed" });
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    expect(await submitted()).toMatchObject({ variants: ["starter"], perceived_price_cents: 500 });
+  });
+
+  it("opens from the email on the change to confirm, and says so until the buyer chooses another", async () => {
+    openFromEmail("option=crew&recurrence=yearly&quantity=1&price=12000");
+    renderManage(waiting(onStarter));
+    expect(chosenTier()).toBe("Crew");
+    expect(review()).toBe(
+      'Review the change below. Nothing changes and you pay nothing until you press "Update membership".',
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    expect(review()).toBeUndefined();
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(await submitted()).toMatchObject({ variants: ["crew"], perceived_price_cents: 12000 });
+  });
+
+  it("opens from the email on the price that the buyer named for all seats", async () => {
+    openFromEmail("option=crew&recurrence=monthly&quantity=2&price=3000");
+    renderManage(
+      waiting({
+        ...onStarter,
+        product: { is_multiseat_license: true, options: [starter, tier("crew", "Crew", 1200, true)] },
+      }),
+    );
+    expect(amount()).toHaveProperty("value", "15");
+    expect(await submitted()).toMatchObject({ variants: ["crew"], quantity: 2, perceived_price_cents: 3000 });
+  });
+
+  it("takes back a cheaper plan from the email", async () => {
+    openFromEmail("option=crew&recurrence=monthly&quantity=1&price=1200");
+    renderManage(waiting());
+    expect(chosenTier()).toBe("Crew");
+    expect(review()).toBeTruthy();
+    expect(await submitted()).toMatchObject({ variants: ["crew"], keep_current_plan: true });
+  });
+
+  it.each([
+    { about: "a tier that is gone", query: "option=gone&recurrence=monthly&quantity=1&price=1200", session: null },
+    { about: "seats that are not sold", query: "option=crew&recurrence=monthly&quantity=3&price=3600", session: null },
+    {
+      about: "a page from the seller's site",
+      query: "option=crew&recurrence=monthly&quantity=1&price=1200",
+      session: "signed",
+    },
+  ])("leaves the plan alone when the address names $about", ({ query, session }) => {
+    openFromEmail(query);
+    renderManage({ ...waiting(onStarter), manage_session: session });
+    expect(chosenTier()).toBe("Starter");
+    expect(review()).toBeUndefined();
   });
 
   it.each([

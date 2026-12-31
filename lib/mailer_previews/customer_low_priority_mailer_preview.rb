@@ -58,11 +58,11 @@ class CustomerLowPriorityMailerPreview < ActionMailer::Preview
     CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: Subscription.last&.id, new_price: 15_99)
   end
 
-  def subscription_price_raised
-    CustomerLowPriorityMailer.subscription_price_raised(
-      Subscription.last&.id,
-      previous: { price_cents: 5_00, recurrence: "monthly" },
-      current: { price_cents: 48_00, recurrence: "yearly" }
+  def subscription_change_confirmation
+    subscription = Subscription.last
+    CustomerLowPriorityMailer.subscription_change_confirmation(
+      subscription&.id,
+      requested: { price_cents: 48_00, recurrence: "yearly", quantity: 3, option_id: subscription&.tier&.external_id, restart: false }
     )
   end
 

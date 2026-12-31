@@ -1,0 +1,39 @@
+<div>
+  <% product_link = link_to @product.name, @product.long_url, target: "_blank" %>
+  <p>
+    <% if @restart %>
+      We were asked to restart your membership to <%= product_link %>. Nothing changes until you confirm.
+    <% else %>
+      We were asked to change your membership to <%= product_link %>. Nothing changes until you confirm.
+    <% end %>
+  </p>
+  <table class="details">
+    <% if @tier_name %>
+      <tr>
+        <th>Plan</th>
+        <td><%= @tier_name %></td>
+      </tr>
+    <% end %>
+    <% if @seats %>
+      <tr>
+        <th>Seats</th>
+        <td><%= @seats %></td>
+      </tr>
+    <% end %>
+    <tr>
+      <th><%= @restart ? "Price" : "New price" %></th>
+      <td><%= @new_price %></td>
+    </tr>
+    <% unless @restart %>
+      <tr>
+        <th>Current price</th>
+        <td><%= @current_price %></td>
+      </tr>
+    <% end %>
+  </table>
+  <p>The next page shows what you pay today before you confirm.</p>
+  <p><%= link_to "Review and confirm", @edit_card_url, class: "button primary", target: "_blank" %></p>
+  <p>If you didn't ask for this, ignore this email. Your membership stays as it is.</p>
+</div>
+
+<%= render("customer_mailer/product_questions_footer", seller_name: @seller_name) %>

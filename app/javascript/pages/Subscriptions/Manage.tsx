@@ -134,15 +134,29 @@ type Props = {
 const isSamePlan = (one: PriceSelection, other: PriceSelection) =>
   one.optionId === other.optionId && one.recurrence === other.recurrence && one.quantity === other.quantity;
 
+const getRequestedChange = (
+  params: URLSearchParams,
+  recurrences: Props["product"]["recurrences"],
+): ScheduledChange | null => {
+  const recurrence = recurrences.find(({ recurrence }) => recurrence === params.get("recurrence"))?.recurrence;
+  const quantity = parseInt(params.get("quantity") ?? "", 10);
+  const price = parseInt(params.get("price") ?? "", 10);
+  if (!recurrence || !(quantity > 0) || !(price >= 0)) return null;
+  return { option_id: params.get("option"), name: null, recurrence, quantity, price };
+};
+
 /** What the buyer's choice costs and when, and the requests that make it so: the same for this page and the one in a frame. */
 export const useManagedSubscription = ({
   frame,
   onDone,
+  onAsked,
   onError,
 }: {
   // What the seller's app asks for: the seats to open with, and its own word for a membership.
   frame?: { quantity: number | null; noun: string };
   onDone: (message: string, next: string | null) => void;
+  // The member has an email from Gumroad to agree to the higher price. Nothing changed yet.
+  onAsked: (message: string) => void;
   // With `cardRefused`, the card field says the message too.
   onError: (message: string, options?: { html?: boolean; expired?: boolean; cardRefused?: boolean }) => void;
 }) => {
@@ -179,13 +193,13 @@ export const useManagedSubscription = ({
   // A restart or an overdue payment makes a change at once, so in a tab the buyer starts from the plan they had.
   const scheduledChange = !frame && (isResubscribing || subscription.is_overdue_for_charge) ? null : scheduled_change;
   // The seller may have taken away the tier, the billing period or the seats since the buyer chose them.
-  const offeredChange =
-    scheduledChange &&
-    [subscription.option_id, ...product.options.map(({ id }) => id)].includes(scheduledChange.option_id) &&
-    product.recurrences.some(({ recurrence }) => recurrence === scheduledChange.recurrence) &&
-    (product.is_multiseat_license || scheduledChange.quantity === subscription.quantity)
-      ? scheduledChange
-      : null;
+  const isOffered = (plan: ScheduledChange) =>
+    [subscription.option_id, ...product.options.map(({ id }) => id)].includes(plan.option_id) &&
+    product.recurrences.some(({ recurrence }) => recurrence === plan.recurrence) &&
+    (product.is_multiseat_license || plan.quantity === subscription.quantity);
+  const offeredChange = scheduledChange && isOffered(scheduledChange) ? scheduledChange : null;
+  // The change to confirm, from the link in the email that asks the member.
+  const requestedChange = manage_session === null ? getRequestedChange(url.searchParams, product.recurrences) : null;
 
   const currentSelection: PriceSelection = {
     recurrence: subscription.recurrence,
@@ -199,21 +213,22 @@ export const useManagedSubscription = ({
     callStartTime: null,
     payInInstallments: subscription.is_installment_plan,
   };
-  const buyerNamesPrice = product.is_tiered_membership
-    ? product.options.find(({ id }) => id === offeredChange?.option_id)?.is_pwyw
-    : !!product.pwyw;
-  const scheduledSelection: PriceSelection | null = offeredChange && {
-    ...currentSelection,
-    recurrence: offeredChange.recurrence,
-    optionId: offeredChange.option_id,
-    quantity: offeredChange.quantity,
-    ...(buyerNamesPrice && {
-      price: {
-        value: unitPriceForSubscriptionTotal(offeredChange.price, offeredChange.quantity, pricingDiscount),
-        error: false,
-      },
-    }),
+  const toSelection = (plan: ScheduledChange): PriceSelection => {
+    const buyerNamesPrice = product.is_tiered_membership
+      ? product.options.find(({ id }) => id === plan.option_id)?.is_pwyw
+      : !!product.pwyw;
+    return {
+      ...currentSelection,
+      recurrence: plan.recurrence,
+      optionId: plan.option_id,
+      quantity: plan.quantity,
+      ...(buyerNamesPrice && {
+        price: { value: unitPriceForSubscriptionTotal(plan.price, plan.quantity, pricingDiscount), error: false },
+      }),
+    };
   };
+  const scheduledSelection = offeredChange && toSelection(offeredChange);
+  const requestedSelection = requestedChange && isOffered(requestedChange) ? toSelection(requestedChange) : null;
   // The plan that waits, and the one the buyer has, bring their own price unless the buyer typed another.
   const knownPlans = scheduledSelection ? [scheduledSelection, currentSelection] : [currentSelection];
   const withKnownPrice = (next: PriceSelection, previous: PriceSelection) => {
@@ -223,7 +238,7 @@ export const useManagedSubscription = ({
     return plan && !isTyped && !isSamePlan(plan, previous) ? { ...next, price: plan.price } : next;
   };
   const [selection, setAnySelection] = React.useState<PriceSelection>(() => {
-    const first = scheduledSelection ?? currentSelection;
+    const first = requestedSelection ?? scheduledSelection ?? currentSelection;
     return product.is_multiseat_license && frame?.quantity
       ? withKnownPrice({ ...first, quantity: frame.quantity }, first)
       : first;
@@ -312,7 +327,8 @@ export const useManagedSubscription = ({
   const samePlanAndPrice = samePlan && (!isPWYW || price === previousPrice);
   // The button of the page in a tab does not say that it takes the change back, so there the buyer must have chosen it.
   const takesBackChange =
-    samePlanAndPrice && (frame ? scheduledChange !== null : offeredChange !== null && !isScheduledPlan);
+    samePlanAndPrice &&
+    (frame || requestedChange ? scheduledChange !== null : offeredChange !== null && !isScheduledPlan);
   const noChangesToCurrentPlan = samePlanAndPrice && !isResubscribing;
   // A tiered discount can be free now and paid at renewal; the card must be addable before then.
   const coveredRestart = isResubscribing && samePlanAndPrice && !subscription.is_overdue_for_charge;
@@ -334,6 +350,24 @@ export const useManagedSubscription = ({
       : subscription.is_in_free_trial || samePlanAndPrice || downgrade
         ? 0
         : Math.max(price - subscription.prorated_discount_price_cents, getMinPriceCents(product.currency_code));
+
+  // The seller's app opened this page, so the member agrees to a higher price in an email first. The server decides.
+  const nextTerms = scheduled_change ?? subscription;
+  const isHigher =
+    price > nextTerms.price ||
+    price / numberOfMonthsInRecurrence(selection.recurrence ?? subscription.recurrence) >
+      nextTerms.price / numberOfMonthsInRecurrence(nextTerms.recurrence);
+  const asksMember =
+    manage_session !== null &&
+    (restartable ||
+      (amountDueToday > 0 && !(subscription.is_overdue_for_charge && (samePlanAndPrice || downgrade))) ||
+      (!isScheduledPlan && (!samePlanAndPrice || scheduled_change !== null) && isHigher));
+  // After the change, the address still names it.
+  const confirmsRequest =
+    requestedSelection !== null &&
+    isSamePlan(selection, requestedSelection) &&
+    !isScheduledPlan &&
+    (restartable || !samePlanAndPrice || takesBackChange);
 
   let warning = null;
   if (
@@ -426,6 +460,7 @@ export const useManagedSubscription = ({
     requirePayment,
     subscription_id: subscription.id,
     manage_session,
+    confirmedByEmail: asksMember,
     subscriptionPlan,
     recommended_by: null,
     shippableCountryCodes: product.shippable_country_codes,
@@ -437,7 +472,8 @@ export const useManagedSubscription = ({
     recurrence: declareRecurring && !subscription.is_installment_plan ? recurrence : null,
     canGift: false,
   };
-  const payLabel = restartable ? `Restart ${subscriptionEntity}` : `Update ${subscriptionEntity}`;
+  let payLabel = restartable ? `Restart ${subscriptionEntity}` : `Update ${subscriptionEntity}`;
+  if (asksMember) payLabel = "Email me a link to confirm";
   const reducer = createReducer({
     country: contact_info.country,
     email: contact_info.email,
@@ -482,6 +518,7 @@ export const useManagedSubscription = ({
     // without changing amountDueToday (e.g. switching plans while today's charge stays $0).
     [
       amountDueToday,
+      asksMember,
       requirePayment,
       renewalPriceCents,
       recurrence,
@@ -532,6 +569,8 @@ export const useManagedSubscription = ({
     });
     if (result.type === "done") {
       onDone(result.message, result.next);
+    } else if (result.type === "confirmation_sent") {
+      onAsked(result.message);
     } else if (result.type === "requires_card_action") {
       await confirmLineItem({
         success: true,
@@ -656,6 +695,9 @@ export const useManagedSubscription = ({
     scheduledChange,
     scheduledNotice,
     takesBackChange,
+    asksMember,
+    confirmsRequest,
+    payLabel,
     deferredToRenewal,
     coveredRestart,
     declareRecurring,
@@ -692,6 +734,9 @@ export default function SubscriptionsManage() {
     coveredRestart,
     declareRecurring,
     scheduledNotice,
+    asksMember,
+    confirmsRequest,
+    payLabel,
     discountNotice,
     reducer,
     totalPrice,
@@ -702,6 +747,7 @@ export default function SubscriptionsManage() {
     unsubscribe,
     unsubscribing,
   } = useManagedSubscription({
+    onAsked: (message) => showAlert(message, "success"),
     onDone: (message, next) => {
       showAlert(message, "success");
       if (next != null) {
@@ -769,6 +815,14 @@ export default function SubscriptionsManage() {
         </CardContent>
       ) : null}
 
+      {confirmsRequest ? (
+        <CardContent>
+          <Alert role="status" variant="info" className="grow text-pretty">
+            {`Review the change below. Nothing changes and you pay nothing until you press "${payLabel}".`}
+          </Alert>
+        </CardContent>
+      ) : null}
+
       {scheduledNotice ? (
         <CardContent>
           <Alert role="status" variant="info" className="grow text-pretty">
@@ -784,7 +838,11 @@ export default function SubscriptionsManage() {
       ) : null}
 
       <StateContext.Provider value={reducer}>
-        {totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
+        {asksMember ? (
+          <CardContent>
+            {`We'll email you a link to confirm this change. Nothing changes until then.${totalPrice ? ` You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} when you confirm.` : ""}`}
+          </CardContent>
+        ) : totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
           <CardContent>
             {totalPrice === 0
               ? restartNotice

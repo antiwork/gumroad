@@ -84,7 +84,7 @@ const hasPlanChoices = ({ product, subscription }: Managed) =>
 
 /** The words for the buyer's choice. The sums come from `useManagedSubscription`, and today's total from the server. */
 const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) => {
-  const { product, subscription, subscriptionEntity, restartable, recurrence, amountDueToday, totalPrice } = managed;
+  const { product, subscription, subscriptionEntity, recurrence, amountDueToday, totalPrice } = managed;
   const { current, chosen } = getPlans(managed);
   const paid = totalPrice === null ? "" : formatUSDCentsWithExpandedCurrencySymbol(totalPrice);
   const takesBack = managed.takesBackChange;
@@ -93,13 +93,16 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
   const kept = getOnlyDifference(current, (takesBack && managed.scheduledChange) || chosen)?.kept ?? "what you have";
   const changesSeats = chosen.quantity !== current.quantity;
   const addsCard = method === "new card";
-  const unchanged = samePlan && !takesBack && !restartable && !addsCard && amountDueToday === 0;
+  const unchanged = samePlan && !takesBack && !managed.asksMember && !addsCard && amountDueToday === 0;
   const onlyCardChanges =
     (!hasPlanChoices(managed) && !product.is_multiseat_license) || subscription.payment_method_update_required;
 
   const nextPayment =
     amountDueToday > 0
-      ? formatDay(addMonths(new Date(), numberOfMonthsInRecurrence(recurrence)))
+      ? // The buyer may open the email on another day.
+        managed.asksMember
+        ? null
+        : formatDay(addMonths(new Date(), numberOfMonthsInRecurrence(recurrence)))
       : managed.isFutureEndDate
         ? managed.formattedSubscriptionEndDate
         : null;
@@ -112,7 +115,9 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
     recurrence
   ];
   let note: string | null = null;
-  if (managed.discountNotice) note = managed.discountNotice.trim();
+  // The button only sends the email. The rest of the words are about a change that the button makes.
+  if (managed.asksMember) note = "We'll email you a link. Nothing changes until you confirm there.";
+  else if (managed.discountNotice) note = managed.discountNotice.trim();
   else if (amountDueToday > 0)
     note = `A new ${period ?? "billing period"} starts today.${
       managed.price - unused === amountDueToday && unused > 0
@@ -120,19 +125,16 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
         : ""
     }`;
   else if (subscription.is_in_free_trial) note = "Your free trial ends then.";
-  else if (restartable) note = "You pay this only if you restart.";
   else if (managed.deferredToRenewal) note = `You keep ${kept} until then.`;
   else if (chargesLeft !== null) note = `${chargesLeft || "No"} ${chargesLeft === 1 ? "payment" : "payments"} left.`;
   else if (managed.renewalPrice > 0 && !unchanged) note = `Renews ${every(recurrence)} until you cancel.`;
 
   let label: string | null = `Change ${subscriptionEntity}`;
   let done = "Your new card is saved.";
-  if (amountDueToday > 0) {
-    label = `${restartable ? "Restart and pay" : "Pay"} ${paid}`.trim();
+  if (managed.asksMember) label = managed.payLabel;
+  else if (amountDueToday > 0) {
+    label = `Pay ${paid}`.trim();
     done = `You paid ${paid}.${changesSeats ? ` You have ${seats(chosen.quantity)} now.` : ""}`;
-  } else if (restartable) {
-    label = `Restart ${change && changesSeats && !samePlan ? `with ${change.name}` : subscriptionEntity}`;
-    done = samePlan ? `Your ${subscriptionEntity} renews again.` : "Restarted.";
   } else if (takesBack) {
     label = `Keep ${kept}`;
     done = `Saved. You keep ${kept}.`;
@@ -303,10 +305,12 @@ const Notice = ({
 const Bill = ({
   managed,
   words,
+  asked,
   noteId,
 }: {
   managed: Managed;
   words: ReturnType<typeof describeChange>;
+  asked: string | null;
   noteId: string;
 }) => {
   const { totalPrice, vat, renewalPrice, recurrence } = managed;
@@ -316,7 +320,9 @@ const Bill = ({
     <div role="status" aria-busy={loading} className="grid gap-1 leading-snug">
       <div className="flex items-baseline justify-between gap-4">
         <span>
-          <span className="align-baseline font-semibold">Due today</span>
+          <span className="align-baseline font-semibold">
+            {managed.asksMember ? "Due when you confirm" : "Due today"}
+          </span>
           {vat > 0 ? (
             <span className="align-baseline text-sm text-muted">{` with ${formatUSDCentsWithExpandedCurrencySymbol(vat)} tax`}</span>
           ) : null}
@@ -338,8 +344,11 @@ const Bill = ({
         </div>
       ) : null}
       {/* Room for the longest note, so that the page keeps its height while the buyer steps through the numbers. */}
-      <p id={noteId} className="min-h-[2lh] text-sm text-pretty text-muted @[25rem]:min-h-[1lh]">
-        {loading ? null : words.note}
+      <p
+        id={noteId}
+        className={classNames("min-h-[2lh] text-sm text-pretty @[25rem]:min-h-[1lh]", !asked && "text-muted")}
+      >
+        {asked ?? (loading ? null : words.note)}
       </p>
     </div>
   );
@@ -383,6 +392,7 @@ const ManageFields = ({
   words,
   startsWithCancel,
   done,
+  asked,
   error,
   finished,
   onError,
@@ -391,6 +401,7 @@ const ManageFields = ({
   words: ReturnType<typeof describeChange>;
   startsWithCancel: boolean;
   done: string | null;
+  asked: string | null;
   error: Refusal | null;
   finished: boolean;
   onError: (error: Refusal | null) => void;
@@ -486,7 +497,7 @@ const ManageFields = ({
           {method === "new card" || asksContact ? <SharedInputs /> : null}
         </Part>
         <Part hidden={cancelling}>
-          <Bill managed={managed} words={words} noteId={noteId} />
+          <Bill managed={managed} words={words} asked={asked} noteId={noteId} />
           {error ? (
             <Alert variant="danger">
               {error.html ? <div dangerouslySetInnerHTML={{ __html: error.message }} /> : error.message}
@@ -494,7 +505,7 @@ const ManageFields = ({
           ) : null}
           {words.label ? (
             <Button
-              color="primary"
+              color={asked ? undefined : "primary"}
               aria-describedby={noteId}
               // A press after a failed total asks for it again, and saves nothing.
               disabled={(words.unchanged && !totalFailed) || finished || isSubmitDisabled(state)}
@@ -503,7 +514,13 @@ const ManageFields = ({
                 dispatch({ type: "offer" });
               }}
             >
-              {finished || isProcessing(state) ? "Processing..." : totalFailed ? "Try again" : words.label}
+              {finished || isProcessing(state)
+                ? "Processing..."
+                : totalFailed
+                  ? "Try again"
+                  : asked
+                    ? "Email the link again"
+                    : words.label}
             </Button>
           ) : null}
           {canCancel ? (
@@ -538,12 +555,17 @@ const ManageForm = ({
   onDone: (done: string) => void;
 }) => {
   const [error, setError] = React.useState<Refusal | null>(null);
+  const [asked, setAsked] = React.useState<string | null>(null);
   const [finished, setFinished] = React.useState(false);
   const managed = useManagedSubscription({
     frame: { quantity, noun },
     onDone: () => {
       setFinished(true);
       onDone(words.done);
+    },
+    onAsked: (message) => {
+      setAsked(message);
+      tellParentOfMembership("confirmation_sent");
     },
     onError: (message, { html = false, expired = false, cardRefused = false } = {}) => {
       if (expired) router.reload();
@@ -554,7 +576,10 @@ const ManageForm = ({
   });
   const words = describeChange(managed, getMethod(managed.reducer[0]));
   // What was refused is not what the buyer chooses now.
-  React.useEffect(() => setError(null), [managed.configuration.selection]);
+  React.useEffect(() => {
+    setError(null);
+    setAsked(null);
+  }, [managed.configuration.selection]);
 
   return (
     <StateContext.Provider value={managed.reducer}>
@@ -563,6 +588,7 @@ const ManageForm = ({
         words={words}
         startsWithCancel={startsWithCancel}
         done={done}
+        asked={asked}
         error={error}
         finished={finished}
         onError={setError}
