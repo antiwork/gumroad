@@ -68,6 +68,15 @@ describe("offersForCart with a product that isn't sold on its own", () => {
     ]);
   });
 
+  it("does not count a replacement add-on as a main product for a universal offer", () => {
+    const replacement = crossSell(product("extra", { add_on_only: true }), { replace_selected_products: true });
+    const course = product("course", { cross_sells: [replacement] });
+    const notes = product("notes", { sold_with: { any: true, permalinks: [] } });
+
+    expect(offeredIn(course, notes)).toEqual([]);
+    expect(offeredIn(course, notes, product("pro"))).toEqual(["offer-of-extra"]);
+  });
+
   it("skips a replacement that leaves it without a product it is sold with", () => {
     const course = product("course", { cross_sells: [replacement] });
 

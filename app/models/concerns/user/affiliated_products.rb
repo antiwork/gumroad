@@ -14,6 +14,8 @@ module User::AffiliatedProducts
   def products_to_cross_sell_as_affiliate
     return Link.none unless Feature.active?(:affiliate_cross_sells, self)
 
-    Link.visible_and_not_archived.not_add_on_only.where(id: directly_affiliated_products.select(:id)).where.not(user_id: id)
+    products = Link.visible_and_not_archived.where(id: directly_affiliated_products.select(:id)).where.not(user_id: id)
+    restricted = products.add_on_only.preload(:user).select(&:sold_only_as_add_on?)
+    products.where.not(id: restricted.map(&:id))
   end
 end

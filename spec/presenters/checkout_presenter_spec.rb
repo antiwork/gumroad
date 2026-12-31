@@ -1746,7 +1746,9 @@ describe CheckoutPresenter do
         guest = described_class.new(logged_in_user: nil, ip: "127.0.0.1", browser_guid: SecureRandom.uuid)
         offer.update!(replace_selected_products: true)
         main_line = guest.checkout_product(main_product, main_product.cart_item({}), {})
-        expect(main_line[:product][:cross_sells].sole[:offered_product][:product]).not_to have_key(:sold_with)
+        replacement = main_line[:product][:cross_sells].sole[:offered_product][:product]
+        expect(replacement).not_to have_key(:sold_with)
+        expect(replacement).to include(add_on_only: true)
       end
 
       it "doesn't offer it next to another product that isn't sold on its own" do

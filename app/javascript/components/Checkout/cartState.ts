@@ -71,6 +71,7 @@ export type Product = {
   archived: boolean;
   // Set when the product isn't sold on its own, so the cart must hold one it is sold with: any other
   // product of the seller, or one of these.
+  add_on_only?: boolean;
   sold_with?: { any: boolean; permalinks: string[] };
   can_gift: boolean;
   bundle_products: {
@@ -224,6 +225,7 @@ export const lacksMainProduct = (
     !!soldWith &&
     !lines.some(
       ({ product: other }) =>
+        !other.add_on_only &&
         !other.sold_with &&
         (soldWith.any ? other.creator.id === product.creator.id : soldWith.permalinks.includes(other.permalink)),
     )

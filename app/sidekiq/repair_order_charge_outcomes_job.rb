@@ -33,11 +33,6 @@ class RepairOrderChargeOutcomesJob
   def perform
     ApplicationRecord.connected_to(role: :writing) do
       WithMaxExecutionTime.timeout_queries(seconds: QUERY_TIME_BUDGET) do
-        # A successful main purchase can leave an add-on pending without any checkout failure.
-        Purchase.in_progress.where(price_cents: 0, created_at: Purchase::UnstickStuckInProgressService::MAX_AGE.ago..).find_each do |purchase|
-          Purchase::SettleFreeAddOnService.new(purchase).perform if purchase.dependent_free_add_on?
-        end
-
         recent_ids, recent_after, recent_scan_to = recent_candidate_ids
         backlog_ids = backlog_candidate_ids(remaining_budget: MAX_BACKLOG_SCANNED - recent_ids.size)
 
@@ -46,11 +41,24 @@ class RepairOrderChargeOutcomesJob
         # Persist the recent mark only after repairs land. Saving earlier would skip purchases
         # whose repair never ran when newer failures keep the wrap from firing.
         save_recent_mark(recent_scan_to) if recent_scan_to > recent_after
+        settle_pending_add_ons
       end
     end
   end
 
   private
+    # An order can have a pending add-on without any failed purchase. Rotate through these separately.
+    def settle_pending_add_ons
+      cursor = $redis.get(RedisKey.free_add_on_repair_cursor).to_i
+      purchases = Purchase.in_progress.joins(:order).merge(Order.has_dependent_free_add_ons)
+                          .where(price_cents: 0, created_at: Purchase::UnstickStuckInProgressService::MAX_AGE.ago..)
+                          .where("purchases.id > ?", cursor).order(:id).limit(FAILED_ORDER_ID_BATCH).to_a
+      purchases.each do |purchase|
+        Purchase::SettleFreeAddOnService.new(purchase).perform if purchase.dependent_free_add_on?
+      end
+      $redis.set(RedisKey.free_add_on_repair_cursor, purchases.size == FAILED_ORDER_ID_BATCH ? purchases.last.id : 0)
+    end
+
     # PRIMARY-id walk from a Redis mark. A created_at window restarts at the oldest row each hour
     # and never reaches the head within MAX_FAILED_ORDER_BATCHES. Fully-failed purchases never grow
     # `ids`, so this walk is page-capped like the backlog.

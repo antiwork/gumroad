@@ -231,6 +231,7 @@ class CheckoutPresenter
           description: Rinku.auto_link(sanitize(product.available_upsell.description).to_s, :all, 'target="_blank" rel="noopener"'),
         } : nil,
         archived: product.archived?,
+        **(product.sold_only_as_add_on? ? { add_on_only: true } : {}),
         **(sold_with ? { sold_with: } : {}),
         bundle_products: bundle_products.map do |bundle_product|
           {

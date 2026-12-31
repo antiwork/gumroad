@@ -141,6 +141,7 @@ class RedisKey
     def order_charge_outcome_repair_lap_ceiling = "order_charge_outcome_repair:lap_ceiling"
     # High-water mark for RepairOrderChargeOutcomesJob's recent pass: the last purchases id it walked.
     def order_charge_outcome_repair_recent_mark = "order_charge_outcome_repair:recent_mark"
+    def free_add_on_repair_cursor = "order_charge_outcome_repair:free_add_on_cursor"
     # High-water mark for AlertOnStripeDobDriftJob: the last merchant_accounts id it compared.
     def stripe_dob_drift_sweep_cursor = "stripe_dob_drift_sweep:cursor"
     def closed_seller_connect_sweep_cursor = "closed_seller_connect_sweep:cursor"

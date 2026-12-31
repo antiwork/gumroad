@@ -407,6 +407,9 @@ describe Upsell do
 
       expect { affiliated_product.update!(add_on_only: true) }.to change { Upsell.find(upsell.id).offerable? }.from(true).to(false)
       expect(seller.products_to_cross_sell_as_affiliate).to be_empty
+
+      Feature.deactivate_user(:add_on_only_products, owner)
+      expect(seller.products_to_cross_sell_as_affiliate).to include(affiliated_product)
     end
 
     it "can be paused, resumed and deleted after the affiliation ends" do
