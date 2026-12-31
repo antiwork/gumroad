@@ -20,6 +20,7 @@ import { RecurrenceId } from "$app/utils/recurringPricing";
 import { PublicFile, Seller } from "$app/components/Product";
 import { PublishSchedule } from "$app/components/PublishScheduleCard";
 import { SubtitleFile } from "$app/components/SubtitleList/Row";
+import { type UploadProgress } from "$app/components/useConfigureEvaporate";
 
 import { Page } from "./ContentTab/PageTab";
 import { Attribute } from "./ProductTab/AttributesEditor";
@@ -458,9 +459,6 @@ export const filesAreUploading = (product: Pick<Product, "files" | "public_files
       (file.thumbnail?.status.type === "uploading" &&
         !(file.status.type === "unsaved" && file.status.uploadStatus.type === "failed")),
   );
-
-//TODO: clean up this legacy file state
-type UploadProgress = { percent: number; bitrate: number };
 
 type FileStatus =
   | { type: "saved" }
