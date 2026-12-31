@@ -8,7 +8,7 @@ import * as React from "react";
 import { Customer, Query, SortKey, getPagedCustomers } from "$app/data/customers";
 import { CurrencyCode, formatPriceCentsWithCurrencySymbol } from "$app/utils/currency";
 import { asyncVoid } from "$app/utils/promise";
-import { RecurrenceId, recurrenceLabels } from "$app/utils/recurringPricing";
+import { formatRecurrence, RecurrenceId } from "$app/utils/recurringPricing";
 import { AbortError, assertResponseError } from "$app/utils/request";
 
 import { SaleStatusPills } from "$app/components/Audience/SaleStatusPills";
@@ -60,9 +60,14 @@ export type CustomerPageProps = {
 
 const year = new Date().getFullYear();
 
-const formatPrice = (priceCents: number, currencyType: CurrencyCode, recurrence?: RecurrenceId | null) =>
+const formatPrice = (
+  priceCents: number,
+  currencyType: CurrencyCode,
+  recurrence?: RecurrenceId | null,
+  isSingleCharge = false,
+) =>
   `${formatPriceCentsWithCurrencySymbol(currencyType, priceCents, { symbolFormat: "long" })}${
-    recurrence ? ` ${recurrenceLabels[recurrence]}` : ""
+    recurrence ? ` ${formatRecurrence(recurrence, isSingleCharge)}` : ""
   }`;
 
 const CustomersPage = ({
@@ -498,6 +503,7 @@ const CustomersPage = ({
                     customer.price.cents,
                     customer.price.currency_type,
                     customer.price.recurrence,
+                    customer.price.is_single_charge,
                   );
                   const createdAt = new Date(customer.created_at);
                   return (
