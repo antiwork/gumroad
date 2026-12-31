@@ -225,6 +225,41 @@ describe Order::CreateService, :vcr do
       ))
     end
 
+    describe "a line that the checkout showed with the tax inside its price" do
+      before do
+        Feature.activate(TaxInclusivePricing::FEATURE)
+        params[:line_items] = params[:line_items].values_at(0, 3)
+        params[:line_items].first[:tax_included_in_price] = true
+      end
+
+      it "is ordered while the seller includes the tax" do
+        seller_2.update!(tax_inclusive_pricing_enabled: false)
+
+        order, responses = Order::CreateService.new(params:).perform
+
+        expect(responses).to be_empty
+        expect(order.purchases.map(&:link)).to contain_exactly(product_1, product_4)
+      end
+
+      it "stops the whole order once the seller no longer includes it" do
+        seller_1.update!(tax_inclusive_pricing_enabled: false)
+
+        order, responses = Order::CreateService.new(params:).perform
+
+        expect(order).not_to be_persisted
+        expect(responses.keys).to eq(["unique-id-0", "unique-id-3"])
+        expect(responses.values).to all(include(success: false, error_code: "checkout_total_changed", error_message: described_class::TOTAL_CHANGED_MESSAGE))
+      end
+
+      it "stops the order when the feature is turned off" do
+        Feature.deactivate(TaxInclusivePricing::FEATURE)
+
+        _order, responses = Order::CreateService.new(params:).perform
+
+        expect(responses.values).to all(include(error_code: "checkout_total_changed"))
+      end
+    end
+
     context "with a fixed discount applied once per cart" do
       let(:offer_code) do
         create(

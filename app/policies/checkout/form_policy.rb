@@ -24,6 +24,7 @@ class Checkout::FormPolicy < ApplicationPolicy
     def user_attributes
       attributes = [:display_offer_code_field, :recommendation_type, :tipping_enabled, :ach_payments_enabled, :gifting_disabled, :link_disabled, :paypal_card_funding_disabled]
       attributes << :recommend_free_products if Feature.active?(:checkout_free_product_ranking, seller)
+      attributes << :tax_inclusive_pricing_enabled if Feature.active?(TaxInclusivePricing::FEATURE, seller)
       attributes
     end
 end

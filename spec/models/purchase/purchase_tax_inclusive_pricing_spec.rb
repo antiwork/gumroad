@@ -66,6 +66,12 @@ describe "Purchase tax-inclusive pricing" do
       expect(purchase.was_priced_tax_inclusive?).to be(false)
     end
 
+    it "adds the tax on top while the seller has the setting off" do
+      seller.update!(tax_inclusive_pricing_enabled: false)
+
+      expect(buy).to have_attributes(total_transaction_cents: 12_00, price_cents: 10_00, gumroad_tax_cents: 2_00, payment_cents: 7_91, was_priced_tax_inclusive: false)
+    end
+
     it "charges the listed price where no tax is collected" do
       purchase = buy(country: "Brazil")
 
@@ -389,6 +395,14 @@ describe "Purchase tax-inclusive pricing" do
       expect(renewal.total_transaction_cents).to eq(10_00)
       expect(renewal.price_cents).to eq(8_33)
       expect(renewal.gumroad_tax_cents).to eq(1_67)
+    end
+
+    it "renews at the listed price, also after the seller turns the setting off" do
+      subscription = first_membership_sale(tax_inclusive: true).subscription
+      seller.update!(tax_inclusive_pricing_enabled: false)
+
+      expect(price!(subscription.reload.build_purchase))
+        .to have_attributes(was_priced_tax_inclusive: true, total_transaction_cents: 10_00, price_cents: 8_33, gumroad_tax_cents: 1_67)
     end
 
     it "keeps adding the tax to a membership that was sold that way" do

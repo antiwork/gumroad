@@ -68,6 +68,8 @@ export type SurchargesResponse = {
   // Tax that a business tax ID takes out of the listed prices. `subtotal` is already without it.
   // Optional for rolling deploy compatibility.
   tax_removed_cents?: number | undefined;
+  // Lines with tax inside the listed price. Optional for rolling deploy compatibility.
+  tax_inclusive_line_uids?: string[] | undefined;
   subtotal: number;
   // The canonical-currency amount charged now. Optional for rolling deploy compatibility.
   charge_canonical_total_cents?: number | null | undefined;

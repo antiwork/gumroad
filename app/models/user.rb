@@ -332,6 +332,16 @@ class User < ApplicationRecord
     set_json_data_for_attr("disable_buyer_local_currency", ActiveModel::Type::Boolean.new.cast(value))
   end
 
+  # See TaxInclusivePricing.
+  def tax_inclusive_pricing_enabled
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("tax_inclusive_pricing_enabled", default: false))
+  end
+  alias_method :tax_inclusive_pricing_enabled?, :tax_inclusive_pricing_enabled
+
+  def tax_inclusive_pricing_enabled=(value)
+    set_json_data_for_attr("tax_inclusive_pricing_enabled", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
   def email_sending_override
     ActiveModel::Type::Boolean.new.cast(json_data_for_attr("email_sending_override", default: false)) || false
   end
@@ -596,6 +606,7 @@ class User < ApplicationRecord
   before_create :enable_tipping
   before_create :enable_discover_boost
   before_create :enable_product_page_storefront
+  before_create :enable_tax_inclusive_pricing
   before_create :set_refund_fee_notice_shown
   before_create :set_refund_policy_enabled
   after_create :create_global_affiliate!
@@ -2231,6 +2242,12 @@ class User < ApplicationRecord
     # page until lift is measured, so this must not be backfilled onto old rows.
     def enable_product_page_storefront
       self.product_page_storefront_enabled = true
+    end
+
+    # New accounts only (gumroad-private#6988): existing sellers earn less from sales with tax when they
+    # turn this on, so it is their choice and must not be backfilled.
+    def enable_tax_inclusive_pricing
+      self.tax_inclusive_pricing_enabled = true
     end
 
     def set_refund_fee_notice_shown

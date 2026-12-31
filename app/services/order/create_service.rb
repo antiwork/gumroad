@@ -4,6 +4,7 @@ class Order::CreateService
   include Order::ResponseHelpers
 
   LISTED_CURRENCY_RATE_EXPIRED_MESSAGE = "The listed-currency price changed or expired. Please refresh the page and try again."
+  TOTAL_CHANGED_MESSAGE = "The total just changed. Please review it and try again."
 
   attr_accessor :params, :buyer, :order, :manage_cookie_verifier, :embedded
 
@@ -52,6 +53,13 @@ class Order::CreateService
         error_response("The cart data is invalid. Please refresh and try again.")
       end
       return Order.new(purchaser: buyer), invalid_responses, []
+    end
+    # The whole order, so that the buyer sees the new total before any line of it is charged.
+    if tax_moved_out_of_prices?(line_items)
+      changed_responses = line_item_uids.index_with do
+        error_response(TOTAL_CHANGED_MESSAGE).merge(error_code: PurchaseErrorCode::CHECKOUT_TOTAL_CHANGED)
+      end
+      return Order.new(purchaser: buyer), changed_responses, []
     end
 
     discount_allocations = compute_discount_allocations(line_items)
@@ -126,7 +134,7 @@ class Order::CreateService
             )
             .merge(line_item_params.except(
               :uid, :permalink, :once_per_cart_discount_cents, :once_per_cart_discount_rank,
-              :accepts_purchasing_power_parity_discount
+              :accepts_purchasing_power_parity_discount, :tax_included_in_price
             ))
             .merge({ cart_items: })
             .merge(
@@ -283,6 +291,15 @@ class Order::CreateService
   end
 
   private
+    # The seller can turn the setting off while a buyer has the checkout open. That buyer was shown a
+    # total with the tax inside the price, and this order would add the tax on top of it.
+    def tax_moved_out_of_prices?(line_items)
+      permalinks = line_items.filter_map { _1[:permalink] if ActiveModel::Type::Boolean.new.cast(_1[:tax_included_in_price]) }
+      return false if permalinks.empty?
+
+      Link.where(unique_permalink: permalinks).includes(:user).any? { |product| !TaxInclusivePricing.enabled_for?(product.user) }
+    end
+
     def compute_discount_allocations(line_items)
       links_by_permalink = Link.where(unique_permalink: line_items.map { _1[:permalink] }).index_by(&:unique_permalink)
       grouped_items = line_items
