@@ -21,13 +21,14 @@ import {
   RatingsWithPercentages,
 } from "$app/parsers/product";
 import { SellerReputation } from "$app/parsers/profile";
-import type { BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
+import { buyerLocalPriceCents, type BuyerLocalPricing } from "$app/utils/buyerLocalPricing";
 import { classNames } from "$app/utils/classNames";
 import {
   BuyerLocalCurrencyContext,
   CurrencyCode,
   findCurrencyByCode,
   formatBuyerLocalOrSetPrice,
+  formatMinorUnitPriceWithIntl,
   formatPriceCentsWithCurrencySymbol,
 } from "$app/utils/currency";
 import { formatDate } from "$app/utils/date";
@@ -279,13 +280,25 @@ export type WishlistForProduct = Wishlist & {
   selections_in_wishlist: { variant_id: string | null; recurrence: string | null; rent: boolean; quantity: number }[];
 };
 
-export const formatDiscountAmount = (discount: Discount, buyerLocalContext: BuyerLocalCurrencyContext) => {
+export const formatDiscountAmount = (
+  discount: Discount,
+  buyerLocalContext: BuyerLocalCurrencyContext,
+  selection?: { priceCents: number; discountedPriceCents: number },
+) => {
   if (discount.type === "percent") {
     return discount.tiered && discount.min_percents !== undefined && discount.max_percents !== undefined
       ? discount.min_percents === discount.max_percents
         ? `${discount.max_percents}%`
         : `${discount.min_percents}%–${discount.max_percents}%`
       : `${discount.percents}%`;
+  }
+
+  const { buyerCurrency, buyerLocalPricing } = buyerLocalContext;
+  if (buyerCurrency && buyerLocalPricing && selection && !discount.once_per_cart) {
+    const { priceCents, discountedPriceCents } = selection;
+    const before = buyerLocalPriceCents(priceCents, buyerLocalPricing);
+    const after = buyerLocalPriceCents(discountedPriceCents, buyerLocalPricing, { undiscountedCents: priceCents });
+    return formatMinorUnitPriceWithIntl(buyerCurrency, before - after, buyerLocalPricing.subunit_to_unit);
   }
 
   return formatBuyerLocalOrSetPrice(discount.once_per_cart_amount_cents ?? discount.cents, buyerLocalContext, {
@@ -480,6 +493,15 @@ export const Product = ({
   // applySelection already drops a code whose minimum quantity or amount this selection misses.
   const codeDiscounts = (attributes: typeof selectionAttributes) =>
     !attributes.pppDiscounted && attributes.discountedPriceCents < attributes.priceCents;
+  const discountAmount = discount
+    ? formatDiscountAmount(
+        discount,
+        buyerLocalContextFor(product),
+        codeDiscounts(selectionAttributes) && (product.options.length === 0 || selectedOption)
+          ? selectionAttributes
+          : undefined,
+      )
+    : null;
   const sameCode = (left: ProductDiscount | null, right: ProductDiscount | null) =>
     !!left?.valid && !!right?.valid && left.code === right.code;
   // The code that prices a choice the buyer could make, such as another option row or the rent tab.
@@ -551,7 +573,7 @@ export const Product = ({
           {saleLabel}
         </span>
         <span className={classNames("ml-auto", discountScope ? "min-w-0 text-right wrap-break-word" : "shrink-0")}>
-          {formatDiscountAmount(discount, buyerLocalContextFor(product))} off{discountScope}
+          {discountAmount} off{discountScope}
         </span>
       </div>
     ) : null;
@@ -887,11 +909,11 @@ export const Product = ({
                             <div>Applies when you buy {discountCode.discount.minimum_quantity} or more.</div>
                           ) : null
                         ) : discountCode.discount.minimum_quantity ? (
-                          `Get ${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} when you buy ${discountCode.discount.minimum_quantity} or more`
+                          `Get ${discountAmount} off${discountScope} when you buy ${discountCode.discount.minimum_quantity} or more`
                         ) : discountCode.discount.new_customers_only ? (
-                          `${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} for new customers of this store`
+                          `${discountAmount} off${discountScope} for new customers of this store`
                         ) : (
-                          `${formatDiscountAmount(discountCode.discount, buyerLocalContextFor(product))} off${discountScope} will be applied at checkout`
+                          `${discountAmount} off${discountScope} will be applied at checkout`
                         )}
                         {/* Shown before checkout knows who the buyer is, so the price above is conditional. */}
                         {discountCode.discount.new_customers_only ? (
