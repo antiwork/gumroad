@@ -704,7 +704,9 @@ const ChangedTotalNotice = () => {
   if (state.heldPress !== "priceChanged") return null;
   return (
     <Alert role="status" variant="warning">
-      The total changed, so you haven't been charged yet. Check it, then press {requiresPayment(state) ? "Pay" : "Get"}.
+      {requiresPayment(state)
+        ? "The total changed, so you haven't been charged yet. Check it, then press Pay."
+        : "The total changed. Check it, then press Get."}
     </Alert>
   );
 };

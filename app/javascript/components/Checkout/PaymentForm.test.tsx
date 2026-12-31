@@ -811,9 +811,7 @@ describe("PaymentForm validation-failure feedback", () => {
 
   it("names the button of a free order when its total changed during a press", () => {
     renderPaymentForm(state({ heldPress: "priceChanged" }));
-    expect(screen.getByText(/^The total changed/u).textContent).toBe(
-      "The total changed, so you haven't been charged yet. Check it, then press Get.",
-    );
+    expect(screen.getByText(/^The total changed/u).textContent).toBe("The total changed. Check it, then press Get.");
     expect(screen.getByRole("button", { name: "Get" })).toHaveProperty("disabled", false);
   });
 
