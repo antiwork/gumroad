@@ -9,6 +9,7 @@ import {
   canUseStripePaymentElement,
   canUseStripePaymentElementClientConfirm,
   computeTip,
+  computeTipForFreeCart,
   computeTipForListedLines,
   computeTipsForLines,
   getChargeTodayPrice,
@@ -4280,6 +4281,44 @@ describe("computeTipsForLines", () => {
   it("returns zero tips when the fixed tip amount is not positive", () => {
     const s = state({ products: tippableProducts([1_000, 2_000]), tip: { type: "fixed", amount: 0 } });
     expect(computeTipsForLines(s, linesFor(s))).toEqual([0, 0]);
+  });
+});
+
+describe("computeTipForFreeCart", () => {
+  const sellerB = { id: "seller-b", name: "Seller B", profile_url: "", avatar_url: "" };
+
+  it("splits the fixed tip across one group for each creator", () => {
+    const s = state({
+      products: [
+        product({ permalink: "product-a", price: 0, hasTippingEnabled: true }),
+        product({ permalink: "product-b", price: 0, hasTippingEnabled: true, creator: sellerB }),
+      ],
+      tip: { type: "fixed", amount: 101 },
+    });
+    expect(computeTipForFreeCart(s, "product-a")).toBe(51);
+    expect(computeTipForFreeCart(s, "product-b")).toBe(51);
+  });
+
+  it("counts a creator with several products once and matches only their first product", () => {
+    const s = state({
+      products: [
+        product({ permalink: "first-a", price: 0, hasTippingEnabled: true }),
+        product({ permalink: "second-a", price: 0, hasTippingEnabled: true }),
+        product({ permalink: "product-b", price: 0, hasTippingEnabled: true, creator: sellerB }),
+      ],
+      tip: { type: "fixed", amount: 100 },
+    });
+    expect(computeTipForFreeCart(s, "first-a")).toBe(50);
+    expect(computeTipForFreeCart(s, "second-a")).toBe(0);
+  });
+
+  it("returns zero when the permalink is not in the cart or the tip is not a positive fixed amount", () => {
+    const products = [product({ permalink: "product-a", price: 0, hasTippingEnabled: true })];
+    expect(computeTipForFreeCart(state({ products, tip: { type: "fixed", amount: 100 } }), "missing")).toBe(0);
+    expect(computeTipForFreeCart(state({ products, tip: { type: "fixed", amount: 0 } }), "product-a")).toBe(0);
+    expect(computeTipForFreeCart(state({ products, tip: { type: "percentage", percentage: 10 } }), "product-a")).toBe(
+      0,
+    );
   });
 });
 
