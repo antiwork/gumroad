@@ -795,7 +795,9 @@ const CustomerDetailPage = ({
               <CardContent asChild>
                 <header>
                   <h3 className="grow">Purchase history</h3>
-                  <span className="text-muted">{purchaseHistory.count.toLocaleString()} purchases</span>
+                  <span className="text-muted">
+                    {purchaseHistory.count.toLocaleString()} {purchaseHistory.count === 1 ? "purchase" : "purchases"}
+                  </span>
                 </header>
               </CardContent>
               {purchases.slice(0, shownPurchases).map((purchase) => {

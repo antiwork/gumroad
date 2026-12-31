@@ -957,6 +957,10 @@ describe "Sales page", type: :system, js: true do
 
         expect(page).to have_text("Bundle Product 2")
         expect(page).to_not have_section("Emails received")
+        within_section "Purchase history", section_element: :section do
+          expect(page).to have_text(/\b1 purchase\b/)
+          expect(page).to have_link("Bundle", href: customer_sale_path(purchase1.external_id))
+        end
         within_section "Email", section_element: :section do
           click_on "Edit"
           fill_in "Email", with: "stoleyourbundle@gumroad.com"
