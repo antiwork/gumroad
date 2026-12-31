@@ -6,7 +6,12 @@ import ReactDOMServer from "react-dom/server";
 import { usePersistentExternalScript } from "$app/hooks/usePersistentExternalScript";
 import { cast } from "$app/utils/cast";
 import { classNames } from "$app/utils/classNames";
-import { buildAnalyticsCodeToCopy, buildOverlayCodeToCopy, buildEmbedCodeToCopy } from "$app/utils/widgetCodeToCopyBuilders";
+import {
+  buildAnalyticsCodeToCopy,
+  buildCheckoutCodeToCopy,
+  buildEmbedCodeToCopy,
+  buildOverlayCodeToCopy,
+} from "$app/utils/widgetCodeToCopyBuilders";
 
 import { Button } from "$app/components/Button";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -18,6 +23,7 @@ import { ProductSelect, Product } from "$app/components/Developer/ProductSelect"
 import { Tab, Tabs } from "$app/components/Developer/Tabs";
 import { useHasChanged } from "$app/components/Developer/useHasChanged";
 import { DomainSettingsProvider, useDomains } from "$app/components/DomainSettings";
+import { Alert } from "$app/components/ui/Alert";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { FormSection } from "$app/components/ui/FormSection";
 import { Input } from "$app/components/ui/Input";
@@ -31,6 +37,7 @@ type WidgetsPageProps = {
   display_product_select: boolean;
   products: Product[];
   affiliated_products: Product[];
+  has_checkout_website: boolean;
 };
 
 export default function PublicWidgets() {
@@ -82,6 +89,7 @@ export default function PublicWidgets() {
               products={props.products}
               affiliated_products={props.affiliated_products}
               default_product={props.default_product}
+              has_checkout_website={props.has_checkout_website}
             />
           </div>
         </FormSection>
@@ -136,12 +144,22 @@ export default function PublicWidgets() {
   );
 }
 
-const Widgets = ({ display_product_select, products, affiliated_products, default_product }: WidgetsPageProps) => {
+const Widgets = ({
+  display_product_select,
+  products,
+  affiliated_products,
+  default_product,
+  has_checkout_website,
+}: WidgetsPageProps) => {
   const [selectedProduct, setSelectedProduct] = React.useState(default_product);
   const [selectedTab, setSelectedTab] = React.useState<Tab>("overlay");
   const overlayTabpanelUID = React.useId();
   const embedTabpanelUID = React.useId();
+  const checkoutTabpanelUID = React.useId();
   const analyticsTabpanelUID = React.useId();
+
+  const checkoutProducts = products.filter((product) => product.checkout_url);
+  const checkoutProduct = selectedProduct.checkout_url ? selectedProduct : checkoutProducts[0];
 
   const productSelect = (
     <ProductSelect
@@ -159,6 +177,7 @@ const Widgets = ({ display_product_select, products, affiliated_products, defaul
         setTab={setSelectedTab}
         overlayTabpanelUID={overlayTabpanelUID}
         embedTabpanelUID={embedTabpanelUID}
+        checkoutTabpanelUID={checkoutProduct ? checkoutTabpanelUID : undefined}
         analyticsTabpanelUID={analyticsTabpanelUID}
       />
       <div
@@ -177,6 +196,30 @@ const Widgets = ({ display_product_select, products, affiliated_products, defaul
         {display_product_select ? productSelect : null}
         <EmbedPanel selectedProduct={selectedProduct} />
       </div>
+      {checkoutProduct?.checkout_url ? (
+        <div
+          role="tabpanel"
+          id={checkoutTabpanelUID}
+          className={classNames("grid gap-6 rounded-sm border bg-background p-4", selectedTab !== "checkout" && "hidden")}
+        >
+          {display_product_select ? (
+            <ProductSelect
+              selectedProductUrl={checkoutProduct.url}
+              products={checkoutProducts}
+              affiliatedProducts={[]}
+              onProductSelectChange={setSelectedProduct}
+            />
+          ) : null}
+          {/* The code box measures its height when it mounts, which must not happen while the tab is hidden. */}
+          {selectedTab === "checkout" ? (
+            <CheckoutPanel
+              scriptBaseUrl={checkoutProduct.script_base_url}
+              checkoutUrl={checkoutProduct.checkout_url}
+              hasWebsite={has_checkout_website}
+            />
+          ) : null}
+        </div>
+      ) : null}
       <div
         role="tabpanel"
         id={analyticsTabpanelUID}
@@ -283,6 +326,37 @@ const EmbedPanel = ({ selectedProduct }: PanelProps) => {
     </>
   );
 };
+
+const CheckoutPanel = ({
+  scriptBaseUrl,
+  checkoutUrl,
+  hasWebsite,
+}: {
+  scriptBaseUrl: string;
+  checkoutUrl: string;
+  hasWebsite: boolean;
+}) => (
+  <>
+    {hasWebsite ? (
+      <p>
+        The checkout opens on the websites that you added in{" "}
+        <a href={Routes.settings_advanced_path()} className="underline">Settings</a>.
+      </p>
+    ) : (
+      <Alert variant="warning">
+        First, <a href={Routes.settings_advanced_path()} className="underline">add your website in Settings</a>. Until then, your page shows a
+        link to buy on Gumroad.
+      </Alert>
+    )}
+    <CodeContainer codeToCopy={buildCheckoutCodeToCopy({ scriptBaseUrl, checkoutUrl })} />
+    <p>
+      You can choose the version and quantity, and match the look of your website.{" "}
+      <a href="/help/article/44-build-gumroad-into-your-website#checkout-on-your-website" className="underline" target="_blank" rel="noreferrer">
+        Learn more
+      </a>
+    </p>
+  </>
+);
 
 const AnalyticsPanel = ({ selectedProduct }: PanelProps) => {
   const [codeToCopy, setCodeToCopy] = React.useState("");

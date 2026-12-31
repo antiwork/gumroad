@@ -1,21 +1,24 @@
-import { BarChartBig, CodeAlt, NoteBook } from "@boxicons/react";
+import { BarChartBig, CodeAlt, CreditCard, NoteBook } from "@boxicons/react";
 import * as React from "react";
 
 import { Tab, TabIcon, Tabs as TabsComponent } from "$app/components/ui/Tabs";
 
-export type Tab = "overlay" | "embed" | "analytics";
+export type Tab = "overlay" | "embed" | "checkout" | "analytics";
 
 export const Tabs = ({
   tab,
   setTab,
   overlayTabpanelUID,
   embedTabpanelUID,
+  checkoutTabpanelUID,
   analyticsTabpanelUID,
 }: {
   tab: Tab;
   setTab: React.Dispatch<React.SetStateAction<Tab>>;
   overlayTabpanelUID?: string;
   embedTabpanelUID?: string;
+  // Without it there is no checkout tab.
+  checkoutTabpanelUID?: string | undefined;
   analyticsTabpanelUID?: string;
 }) => (
   <TabsComponent variant="buttons">
@@ -39,6 +42,17 @@ export const Tabs = ({
         <small className="block text-sm">Embed on your website, blog posts & more.</small>
       </div>
     </Tab>
+    {checkoutTabpanelUID ? (
+      <Tab onClick={() => setTab("checkout")} isSelected={tab === "checkout"} aria-controls={checkoutTabpanelUID}>
+        <TabIcon>
+          <CreditCard className="size-5" />
+        </TabIcon>
+        <div>
+          <h4 className="font-bold">Checkout</h4>
+          <small className="block text-sm">Let customers pay without leaving your website.</small>
+        </div>
+      </Tab>
+    ) : null}
     <Tab onClick={() => setTab("analytics")} isSelected={tab === "analytics"} aria-controls={analyticsTabpanelUID}>
       <TabIcon>
         <BarChartBig pack="filled" className="size-5" />

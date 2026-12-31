@@ -24,7 +24,7 @@
   <p>You can put the checkout form right into your own page. Your customers pay and get their receipt there, without leaving your website.</p>
   <ol>
     <li>Go to <a href="https://gumroad.com/settings/advanced">Settings &gt; Advanced</a>. Under “Checkout on your website”, enter the address of your website and save. Enter every website that shows your checkout.</li>
-    <li>Paste this code where the form should appear, with the link to your product in both places:</li>
+    <li>Paste this code where the form should appear, with the link to your product in both places. To get it with your link in it, open the <a href="https://gumroad.com/widgets">Widgets page</a> and select “Checkout”.</li>
   </ol>
   <pre>&lt;script src="https://gumroad.com/js/gumroad.js"&gt;&lt;/script&gt;
 &lt;gumroad-checkout product="https://user.gumroad.com/l/prod1"&gt;
@@ -79,7 +79,7 @@ checkout.addEventListener("purchase", (event) =&gt; {
   <h3 id="checkout-limits">What to know before you use it</h3>
   <ul>
     <li><strong>Payment methods.</strong> Customers can pay by card, and with PayPal if you accept it. Apple Pay, bank payments, and pay-later methods like Klarna only show on Gumroad’s own checkout page.</li>
-    <li><strong>Affiliates.</strong> An affiliate gets credit only when the address of your page has their <code class="inline-code">affiliate_id</code>. We can’t credit an affiliate link that the customer clicked earlier.</li>
+    <li><strong>Affiliates.</strong> An affiliate gets credit when their link brings the customer to your website with <code class="inline-code">affiliate_id</code> in the address. If the form is on another page, add the script from the first step to the page where they arrive too. If you write the iframe yourself, add <code class="inline-code">affiliate_id</code> to its address.</li>
     <li><strong>Abandoned carts.</strong> We don’t send abandoned cart emails for this checkout.</li>
     <li><strong>Coffee products</strong> always open on Gumroad.</li>
   </ul>

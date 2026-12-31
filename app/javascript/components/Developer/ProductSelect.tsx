@@ -10,6 +10,8 @@ export type Product = {
   analytics_script_token: string;
   url: string;
   gumroad_domain_url: string;
+  // Null when the product cannot be sold in a checkout on the seller's website.
+  checkout_url: string | null;
 };
 
 export const ProductSelect = ({

@@ -1,10 +1,12 @@
 import { hasType } from "../utils/guards";
 
 import {
+  addRememberedAffiliate,
   isHeightMessage,
   isScrollIntoViewMessage,
   isValidHost,
   parseProductURL,
+  rememberAffiliate,
   type ScrollIntoViewMessage,
 } from "./utils";
 
@@ -26,6 +28,8 @@ const STYLES = `
 export const defineCheckoutElement = (customDomain?: string) => {
   // An old browser keeps what is between the tags. A page can load the script twice.
   if (!("adoptedStyleSheets" in document) || customElements.get("gumroad-checkout")) return;
+
+  rememberAffiliate();
 
   const styles = new CSSStyleSheet();
   styles.replaceSync(STYLES);
@@ -89,6 +93,7 @@ export const defineCheckoutElement = (customDomain?: string) => {
 
     private open() {
       const url = parseProductURL(this.getAttribute("product") ?? "", customDomain);
+      if (url) addRememberedAffiliate(url);
       url?.searchParams.set("wanted", "true");
       url?.searchParams.set("embed", "true");
       const address = url?.href ?? "about:blank";
