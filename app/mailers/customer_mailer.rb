@@ -6,6 +6,7 @@ class CustomerMailer < ApplicationMailer
   helper PreorderHelper
   helper ProductsHelper
   helper ApplicationHelper
+  helper InstallmentsHelper
 
   layout "layouts/email", except: :send_to_kindle
 

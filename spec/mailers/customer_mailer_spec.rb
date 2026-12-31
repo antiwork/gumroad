@@ -1633,6 +1633,16 @@ describe CustomerMailer do
       expect(mail.body).to have_link("Complete checkout", href: checkout_url(host: UrlService.domain_with_protocol))
     end
 
+    it "renders the message container with dir=auto so RTL-language content reads right-to-left" do
+      expect(mail.body.encoded).to include('<div class="rich-text" dir="auto">')
+    end
+
+    it "marks each top-level text block with dir=auto so mixed-language messages resolve direction per paragraph" do
+      installment.update!(message: "<p>English intro</p><p>مرحبا بك</p>")
+      paragraphs = Nokogiri::HTML(mail.body.encoded).css("div.rich-text > p")
+      expect(paragraphs.map { |p| p["dir"] }).to eq(%w[auto auto])
+    end
+
     # The message sits on the email's white card, not on the seller's own page colour.
     it "keeps a white accent button visible when the seller's own page is dark" do
       seller.seller_profile.update!(background_color: "#000000", highlight_color: "#ffffff")
