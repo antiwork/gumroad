@@ -703,12 +703,24 @@ describe("PaymentElementInput", () => {
       act(() => vi.advanceTimersByTime(after));
       return messages.mock.calls.some(([message]) => cast<{ type: string }>(message).type === "ready");
     };
+    let fieldsHeight = 0;
+    const fieldsGrowTo = (height: number) => {
+      fieldsHeight = height;
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+    };
+    const place = () => document.querySelector("[class*=min-h-]")?.className.match(/min-h-\S+/u)?.[0];
 
     beforeEach(() => {
       vi.useFakeTimers();
       messages.mockReset();
       vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
       paymentElementRender.slow = true;
+      fieldsHeight = 0;
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return Math.max(fieldsHeight, this.className.includes("min-h-") ? 232 : 0);
+      });
     });
 
     afterEach(() => {
@@ -717,11 +729,39 @@ describe("PaymentElementInput", () => {
       vi.useRealTimers();
     });
 
-    it("is ready when Stripe's fields are", () => {
+    it("is ready when all of Stripe's fields are there, and holds their place until then", () => {
       render(framed(false));
       expect(saysReady()).toBe(false);
 
+      // Stripe says that it is ready when its frame is as tall as one field.
+      fieldsHeight = 52;
       act(() => paymentElementRender.onReady?.());
+      expect(saysReady(500)).toBe(false);
+      expect(place()).toBe("min-h-[232px]");
+
+      fieldsGrowTo(240);
+      expect(place()).toBeUndefined();
+      expect(saysReady(200)).toBe(true);
+    });
+
+    it("gives the place up at once for fields that are smaller than it", () => {
+      render(framed(false));
+      fieldsHeight = 36;
+      act(() => paymentElementRender.onReady?.());
+      expect(place()).toBe("min-h-[232px]");
+
+      fieldsGrowTo(84);
+      expect(place()).toBeUndefined();
+    });
+
+    it("waits a second at most for fields that do not grow", () => {
+      render(framed(false));
+      act(() => paymentElementRender.onReady?.());
+      expect(saysReady(999)).toBe(false);
+      expect(place()).toBe("min-h-[232px]");
+
+      expect(saysReady(1)).toBe(false);
+      expect(place()).toBeUndefined();
       expect(saysReady(200)).toBe(true);
     });
 
@@ -730,6 +770,7 @@ describe("PaymentElementInput", () => {
       expect(saysReady()).toBe(false);
 
       act(() => paymentElementRender.onReady?.());
+      fieldsGrowTo(232);
       expect(saysReady(1_000)).toBe(false);
       expect(saysReady(200)).toBe(true);
     });
@@ -743,13 +784,12 @@ describe("PaymentElementInput", () => {
     });
 
     it("spins in a place as tall as the card fields until they are there", () => {
-      const { container } = render(framed());
+      render(framed());
       expect(screen.getByRole("progressbar")).toBeTruthy();
-      expect(container.querySelector("[class*='min-h-[232px]']")).toBeTruthy();
+      expect(place()).toBe("min-h-[232px]");
 
       act(() => paymentElementRender.onReady?.());
       expect(screen.queryByRole("progressbar")).toBeNull();
-      expect(container.querySelector("[class*=min-h-]")).toBeNull();
     });
 
     it("leaves out Stripe's skeleton, which is taller than the fields, and only there", () => {

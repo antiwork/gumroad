@@ -232,9 +232,11 @@ const AccountPaymentElementInput = ({
   );
 };
 
+const FIELDS_SHOW_AFTER_MS = 1_000;
+
 // Holds a place for the card fields until Stripe has them, so the page below does not jump. It is as tall as
-// Stripe's skeleton or, in a frame, which has none, as the least that the fields take. In pixels, because a
-// given look can change the size of a rem while they load.
+// Stripe's skeleton or, in a frame, which has none, as the least that the fields take, which Stripe puts on one
+// row where there is room. In pixels, because a given look can change the size of a rem while they load.
 const CardFieldsPlace = ({
   compact,
   hasSkeleton = false,
@@ -246,16 +248,35 @@ const CardFieldsPlace = ({
   ready?: boolean;
   children?: React.ReactNode;
 }) => {
-  const fieldsHeight = compact ? "min-h-[116px]" : "min-h-[232px]";
-  const height = useIsFramed() ? fieldsHeight : "min-h-[367px]";
+  const ref = React.useRef<HTMLDivElement>(null);
+  const fieldsRef = React.useRef<HTMLDivElement>(null);
+  const isFramed = useIsFramed();
+  const [isFilled, setIsFilled] = React.useState(!isFramed);
+  // Without a skeleton Stripe says that it is ready when only the first field shows. The others come a moment later.
+  // An observer would tell their height too late here: Chrome can stop painting a frame that does not show yet.
+  React.useEffect(() => {
+    const [place, fields] = [ref.current, fieldsRef.current];
+    if (!ready || isFilled || !place || !fields) return;
+    const [readyAt, placeHeight, firstHeight] = [Date.now(), place.clientHeight, fields.clientHeight];
+    const timer = setInterval(() => {
+      const hasGrown = fields.clientHeight > firstHeight || fields.clientHeight >= placeHeight;
+      if (hasGrown || Date.now() - readyAt >= FIELDS_SHOW_AFTER_MS) setIsFilled(true);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [ready, isFilled]);
+  useHoldsBackReady(ready && !isFilled);
+  const fieldsHeight = compact ? "min-h-[116px] @min-[752px]:min-h-[52px]" : "min-h-[232px] @min-[638px]:min-h-[146px]";
+  const height = isFramed ? fieldsHeight : "min-h-[367px]";
   return (
-    <div className={ready ? undefined : classNames("relative", height)}>
-      {hasSkeleton || ready ? null : (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      )}
-      {children}
+    <div className={isFramed ? "@container" : undefined}>
+      <div ref={ref} className={ready && isFilled ? undefined : classNames("relative flow-root", height)}>
+        {hasSkeleton || ready ? null : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <LoadingSpinner />
+          </div>
+        )}
+        <div ref={fieldsRef}>{children}</div>
+      </div>
     </div>
   );
 };
