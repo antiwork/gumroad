@@ -86,7 +86,7 @@ class CreatorAnalytics::Web
       next if date_index.nil?
 
       product_permalink = product_permalinks[product_id]
-      referrer_name = referrer_domain_to_name(referrer)
+      referrer_name = Referrer.name_for(referrer)
       result[:by_referral][:views][product_permalink] ||= {}
       result[:by_referral][:views][product_permalink][referrer_name] ||= [0] * dates_strings.size
       result[:by_referral][:views][product_permalink][referrer_name][date_index] += count
@@ -97,7 +97,7 @@ class CreatorAnalytics::Web
       next if date_index.nil?
 
       product_permalink = product_permalinks[product_id]
-      referrer_name = referrer_domain_to_name(referrer)
+      referrer_name = Referrer.name_for(referrer)
       result[:by_referral][:sales][product_permalink] ||= {}
       result[:by_referral][:sales][product_permalink][referrer_name] ||= [0] * dates_strings.size
       result[:by_referral][:sales][product_permalink][referrer_name][date_index] += values[:count]
@@ -170,12 +170,5 @@ class CreatorAnalytics::Web
         end
         buckets
       end
-    end
-
-    def referrer_domain_to_name(referrer_domain)
-      return "direct" if referrer_domain.blank?
-      return "Recommended by Gumroad" if referrer_domain == REFERRER_DOMAIN_FOR_GUMROAD_RECOMMENDED_PRODUCTS
-
-      COMMON_REFERRERS_NAMES[referrer_domain] || referrer_domain
     end
 end

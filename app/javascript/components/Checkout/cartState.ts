@@ -84,6 +84,7 @@ export type Product = {
 
 export type Upsell = {
   id: string;
+  position: number | null;
   text: string;
   description: string;
 };
@@ -125,6 +126,7 @@ export type CartItem = {
 
 export type CrossSell = {
   id: string;
+  position: number | null;
   replace_selected_products: boolean;
   text: string;
   description: string;

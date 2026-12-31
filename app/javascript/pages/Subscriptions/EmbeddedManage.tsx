@@ -1,6 +1,7 @@
 import { Minus, Plus } from "@boxicons/react";
 import { router, usePage } from "@inertiajs/react";
 import { addMonths } from "date-fns";
+import { capitalize } from "lodash-es";
 import * as React from "react";
 import { flushSync } from "react-dom";
 
@@ -47,6 +48,7 @@ import { InputGroup } from "$app/components/ui/InputGroup";
 import { useOnChange } from "$app/components/useOnChange";
 import { useOriginalLocation } from "$app/components/useOriginalLocation";
 import { RecaptchaDisclosure } from "$app/components/useRecaptcha";
+import { useRunOnce } from "$app/components/useRunOnce";
 
 type Managed = ReturnType<typeof useManagedSubscription>;
 type Refusal = { message: string; html: boolean };
@@ -343,10 +345,16 @@ const Bill = ({
   );
 };
 
-const CancelStep = ({ managed, onKeep }: { managed: Managed; onKeep: () => void }) => {
+const CancelStep = ({
+  managed,
+  headingRef,
+  onKeep,
+}: {
+  managed: Managed;
+  headingRef: React.RefObject<HTMLHeadingElement>;
+  onKeep: () => void;
+}) => {
   const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing } = managed;
-  const headingRef = React.useRef<HTMLHeadingElement>(null);
-  React.useEffect(() => headingRef.current?.focus(), []);
 
   return (
     <>
@@ -373,6 +381,7 @@ const CancelStep = ({ managed, onKeep }: { managed: Managed; onKeep: () => void 
 const ManageFields = ({
   managed,
   words,
+  startsWithCancel,
   done,
   error,
   finished,
@@ -380,6 +389,7 @@ const ManageFields = ({
 }: {
   managed: Managed;
   words: ReturnType<typeof describeChange>;
+  startsWithCancel: boolean;
   done: string | null;
   error: Refusal | null;
   finished: boolean;
@@ -390,8 +400,15 @@ const ManageFields = ({
   const [state, dispatch] = useState();
   const formRef = React.useRef<HTMLDivElement>(null);
   const cancelRef = React.useRef<HTMLButtonElement>(null);
+  const cancelHeadingRef = React.useRef<HTMLHeadingElement>(null);
   const noteId = React.useId();
-  const [cancelling, setCancelling] = React.useState(false);
+  const canCancel = !managed.restartable && !subscription.is_installment_plan;
+  const [cancelling, setCancelling] = React.useState(canCancel && startsWithCancel);
+  // The focus follows a press only. A page that opens at the question leaves it with the app around the frame.
+  const showCancelStep = (shown: boolean) => {
+    flushSync(() => setCancelling(shown));
+    (shown ? cancelHeadingRef : cancelRef).current?.focus();
+  };
   // The seller's app knows its buyer, so the contact fields come only with a new card or when one is missing.
   const [asksContact, setAsksContact] = React.useState(false);
   if (!asksContact && getErrors(state).size > 0) setAsksContact(true);
@@ -401,10 +418,10 @@ const ManageFields = ({
   useFocusOnInvalidField(formRef);
   const securityCheck = useSecurityCheck(method === "none", (message) => onError({ message, html: false }));
   const totalFailed = state.surcharges.type === "error";
-  useHoldsBackReady(managed.totalPrice === null && !totalFailed);
+  useHoldsBackReady(!cancelling && managed.totalPrice === null && !totalFailed);
 
   const option = configuration.product.options.find(({ id }) => id === subscription.option_id);
-  const planName = option?.name ?? (subscription.is_installment_plan ? "Installment plan" : "Membership");
+  const planName = option?.name ?? capitalize(subscriptionEntity);
   const seatPrice = managed.price / selection.quantity;
   const seatsLeft = getMaxQuantity(
     configuration.product,
@@ -489,22 +506,16 @@ const ManageFields = ({
               {finished || isProcessing(state) ? "Processing..." : totalFailed ? "Try again" : words.label}
             </Button>
           ) : null}
-          {managed.restartable || subscription.is_installment_plan ? null : (
-            <Button ref={cancelRef} disabled={finished || isProcessing(state)} onClick={() => setCancelling(true)}>
+          {canCancel ? (
+            <Button ref={cancelRef} disabled={finished || isProcessing(state)} onClick={() => showCancelStep(true)}>
               {`Cancel ${subscriptionEntity}`}
             </Button>
-          )}
+          ) : null}
           {state.recaptchaKey === null ? null : <RecaptchaDisclosure className="text-center" />}
         </Part>
         {cancelling ? (
           <Part>
-            <CancelStep
-              managed={managed}
-              onKeep={() => {
-                flushSync(() => setCancelling(false));
-                cancelRef.current?.focus();
-              }}
-            />
+            <CancelStep managed={managed} headingRef={cancelHeadingRef} onKeep={() => showCancelStep(false)} />
           </Part>
         ) : null}
       </Parts>
@@ -515,23 +526,31 @@ const ManageFields = ({
 
 const ManageForm = ({
   quantity,
+  noun,
+  startsWithCancel,
   done,
   onDone,
 }: {
   quantity: number | null;
+  noun: string;
+  startsWithCancel: boolean;
   done: string | null;
   onDone: (done: string) => void;
 }) => {
   const [error, setError] = React.useState<Refusal | null>(null);
   const [finished, setFinished] = React.useState(false);
   const managed = useManagedSubscription({
-    frame: { quantity },
+    frame: { quantity, noun },
     onDone: () => {
       setFinished(true);
       onDone(words.done);
     },
-    onError: (message, { html = false, expired = false } = {}) =>
-      expired ? router.reload() : setError({ message, html }),
+    onError: (message, { html = false, expired = false, cardRefused = false } = {}) => {
+      if (expired) router.reload();
+      // The server always says "membership".
+      else if (!cardRefused)
+        setError({ message: message.replace(/ membership\b/gu, ` ${managed.subscriptionEntity}`), html });
+    },
   });
   const words = describeChange(managed, getMethod(managed.reducer[0]));
   // What was refused is not what the buyer chooses now.
@@ -539,12 +558,25 @@ const ManageForm = ({
 
   return (
     <StateContext.Provider value={managed.reducer}>
-      <ManageFields managed={managed} words={words} done={done} error={error} finished={finished} onError={setError} />
+      <ManageFields
+        managed={managed}
+        words={words}
+        startsWithCancel={startsWithCancel}
+        done={done}
+        error={error}
+        finished={finished}
+        onError={setError}
+      />
     </StateContext.Provider>
   );
 };
 
-/** The manage page in a frame on the seller's own site: `manage?manage_session=…&embed=true&quantity=5#appearance=…`. */
+/**
+ * The manage page in a frame on the seller's own site: `manage?manage_session=…&embed=true#appearance=…`. The app can add
+ * - `&quantity=5`: the seats to open with
+ * - `&step=cancel`: open at the question whether to cancel
+ * - `&noun=subscription`: say "subscription" and not "membership"
+ */
 export default function EmbeddedManage() {
   const props = cast<
     | { expired: true }
@@ -555,6 +587,9 @@ export default function EmbeddedManage() {
   >(usePage().props);
   const appearance = useFrameAppearance(true);
   const url = new URL(useOriginalLocation());
+  // The form took what only the first opening needs out of the address. The router has to know, or it brings the old
+  // address back as one more step in the history of the page around the frame.
+  useRunOnce(() => router.replace({ url: window.location.href, preserveScroll: true, preserveState: true }));
   const [changed, setChanged] = React.useState<{ times: number; done: string | null }>({ times: 0, done: null });
   const expired = props.expired ?? false;
   React.useEffect(() => {
@@ -564,10 +599,12 @@ export default function EmbeddedManage() {
   useOnChange(() => {
     if (ends) tellParentOfMembership("cancelled");
   }, [ends]);
-  // Each change starts a new form from the new plan. Only the first form starts from the number that the app asks for.
+  // Each change starts a new form from the new plan. Only the first form starts from what the app asks for.
   const form = `${changed.times} ${ends}`;
   const [firstForm] = React.useState(form);
-  const asked = form === firstForm ? parseInt(url.searchParams.get("quantity") ?? "", 10) : 0;
+  const isFirstForm = form === firstForm;
+  const asked = isFirstForm ? parseInt(url.searchParams.get("quantity") ?? "", 10) : 0;
+  const startsWithCancel = isFirstForm && url.searchParams.get("step") === "cancel";
 
   return (
     <CheckoutThemeProvider value={{ theme: appearance?.theme ?? null, stripe_fonts_css_source: "", appearance }}>
@@ -580,6 +617,8 @@ export default function EmbeddedManage() {
             <ManageForm
               key={form}
               quantity={asked > 0 ? asked : null}
+              noun={url.searchParams.get("noun") === "subscription" ? "subscription" : "membership"}
+              startsWithCancel={startsWithCancel}
               // What was saved before says nothing about a membership that ends.
               done={ends ? null : changed.done}
               onDone={(done) => {

@@ -810,6 +810,7 @@ describe CheckoutPresenter do
             can_gift: true,
             upsell: {
               id: upsell.external_id,
+              position: nil,
               description: 'Visit <a href="https://google.com" target="_blank" rel="noopener">https://google.com</a> to learn more about this offer',
               text: "Take advantage of this excellent offer!",
             },
@@ -817,6 +818,7 @@ describe CheckoutPresenter do
             cross_sells: [
               {
                 id: cross_sell2.external_id,
+                position: nil,
                 replace_selected_products: false,
                 text: "Take advantage of this excellent offer!",
                 description: '<a href="https://gumroad.com" target="_blank" rel="noopener">https://gumroad.com</a> is the best!',
@@ -1598,6 +1600,23 @@ describe CheckoutPresenter do
 
       instance = described_class.new(logged_in_user: buyer, ip: "127.0.0.1")
       expect(instance.checkout_product(product, cart_item, {})[:product][:cross_sells]).to be_empty
+    end
+
+    it "gives each offer the place the seller chose while the feature is on" do
+      seller = create(:named_user)
+      product = create(:product_with_digital_versions, user: seller)
+      version_upgrade = create(:upsell, seller:, product:)
+      add_on, unplaced_add_on = create_list(:upsell, 2, seller:, cross_sell: true, selected_products: [product])
+      seller.update!(checkout_upsell_order: [add_on.id, version_upgrade.id])
+      positions = lambda do
+        product_props = described_class.new(logged_in_user: nil, ip: "127.0.0.1").checkout_product(product, product.cart_item({}), {})[:product]
+        [product_props[:upsell], *product_props[:cross_sells]].to_h { [_1[:id], _1[:position]] }
+      end
+
+      expect(positions.call).to eq(add_on.external_id => nil, version_upgrade.external_id => nil, unplaced_add_on.external_id => nil)
+
+      Feature.activate_user(:checkout_upsell_order, seller)
+      expect(positions.call).to eq(add_on.external_id => 0, version_upgrade.external_id => 1, unplaced_add_on.external_id => nil)
     end
 
     context "when a cross-sell follows the version the buyer selected" do

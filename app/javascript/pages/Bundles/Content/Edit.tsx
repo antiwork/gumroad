@@ -2,6 +2,7 @@ import { Plus, Search } from "@boxicons/react";
 import { router, useForm, usePage } from "@inertiajs/react";
 import * as React from "react";
 
+import { type RichContent } from "$app/parsers/richContent";
 import { cast } from "$app/utils/cast";
 
 import {
@@ -10,6 +11,7 @@ import {
 } from "$app/components/BundleEdit/ContentTab/BundleContentUpdatedStatus";
 import { BundleFilesEditor, type FileUploadConfig } from "$app/components/BundleEdit/ContentTab/BundleFilesEditor";
 import { BundlePagePreview } from "$app/components/BundleEdit/ContentTab/BundlePagePreview";
+import { BundlePageText } from "$app/components/BundleEdit/ContentTab/BundlePageText";
 import { BundleProductItem } from "$app/components/BundleEdit/ContentTab/BundleProductItem";
 import { BundleProductSelector } from "$app/components/BundleEdit/ContentTab/BundleProductSelector";
 import { BundleEditLayout, useProductUrl } from "$app/components/BundleEdit/Layout";
@@ -49,8 +51,9 @@ type ContentPageProps = {
   has_bundle_purchases: boolean;
   has_pre_bundle_purchases: boolean;
   skipped_buyers: SkippedBuyers | null;
-  // Absent when this seller's bundles don't have a page of their own yet.
+  // Both are absent when this seller's bundles don't have a page of their own yet.
   file_uploads?: FileUploadConfig;
+  page_text?: RichContent | null;
   search_data?: {
     products: BundleProduct[];
     has_more: boolean;
@@ -78,6 +81,7 @@ export default function BundlesContentEdit() {
     has_pre_bundle_purchases,
     skipped_buyers,
     file_uploads,
+    page_text = null,
     search_data: initialSearchData,
   } = props;
 
@@ -91,6 +95,8 @@ export default function BundlesContentEdit() {
   const [query, setQuery] = React.useState("");
   const [files, setFiles] = React.useState(bundle.retained_files);
   const [hasUnsavedFiles, setHasUnsavedFiles] = React.useState(false);
+  const [isTextRemoved, setIsTextRemoved] = React.useState(false);
+  const text = isTextRemoved ? null : page_text;
 
   const form = useForm<ContentFormData>({
     products: bundle.products,
@@ -238,7 +244,7 @@ export default function BundlesContentEdit() {
       receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       preview={
         file_uploads && files.length > 0 ? (
-          <BundlePagePreview name={bundle.name} files={files} products={form.data.products} />
+          <BundlePagePreview name={bundle.name} text={text} files={files} products={form.data.products} />
         ) : (
           <div>
             <header>
@@ -281,6 +287,7 @@ export default function BundlesContentEdit() {
               onUnsavedChange={setHasUnsavedFiles}
             />
           ) : null}
+          {text ? <BundlePageText bundleId={id} text={text} onRemoved={() => setIsTextRemoved(true)} /> : null}
           {isSelecting ? (
             <>
               <header

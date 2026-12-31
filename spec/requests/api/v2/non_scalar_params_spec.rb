@@ -166,3 +166,58 @@ describe "POST /api/v2/licenses/verify with non-scalar body params", type: :requ
     expect(response.parsed_body["success"]).to be(true)
   end
 end
+
+describe "POST/PUT /api/v2/products with a non-scalar price", type: :request do
+  let(:seller) { create(:user) }
+  let(:oauth_application) { create(:oauth_application, owner: create(:user)) }
+  let(:token) { create("doorkeeper/access_token", application: oauth_application, resource_owner_id: seller.id, scopes: "edit_products").token }
+  let(:product) { create(:product, user: seller) }
+
+  before { host! "test.gumroad.com" }
+
+  it "rejects a nested price on create" do
+    post "/api/v2/products", params: { access_token: token, name: "Probe", price: { amount: 12, currency: "USD" } }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body["success"]).to be(false)
+    expect(response.parsed_body["message"]).to eq("price must be a number.")
+    expect(seller.links.count).to eq(0)
+  end
+
+  it "rejects a repeated price on create" do
+    post "/api/v2/products", params: { access_token: token, name: "Probe", price: ["100"] }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body["success"]).to be(false)
+    expect(response.parsed_body["message"]).to eq("price must be a number.")
+    expect(seller.links.count).to eq(0)
+  end
+
+  it "rejects a nested price on update" do
+    put "/api/v2/products/#{product.external_id}", params: { access_token: token, price: { a: 1 } }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body["success"]).to be(false)
+    expect(response.parsed_body["message"]).to eq("price must be a number.")
+    expect(product.reload.price_cents).to eq(100)
+  end
+
+  it "rejects a repeated price on update" do
+    put "/api/v2/products/#{product.external_id}", params: { access_token: token, price: ["100"] }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.parsed_body["success"]).to be(false)
+    expect(response.parsed_body["message"]).to eq("price must be a number.")
+    expect(product.reload.price_cents).to eq(100)
+  end
+
+  it "still accepts a scalar price on create and update" do
+    post "/api/v2/products", params: { access_token: token, name: "Scalar", price: 1200 }
+    expect(response.parsed_body["success"]).to be(true)
+    expect(seller.links.last.price_cents).to eq(1200)
+
+    put "/api/v2/products/#{product.external_id}", params: { access_token: token, price: "1500" }
+    expect(response.parsed_body["success"]).to be(true)
+    expect(product.reload.price_cents).to eq(1500)
+  end
+end

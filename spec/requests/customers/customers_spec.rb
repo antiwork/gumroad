@@ -596,6 +596,79 @@ describe "Sales page", type: :system, js: true do
       end
     end
 
+    describe "purchase history" do
+      let!(:earlier_purchase) { create(:purchase, link: product2, email: purchase1.email, created_at: Time.utc(2024, 3, 5, 12), seller:) }
+
+      it "shows what else the customer bought and links to those sales" do
+        visit customer_sale_path(purchase1.external_id)
+
+        within_section "Purchase history", section_element: :section do
+          expect(page).to have_text("2 purchases")
+          within_section "Product 1", section_element: :section do
+            expect(page).to have_text("This sale")
+            expect(page).to_not have_link("Product 1")
+          end
+          within_section "Product 2", section_element: :section do
+            expect(page).to have_text("$3")
+            expect(page).to have_text("Mar 5, 2024")
+            expect(page).to_not have_text("This sale")
+          end
+          click_on "Product 2"
+        end
+
+        expect(page).to have_current_path(customer_sale_path(earlier_purchase.external_id))
+        within_section "Purchase history", section_element: :section do
+          within_section("Product 2", section_element: :section) { expect(page).to have_text("This sale") }
+          expect(page).to have_link("Product 1", href: customer_sale_path(purchase1.external_id))
+        end
+      end
+
+      it "shows ten purchases at a time, and links to the sales list when there are more than the page loads" do
+        stub_const("CustomersController::PURCHASE_HISTORY_SIZE", 12)
+        create_list(:purchase, 11, link: product2, email: purchase1.email, created_at: 1.year.ago, seller:)
+        index_model_records(Purchase)
+
+        visit customer_sale_path(purchase1.external_id)
+        within_section "Purchase history", section_element: :section do
+          expect(page).to have_text("13 purchases")
+          expect(page).to have_link("Product 2", count: 9)
+          expect(page).to_not have_link("See all 13 purchases")
+          click_on "Show more"
+          expect(page).to have_link("Product 2", count: 11)
+          expect(page).to_not have_button("Show more")
+          click_on "See all 13 purchases"
+        end
+
+        expect(page).to have_current_path(customers_path(query: purchase1.email))
+        expect(page).to have_nth_table_row_record(1, "Customer 1")
+      end
+
+      it "is not shown for a customer with one purchase" do
+        visit customer_sale_path(purchase3.external_id)
+
+        expect(page).to have_section("Order information")
+        expect(page).to_not have_section("Purchase history", section_element: :section)
+      end
+
+      it "shows the purchases of the new address after the email is changed" do
+        visit customer_sale_path(purchase1.external_id)
+        within_section "Purchase history", section_element: :section do
+          expect(page).to have_link("Product 2", href: customer_sale_path(earlier_purchase.external_id))
+        end
+
+        within_section "Email", section_element: :section do
+          click_on "Edit"
+          fill_in "Email", with: purchase3.email
+          click_on "Save"
+        end
+
+        expect(page).to have_alert(text: "Email updated successfully.")
+        within_section "Purchase history", section_element: :section do
+          expect(page).to have_link("Product 2", count: 1, href: customer_sale_path(purchase3.external_id))
+        end
+      end
+    end
+
     describe "missed posts" do
       let!(:posts) do
         create_list(:installment, 11, link: product1, published_at: Time.current) do |post, i|
@@ -884,6 +957,10 @@ describe "Sales page", type: :system, js: true do
 
         expect(page).to have_text("Bundle Product 2")
         expect(page).to_not have_section("Emails received")
+        within_section "Purchase history", section_element: :section do
+          expect(page).to have_text(/\b1 purchase\b/)
+          expect(page).to have_link("Bundle", href: customer_sale_path(purchase1.external_id))
+        end
         within_section "Email", section_element: :section do
           click_on "Edit"
           fill_in "Email", with: "stoleyourbundle@gumroad.com"

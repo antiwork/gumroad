@@ -866,6 +866,10 @@ Rails.application.routes.draw do
         get :affiliate_product, on: :collection
         get :statistics, on: :member
 
+        collection do
+          resource :order, only: %i[show update], module: :upsells, as: :upsells_order
+        end
+
         scope module: :upsells do
           resource :pause, only: [:create, :destroy]
         end
@@ -1011,6 +1015,7 @@ Rails.application.routes.draw do
         end
         resource :content, only: [:edit, :update], controller: "content" do
           post :update_purchases_content
+          post :remove_text
         end
         resource :receipt, only: [:edit, :update], controller: "receipt"
         resource :share, only: [:edit, :update], controller: "share"

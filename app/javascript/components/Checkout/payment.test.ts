@@ -267,6 +267,8 @@ const state = (overrides: Partial<State> = {}): State => ({
   ...overrides,
 });
 
+const shippingAddress = { address: "1 Main St", city: "Portland", state: "OR" };
+
 describe("a shipping country the physical cart doesn't cover", () => {
   const physical = (shippableCountryCodes: string[]) =>
     product({ permalink: "lamp", name: "Lamp", requireShipping: true, nativeType: "physical", shippableCountryCodes });
@@ -277,7 +279,7 @@ describe("a shipping country the physical cart doesn't cover", () => {
     shippableCountryCodes: [],
   });
   const arrive = (products: Product[], country = "US") =>
-    reduceCheckoutState(state({ country, products: [] }), { type: "update-products", products });
+    reduceCheckoutState(state({ ...shippingAddress, country, products: [] }), { type: "update-products", products });
 
   it("leaves the country unchosen, remembering the one it can't ship to, until the buyer picks one", () => {
     const checkout = arrive([physical(["CA", "DE"])]);
@@ -370,7 +372,7 @@ describe("a physical product that ships nowhere", () => {
     ["next to a shippable physical product", [shippable, unshippable]],
     ["next to a digital product", [digital, unshippable]],
   ])("refuses every submit path %s", (_, products) => {
-    const checkout = state({ products });
+    const checkout = state({ ...shippingAddress, products });
 
     expect(isSubmitDisabled(checkout)).toBe(true);
     for (const type of ["offer", "validate"] as const) {
@@ -387,7 +389,7 @@ describe("a physical product that ships nowhere", () => {
     ["a digital product that collects a shipping address", [digitalWithAddress]],
     ["a mixed cart whose physical product ships somewhere", [shippable, digital]],
   ])("leaves %s purchasable", (_, products) => {
-    const checkout = state({ products });
+    const checkout = state({ ...shippingAddress, products });
 
     expect(isSubmitDisabled(checkout)).toBe(false);
     expect(reduceCheckoutState(checkout, { type: "validate" }).status.type).toBe("validating");
@@ -433,6 +435,32 @@ describe("paymentFailedCount", () => {
     expect(failed.paymentFailedCount).toBe(1);
     expect(reduceCheckoutState(failed, { type: "cancel" }).paymentFailedCount).toBe(1);
     expect(reduceCheckoutState(failed, { type: "cancel", paymentFailed: true }).paymentFailedCount).toBe(2);
+  });
+});
+
+describe("cardRefusal", () => {
+  const charging = state({ status: { type: "finished", paymentMethod: { type: "saved" } } as const });
+  const refused = reduceCheckoutState(charging, { type: "cancel", cardRefusal: "Your card was declined." });
+
+  it("says why the card was refused, once the form can be used again", () => {
+    expect(charging.cardRefusal).toBeUndefined();
+    expect(refused.cardRefusal).toBe("Your card was declined.");
+    expect(refused.status).toEqual({ type: "input", errors: new Set() });
+  });
+
+  it.each<[string, Parameters<typeof reduceCheckoutState>[1]]>([
+    ["a new submit", { type: "offer" }],
+    ["another card", { type: "set-value", cardRefusal: undefined }],
+    ["another purchase", { type: "update-products", products: [product({ price: 2_000 })] }],
+    ["a failure that has another reason", { type: "cancel" }],
+  ])("ends with %s", (_reason, action) => {
+    expect(reduceCheckoutState(refused, action).cardRefusal).toBeUndefined();
+  });
+
+  it("stays while the buyer fills in another field", () => {
+    expect(reduceCheckoutState(refused, { type: "set-value", fullName: "Hal" }).cardRefusal).toBe(
+      "Your card was declined.",
+    );
   });
 });
 
@@ -4203,6 +4231,67 @@ describe("computeTipsForLines", () => {
   it("returns zero tips when the fixed tip amount is not positive", () => {
     const s = state({ products: tippableProducts([1_000, 2_000]), tip: { type: "fixed", amount: 0 } });
     expect(computeTipsForLines(s, linesFor(s))).toEqual([0, 0]);
+  });
+});
+
+describe("the fields a press on Pay marks", () => {
+  const withOwnField = product({
+    customFields: [{ id: "field-1", type: "text", name: "Nickname", required: true, collect_per_product: false }],
+  });
+  const shipped = product({ requireShipping: true });
+  const marks = (...fields: string[]) => ({ type: "input", errors: new Set(fields) });
+  const press = (overrides: Partial<State>) => reduceCheckoutState(state(overrides), { type: "offer" }).status;
+
+  it("marks the email and the ZIP code together with the seller's own fields", () => {
+    expect(press({ products: [withOwnField], email: "", zipCode: "" })).toEqual(
+      marks("customFields.field-1", "email", "zipCode"),
+    );
+  });
+
+  it("marks every missing part of a shipping address, and only those", () => {
+    expect(press({ products: [shipped], email: "", fullName: "", country: "", zipCode: "" })).toEqual(
+      marks("email", "fullName", "country", "address", "city", "state", "zipCode"),
+    );
+    expect(press({ ...shippingAddress, products: [shipped], city: "" })).toEqual(marks("city"));
+    expect(press({ ...shippingAddress, products: [shipped] })).toEqual({ type: "offering" });
+  });
+
+  it("marks the email of an order that costs nothing, whichever method was picked before", () => {
+    const free = state({
+      products: [product({ price: 0, requirePayment: false })],
+      email: "",
+      paymentMethod: "paypal",
+    });
+    if (free.surcharges.type === "loaded") free.surcharges.result.subtotal = 0;
+
+    expect(reduceCheckoutState(free, { type: "offer" }).status).toEqual(marks("email"));
+  });
+
+  it.each(["paypal", "stripePaymentRequest"] as const)(
+    "waits for the email and the address that the window of %s can bring",
+    (paymentMethod) => {
+      const empty = { products: [shipped], paymentMethod, email: "" };
+
+      expect(press(empty)).toEqual({ type: "offering" });
+      expect(reduceCheckoutState(state(empty), { type: "validate" }).status).toEqual({ type: "validating" });
+      expect(
+        reduceCheckoutState(state({ ...empty, status: { type: "starting" } }), {
+          type: "set-payment-method",
+          paymentMethod: { type: "not-applicable" },
+        }).status,
+      ).toEqual(marks("email", "address", "city", "state"));
+    },
+  );
+
+  it("marks the address that an accepted offer needs before the payment starts", () => {
+    const accepted = state({ products: [shipped], status: { type: "offering" } });
+    expect(reduceCheckoutState(accepted, { type: "validate" }).status).toEqual(marks("address", "city", "state"));
+
+    const refused = reduceCheckoutState(reduceCheckoutState(accepted, { type: "invalidate-checkout-payment" }), {
+      type: "validate",
+    });
+    expect(refused.status).toEqual(marks("address", "city", "state"));
+    expect(refused.resumeSubmitAfterCheckoutPayment).toBe(false);
   });
 });
 

@@ -2,6 +2,7 @@ import { ArrowRightCircle, XSquare } from "@boxicons/react";
 import cx from "classnames";
 import * as React from "react";
 
+import { reorderPreservingMembership } from "$app/data/product_save_contract";
 import {
   AffiliateProduct,
   createUpsell,
@@ -10,10 +11,12 @@ import {
   getCartItem,
   getPagedUpsells,
   getStatistics,
+  getUpsellOrder,
   InvalidUpsellField,
   InvalidUpsellFieldError,
   pauseUpsell,
   resumeUpsell,
+  saveUpsellOrder,
   updateUpsell,
   UpsellPayload,
   UpsellStatistics,
@@ -33,6 +36,7 @@ import { CheckoutPreview } from "$app/components/CheckoutDashboard/CheckoutPrevi
 import { DiscountInput, InputtedDiscount } from "$app/components/CheckoutDashboard/DiscountInput";
 import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import { Dropdown } from "$app/components/Dropdown";
+import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Modal } from "$app/components/Modal";
 import { NumberInput } from "$app/components/NumberInput";
@@ -43,6 +47,7 @@ import { Search } from "$app/components/Search";
 import { Select } from "$app/components/Select";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Skeleton } from "$app/components/Skeleton";
+import { ReorderingHandle, SortableList } from "$app/components/SortableList";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
 import { Details, DetailsToggle } from "$app/components/ui/Details";
@@ -54,12 +59,14 @@ import { PageHeader } from "$app/components/ui/PageHeader";
 import { Pill } from "$app/components/ui/Pill";
 import { Placeholder, PlaceholderImage } from "$app/components/ui/Placeholder";
 import { Radio } from "$app/components/ui/Radio";
+import { Row, RowContent, Rows } from "$app/components/ui/Rows";
 import { Sheet, SheetHeader } from "$app/components/ui/Sheet";
 import { Switch } from "$app/components/ui/Switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "$app/components/ui/Table";
 import { Textarea } from "$app/components/ui/Textarea";
 import { usePageHeaderOffset } from "$app/components/ui/usePageHeaderOffset";
 import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
+import { useRunOnce } from "$app/components/useRunOnce";
 import { Sort, useSortingTableDriver } from "$app/components/useSortingTableDriver";
 
 import placeholder from "$assets/images/placeholders/upsells.png";
@@ -192,6 +199,7 @@ export type UpsellsPageProps = {
   products: Product[];
   pagination: PaginationProps;
   can_offer_other_sellers_products: boolean;
+  can_reorder: boolean;
 };
 
 const UpsellsPage = (props: UpsellsPageProps) => {
@@ -204,6 +212,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
   const selectedUpsell = upsells.find(({ id }) => id === selectedUpsellId);
 
   const [view, setView] = React.useState<"list" | "create" | "edit">("list");
+  const [isReordering, setIsReordering] = React.useState(false);
 
   const [isLoading, setIsLoading] = React.useState(false);
 
@@ -355,6 +364,11 @@ const UpsellsPage = (props: UpsellsPageProps) => {
               value={searchQuery ?? ""}
             />
           ) : null}
+          {props.can_reorder && (upsells.length > 1 || pagination.pages > 1 || searchQuery) ? (
+            <Button onClick={() => setIsReordering(true)} disabled={isReadOnly}>
+              Reorder
+            </Button>
+          ) : null}
           <Button color="accent" onClick={() => setView("create")} disabled={isReadOnly}>
             New upsell
           </Button>
@@ -387,15 +401,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
                       selected={selectedUpsellId === upsell.id}
                     >
                       <TableCell>
-                        <div>
-                          <div>
-                            <b>{upsell.name}</b>
-                          </div>
-                          <FieldsetDescription>
-                            {formatOfferedProductName(upsell.product.name, upsell.product.variant?.name)}
-                            {upsell.affiliate_offer ? ` (by ${upsell.affiliate_offer.seller_name})` : null}
-                          </FieldsetDescription>
-                        </div>
+                        <UpsellSummary upsell={upsell} />
                       </TableCell>
                       <TableCell aria-busy={!statistics}>
                         {statistics ? formatRevenue(statistics.revenue_cents) : <Skeleton className="w-16" />}
@@ -445,6 +451,7 @@ const UpsellsPage = (props: UpsellsPageProps) => {
             isLoading={isLoading}
           />
         ) : null}
+        {isReordering ? <ReorderModal onClose={() => setIsReordering(false)} /> : null}
       </section>
     </Layout>
   ) : view === "create" ? (
@@ -468,6 +475,96 @@ const UpsellsPage = (props: UpsellsPageProps) => {
       onSave={handleUpdate}
       isLoading={isLoading}
     />
+  );
+};
+
+const UpsellSummary = ({ upsell }: { upsell: Upsell }) => (
+  <div>
+    <div>
+      <b>{upsell.name}</b>
+    </div>
+    <FieldsetDescription>
+      {formatOfferedProductName(upsell.product.name, upsell.product.variant?.name)}
+      {upsell.affiliate_offer ? ` (by ${upsell.affiliate_offer.seller_name})` : null}
+    </FieldsetDescription>
+  </div>
+);
+
+const UpsellRows = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(({ children }, ref) => (
+  <Rows ref={ref} role="list" aria-label="Upsells" className="min-h-32 overflow-y-auto">
+    {children}
+  </Rows>
+));
+UpsellRows.displayName = "UpsellRows";
+
+const ReorderModal = ({ onClose }: { onClose: () => void }) => {
+  const [upsells, setUpsells] = React.useState<Upsell[] | null>(null);
+  const [isSaving, setIsSaving] = React.useState(false);
+
+  useRunOnce(
+    asyncVoid(async () => {
+      try {
+        setUpsells(await getUpsellOrder());
+      } catch (e) {
+        assertResponseError(e);
+        showAlert(e.message, "error");
+        onClose();
+      }
+    }),
+  );
+
+  const handleSave = asyncVoid(async () => {
+    if (!upsells) return;
+    setIsSaving(true);
+    try {
+      await saveUpsellOrder(upsells.map(({ id }) => id));
+      showAlert("Changes saved!", "success");
+      onClose();
+    } catch (e) {
+      assertResponseError(e);
+      showAlert(e.message, "error");
+      setIsSaving(false);
+    }
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Reorder upsells"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button color="accent" onClick={handleSave} disabled={!upsells || isSaving}>
+            {isSaving ? "Saving..." : "Save"}
+          </Button>
+        </>
+      }
+    >
+      <p>Buyers see these one at a time, from the top. Checkout skips the ones that don't fit their cart.</p>
+      {upsells ? (
+        <SortableList
+          currentOrder={upsells.map(({ id }) => id)}
+          onReorder={(ids) => setUpsells(reorderPreservingMembership(upsells, ids))}
+          tag={UpsellRows}
+        >
+          {upsells.map((upsell) => {
+            const status = getStatus(upsell);
+            return (
+              <Row key={upsell.id} role="listitem" className="grid-cols-[1fr_auto]">
+                <RowContent>
+                  <ReorderingHandle />
+                  <UpsellSummary upsell={upsell} />
+                </RowContent>
+                {status === AFFILIATE_OFFER_STATUS_LABELS.active ? null : <Pill size="small">{status}</Pill>}
+              </Row>
+            );
+          })}
+        </SortableList>
+      ) : (
+        <LoadingSpinner className="mx-auto size-8" />
+      )}
+    </Modal>
   );
 };
 
@@ -1372,6 +1469,7 @@ const Form = ({
               <CrossSellModal
                 crossSell={{
                   id: "",
+                  position: null,
                   replace_selected_products: type === "replacement-cross-sell",
                   text: offerText.value,
                   description: offerDescription,
@@ -1421,6 +1519,7 @@ const Form = ({
               <UpsellModal
                 upsell={{
                   id: "",
+                  position: null,
                   text: offerText.value,
                   description: offerDescription,
                   offeredOption: selectedProduct?.options.find(({ id }) =>

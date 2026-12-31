@@ -497,6 +497,9 @@ export type State = {
   // Counts payments that failed while the buyer stays on the form. It never resets, so the in-app
   // browser notice stays up, and each new failure brings the notice back into view.
   paymentFailedCount: number;
+  // Why the last submit refused the card, in words for the card field. A new submit, another card or another
+  // purchase ends it.
+  cardRefusal?: string | undefined;
   // True while a confirmation the submit itself raised is what the buyer owes — the large-tip and
   // duplicate-purchase modals. Those hold the status at `finished` so their retry can resubmit, and
   // nothing is in flight meanwhile, so Pay must not keep reading as a charge in progress.
@@ -566,7 +569,8 @@ type SimpleValue =
   | "warning"
   | "tip"
   | "emailTypoSuggestion"
-  | "buyerCurrency";
+  | "buyerCurrency"
+  | "cardRefusal";
 
 type PublicAction =
   | ({ type: "set-value" } & Partial<{ [key in SimpleValue]?: State[key] | undefined }>)
@@ -617,7 +621,7 @@ type PublicAction =
   // Go back through the CAPTCHA step so the retry carries a token minted for it.
   | { type: "remint-recaptcha-for-duplicate-retry" }
   // `paymentFailed` separates a payment that failed from a buyer who backed out or a submit we stopped.
-  | { type: "cancel"; paymentFailed?: true };
+  | { type: "cancel"; paymentFailed?: true; cardRefusal?: string | undefined };
 
 type Action =
   | PublicAction
@@ -1612,6 +1616,24 @@ function validatePaymentMethodIndependentFields(state: State) {
   return errors;
 }
 
+function validateAllFields(state: State) {
+  const errors = validatePaymentMethodIndependentFields(state);
+  if (!isValidEmail(state.email)) errors.add("email");
+  if (hasShipping(state)) {
+    for (const field of addressFields) {
+      if (!state[field]) errors.add(field);
+    }
+  }
+  return errors;
+}
+
+// What a press on Pay marks, all at once. PayPal's window and the browser's payment sheet open after
+// the press and can still bring the email and the address, so those two wait for "set-payment-method".
+function validateOnSubmit(state: State) {
+  const detailsCanStillCome = requiresPayment(state) && state.paymentMethod !== "card";
+  return detailsCanStillCome ? validatePaymentMethodIndependentFields(state) : validateAllFields(state);
+}
+
 function paymentFormIdentity(state: State): PaymentFormIdentity {
   const { checkoutPayment } = state;
   return {
@@ -1693,7 +1715,7 @@ function resumeRefusedSubmitIfReady(state: State) {
   }
   // A resumed submit is not a free pass: it re-runs the same field validation a fresh submit does,
   // so an incomplete form lands back on "input" with the offending fields flagged.
-  const resumeErrors = validatePaymentMethodIndependentFields(state);
+  const resumeErrors = validateOnSubmit(state);
   if (resumeErrors.size) state.validationFailedCount += 1;
   state.status = resumeErrors.size ? { type: "input", errors: resumeErrors } : { type: "validating" };
 }
@@ -1983,6 +2005,7 @@ function applyCheckoutAction(state: State, action: Action) {
         state.availablePaymentMethods.push(action.paymentMethod);
       break;
     case "offer": {
+      state.cardRefusal = undefined;
       // Never start a payment on a stale total: while surcharges are pending/loading (or
       // errored), the on-screen totals and the buyer-currency quote token aren't the ones the
       // charge would use. The submit button is disabled while a quote is on its way, but after a
@@ -2001,7 +2024,7 @@ function applyCheckoutAction(state: State, action: Action) {
         state.status = { type: "input", errors: state.status.type === "input" ? state.status.errors : new Set() };
         return;
       }
-      const errors = validatePaymentMethodIndependentFields(state);
+      const errors = validateOnSubmit(state);
       if (errors.size) state.validationFailedCount += 1;
       state.status = errors.size ? { type: "input", errors } : { type: "offering" };
       // Buyer reviewed the refreshed total and is paying again — drop the FX review banner.
@@ -2024,7 +2047,7 @@ function applyCheckoutAction(state: State, action: Action) {
         // very dispatch that is supposed to point them out; deferring it means the buyer clicks
         // through the offer and gets a silent, unexplained pause on a checkout that looks complete.
         // The refusal itself is unchanged — the submit still does not proceed.
-        const refusedErrors = validatePaymentMethodIndependentFields(state);
+        const refusedErrors = validateOnSubmit(state);
         // Remember to finish this submit once everything it is waiting for lands. The offer pipeline
         // dispatches "validate" as the last step of accepting an offer, so if the refusal were the
         // end of it the buyer's confirmed purchase would silently never be placed.
@@ -2051,7 +2074,7 @@ function applyCheckoutAction(state: State, action: Action) {
         };
         return;
       }
-      const errors = validatePaymentMethodIndependentFields(state);
+      const errors = validateOnSubmit(state);
       if (errors.size) state.validationFailedCount += 1;
       state.status = errors.size ? { type: "input", errors } : { type: "validating" };
       if (state.status.type === "validating" && isReviewWarning(state.warning)) state.warning = null;
@@ -2089,6 +2112,7 @@ function applyCheckoutAction(state: State, action: Action) {
       state.resumeSubmitAfterCheckoutPayment = false;
       state.awaitingBuyerConfirmation = false;
       if (action.paymentFailed) state.paymentFailedCount += 1;
+      state.cardRefusal = action.cardRefusal;
       if (state.status.type === "input") return;
       state.status = { type: "input", errors: new Set() };
       break;
@@ -2116,19 +2140,14 @@ function applyCheckoutAction(state: State, action: Action) {
       break;
     case "set-payment-method": {
       if (state.status.type !== "starting") return;
-      const errors = validatePaymentMethodIndependentFields(state);
-      if (!isValidEmail(state.email)) errors.add("email");
-      if (hasShipping(state)) {
-        for (const field of addressFields) {
-          if (!state[field]) errors.add(field);
-        }
-      }
+      const errors = validateAllFields(state);
       if (errors.size) state.validationFailedCount += 1;
       state.status = errors.size ? { type: "input", errors } : { type: "captcha", paymentMethod: action.paymentMethod };
       break;
     }
     case "update-products":
       state.products = action.products;
+      state.cardRefusal = undefined;
       state.buyerCurrencyRemint = null;
       state.unavailableBuyerCurrency = null;
       if (state.warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE) state.warning = null;
@@ -2382,9 +2401,10 @@ export function createReducer(initial: {
   useRunOnce(() => {
     const url = new URL(window.location.href);
     if (url.pathname.startsWith(Routes.checkout_path())) return;
-    // The manage page needs its session to open again, after a change or a reload, and in a frame it is another page.
+    // The manage page needs its session to open again, after a change or a reload. In a frame it is another page, with
+    // the seller's word for a membership.
     const searchParams = new URLSearchParams(
-      [...url.searchParams].filter(([key]) => ["_gl", "manage_session", "embed"].includes(key)),
+      [...url.searchParams].filter(([key]) => ["_gl", "manage_session", "embed", "noun"].includes(key)),
     );
     url.search = searchParams.toString();
     // TODO (sm17p) Replace with Inertia's router.replace once subscription manager page is migrated to Inertia

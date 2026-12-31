@@ -97,35 +97,22 @@ describe("Purchase from a product page", type: :system, js: true) do
     end
   end
 
-  it "focuses the correct fields with errors" do
+  it "marks every field with an error at once and focuses the first one" do
     product = create(:physical_product, user: @creator)
 
     visit product.long_url
     add_to_cart(product)
 
     click_on "Pay"
-    within_fieldset "Card information" do
-      within_credit_card_frame { expect_focused find_field("Card number") }
-    end
-
-    fill_in_credit_card(expiry: nil, cvc: nil)
-    click_on "Pay"
-    within_fieldset "Card information" do
-      within_credit_card_frame { expect_focused find_field("MM / YY") }
-    end
-
-    fill_in_credit_card(cvc: nil)
-    click_on "Pay"
-    within_fieldset "Card information" do
-      within_credit_card_frame { expect_focused find_field("CVC") }
-    end
-
     # Error focus lands on the first invalid field in DOM order. With the one-box checkout
     # layout, the email address lives inside the "Pay with" box, which renders AFTER the
-    # shipping card — so for shippable carts the shipping fields now come first and email last.
-    fill_in_credit_card
-    click_on "Pay"
+    # shipping card — so for shippable carts the shipping fields come first, then the email,
+    # and the card last.
     expect_focused find_field("Full name")
+    ["Full name", "Street address", "City", "State", "ZIP code", "Email address"].each do |label|
+      expect(find_field(label)["aria-invalid"]).to eq("true")
+    end
+    expect(page).to have_selector("[aria-label='Card information'][aria-invalid='true']")
 
     fill_in "Full name", with: "G McGumroadson"
     click_on "Pay"
@@ -148,6 +135,24 @@ describe("Purchase from a product page", type: :system, js: true) do
     fill_in "ZIP code", with: "94103"
     click_on "Pay"
     expect_focused find_field("Email address")
+
+    fill_in "Email address", with: "test@gumroad.com"
+    click_on "Pay"
+    within_fieldset "Card information" do
+      within_credit_card_frame { expect_focused find_field("Card number") }
+    end
+
+    fill_in_credit_card(expiry: nil, cvc: nil)
+    click_on "Pay"
+    within_fieldset "Card information" do
+      within_credit_card_frame { expect_focused find_field("MM / YY") }
+    end
+
+    fill_in_credit_card(cvc: nil)
+    click_on "Pay"
+    within_fieldset "Card information" do
+      within_credit_card_frame { expect_focused find_field("CVC") }
+    end
   end
 
   describe "when the total is so small that Gumroad's fee leaves the seller no proceeds" do

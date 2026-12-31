@@ -1,6 +1,12 @@
 import { addDays, lightFormat, parseISO } from "date-fns";
 
-import { type AnalyticsDataByReferral, type AnalyticsDataByState, type LocationDataValue } from "$app/data/analytics";
+import {
+  type AnalyticsDataByReferral,
+  type AnalyticsDataByState,
+  type AnalyticsReturnCounts,
+  type AnalyticsReturningCustomers,
+  type LocationDataValue,
+} from "$app/data/analytics";
 
 import { referrerLabel } from "$app/components/Analytics/referrerLabel";
 
@@ -14,6 +20,7 @@ export type AnalyticsCsvInput = {
   endTime: string;
   timeZone: string;
   hourly: boolean;
+  returningCustomers: AnalyticsReturningCustomers | null;
 };
 
 export type AnalyticsCsvFile = {
@@ -30,6 +37,14 @@ const REVENUE_HEADER = "Revenue ($)";
 const DAILY_BY_PRODUCT_HEADERS = ["Product", "Views", "Sales", REVENUE_HEADER, "Conversion rate"];
 const DAILY_BY_REFERRER_HEADERS = ["Product", "Referrer", "Views", "Sales", REVENUE_HEADER, "Conversion rate"];
 const COUNTRIES_HEADERS = ["Product", "Country", "State", "Views", "Sales", REVENUE_HEADER];
+const RETURN_HEADERS = [
+  "Back in 30 days (customers)",
+  "Back in 60 days (customers)",
+  "Back in 90 days (customers)",
+  "Back in 30 days (%)",
+  "Back in 60 days (%)",
+  "Back in 90 days (%)",
+];
 
 const MONTH_NAMES = [
   "January",
@@ -267,6 +282,26 @@ function* countriesRows(input: AnalyticsCsvInput): Generator<CsvCell[]> {
   }
 }
 
+const returnCells = (counts: AnalyticsReturnCounts): CsvCell[] => {
+  const returned = [counts.returned_within_30_days, counts.returned_within_60_days, counts.returned_within_90_days];
+  return [counts.customers, ...returned, ...returned.map((count) => formatConversion(count, counts.customers))];
+};
+
+function* returningCustomersByProductRows({
+  returningCustomers,
+  selectedProducts,
+}: AnalyticsCsvInput): Generator<CsvCell[]> {
+  const selected = new Set(selectedProducts);
+  const products = (returningCustomers?.products ?? []).filter((product) => selected.has(product.product_permalink));
+  for (const product of products.sort((a, b) => b.customers - a.customers)) {
+    yield [product.product_name, ...returnCells(product)];
+  }
+}
+
+function* returningCustomersByReferrerRows({ returningCustomers }: AnalyticsCsvInput): Generator<CsvCell[]> {
+  for (const row of returningCustomers?.referrers ?? []) yield [referrerLabel(row.referrer), ...returnCells(row)];
+}
+
 export const buildAnalyticsCsvFiles = (input: AnalyticsCsvInput): AnalyticsCsvFile[] => {
   const grain = input.hourly ? "hour" : "day";
   // The checkout funnel CSV from this page is in UTC, so the header says which zone these dates use.
@@ -283,6 +318,20 @@ export const buildAnalyticsCsvFiles = (input: AnalyticsCsvInput): AnalyticsCsvFi
     file(`Products by ${grain}`, [date, ...DAILY_BY_PRODUCT_HEADERS], dailyByProductRows),
     file(`Referrers by ${grain}`, [date, ...DAILY_BY_REFERRER_HEADERS], dailyByReferrerRows),
     file("Locations", COUNTRIES_HEADERS, countriesRows),
+    ...(input.returningCustomers
+      ? [
+          file(
+            "Returning customers by product",
+            ["Product", "Customers", ...RETURN_HEADERS],
+            returningCustomersByProductRows,
+          ),
+          file(
+            "Returning customers by referrer",
+            ["Referrer", "New customers", ...RETURN_HEADERS],
+            returningCustomersByReferrerRows,
+          ),
+        ]
+      : []),
   ];
 };
 

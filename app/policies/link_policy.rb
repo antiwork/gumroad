@@ -76,6 +76,10 @@ class LinkPolicy < ApplicationPolicy
     update?
   end
 
+  def remove_text?
+    update?
+  end
+
   def update_purchases_content?
     update?
   end

@@ -29,6 +29,7 @@ describe Checkout::UpsellsPresenter do
                  pages: ["discounts", "form", "upsells"],
                  pagination: nil,
                  can_offer_other_sellers_products: false,
+                 can_reorder: false,
                  upsells: [
                    {
                      description: "This offer will only last for a few weeks.",
@@ -113,6 +114,12 @@ describe Checkout::UpsellsPresenter do
                    }
                  ]
                })
+    end
+
+    it "lets the seller reorder the upsells while the feature is on" do
+      Feature.activate_user(:checkout_upsell_order, seller)
+
+      expect(presenter.upsells_props[:can_reorder]).to be(true)
     end
 
     it "checks version counts for all products in one query" do

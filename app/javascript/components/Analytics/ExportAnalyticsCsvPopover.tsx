@@ -24,7 +24,11 @@ export const ExportAnalyticsCsvPopover = ({ input }: { input: AnalyticsCsvInput 
           <div>
             {files.every((file) => file.isEmpty)
               ? "No analytics for these products in this date range."
-              : "Views, sales and revenue for the products and dates you've selected."}
+              : `Download CSV files for the products and dates you've selected.${
+                  input?.returningCustomers
+                    ? ' The "Returning customers by referrer" file covers all your products.'
+                    : ""
+                }`}
           </div>
           <div className="flex flex-col gap-2">
             {files.map((file) => (

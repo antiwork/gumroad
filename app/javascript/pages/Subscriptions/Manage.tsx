@@ -140,10 +140,11 @@ export const useManagedSubscription = ({
   onDone,
   onError,
 }: {
-  // `quantity`: the seats that the seller's app opens the page with.
-  frame?: { quantity: number | null };
+  // What the seller's app asks for: the seats to open with, and its own word for a membership.
+  frame?: { quantity: number | null; noun: string };
   onDone: (message: string, next: string | null) => void;
-  onError: (message: string, options?: { html?: boolean; expired?: boolean }) => void;
+  // With `cardRefused`, the card field says the message too.
+  onError: (message: string, options?: { html?: boolean; expired?: boolean; cardRefused?: boolean }) => void;
 }) => {
   const {
     product,
@@ -163,7 +164,7 @@ export const useManagedSubscription = ({
 
   const url = new URL(useOriginalLocation());
 
-  const subscriptionEntity = subscription.is_installment_plan ? "installment plan" : "membership";
+  const subscriptionEntity = subscription.is_installment_plan ? "installment plan" : (frame?.noun ?? "membership");
   const restartable = !subscription.alive || subscription.pending_cancellation;
   const isResubscribing =
     !subscription.alive && !subscription.pending_cancellation && !subscription.is_installment_plan;
@@ -500,6 +501,9 @@ export const useManagedSubscription = ({
 
   async function pay() {
     if (state.status.type !== "finished") return;
+    // The card in a wallet is not the one that the card fields show, so its refusal must not mark them.
+    const usesCardFields = state.paymentMethod === "card";
+    let cardRefusal: string | undefined;
     const result = await updateSubscription({
       cardParams:
         state.status.paymentMethod.type === "not-applicable" ||
@@ -538,9 +542,11 @@ export const useManagedSubscription = ({
         if (itemResult.success) {
           onDone(`Your ${subscriptionEntity} has been updated.`, null);
         } else {
+          if (usesCardFields && itemResult.card_refused) cardRefusal = itemResult.error_message;
           onError(
             itemResult.error_message ??
               "We couldn't confirm your payment. Refresh this page to check your membership before you try again.",
+            { cardRefused: cardRefusal !== undefined },
           );
         }
       });
@@ -551,9 +557,14 @@ export const useManagedSubscription = ({
         { html: true },
       );
     } else {
-      onError(result.message, { html: true, expired: result.expired ?? false });
+      if (usesCardFields && result.cardRefused) cardRefusal = result.message;
+      onError(result.message, {
+        html: true,
+        expired: result.expired ?? false,
+        cardRefused: cardRefusal !== undefined,
+      });
     }
-    dispatchAction({ type: "cancel" });
+    dispatchAction({ type: "cancel", cardRefusal });
   }
   React.useEffect(() => void pay(), [state.status]);
 
@@ -566,8 +577,15 @@ export const useManagedSubscription = ({
 
   const cancelForm = useForm({ manage_session, ...(frame && { embed: true }) });
   const unsubscribe = () => {
+    const address = window.location.href;
     cancelForm.post(Routes.unsubscribe_by_user_subscription_path(subscription.id), {
       preserveScroll: true,
+      // The answer comes with a plain address. A frame goes back to its own, which has the seller's look and word, and
+      // adds no step to the history of the page around it.
+      ...(frame && {
+        replace: true,
+        onSuccess: () => router.replace({ url: address, preserveScroll: true, preserveState: true }),
+      }),
       onError: () => showAlert("Sorry, something went wrong.", "error"),
     });
   };
