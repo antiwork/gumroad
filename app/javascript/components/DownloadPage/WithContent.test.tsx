@@ -4,9 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { saveLastContentPage } from "$app/data/products";
+import { bundleArchiveFailedMessage, getFolderArchiveDownloadUrl, saveLastContentPage } from "$app/data/products";
 
 import { DomainSettingsProvider } from "$app/components/DomainSettings";
+import { resetZipDownloadsForTests } from "$app/components/Download/ZipDownloads";
 import { showAlert } from "$app/components/server-components/Alert";
 import { useIsAboveBreakpoint } from "$app/components/useIsAboveBreakpoint";
 
@@ -20,17 +21,27 @@ const mocks = vi.hoisted(() => ({
 // vite.config.ts's `define` replaces the bare `SSR` identifier at build time; vitest doesn't run it.
 vi.stubGlobal("SSR", false);
 
-vi.mock("$app/data/products", () => ({
+vi.mock("$app/data/products", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/data/products")>()),
   saveLastContentPage: mocks.saveLastContentPage,
   getFolderArchiveDownloadUrl: vi.fn(),
   getProductFileDownloadInfos: vi.fn(),
 }));
 
-// The real Layout renders the product page around the content; this test is about the page list and
-// the URL, both of which the layout only has to mount.
+// The real Layout renders the product page around the content; this test is about the header actions, the
+// page list and the URL, all of which the layout only has to mount.
 vi.mock("$app/components/DownloadPage/Layout", () => ({
-  Layout: ({ pageList, children }: { pageList?: React.ReactNode; children: React.ReactNode }) => (
+  Layout: ({
+    headerActions,
+    pageList,
+    children,
+  }: {
+    headerActions?: React.ReactNode;
+    pageList?: React.ReactNode;
+    children: React.ReactNode;
+  }) => (
     <div>
+      {headerActions ? <div role="toolbar">{headerActions}</div> : null}
       {pageList}
       {children}
     </div>
@@ -64,10 +75,12 @@ const content = (lastContentPageId: string | null): ContentProps => ({
   license: null,
   content_items: [],
   bundle_products: [],
+  is_bundle_page: false,
   posts: [],
   video_transcoding_info: null,
   custom_receipt: null,
   discord: null,
+  hide_gumroad_app_links: false,
   ios_app_url: "",
   android_app_url: "",
   download_all_button: null,
@@ -233,6 +246,53 @@ describe("DownloadPage content navigation", () => {
   });
 });
 
+describe("DownloadPage bundle products", () => {
+  const bundle = (isBundlePage: boolean): ContentProps => ({
+    ...content(null),
+    bundle_products: [{ id: "loops", name: "Drum loops", thumbnail_url: null, url: "https://example.com/d/loops" }],
+    is_bundle_page: isBundlePage,
+  });
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/d/token");
+    vi.mocked(useIsAboveBreakpoint).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    cleanup();
+    resetZipDownloadsForTests();
+  });
+
+  it("puts the bundle's own content first, then the products in the bundle", () => {
+    const { container } = renderPage(bundle(true));
+
+    expect(screen.getByRole("heading", { name: "Products in this bundle" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "View content" }).getAttribute("href")).toBe("https://example.com/d/loops");
+    const text = container.textContent;
+    expect(text.indexOf("Lesson 1 body")).toBeLessThan(text.indexOf("Drum loops"));
+  });
+
+  // A guest's page of a bundle with nothing of its own, or of a product sold before it became a bundle.
+  it("keeps the products above the content on any other page", () => {
+    const { container } = renderPage(bundle(false));
+
+    expect(screen.queryByRole("heading", { name: "Products in this bundle" })).toBeNull();
+    const text = container.textContent;
+    expect(text.indexOf("Drum loops")).toBeLessThan(text.indexOf("Lesson 1 body"));
+  });
+
+  it("downloads the whole bundle as one ZIP", async () => {
+    vi.stubGlobal("Routes", { url_redirect_download_archive_path: (token: string) => `/zip/${token}` });
+    vi.mocked(getFolderArchiveDownloadUrl).mockResolvedValue({ url: null, status: "failed", reason: "too_large" });
+    renderPage({ ...bundle(true), download_all_button: { name: "Drum bundle" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+
+    expect(await screen.findByText(bundleArchiveFailedMessage({ url: null, reason: "too_large" }))).toBeTruthy();
+    expect(getFolderArchiveDownloadUrl).toHaveBeenCalledWith("/zip/token", expect.any(AbortSignal));
+  });
+});
+
 describe("DownloadPage commission deliverables", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/d/token");
@@ -345,6 +405,30 @@ describe("DownloadPage commission deliverables", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Downloads/u }));
 
     await expectDeliverablesListedOnceOnDownloadsPage();
+  });
+});
+
+describe("DownloadPage header actions", () => {
+  beforeEach(() => window.history.replaceState(null, "", "/d/token"));
+
+  afterEach(() => cleanup());
+
+  it("offers the Gumroad app", () => {
+    renderPage(content(null));
+
+    expect(screen.getByRole("button", { name: "Get Gumroad app" })).toBeTruthy();
+  });
+
+  it("passes none when the seller hides the app button and no other button shows", () => {
+    renderPage({ ...content(null), hide_gumroad_app_links: true });
+
+    expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("keeps the other buttons when the seller hides the app button", () => {
+    renderPage({ ...content(null), hide_gumroad_app_links: true, community_chat_url: "/communities/course" });
+
+    expect(screen.getByRole("toolbar").textContent).toBe("Community");
   });
 });
 

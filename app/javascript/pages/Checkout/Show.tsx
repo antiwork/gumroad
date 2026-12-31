@@ -54,8 +54,9 @@ import {
 } from "$app/components/Checkout/cartState";
 import {
   type CheckoutOffer,
+  crossSellsKeptWith,
   isOtherSellersOffer,
-  isReplacedBy,
+  itemsKeptWith,
   keepPickedLength,
   offerApplies,
   offersForCart,
@@ -68,7 +69,7 @@ import {
 import {
   type CheckoutStyle,
   CheckoutThemeProvider,
-  getCheckoutIndicatorCss,
+  getCheckoutThemeCss,
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
@@ -128,6 +129,7 @@ import { useDebouncedCallback } from "$app/components/useDebouncedCallback";
 import { useIsAboveBreakpoint } from "$app/components/useIsAboveBreakpoint";
 import { useOnChange, useOnChangeSync } from "$app/components/useOnChange";
 import { useRunOnce } from "$app/components/useRunOnce";
+import { useWindowDimensions } from "$app/components/useWindowDimensions";
 
 type CheckoutIndexPageProps = {
   cart: CartState | null;
@@ -417,9 +419,11 @@ const CheckoutIndexPage = () => {
   const [redirecting, setRedirecting] = React.useState(false);
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
   const isMobile = !useIsAboveBreakpoint("sm");
+  // Until the window is measured, `isMobile` is a guess from the user agent, and would load a list of the wrong length.
+  const isMeasured = useWindowDimensions() !== null;
   const cartProductIdsKey = cartForm.data.cart.items.map(({ product }) => product.id).join(",");
   React.useEffect(() => {
-    if (embedded || state.status.type !== "input" || cartProductIdsKey === "") return;
+    if (embedded || !isMeasured || state.status.type !== "input" || cartProductIdsKey === "") return;
     router.reload({
       data: {
         cart_product_ids: cartProductIdsKey.split(","),
@@ -428,7 +432,7 @@ const CheckoutIndexPage = () => {
       preserveUrl: true,
       only: ["recommended_products"],
     });
-  }, [state.status.type, isMobile, cartProductIdsKey]);
+  }, [state.status.type, isMeasured, isMobile, cartProductIdsKey]);
 
   const completedOfferIds = React.useRef(new Set<string>()).current;
   const [offers, setOffers] = React.useState<null | CheckoutOffer[]>(null);
@@ -885,7 +889,9 @@ const CheckoutIndexPage = () => {
           results.length === 1 &&
           firstResult.success &&
           firstResult.content_url != null &&
-          (!firstResult.bundle_products?.length || (user && !firstResult.test_purchase_notice))
+          (!firstResult.bundle_products?.length ||
+            firstResult.has_bundle_page ||
+            (user && !firstResult.test_purchase_notice))
         )
           redirectTo = "content-page";
         else if (
@@ -1146,7 +1152,10 @@ const CheckoutIndexPage = () => {
           if (repricedKey !== paymentLaneCartKeyFor(currentCartRef.current)) laneInvalidation.claim(repricedKey);
           cartForm.setData((prev) => ({ cart: { ...prev.cart, discountCodes } }));
         },
-        onUnrecoverable: (message) => showAlert(message, "error"),
+        onUnrecoverable: (message) => {
+          showAlert(message, "error");
+          dispatch({ type: "checkout-payment-refresh-failed" });
+        },
       }),
     );
   }, cart_save_debounce_ms);
@@ -1241,13 +1250,14 @@ const CheckoutIndexPage = () => {
         return {
           ...cartForm.data.cart,
           items: [
-            ...(currentOffer.replace_selected_products
-              ? cartForm.data.cart.items.filter((item) => !isReplacedBy(currentOffer, item))
-              : cartForm.data.cart.items),
+            ...itemsKeptWith(currentOffer, cartForm.data.cart),
             {
               ...currentOffer.offered_product,
               ...keepPickedLength(currentOffer, cartForm.data.cart),
-              product: { ...currentOffer.offered_product.product, cross_sells: [] },
+              product: {
+                ...currentOffer.offered_product.product,
+                cross_sells: crossSellsKeptWith(currentOffer, cartForm.data.cart),
+              },
               quantity: 1,
               // These reach the product's owner in their sale webhooks, so another seller must not get them.
               url_parameters:
@@ -1314,7 +1324,7 @@ const CheckoutIndexPage = () => {
         <style>{appearance.css}</style>
       ) : checkoutStyle ? (
         <Head>
-          <style>{`${checkoutStyle.css}\n${getCheckoutIndicatorCss(checkoutStyle.theme)}`}</style>
+          <style>{`${checkoutStyle.css}\n${getCheckoutThemeCss(checkoutStyle.theme)}`}</style>
         </Head>
       ) : null}
       <Frame>
@@ -1338,7 +1348,8 @@ const CheckoutIndexPage = () => {
           <CheckoutThemeProvider
             value={{
               theme: appearance?.theme ?? checkoutStyle?.theme ?? null,
-              stripe_fonts_css_source: props.stripe_fonts_css_source,
+              // The sheet holds the fonts of seller profiles, and a given look takes the place of the profile's.
+              stripe_fonts_css_source: appearance ? "" : props.stripe_fonts_css_source,
               appearance,
             }}
           >

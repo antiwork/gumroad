@@ -8,12 +8,6 @@ describe CreatorHomePresenter do
   let(:pundit_user) { SellerContext.new(user: admin_for_seller, seller:) }
   let(:presenter) { described_class.new(pundit_user) }
 
-  around do |example|
-    travel_to Time.utc(2022, 5, 17) do
-      example.run
-    end
-  end
-
   before do
     create(:team_membership, user: admin_for_seller, seller:, role: TeamMembership::ROLE_ADMIN)
     create(:team_membership, user: marketing_for_seller, seller:, role: TeamMembership::ROLE_MARKETING)
@@ -425,9 +419,6 @@ describe CreatorHomePresenter do
       end
 
       it "excludes soft-deleted thumbnails from product data" do
-        # TODO(tech debt): Remove the top-level travel_to.
-        travel_back
-
         product1 = create(:product, user: seller)
         product2 = create(:product, user: seller)
         thumbnail1 = create(:thumbnail, product: product1)
@@ -563,57 +554,65 @@ describe CreatorHomePresenter do
       expect(many).to eq(few)
     end
 
-    it "includes sorted interlaced activity items", :sidekiq_inline, :elasticsearch_wait_for_refresh do
-      seller.update!(created_at: 60.days.ago)
-      sales = [
-        create(:purchase, :from_seller, seller:, created_at: 8.hours.ago),
-        create(:purchase, :from_seller, seller:, created_at: 6.hours.ago),
-        create(:purchase, :from_seller, seller:, created_at: 4.hours.ago),
-        create(:purchase, :from_seller, seller:, created_at: 2.hours.ago),
-        create(:purchase, :from_seller, seller:, created_at: 1.hour.ago, is_bundle_product_purchase: true)
-      ]
-      followers = [
-        create(:follower, user: seller, confirmed_at: 7.hours.ago),
-        create(:follower, user: seller, confirmed_at: 5.hours.ago),
-        create(:follower, user: seller, confirmed_at: 3.hour.ago),
-      ]
-      followers.last.update!(confirmed_at: nil, deleted_at: 1.hour.ago) # fourth event
+    context "at a fixed point in time" do
+      around do |example|
+        travel_to Time.utc(2022, 5, 17) do
+          example.run
+        end
+      end
 
-      # Limiting to 3 allows us to check that we're truncating the results from the correct end:
-      # Grab the last 3 sales + last 3 followers events, then get the last 3 of that.
-      stub_const("#{described_class}::ACTIVITY_ITEMS_LIMIT", 3)
-
-      expect(presenter.creator_home_props[:activity_items]).to match_array(
-        [
-          {
-            "type" => "follower_removed",
-            "timestamp" => "2022-05-16T23:00:00Z",
-            "details" => {
-              "email" => followers.last.email,
-              "name" => nil
-            }
-          },
-          {
-            "type" => "new_sale",
-            "timestamp" => "2022-05-16T22:00:00Z",
-            "details" => {
-              "price_cents" => sales.second_to_last.price_cents,
-              "email" => sales.second_to_last.email,
-              "full_name" => nil,
-              "product_name" => sales.second_to_last.link.name,
-              "product_unique_permalink" => sales.second_to_last.link.unique_permalink
-            }
-          },
-          {
-            "type" => "follower_added",
-            "timestamp" => "2022-05-16T21:00:00Z",
-            "details" => {
-              "email" => followers.last.email,
-              "name" => nil
-            }
-          }
+      it "includes sorted interlaced activity items", :sidekiq_inline, :elasticsearch_wait_for_refresh do
+        seller.update!(created_at: 60.days.ago)
+        sales = [
+          create(:purchase, :from_seller, seller:, created_at: 8.hours.ago),
+          create(:purchase, :from_seller, seller:, created_at: 6.hours.ago),
+          create(:purchase, :from_seller, seller:, created_at: 4.hours.ago),
+          create(:purchase, :from_seller, seller:, created_at: 2.hours.ago),
+          create(:purchase, :from_seller, seller:, created_at: 1.hour.ago, is_bundle_product_purchase: true)
         ]
-      )
+        followers = [
+          create(:follower, user: seller, confirmed_at: 7.hours.ago),
+          create(:follower, user: seller, confirmed_at: 5.hours.ago),
+          create(:follower, user: seller, confirmed_at: 3.hour.ago),
+        ]
+        followers.last.update!(confirmed_at: nil, deleted_at: 1.hour.ago) # fourth event
+
+        # Limiting to 3 allows us to check that we're truncating the results from the correct end:
+        # Grab the last 3 sales + last 3 followers events, then get the last 3 of that.
+        stub_const("#{described_class}::ACTIVITY_ITEMS_LIMIT", 3)
+
+        expect(presenter.creator_home_props[:activity_items]).to match_array(
+          [
+            {
+              "type" => "follower_removed",
+              "timestamp" => "2022-05-16T23:00:00Z",
+              "details" => {
+                "email" => followers.last.email,
+                "name" => nil
+              }
+            },
+            {
+              "type" => "new_sale",
+              "timestamp" => "2022-05-16T22:00:00Z",
+              "details" => {
+                "price_cents" => sales.second_to_last.price_cents,
+                "email" => sales.second_to_last.email,
+                "full_name" => nil,
+                "product_name" => sales.second_to_last.link.name,
+                "product_unique_permalink" => sales.second_to_last.link.unique_permalink
+              }
+            },
+            {
+              "type" => "follower_added",
+              "timestamp" => "2022-05-16T21:00:00Z",
+              "details" => {
+                "email" => followers.last.email,
+                "name" => nil
+              }
+            }
+          ]
+        )
+      end
     end
 
     it "includes the verification error message from Stripe if there's an active Stripe account" do
@@ -740,6 +739,12 @@ describe CreatorHomePresenter do
 
     describe "tax forms" do
       download_url = "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachments/23b2d41ac63a40b5afa1a99bf38a0982/original/nyt.pdf"
+
+      around do |example|
+        travel_to Time.utc(2022, 5, 17) do
+          example.run
+        end
+      end
 
       before do
         seller.update!(created_at: 2.years.ago)

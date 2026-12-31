@@ -879,6 +879,12 @@ class Link < ApplicationRecord
     !!combined_receipt_enabled && Feature.active?(:bundle_combined_receipt, user)
   end
 
+  # Whether buyers of this bundle get a page of its own, with the bundle's files and then its products.
+  # Without one, the bundle opens in the buyer's Library, which shows only the products.
+  def has_bundle_page?
+    is_bundle? && Feature.active?(:bundle_pages, user) && has_files?
+  end
+
   # Whether buyers should be offered a per-seat quantity for this product's license.
   # Calls are excluded even when the is_multiseat_license flag is set (which can happen
   # via the API or data that predates the editor hiding the toggle for calls): a call
@@ -1900,7 +1906,7 @@ class Link < ApplicationRecord
   # positional because callers pass params as bare keywords.
   def cart_item(params, prebuilt_options = nil)
     attrs = {}
-    attrs[:rental] = ActiveModel::Type::Boolean.new.cast(params[:rent]) == true && purchase_type != "buy_only"
+    attrs[:rental] = rental.present? && (rent_only? || ActiveModel::Type::Boolean.new.cast(params[:rent]) == true)
     attrs[:options] = prebuilt_options || options
     requested = attrs[:options].find { |o| o[:id] == params[:option] }
     # A closed tier reports quantity 0. Selecting it here makes checkout add a zero-quantity item.
@@ -1915,7 +1921,7 @@ class Link < ApplicationRecord
         recurring_prices.min_by { |price| BasePrice::Recurrence.number_of_months_in_recurrence(price.recurrence) }
     end
     attrs[:recurrence] = recurrence&.recurrence
-    attrs[:pay_in_installments] = !!params[:pay_in_installments] && allow_installment_plan?
+    attrs[:pay_in_installments] = ActiveModel::Type::Boolean.new.cast(params[:pay_in_installments]) == true && allow_installment_plan?
     if offers_membership_length_choice?
       buyer_choice = params[:renews_after_duration]
       attrs[:renews_after_duration] = buyer_choice.to_s.empty? ? renews_after_duration_by_default? : renews_after_duration?(buyer_choice)
@@ -1928,7 +1934,7 @@ class Link < ApplicationRecord
     attrs[:price] = currency["min_price"] if purchasing_power_parity_enabled? && attrs[:price] != 0 && attrs[:price] < currency["min_price"]
     attrs[:quantity] = params[:quantity].to_i if params[:quantity].present?
     attrs[:call_start_time] = native_type == NATIVE_TYPE_CALL ? params[:call_start_time] : nil
-    attrs[:force_new_subscription] = !!params[:force_new_subscription] && is_recurring_billing
+    attrs[:force_new_subscription] = ActiveModel::Type::Boolean.new.cast(params[:force_new_subscription]) == true && is_recurring_billing
     attrs
   end
 

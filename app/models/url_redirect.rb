@@ -209,8 +209,9 @@ class UrlRedirect < ApplicationRecord
     @_cached_product_files_archives ||= archive_owner.product_files_archives
   end
 
-  # The bundle's own files live on the parent link, and the library drops the parent card as soon as
-  # a member row survives, so this ZIP is the only surface left that can deliver them.
+  # The bundle's own files live on the parent link. A bundle without a page of its own (see
+  # `Link#has_bundle_page?`) has no Library card once a member row survives, so there this ZIP is the
+  # only surface left that can deliver them.
   def bundle_archive_product_files
     return ProductFile.none unless purchase&.is_bundle_purchase?
 
@@ -268,6 +269,26 @@ class UrlRedirect < ApplicationRecord
       BUNDLE_ARCHIVE_FAILED_RETRY_COOLDOWN.to_i
     end
     !(retry_cooldown_seconds && latest_attempt_at > retry_cooldown_seconds.seconds.ago)
+  end
+
+  # Why the buyer cannot get a bundle ZIP, or nil when a ready, running or new build can serve them.
+  def bundle_archive_unavailable_reason(matching_archives)
+    return if matching_archives.any? { _1.ready? || _1.building? } || bundle_archive_buildable?(matching_archives)
+
+    matching_archives.max_by(&:id).too_large? ? "too_large" : "failed"
+  end
+
+  # Whether the bundle's own page offers its ZIP. A build over the size limit can only fail, which is
+  # what a bundle that hands over one big archive of the seller's own would run into on every click.
+  def bundle_archive_offered?
+    # The ZIP of a seller's test purchase would leave out the products: `visible_in_library` does too.
+    return false if purchase&.test_successful?
+
+    bundle_files = bundle_archive_product_files.load
+    return false if bundle_files.empty?
+    return false if bundle_files.sum { _1.size.to_i } > UpdateProductFilesArchiveWorker::BUNDLE_ARCHIVE_FILE_SIZE_LIMIT
+
+    bundle_archive_unavailable_reason(matching_bundle_archives(bundle_files)).nil?
   end
 
   def ensure_bundle_archive_for(bundle_files, retry_failed:)

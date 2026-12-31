@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ErrorLineItemResult, LineItemResult, SuccessfulLineItemResult } from "$app/data/purchase";
+import { trackUserProductAction } from "$app/data/user_action_event";
 import { cast } from "$app/utils/cast";
 
 import type { CartItem } from "$app/components/Checkout/cartState";
@@ -15,7 +16,10 @@ vi.mock("$app/components/Checkout/payment", () => ({
     { status: { type: "finished", paymentMethod: { type: "not-applicable" } }, email: "repeat.buyer@example.com" },
   ],
 }));
-vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => null }));
+let mockLoggedInUser: { id: string } | null = null;
+
+vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => mockLoggedInUser }));
+vi.mock("$app/data/user_action_event", () => ({ trackUserProductAction: vi.fn() }));
 
 const domains = {
   scheme: "https",
@@ -182,6 +186,7 @@ describe("Receipt header", () => {
       seller_id: "seller-1",
       seller_name: "Ana",
       price: "$0",
+      currency_type: "usd",
       non_formatted_price: 0,
       is_free_purchase: true,
       variants_displayable: "",
@@ -256,6 +261,49 @@ describe("Receipt header", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Your purchase was successful!");
   });
 
+  it("stands in the page box of the form in a frame, so a look gives both the same padding", () => {
+    const bought = [{ item: item("Starter Pack"), result: succeeded({}) }];
+    renderReceipt(bought);
+    expect(document.querySelector("[data-slot=checkout-page]")).toBeNull();
+    cleanup();
+
+    renderReceipt(bought, { discoverUrl: null });
+    expect(document.querySelector("[data-slot=checkout-page]")?.firstElementChild?.getAttribute("data-slot")).toBe(
+      "card",
+    );
+  });
+
+  it("keeps one space between the name of a line and how many were bought", () => {
+    const bought = { show_quantity: true, quantity: 3 };
+    renderReceipt([
+      { item: item("Team chat"), result: succeeded({ ...bought, variants_displayable: "(Seat)" }) },
+      { item: item("Notebook"), result: succeeded(bought) },
+    ]);
+
+    expect(screen.getAllByRole("heading", { level: 3 }).map((name) => name.textContent)).toEqual([
+      "Team chat (Seat) × 3",
+      "Notebook × 3",
+    ]);
+  });
+
+  it("writes US dollars as the checkout does, in the price, the shipping and the tax", () => {
+    const charges = {
+      is_free_purchase: false,
+      has_shipping_to_show: true,
+      has_sales_tax_to_show: true,
+      sales_tax_label: "Sales tax",
+    };
+    const prices = () => [...document.querySelectorAll(".receipt-price")].map((price) => price.textContent);
+    const usd = { ...charges, price: "$12 a month", shipping_amount: "$4", sales_tax_amount: "$1.07" };
+    renderReceipt([{ item: item("Coffee"), result: succeeded(usd) }]);
+    expect(prices()).toEqual(["US$12 a month", "US$4", "US$1.07"]);
+    cleanup();
+
+    const cad = { ...charges, price: "$16 a month", shipping_amount: "$5", sales_tax_amount: "$1.40" };
+    renderReceipt([{ item: item("Coffee"), result: succeeded({ ...cad, buyer_presentment_currency: "CAD" }) }]);
+    expect(prices()).toEqual(["$16 a month", "$5", "$1.40"]);
+  });
+
   describe("when a part was refused and can be paid again", () => {
     const refused = (name: string, error_code: string | null = null) => ({
       item: item(name),
@@ -277,8 +325,8 @@ describe("Receipt header", () => {
       ).toBeTruthy();
       expect(names()).toEqual(["Starter Pack", "Pro Course"]);
       expect(screen.getAllByText("Not charged")).toHaveLength(1);
-      expect(screen.queryByText("$10")).toBeNull();
-      expect(screen.getByText("$25")).toBeTruthy();
+      expect(screen.queryByText("US$10")).toBeNull();
+      expect(screen.getByText("US$25")).toBeTruthy();
       const pay = screen.getByRole("button", { name: "Pay for this item" });
       expect(pay.closest("section")?.querySelector("h3")?.textContent).toBe("Starter Pack");
       fireEvent.click(pay);
@@ -311,7 +359,7 @@ describe("Receipt header", () => {
       expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Summary");
       expect(screen.getByText("We charged your card and sent a receipt to repeat.buyer@example.com")).toBeTruthy();
       expect(names()).toEqual(["Pro Course", "Starter Pack"]);
-      expect(screen.getByText("$10")).toBeTruthy();
+      expect(screen.getByText("US$10")).toBeTruthy();
       expect(screen.queryByText("Not charged")).toBeNull();
       expect(screen.queryByRole("button", { name: /^Pay/u })).toBeNull();
     });
@@ -366,6 +414,40 @@ describe("Receipt header", () => {
       renderReceipt([{ item: item("Starter Pack"), result: declined }]);
 
       expect(screen.queryByText(notice)).toBeNull();
+    });
+  });
+
+  describe("tracking a click on view content", () => {
+    const withContent = () =>
+      renderReceipt([
+        {
+          item: item("Starter Pack"),
+          result: succeeded({
+            content_url: "/content",
+            view_content_button_text: "View content",
+            permalink: "starter",
+          }),
+        },
+      ]);
+
+    afterEach(() => {
+      mockLoggedInUser = null;
+      vi.mocked(trackUserProductAction).mockClear();
+    });
+
+    it("does not track the click for a guest", () => {
+      withContent();
+      fireEvent.click(screen.getByRole("link", { name: "View content" }));
+
+      expect(trackUserProductAction).not.toHaveBeenCalled();
+    });
+
+    it("tracks the click for a logged-in buyer", () => {
+      mockLoggedInUser = { id: "user-1" };
+      withContent();
+      fireEvent.click(screen.getByRole("link", { name: "View content" }));
+
+      expect(trackUserProductAction).toHaveBeenCalledWith({ name: "receipt_view_content", permalink: "starter" });
     });
   });
 });

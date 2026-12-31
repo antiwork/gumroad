@@ -555,6 +555,22 @@ describe("Bundle edit page", type: :system, js: true) do
     expect(bundle.reload.name).to eq("Bundle")
   end
 
+  it "adds an uploaded file to the bundle's page without a save" do
+    Feature.activate_user(:bundle_pages, seller)
+    visit edit_bundle_content_path(bundle.external_id)
+    in_preview { expect(page).to have_section("Library") }
+
+    attach_file("Upload files", file_fixture("test.pdf"), visible: false)
+
+    expect(page).to have_button("Remove test", wait: 45)
+    in_preview do
+      expect(page).to have_section("Bundle")
+      expect(page).to have_selector("[aria-label=Files] [role=listitem]", text: "test")
+      expect(page).to have_text("Products in this bundle")
+    end
+    expect(bundle.reload.alive_product_files.map(&:display_name)).to eq(["test"])
+  end
+
   context "product is not a bundle" do
     let(:product) { create(:product, user: seller) }
 

@@ -71,6 +71,7 @@ type MainPageProps = {
     disable_review_reminders: boolean;
     review_reminder_message: string;
     disable_buyer_refund_requests: boolean;
+    hide_gumroad_app_links: boolean;
     show_nsfw_products: boolean;
     disable_affiliate_requests: boolean;
     seller_refund_policy: {
@@ -513,6 +514,21 @@ export default function MainPage() {
               {props.user.seller_refund_policy.refund_policy_enforced
                 ? "You can't turn this link off while Gumroad enforces a refund policy on your account because of a high rate of chargebacks."
                 : "When this is off, customers can still reply to their receipt to reach you. This applies to all of your products and to receipts already sent."}
+            </FieldsetDescription>
+          </Fieldset>
+        </FormSection>
+        <FormSection header={<h2>Download pages</h2>}>
+          <Fieldset>
+            <ToggleSettingRow
+              value={!form.data.user.hide_gumroad_app_links}
+              onChange={(value) => updateUserSettings({ hide_gumroad_app_links: !value })}
+              disabled={isFormDisabled}
+              label="Show links to the Gumroad app on download pages"
+              describedById={`${uid}-download-pages-description`}
+            />
+            <FieldsetDescription id={`${uid}-download-pages-description`}>
+              When this is off, customers don't see the app button or the iPhone app banner. This applies to all of your
+              products, bundles, and posts, including past purchases.
             </FieldsetDescription>
           </Fieldset>
         </FormSection>

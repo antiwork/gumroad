@@ -20,6 +20,10 @@ class Wishlists::ProductsController < ApplicationController
 
     attributes = permitted_attributes(WishlistProduct)
     product = Link.find_by_external_id!(attributes.delete(:product_id))
+    if product.user.hides_wishlist_button?
+      return render json: { error: "This product can't be added to a wishlist." }, status: :unprocessable_entity
+    end
+
     option_id = attributes.delete(:option_id)
     variant = option_id.presence && product.variants_or_skus.find_by_external_id!(option_id)
 

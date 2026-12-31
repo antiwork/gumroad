@@ -135,13 +135,14 @@ class CheckoutPresenter
     { message:, url: product.long_url }
   end
 
-  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
-  # products of sellers the link does not name, so it never opens there.
+  # Whether these products may be bought in a frame on the seller's own site. Until a seller lists a
+  # website, a site that already frames our checkout keeps the page it has. A wishlist brings products
+  # of sellers the link does not name, so it never opens there.
   def embeddable?(params:)
     return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
 
     sellers = url_sellers(params)
-    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
+    sellers.any? && sellers.all? { _1.embedded_checkout_sites.any? && Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
   end
 
   def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))
@@ -220,6 +221,7 @@ class CheckoutPresenter
         ppp_details: product.ppp_details(@ip),
         upsell: product.available_upsell.present? ? {
           id: product.available_upsell.external_id,
+          position: product.user.checkout_upsell_positions[product.available_upsell.id],
           text: product.available_upsell.text.to_s,
           description: Rinku.auto_link(sanitize(product.available_upsell.description).to_s, :all, 'target="_blank" rel="noopener"'),
         } : nil,
@@ -263,6 +265,7 @@ class CheckoutPresenter
     end
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
+      upsell_positions = product.user.checkout_upsell_positions
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
         next unless cross_sell.offerable? &&
@@ -283,10 +286,12 @@ class CheckoutPresenter
         )
         {
           id: cross_sell.external_id,
+          position: upsell_positions[cross_sell.id],
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),
           offered_product: checkout_product(offered_product, offered_product_cart_item, affiliate_params_for(cross_sell), include_cross_sells: false, arrival: true),
+          offered_product_cross_sell_ids: offered_product.available_cross_sells.map(&:external_id),
           discount: cross_sell.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
           ratings: offered_product.display_product_reviews? ? {
             count: offered_product.reviews_count,
@@ -317,9 +322,10 @@ class CheckoutPresenter
       categories = categories.where(id: versions.map(&:variant_category_id))
     end
     variant_category = categories.first
-    options = variant_category ? variant_category.variants.in_order.alive.map do |variant|
+    # An option needs the prices of its tier and the recurrences the product sells. Load both once for all tiers.
+    options = variant_category ? variant_category.variants.in_order.alive.includes(:alive_prices, variant_category: { link: :alive_prices }).map do |variant|
       subscribed = !subscription.deactivated? && tier_attrs[:variants].include?(variant)
-      show_current_prices ? variant.to_option(subscribed:) : variant.to_option(subscription_attrs: tier_attrs, subscribed:)
+      variant.to_option(subscription_attrs: (tier_attrs unless show_current_prices), subscribed:, use_loaded_counts: true)
     end : []
     tier = versions.find { |version| version.variant_category_id == variant_category&.id } || versions.first
     # Manage lets the member change one category at a time.

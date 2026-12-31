@@ -5,6 +5,7 @@ import {
   initialSubscriptionUnitPrice,
   selectedSubscriptionTotal,
   subscriptionPWYWMinimumUnitPrice,
+  unitPriceForSubscriptionTotal,
   withOncePerCartMinimum,
 } from "$app/pages/Subscriptions/price";
 import type { Discount } from "$app/parsers/checkout";
@@ -60,6 +61,15 @@ describe("subscription pricing", () => {
       selectedSubscriptionTotal({ unitPrice: 75, quantity: 2, discount: oncePerCartDiscount, minimumPrice: 99 }),
     ).toBe(99);
     expect(withOncePerCartMinimum(50, oncePerCartDiscount, 99)).toBe(99);
+  });
+
+  it.each([
+    { about: "without a code", discount: null, unitPrice: 600 },
+    { about: "with a code on each item", discount: { ...oncePerCartDiscount, once_per_cart: false }, unitPrice: 600 },
+    { about: "with a code on the cart", discount: oncePerCartDiscount, unitPrice: 650 },
+  ])("finds the price for one seat behind a total $about", ({ discount, unitPrice }) => {
+    expect(unitPriceForSubscriptionTotal(1_200, 2, discount)).toBe(unitPrice);
+    expect(selectedSubscriptionTotal({ unitPrice, quantity: 2, discount, minimumPrice: 99 })).toBe(1_200);
   });
 
   it("keeps installment plans at the next installment price", () => {

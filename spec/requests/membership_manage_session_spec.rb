@@ -17,7 +17,7 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
     session.response
   end
 
-  def ask_for_session(subscription, scopes: "edit_sales")
+  def ask_for_session(subscription, scopes: "manage_memberships")
     access_token = create("doorkeeper/access_token", application: create(:oauth_application, owner: seller), resource_owner_id: seller.id, scopes:).token
     without_cookies(host: URI.parse(UrlService.api_domain_with_protocol).host) do
       _1.post "/v2/subscribers/#{subscription.external_id}/manage_session", params: { access_token: }
@@ -92,8 +92,8 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
     expect(update_membership(manage_session:).parsed_body).to include("success" => false, "error_message" => ValidateRecaptcha::CAPTCHA_FAILURE_MESSAGE)
   end
 
-  it "opens only the seller's own live memberships, for a token that may edit sales, while the flag is on" do
-    %w[view_sales account].each { |scopes| expect(ask_for_session(membership, scopes:)).to have_http_status(:forbidden) }
+  it "opens only the seller's own live memberships, for a token that may manage memberships, while the flag is on" do
+    %w[view_sales edit_sales account].each { |scopes| expect(ask_for_session(membership, scopes:)).to have_http_status(:forbidden) }
 
     other_membership = create(:membership_purchase).subscription
     expect(ask_for_session(other_membership).parsed_body).to eq("success" => false, "message" => "The subscriber was not found.")
@@ -106,6 +106,56 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
     Feature.activate_user(:membership_manage_sessions, seller)
     membership.end_subscription!
     expect(ask_for_session(membership).parsed_body).to eq("success" => false, "message" => "This membership has ended.")
+  end
+
+  it "opens nothing for a seller whose account is suspended" do
+    seller.update_column(:user_risk_state, "suspended_for_fraud")
+
+    response = ask_for_session(membership)
+    expect(response).to have_http_status(:forbidden)
+    expect(response.parsed_body).to eq("success" => false, "message" => "Your account is not active.")
+  end
+
+  describe "a change that the member may not have made" do
+    let(:terms) { { price_cents: 5_00, recurrence: "monthly" } }
+
+    def change(from: terms, to: terms, result: { success: true }, **proof)
+      allow_any_instance_of(Subscription).to receive(:next_payment_terms).and_return(from)
+      allow_any_instance_of(Subscription::UpdaterService).to receive(:perform) do
+        allow_any_instance_of(Subscription).to receive(:next_payment_terms).and_return(to)
+        result
+      end
+      update_membership(**proof)
+    end
+
+    def raise_email(from, to)
+      have_enqueued_mail(CustomerLowPriorityMailer, :subscription_price_raised).with(membership.id, previous: from, current: to)
+    end
+
+    it "tells the member when the price goes up, for one payment or for one month" do
+      session = manage_session
+      [{ price_cents: 10_00, recurrence: "monthly" }, { price_cents: 48_00, recurrence: "yearly" }].each do |raised|
+        expect { change(to: raised, manage_session: session) }.to raise_email(terms, raised)
+      end
+      yearly = { price_cents: 48_00, recurrence: "yearly" }
+      expect { change(from: yearly, manage_session: session) }.to raise_email(yearly, terms)
+    end
+
+    it "sends nothing when the price stays or falls, the change fails or the bank asks the member" do
+      session = manage_session
+      raised = terms.merge(price_cents: 10_00)
+      email = have_enqueued_mail(CustomerLowPriorityMailer, :subscription_price_raised)
+
+      expect { change(manage_session: session) }.not_to email
+      expect { change(from: raised, manage_session: session) }.not_to email
+      expect { change(to: raised, result: { success: false }, manage_session: session) }.not_to email
+      expect { change(to: raised, result: { success: true, requires_card_action: true }, manage_session: session) }.not_to email
+    end
+
+    it "sends nothing to a member who opened the page with the link in an email" do
+      allow_any_instance_of(PurchasesController).to receive(:manages_subscription?).and_return(true)
+      expect { change(to: terms.merge(price_cents: 10_00)) }.not_to have_enqueued_mail(CustomerLowPriorityMailer, :subscription_price_raised)
+    end
   end
 
   describe "in a frame on the seller's own site" do
@@ -154,6 +204,17 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(membership.reload).not_to be_pending_cancellation
     end
 
+    it "says that a membership has ended, which a new link cannot change" do
+      session = manage_session
+      membership.end_subscription!
+
+      page = manage_page(manage_session: session, embed: true)
+      expect(component(page)).to eq("Subscriptions/EmbeddedManage")
+      expect(page_props(page)).to include("ended" => "ended", "is_installment_plan" => false)
+      expect(page_props(page)).not_to include("subscription")
+      expect(page_props(manage_page(embed: true))).to include("expired" => true)
+    end
+
     it "stays in the frame after a cancellation, without the message of the page in a tab" do
       session = manage_session
       browser = open_session { _1.host! DOMAIN }
@@ -166,12 +227,14 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(page_props(browser.response)["subscription"]).to include("pending_cancellation" => true)
     end
 
-    it "shows the change that the buyer scheduled, not the seller's new price, and lets the buyer take it back" do
+    it "shows the change that the buyer scheduled, not the seller's new price, here and in a tab, and lets the buyer take it back" do
       scheduled = create(:subscription_plan_change, subscription: membership, tier: membership.tier, recurrence: "yearly", quantity: 2, perceived_price_cents: 20_00)
       new_price = create(:subscription_plan_change, subscription: membership, tier: membership.tier, for_product_price_change: true, effective_on: 1.month.from_now)
-      expect(page_props(manage_page(manage_session:, embed: true))["scheduled_change"]).to eq(
-        "option_id" => membership.tier.external_id, "name" => membership.tier.name, "recurrence" => "yearly", "quantity" => 2, "price" => 20_00
-      )
+      [manage_page(manage_session:, embed: true), manage_page(manage_session:)].each do |page|
+        expect(page_props(page)["scheduled_change"]).to eq(
+          "option_id" => membership.tier.external_id, "name" => membership.tier.name, "recurrence" => "yearly", "quantity" => 2, "price" => 20_00
+        )
+      end
 
       current_plan = { price_id: membership.price.external_id, variants: [membership.tier.external_id], quantity: 1 }
       expect(update_membership(manage_session:, **current_plan, keep_current_plan: true).parsed_body).to include("success" => true)

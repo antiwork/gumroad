@@ -343,6 +343,7 @@ class Subscription::UpdaterService
     rescue ActiveRecord::RecordInvalid, Subscription::UpdateFailed => e
       logger.info("SubscriptionUpdater: Error updating subscription #{subscription.external_id}: #{e.message}")
       result = { success: false, error_message: e.message }
+      result[:card_refused] = true if card_refused?(replacement_card)
     end
 
     # The rollback undid ending the hold, so end it again outside the transaction for the reauthorization and email to commit.
@@ -489,6 +490,16 @@ class Subscription::UpdaterService
       elsif !chargeable.present?
         "We couldn't charge your card. Try again or use a different card."
       end
+    end
+
+    # Whether the update failed because the card was refused, so that the page can mark the card field.
+    # A purchase keeps the processor's code of every failure, so only the codes of a refusal count.
+    def card_refused?(replacement_card)
+      return true if card_data_handling_error&.is_card_error?
+      return true if replacement_card && replacement_card.errors.any? && replacement_card.error_code.blank?
+      return false unless upgrade_purchase&.stripe_charge_processor?
+
+      upgrade_purchase.stripe_error_code.to_s.start_with?("card_declined") || upgrade_purchase.formatted_error_message.present?
     end
 
     def validate_indian_card_mandate!(credit_card)
@@ -735,6 +746,9 @@ class Subscription::UpdaterService
       return if plan_change.nil?
 
       plan_change.mark_deleted!
+      AfterCommitEverywhere.after_commit do
+        ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).deliver_later(queue: "critical")
+      end
       return unless tiered_membership?
 
       subscription.send_updated_notifification_webhook(

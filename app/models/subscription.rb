@@ -2235,6 +2235,15 @@ class Subscription < ApplicationRecord
   # What the buyer chose for the next renewal. A new price that the seller set is not theirs to take back.
   def scheduled_plan_change = subscription_plan_changes.alive.not_applied.not_for_product_price_change.last
 
+  # The listed price of the next payment, with the change that the buyer scheduled.
+  def next_payment_terms
+    plan_change = scheduled_plan_change
+    {
+      price_cents: plan_change&.perceived_price_cents || current_subscription_price_cents,
+      recurrence: plan_change&.recurrence || recurrence,
+    }
+  end
+
   def discount_applies_to_next_charge?(charges_before: 0)
     return true if is_installment_plan
 

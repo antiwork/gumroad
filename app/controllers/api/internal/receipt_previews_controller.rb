@@ -79,7 +79,12 @@ class Api::Internal::ReceiptPreviewsController < Api::Internal::BaseController
       )
 
       purchase_preview.product_purchases = build_product_purchase_previews(purchase_preview)
-      purchase_preview.unbundled_purchases = purchase_preview.product_purchases.presence || [purchase_preview]
+      purchase_preview.unbundled_purchases =
+        if purchase_preview.product_purchases.present? && !@product.has_bundle_page?
+          purchase_preview.product_purchases
+        else
+          [purchase_preview, *purchase_preview.product_purchases]
+        end
       purchase_preview.successful_purchases = [purchase_preview]
       purchase_preview.orderable = purchase_preview
       purchase_preview.purchase_refund_policy = build_purchase_refund_policy

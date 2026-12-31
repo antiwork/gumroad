@@ -507,6 +507,21 @@ describe("getCheckoutListedCurrencyDisplay", () => {
     expect(getCheckoutListedCurrencyDisplay(listedCurrencyPayment(), brlCartItems(), { hasTip: true })).not.toBeNull();
   });
 
+  it("keeps the listed currency for a cart that ships when the server charges its shipping that way", () => {
+    const payment = directListedCardPayment();
+    if (payment.integration !== "payment_element_client_confirm") throw new Error("unexpected payment config");
+    const shippingPayment: CheckoutPaymentConfig = {
+      ...payment,
+      elements_options: { ...payment.elements_options, direct_listed_shipping: true },
+    };
+
+    expect(getCheckoutListedCurrencyDisplay(shippingPayment, brlCartItems(), { hasShipping: true })).toEqual({
+      currencyCode: "brl",
+      rate: 5.45,
+      subunitToUnit: 100,
+    });
+  });
+
   it("stays in canonical USD when the server did not choose the listed-currency lane", () => {
     expect(getCheckoutListedCurrencyDisplay(listedCurrencyPayment(null), brlCartItems())).toBeNull();
   });

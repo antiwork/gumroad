@@ -389,68 +389,6 @@ describe LoginsController, type: :controller, inertia: true do
     end
   end
 
-  describe "GET destroy" do
-    let(:user) { create(:user) }
-
-    before do
-      sign_in user
-    end
-
-    it "clears cookies on sign out" do
-      cookies["last_viewed_dashboard"] = "sales"
-
-      get :destroy
-
-      # Ensure that the server instructs the client to clear the cookie
-      expect(response.cookies.key?("last_viewed_dashboard")).to eq(true)
-      expect(response.cookies["last_viewed_dashboard"]).to be_nil
-    end
-
-    context "when the referrer is another site" do
-      before do
-        @request.env["HTTP_REFERER"] = "https://mail.google.com/"
-      end
-
-      it "signs out and redirects to the homepage" do
-        get :destroy
-
-        expect(response).to redirect_to(root_path)
-        expect(controller.user_signed_in?).to be(false)
-      end
-    end
-
-    context "when no one is signed in" do
-      before do
-        sign_out user
-        @request.env["HTTP_REFERER"] = "https://mail.google.com/"
-      end
-
-      it "redirects to the homepage" do
-        get :destroy
-
-        expect(response).to redirect_to(root_path)
-      end
-    end
-
-    context "when impersonating" do
-      let(:admin) { create(:admin_user) }
-
-      before do
-        sign_in admin
-        controller.impersonate_user(user)
-      end
-
-      it "resets impersonated user" do
-        expect(controller.impersonated_user).to eq(user)
-
-        get :destroy
-
-        expect(controller.impersonated_user).to be_nil
-        expect($redis.get(RedisKey.impersonated_user(admin.id))).to be_nil
-      end
-    end
-  end
-
   describe "DELETE destroy" do
     let(:user) { create(:user) }
 
@@ -497,6 +435,32 @@ describe LoginsController, type: :controller, inertia: true do
 
         expect(controller.impersonated_user).to be_nil
         expect($redis.get(RedisKey.impersonated_user(admin.id))).to be_nil
+      end
+    end
+
+    context "when the referrer is another site" do
+      before do
+        @request.env["HTTP_REFERER"] = "https://mail.google.com/"
+      end
+
+      it "signs out and redirects to the homepage" do
+        delete :destroy
+
+        expect(response).to redirect_to(root_path)
+        expect(controller.user_signed_in?).to be(false)
+      end
+    end
+
+    context "when no one is signed in" do
+      before do
+        sign_out user
+        @request.env["HTTP_REFERER"] = "https://mail.google.com/"
+      end
+
+      it "redirects to the homepage" do
+        delete :destroy
+
+        expect(response).to redirect_to(root_path)
       end
     end
   end

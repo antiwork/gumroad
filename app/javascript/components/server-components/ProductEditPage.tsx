@@ -131,6 +131,7 @@ type Props = {
   price_checker_enabled: boolean;
   pdf_reader_controls_enabled?: boolean;
   membership_length_choice_available?: boolean;
+  hide_wishlist_button?: boolean;
   description_image_gallery_enabled?: boolean;
   media_embed_display_settings_enabled?: boolean;
   web_build_player_enabled: boolean;
@@ -199,6 +200,7 @@ const createContextValue = (props: Props) => ({
   priceCheckerEnabled: props.price_checker_enabled,
   pdfReaderControlsEnabled: props.pdf_reader_controls_enabled ?? false,
   membershipLengthChoiceAvailable: props.membership_length_choice_available ?? false,
+  hideWishlistButton: props.hide_wishlist_button ?? false,
   descriptionImageGalleryEnabled: props.description_image_gallery_enabled ?? false,
   mediaEmbedDisplaySettingsEnabled: props.media_embed_display_settings_enabled ?? false,
   webBuildPlayerEnabled: props.web_build_player_enabled,

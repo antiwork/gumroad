@@ -39,7 +39,7 @@ describe ProductDuplicatorService do
     shipping_destination2 = ShippingDestination.new(country_code: Compliance::Countries::DEU.alpha2, one_item_rate_cents: 10, multiple_items_rate_cents: 5)
     product.shipping_destinations << shipping_destination << shipping_destination2
 
-    tags = { one: "digital", two: "comic", three: "joker" }
+    tags = ["digital", "comic", "joker"]
     product.save_tags!(tags)
 
     offercode = create(:percentage_offer_code, code: "oc1", products: [product], amount_percentage: 50)
@@ -106,7 +106,7 @@ describe ProductDuplicatorService do
 
     expect(duplicate_product.product_taggings.size).to eq(tags.size)
     expect(duplicate_product.tags.size).to eq(tags.size)
-    expect(duplicate_product.tags.map(&:name)).to match_array(tags.values)
+    expect(duplicate_product.tags.map(&:name)).to match_array(tags)
     # A product's tags come back ordered by the `tags` row each name resolves to, not by the order
     # they were added (see Product::Tags#save_tags!), so the duplicate is compared against the
     # original rather than against the caller's list.

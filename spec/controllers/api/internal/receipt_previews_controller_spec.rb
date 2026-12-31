@@ -65,6 +65,19 @@ describe Api::Internal::ReceiptPreviewsController do
         expect(response.parsed_body["html"].scan("View content").size).to eq(2)
       end
 
+      it "previews the bundle's own item first when it has a page with its own files" do
+        create(:product_file, link: bundle)
+        Feature.activate_user(:bundle_pages, seller)
+
+        get :show, params: { product_id: bundle.unique_permalink, custom_receipt_text: "Welcome", custom_view_content_button_text: "Start here" }
+
+        expect(response).to be_successful
+        html = response.parsed_body["html"]
+        expect(html.scan("View content").size).to eq(2)
+        expect([html.index("Start here"), html.index("Welcome")]).to all(be < html.index("Bundle Product 1"))
+        expect(item_names).to eq(["Bundle Product 1", "Bundle Product 2"])
+      end
+
       it "previews the bundle as one item from the unsaved setting" do
         Feature.activate_user(:bundle_combined_receipt, seller)
 

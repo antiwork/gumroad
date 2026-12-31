@@ -1678,6 +1678,41 @@ describe Subscription::UpdaterService, :vcr do
             expect(plan_change.reload).to be_deleted
             expect(seller_price_change.reload).not_to be_deleted
           end
+
+          describe "emailing the seller" do
+            let(:params) do
+              {
+                price_id: @quarterly_product_price.external_id,
+                variants: [@original_tier.external_id],
+                quantity: 1,
+                use_existing_card: true,
+                perceived_price_cents: @original_tier_quarterly_price.price_cents,
+                perceived_upgrade_price_cents: 0,
+                keep_current_plan: true,
+              }
+            end
+            let(:updater) do
+              Subscription::UpdaterService.new(subscription: @subscription, gumroad_guid: @gumroad_guid, params:, logged_in_user: @user, remote_ip: @remote_ip)
+            end
+
+            it "says that the downgrade is off when the buyer takes it back" do
+              expect { updater.perform }.to have_enqueued_mail(ContactingCreatorMailer, :subscription_downgrade_taken_back).once.with(@subscription.id)
+            end
+
+            it "sends nothing when no change was waiting" do
+              plan_change.mark_deleted!
+
+              expect { updater.perform }.not_to have_enqueued_mail(ContactingCreatorMailer, :subscription_downgrade_taken_back)
+            end
+
+            it "sends nothing when the update fails and the change stays" do
+              allow(@subscription).to receive(:send_updated_notifification_webhook).and_raise(Subscription::UpdateFailed, "Not today.")
+
+              expect { expect(updater.perform).to include(success: false) }
+                .not_to have_enqueued_mail(ContactingCreatorMailer, :subscription_downgrade_taken_back)
+              expect(plan_change.reload).not_to be_deleted
+            end
+          end
         end
 
         context "when upgrading" do
@@ -2407,8 +2442,7 @@ describe Subscription::UpdaterService, :vcr do
                   remote_ip: @remote_ip,
                 ).perform
 
-                expect(result[:success]).to eq false
-                expect(result[:error_message]).to eq("Your card was declined.")
+                expect(result).to eq(success: false, error_message: "Your card was declined.", card_refused: true)
                 expect(@subscription.reload.original_purchase.variant_attributes).to eq [@original_tier]
                 expect(@subscription.price).to eq @quarterly_product_price
               end.not_to change { @subscription.reload.purchases.successful.not_is_original_subscription_purchase.count }
@@ -2431,12 +2465,50 @@ describe Subscription::UpdaterService, :vcr do
                   remote_ip: @remote_ip,
                 ).perform
 
-                expect(result[:success]).to eq false
-                expect(result[:error_message]).to eq("Your card was declined.")
+                expect(result).to eq(success: false, error_message: "Your card was declined.", card_refused: true)
                 expect(@subscription.reload.original_purchase.variant_attributes).to eq [@original_tier]
                 expect(@subscription.price).to eq @quarterly_product_price
                 expect(@subscription.credit_card).to eq @credit_card
               end.not_to change { @subscription.reload.purchases.successful.not_is_original_subscription_purchase.count }
+            end
+
+            context "when the charge fails",
+                    vcr: { cassette_name: "Subscription_UpdaterService/_perform/tiered_membership_subscription/error_cases/credit_card_errors/when_the_user_should_be_charged/coming_from_a_card_declined_email/does_not_enqueue_declined_card_tasks" } do
+              def failed_with(error)
+                allow(ChargeProcessor).to receive(:create_payment_intent_or_charge!).and_raise(error)
+
+                Subscription::UpdaterService.new(
+                  subscription: @subscription,
+                  gumroad_guid: @gumroad_guid,
+                  params: {
+                    price_id: @yearly_product_price.external_id,
+                    variants: [@original_tier.external_id],
+                    use_existing_card: true,
+                    perceived_price_cents: @original_tier_yearly_price.price_cents,
+                    perceived_upgrade_price_cents: @original_tier_yearly_upgrade_cost_after_one_month,
+                  },
+                  logged_in_user: @user,
+                  remote_ip: @remote_ip,
+                ).perform
+              end
+
+              it "names the card as the reason when the bank refuses it" do
+                expect(failed_with(ChargeProcessorCardError.new("card_declined", "Your card was declined."))).to eq(
+                  success: false, error_message: "Your card was declined.", card_refused: true
+                )
+              end
+
+              it "names the card as the reason when its details are wrong" do
+                expect(failed_with(ChargeProcessorCardError.new("expired_card", "Your card has expired."))).to eq(
+                  success: false, error_message: "Your card has expired.", card_refused: true
+                )
+              end
+
+              it "does not name the card when the processor could not take the charge" do
+                temporary_problem = { success: false, error_message: PurchaseErrorCode::GENERIC_PROCESSOR_FAILURE_MESSAGE }
+
+                expect(failed_with(ChargeProcessorErrorGeneric.new("lock_timeout"))).to eq(temporary_problem)
+              end
             end
 
             context "coming from a card declined email" do

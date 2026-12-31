@@ -77,6 +77,8 @@ class ProfilePresenter
           banner_blob_id: seller.seller_profile.banner.signed_id,
           product_page_storefront_enabled: seller.product_page_storefront_enabled?,
           hide_follow_form: seller.hide_follow_form?,
+          # nil keeps the toggle out of the settings page while the feature is off.
+          hide_wishlist_button: Feature.active?(:wishlist_button_setting, seller) ? seller.hide_wishlist_button : nil,
         },
         editable_profile: shared_profile_props(seller_custom_domain_url: nil, request:, known_product_id_limit:),
         # What visitors see while the profile has no sections, for the preview only. Sent to sellers

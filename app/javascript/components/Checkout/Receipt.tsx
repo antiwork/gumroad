@@ -5,6 +5,7 @@ import { createAccount, CreateAccountPayload } from "$app/data/account";
 import type { ErrorLineItemResult, LineItemResult, SuccessfulLineItemResult } from "$app/data/purchase";
 import { trackUserProductAction } from "$app/data/user_action_event";
 import { classNames } from "$app/utils/classNames";
+import { withExpandedUSDSymbol } from "$app/utils/currency";
 import { isInAppBrowser } from "$app/utils/inAppBrowser";
 import { freeSignupSummary } from "$app/utils/purchaseConfirmation";
 import { assertResponseError } from "$app/utils/request";
@@ -40,7 +41,7 @@ export const LineItem = ({
     <h3 className={classNames("product-details", card ? "grow font-bold" : "")}>
       <div className="product-name">
         {name}
-        {quantity ? <span className="quantity">× {quantity}</span> : null}
+        {quantity ? <span className="quantity"> × {quantity}</span> : null}
       </div>
     </h3>
     {price ? <div className="receipt-price">{price}</div> : null}
@@ -96,8 +97,8 @@ const FailedLineItemResultEntry = ({
             price={
               notCharged
                 ? "Not charged"
-                : "formatted_price" in result
-                  ? (result.formatted_price ?? undefined)
+                : "formatted_price" in result && result.formatted_price
+                  ? withExpandedUSDSymbol(result.formatted_price, "usd")
                   : undefined
             }
             card
@@ -118,13 +119,16 @@ const FailedLineItemResultEntry = ({
 };
 
 const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result: SuccessfulLineItemResult }) => {
-  // TODO only do this for a logged-in user
+  const user = useLoggedInUser();
   const trackViewContentClick = () => {
+    if (!user) return;
     void trackUserProductAction({
       name: "receipt_view_content",
       permalink: result.permalink,
     });
   };
+
+  const currencyCode = result.buyer_presentment_currency ?? result.currency_type;
 
   return (
     <>
@@ -135,9 +139,9 @@ const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result:
           <section>
             <CardContent>
               <LineItem
-                name={`${name} ${result.variants_displayable}`}
+                name={[name, result.variants_displayable].filter(Boolean).join(" ")}
                 quantity={result.show_quantity ? result.quantity : undefined}
-                price={result.price}
+                price={withExpandedUSDSymbol(result.price, currencyCode)}
                 card
               />
             </CardContent>
@@ -216,7 +220,7 @@ const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result:
           <Card borderless asChild className="grow">
             <section>
               <CardContent>
-                <LineItem name="Shipping" price={result.shipping_amount} card />
+                <LineItem name="Shipping" price={withExpandedUSDSymbol(result.shipping_amount, currencyCode)} card />
               </CardContent>
             </section>
           </Card>
@@ -228,7 +232,11 @@ const SuccessfulLineItemResultEntry = ({ name, result }: { name: string; result:
           <Card borderless asChild className="grow">
             <section>
               <CardContent>
-                <LineItem name={result.sales_tax_label ?? ""} price={result.sales_tax_amount} card />
+                <LineItem
+                  name={result.sales_tax_label ?? ""}
+                  price={withExpandedUSDSymbol(result.sales_tax_amount, currencyCode)}
+                  card
+                />
               </CardContent>
             </section>
           </Card>
@@ -381,12 +389,12 @@ export const Receipt = ({
   const lines = onRetry ? results.filter(({ result }) => result.success) : results;
   const payButton =
     onRetry && !refused.every(({ result }) => isSoldOut(result)) ? (
-      <Button className="w-full" onClick={onRetry}>
+      <Button color="primary" className="w-full" onClick={onRetry}>
         {refused.length === 1 ? "Pay for this item" : "Pay for the remaining items"}
       </Button>
     ) : null;
-  return (
-    <Card className={classNames("mx-auto my-8 max-w-2xl", !discoverUrl && "w-[calc(100%-2rem)]")}>
+  const card = (
+    <Card className={classNames("mx-auto max-w-2xl", discoverUrl && "my-8")}>
       {discoverUrl ? (
         <CardContent asChild>
           <header>
@@ -463,5 +471,13 @@ export const Receipt = ({
         </CardContent>
       ) : null}
     </Card>
+  );
+  // In a frame the receipt takes the place of the form, so it stands in the same box as the form.
+  return discoverUrl ? (
+    card
+  ) : (
+    <div data-slot="checkout-page" className="p-4">
+      {card}
+    </div>
   );
 };

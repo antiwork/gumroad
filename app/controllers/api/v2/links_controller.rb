@@ -43,6 +43,7 @@ class Api::V2::LinksController < Api::V2::BaseController
   before_action(only: [:create, :update, :disable, :enable, :destroy, :preview_custom_html, :edit_custom_html, :update_sections]) { doorkeeper_authorize! :edit_products }
   before_action :reject_unsupported_upload_fields, only: [:update, :create]
   before_action :resolve_category_param, only: [:update, :create]
+  before_action :validate_price_param, only: [:create, :update]
   before_action :set_link_id_to_id, only: [:show, :update, :disable, :enable, :destroy, :preview_custom_html, :custom_html, :edit_custom_html, :update_sections]
   before_action :fetch_product, only: [:show, :update, :disable, :enable, :destroy, :preview_custom_html, :custom_html, :edit_custom_html, :update_sections]
   before_action :ensure_custom_html_pages_enabled, only: [:custom_html, :edit_custom_html]
@@ -1049,6 +1050,19 @@ class Api::V2::LinksController < Api::V2::BaseController
           message: "One or more file URLs do not point to an uploaded file. Finish each upload with POST /v2/files/complete and attach the file_url it returns."
         }, status: :bad_request
       end
+    end
+
+    # A repeated or nested `price` (?price[]=100 or ?price[a]=b) arrives as an Array or
+    # ActionController::Parameters. Product::Prices#price_cents= calls .to_i on it and
+    # raises NoMethodError, which no rescue in create or update catches. Refuse it like the
+    # other scalar params instead.
+    def validate_price_param
+      return unless params.key?(:price)
+
+      price = params[:price]
+      return if price.nil? || price.is_a?(String) || price.is_a?(Numeric)
+
+      render_response(false, message: "price must be a number.")
     end
 
     def resolve_category_param

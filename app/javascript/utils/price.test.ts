@@ -42,6 +42,12 @@ describe("formatPrice", () => {
   it("keeps the cents on a whole amount when noCentsIfWhole is false", () => {
     expect(formatPrice("$", 5, 2, { noCentsIfWhole: false })).toBe("$5.00");
   });
+
+  it("puts the minus of a negative amount before the currency symbol", () => {
+    expect(formatPrice("US$", -2, 2, { noCentsIfWhole: false })).toBe("-US$2.00");
+    expect(formatPrice("US$", -2, 2, { noCentsIfWhole: true })).toBe("-US$2");
+    expect(formatPrice("", -1234.5, 2, { noCentsIfWhole: true })).toBe("-1,234.50");
+  });
 });
 
 describe("parseUnitStringToPriceCents", () => {

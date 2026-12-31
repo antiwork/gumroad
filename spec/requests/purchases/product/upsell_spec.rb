@@ -157,7 +157,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         visit current_path
 
         expect(page).to have_cart_item("Offered product")
-        expect(page).to have_text("Discounts US$-9", normalize_ws: true)
+        expect(page).to have_text("Discounts -US$9", normalize_ws: true)
         check_out(selected_product)
 
         purchase = Purchase.successful.find_by!(link: product)
@@ -180,6 +180,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         add_to_cart(selected_product)
         fill_checkout_form(selected_product)
         choose "20%"
+        wait_for_checkout_total
 
         click_on "Pay"
 
@@ -291,7 +292,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         # Cart retains the original discount code and applies it to both products
         expect(page).to have_selector("[aria-label='Discount code']", text: better_discount_code.code)
         # $1 off each product
-        expect(page).to have_text("US$-2")
+        expect(page).to have_text("-US$2")
 
         expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
 
@@ -372,7 +373,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
       expect(page).to_not have_section("Selected product 1")
       expect(page).to_not have_section("Selected product 2")
       expect(page).to_not have_selector("[aria-label='Discount code']")
-      expect(page).to have_text("US$-0.50")
+      expect(page).to have_text("-US$0.50")
 
       expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
 
@@ -412,7 +413,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         # Cart retains the original discount code after accepting the replacement
         # cross-sell.
         expect(page).to have_selector("[aria-label='Discount code']", text: better_discount_code.code)
-        expect(page).to have_text("US$-1")
+        expect(page).to have_text("-US$1")
 
         expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
 
@@ -486,6 +487,31 @@ describe("Product checkout with upsells", type: :system, js: true) do
         expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
         expect(bundle.sales.count).to eq(1)
         expect(addon_product.sales).to be_empty
+      end
+
+      it "offers the add-on after the buyer accepts the replacement when it goes with both" do
+        bundle_product2.mark_deleted!
+        addon_cross_sell.update!(selected_products: [selected_product1, bundle])
+
+        visit selected_product1.long_url
+        add_to_cart(selected_product1)
+
+        fill_checkout_form(selected_product1)
+        click_on "Pay"
+
+        within_modal "Bundle cross-sell" do
+          click_on "Upgrade"
+        end
+        within_modal "Add-on cross-sell" do
+          click_on "Add to cart"
+        end
+
+        expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
+        expect(bundle.sales.last.upsell_purchase.upsell).to eq(bundle_cross_sell)
+        expect(selected_product1.sales.not_is_bundle_product_purchase).to be_empty
+        addon_upsell_purchase = addon_product.sales.last.upsell_purchase
+        expect(addon_upsell_purchase.upsell).to eq(addon_cross_sell)
+        expect(addon_upsell_purchase.selected_product).to eq(bundle)
       end
 
       it "adds the add-on when the buyer declines the replacement" do
@@ -804,7 +830,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
       wait_until_true(sleep_interval: CheckoutPresenter::CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS) { Cart.alive.last.cart_products.alive.count == 2 }
 
       visit checkout_path
-      expect(page).to have_text("Discounts US$-1", normalize_ws: true)
+      expect(page).to have_text("Discounts -US$1", normalize_ws: true)
       within_cart_item "Product" do
         click_on "Remove"
       end

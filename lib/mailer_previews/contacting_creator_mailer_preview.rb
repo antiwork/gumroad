@@ -89,6 +89,10 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.subscription_downgraded(subscription&.id, subscription&.subscription_plan_changes&.last&.id)
   end
 
+  def subscription_downgrade_taken_back
+    ContactingCreatorMailer.subscription_downgrade_taken_back(Subscription.last&.id)
+  end
+
   def credit_notification
     ContactingCreatorMailer.credit_notification(User.last&.id, 1000, "Thanks for reporting the checkout bug — here's a credit on us.")
   end

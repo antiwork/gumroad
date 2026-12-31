@@ -28,7 +28,7 @@ export const GiftForm = ({ isMembership, className }: { isMembership: boolean; c
 
   return (
     <div className={`flex flex-col gap-4 ${className}`}>
-      <Label className="flex w-full grow items-center gap-4">
+      <Label className="flex w-full grow items-center">
         <Switch
           checked={!!gift}
           disabled={processing}
@@ -112,7 +112,7 @@ export const GiftForm = ({ isMembership, className }: { isMembership: boolean; c
               className="w-full"
             />
           </Fieldset>
-          <Label className="flex w-full grow items-center gap-4">
+          <Label className="flex w-full grow items-center">
             <Switch
               checked={!!gift.hideGifter}
               disabled={processing}

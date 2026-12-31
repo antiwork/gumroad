@@ -276,6 +276,8 @@ export type ConfirmedPurchaseResponse = {
   membership?: { tier_name: string; tier_description: string | null; manage_url: string };
   enabled_integrations: { circle: boolean; discord: boolean };
   bundle_products?: { id: string; content_url: string | null }[];
+  // Whether `content_url` opens a page with the bundle's own files, next to the products in it.
+  has_bundle_page?: boolean;
   native_type: ProductNativeType;
 };
 
@@ -463,7 +465,7 @@ export const createPurchasesRequestData = (
 // We need to trigger that action and confirm the payment
 export const confirmLineItem = async (
   lineItemResult: PurchaseRequiresCardSetupResponse | PurchaseRequiresCardActionResponse,
-): Promise<LineItemResult> => {
+): Promise<LineItemResult & { card_refused?: boolean }> => {
   try {
     const stripeConnectAccountId = lineItemResult.purchase.stripe_connect_account_id;
     const stripe = stripeConnectAccountId
@@ -478,16 +480,23 @@ export const confirmLineItem = async (
       // TS can't figure out that the above condition is exhaustive
       throw new Error("Unreachable");
     }
-    return await confirmPaymentAfterAction({
+    const result = await confirmPaymentAfterAction({
       purchaseId: lineItemResult.purchase.id,
       clientSecret: lineItemResult.client_secret,
       stripeError: stripeResult.error,
     });
+    return !result.success && isCardRefusal(stripeResult.error) ? { ...result, card_refused: true } : result;
   } catch (error) {
     assertResponseError(error);
     return { success: false };
   }
 };
+
+// The bank declined the card, or the buyer did not pass the check of the bank.
+const isCardRefusal = (error: StripeError | undefined) =>
+  error?.type === "card_error" ||
+  error?.code === "payment_intent_authentication_failure" ||
+  error?.code === "setup_intent_authentication_failure";
 
 // SCA for single-product purchases may require further user action
 // This endpoint is used to confirm the purchase after the action had been performed

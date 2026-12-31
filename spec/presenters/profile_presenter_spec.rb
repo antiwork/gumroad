@@ -340,6 +340,14 @@ describe ProfilePresenter do
   end
 
   describe "#profile_settings_props" do
+    it "includes the wishlist button setting while the feature is on" do
+      Feature.activate_user(:wishlist_button_setting, seller)
+      expect(presenter.profile_settings_props(request:)[:profile_settings]).to include(hide_wishlist_button: false)
+
+      seller.update!(hide_wishlist_button: true)
+      expect(presenter.profile_settings_props(request:)[:profile_settings]).to include(hide_wishlist_button: true)
+    end
+
     it "returns profile settings props object" do
       Link.import(force: true, refresh: true)
       props = presenter.profile_settings_props(request:)
@@ -359,6 +367,7 @@ describe ProfilePresenter do
             banner_blob_id: nil,
             product_page_storefront_enabled: seller.product_page_storefront_enabled?,
             hide_follow_form: seller.hide_follow_form?,
+            hide_wishlist_button: nil,
           },
           editable_profile: {
             **ProfileSectionsPresenter.new(seller:, query: seller.seller_profile_sections.on_profile).props(request:, pundit_user:, seller_custom_domain_url: nil, known_product_id_limit: seller.links.maximum(:id)),

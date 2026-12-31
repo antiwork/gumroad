@@ -131,6 +131,17 @@ export type Customer = {
   download_count?: number | null;
 };
 
+export type PurchaseHistoryItem = Pick<
+  Customer,
+  "id" | "created_at" | "is_bundle_purchase" | "refunded" | "partially_refunded" | "chargedback"
+> & {
+  product: Pick<Customer["product"], "name">;
+  price: Pick<Customer["price"], "cents" | "currency_type" | "recurrence">;
+  subscription: Pick<NonNullable<Customer["subscription"]>, "status" | "is_installment_plan"> | null;
+};
+
+export type PurchaseHistory = { count: number; purchases: PurchaseHistoryItem[] };
+
 export type Query = {
   page: number;
   query: string | null;

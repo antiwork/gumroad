@@ -284,6 +284,12 @@ class User < ApplicationRecord
   # Seller opt-in (checkout settings page): the seller's own free products rank alongside paid ones in
   # the checkout recommendation row. Read it through `ranks_free_products_at_checkout?`.
   attr_json_data_reader :recommend_free_products, default: false
+  # Seller setting (profile settings page): takes "Add to wishlist" off the seller's product pages.
+  # Read it through `hides_wishlist_button?`.
+  attr_json_data_reader :hide_wishlist_button, default: false
+  # The seller's upsells (their database IDs) in the order checkout offers them. Read it through
+  # `checkout_upsell_positions`.
+  attr_json_data_accessor :checkout_upsell_order, default: -> { [] }
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
@@ -305,6 +311,16 @@ class User < ApplicationRecord
 
   def disable_buyer_refund_requests=(value)
     set_json_data_for_attr("disable_buyer_refund_requests", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
+  # Seller setting: takes the app button and the iPhone app banner off the seller's download pages.
+  def hide_gumroad_app_links
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("hide_gumroad_app_links", default: false))
+  end
+  alias_method :hide_gumroad_app_links?, :hide_gumroad_app_links
+
+  def hide_gumroad_app_links=(value)
+    set_json_data_for_attr("hide_gumroad_app_links", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
   def disable_buyer_local_currency
@@ -706,6 +722,7 @@ class User < ApplicationRecord
     after_transition %i[suspended_for_fraud suspended_for_tos_violation not_reviewed] => %i[compliant on_probation], :do => :unblock_seller_ip!
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => :compliant, do: :enable_sellers_other_accounts
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :create_updated_stripe_apple_pay_domain
+    after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :enqueue_subscribe_preview_refresh
     after_transition %i[suspended_for_fraud suspended_for_tos_violation flagged_for_fraud flagged_for_tos_violation] => %i[compliant on_probation],
                      :do => :remove_from_gmail_abuse_filter
 
@@ -1795,6 +1812,20 @@ class User < ApplicationRecord
     recommend_free_products && Feature.active?(:checkout_free_product_ranking, self)
   end
 
+  def hide_wishlist_button=(value)
+    set_json_data_for_attr("hide_wishlist_button", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
+  def hides_wishlist_button?
+    hide_wishlist_button && Feature.active?(:wishlist_button_setting, self)
+  end
+
+  def checkout_upsell_positions
+    return {} unless Feature.active?(:checkout_upsell_order, self)
+
+    checkout_upsell_order.each_with_index.to_h
+  end
+
   def account_level_refund_policy_enabled?
     return false if Feature.active?(:seller_refund_policy_disabled_for_all)
     # Allow select accounts to have the account policy-level refund policy disabled until the end of March 2025
@@ -2251,6 +2282,7 @@ class User < ApplicationRecord
 
     def should_subscribe_preview_be_regenerated?
       previously_new_record? ||
+        (alive? && saved_change_to_deleted_at?) ||
         %w[name username bio].intersect?(saved_changes.keys) ||
         %w[font background_color highlight_color].intersect?(seller_profile.saved_changes.keys) ||
         avatar_changed

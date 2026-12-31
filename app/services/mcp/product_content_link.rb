@@ -91,7 +91,7 @@ module Mcp
       # Appends to the page the editor reads first, creating it when the owner has none. Once pages
       # exist the download page shows those pages instead of the file list, so a first page created
       # for an owner that delivers files has to embed them or buyers lose their download rows.
-      # Mcp::ProductFileIngest#append_embeds faces the same choice for the first file it adds.
+      # Product::AttachUploadedFile#append_embeds faces the same choice for the first file it adds.
       def append_button(owner, seed, href, label)
         page = first_page(owner, seed)
         page.update!(description: page.description.to_a + [button_node(href, label)])

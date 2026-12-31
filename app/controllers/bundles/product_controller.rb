@@ -92,14 +92,48 @@ class Bundles::ProductController < Bundles::BaseController
     redirect_to edit_bundle_product_path(@bundle.external_id), alert: error_message
   end
 
+  # The editor calls this as soon as an upload ends, not with the form: an upload that took hours must
+  # not be lost to a form that is never saved.
+  def add_file
+    authorize @bundle
+    e404 unless Feature.active?(:bundle_pages, @bundle.user)
+
+    file_params = params.permit(:url, :name, :size)
+    # Sellers share the bucket, and save_files! also takes any external link.
+    unless S3UploadFolder.from_url(file_params[:url]) == current_seller.external_id
+      return render json: { success: false, error_message: "We couldn't add this file. Rename it and upload it again." },
+                    status: :unprocessable_entity
+    end
+
+    begin
+      file = Product::AttachUploadedFile.new(
+        @bundle, url: file_params[:url], display_name: file_params[:name].presence, size: file_params[:size]
+      ).perform
+    rescue StandardError => e
+      # Commit callbacks raise after COMMIT, as in remove_file: a row that is there now is a file buyers get.
+      file = @bundle.product_files.alive.find_by(url: file_params[:url])
+      raise if file.nil?
+      ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id, commit_callback_failed: true)
+    end
+
+    render json: { success: true, file: BundlePresenter.file_props(file) }
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
+    reason = e.record&.errors&.full_messages&.first
+    render json: { success: false, error_message: reason ? "We couldn't add this file: #{reason}" : "We couldn't add this file. Remove it and upload it again." },
+           status: :unprocessable_entity
+  end
+
   # Separate from `update`: retained files aren't part of the bundle form.
   def remove_file
     authorize @bundle
 
+    # An editor that never got add_file's answer only knows the URL, and there may be nothing to remove.
+    url = params[:url].presence&.to_s
     file = nil
     begin
       @bundle.with_lock do
-        file = @bundle.product_files.alive.find_by_external_id(params[:file_id])&.tap do |product_file|
+        files = @bundle.product_files.alive
+        file = (url ? files.find_by(url:) : files.find_by_external_id(params[:file_id]))&.tap do |product_file|
           # Unvalidated: a legacy file failing an unrelated validation must still be removable here.
           product_file.mark_deleted!(validate: false)
           @bundle.cached_alive_product_files = nil
@@ -116,7 +150,7 @@ class Bundles::ProductController < Bundles::BaseController
       ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id, commit_callback_failed: true)
       enqueue_pending_entity_archive_builds
     end
-    if file.nil?
+    if file.nil? && url.nil?
       return render json: { success: false, error_message: "That file is no longer attached to this bundle." },
                     status: :not_found
     end

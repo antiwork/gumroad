@@ -855,6 +855,35 @@ describe("createReducer surcharge refetches", () => {
   });
 });
 
+describe("createReducer custom fields in the link", () => {
+  // Keeps the debounced surcharge fetch from firing after the hook unmounts.
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, "", "/");
+    vi.useRealTimers();
+  });
+
+  it("fills in the answers and leaves the terms for the buyer to accept", () => {
+    const termsUrl = "https://example.com/terms";
+    const query = new URLSearchParams({ Nickname: "gum", Extras: "true", [termsUrl]: "true" });
+    window.history.replaceState(null, "", `/checkout?${query.toString()}`);
+    const customField = { required: false, collect_per_product: false };
+    const products = initialArgs.products.map((product) => ({
+      ...product,
+      customFields: [
+        { ...customField, id: "text", type: "text" as const, name: "Nickname" },
+        { ...customField, id: "checkbox", type: "checkbox" as const, name: "Extras" },
+        { ...customField, id: "terms", type: "terms" as const, name: termsUrl },
+      ],
+    }));
+
+    const { result } = renderHook(() => createReducer({ ...initialArgs, products }));
+
+    expect(result.current[0].customFieldValues).toEqual({ text: "gum", checkbox: "true" });
+  });
+});
+
 describe("createReducer initial payment method", () => {
   // Keeps the debounced surcharge fetch from firing after the hook unmounts.
   beforeEach(() => vi.useFakeTimers());

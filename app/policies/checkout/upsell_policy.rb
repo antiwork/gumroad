@@ -29,6 +29,10 @@ class Checkout::UpsellPolicy < ApplicationPolicy
     user.role_marketing_for?(seller)
   end
 
+  def reorder?
+    create?
+  end
+
   def update?
     create? && record.seller == seller
   end

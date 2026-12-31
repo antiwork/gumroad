@@ -16,7 +16,9 @@ vi.mock("$app/components/ProductEdit/RefundPolicy", async (importOriginal) => ({
 }));
 
 const captured = vi.hoisted<{
-  product: { refund_policy: unknown; hide_bundle_item_strikethrough?: boolean } | undefined;
+  product:
+    | { refund_policy: unknown; hide_bundle_item_strikethrough?: boolean; hide_wishlist_button?: boolean }
+    | undefined;
 }>(() => ({ product: undefined }));
 vi.mock("$app/components/Product", () => ({
   ProductDiscount: {},
@@ -74,10 +76,12 @@ const renderPreview = ({
   bundle,
   sellerRefundPolicyEnabled = false,
   sellerRefundPolicy = { title: "", fine_print: null },
+  hideWishlistButton = false,
 }: {
   bundle: ProductPreviewBundle;
   sellerRefundPolicyEnabled?: boolean;
   sellerRefundPolicy?: { title: string; fine_print: string | null };
+  hideWishlistButton?: boolean;
 }) =>
   render(
     <ProductPreview
@@ -89,6 +93,7 @@ const renderPreview = ({
       ratings={{ count: 0, average: 0, percentages: [0, 0, 0, 0, 0] }}
       sellerRefundPolicyEnabled={sellerRefundPolicyEnabled}
       sellerRefundPolicy={sellerRefundPolicy}
+      hideWishlistButton={hideWishlistButton}
     />,
   );
 
@@ -135,5 +140,13 @@ describe("BundleEdit ProductPreview item strikethrough", () => {
     renderPreview({ bundle: baseBundle });
 
     expect(captured.product?.hide_bundle_item_strikethrough).toBe(false);
+  });
+});
+
+describe("BundleEdit ProductPreview wishlist button", () => {
+  it.each([true, false])("follows the seller's setting when it is %s", (hideWishlistButton) => {
+    renderPreview({ bundle: baseBundle, hideWishlistButton });
+
+    expect(captured.product?.hide_wishlist_button).toBe(hideWishlistButton);
   });
 });
