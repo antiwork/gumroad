@@ -28,8 +28,8 @@
   <table class="details">
     <% products.each do |product| %>
       <% sales         = product.sales.paid.not_chargedback_or_chargedback_reversed.where("created_at > ? and created_at <= ?", @start_of_period, @end_of_period) %>
-      <% new_subs      = product.sales.paid.not_chargedback_or_chargedback_reversed.not_recurring_charge.where("created_at > ? and created_at <= ?", @start_of_period, @end_of_period) %>
-      <% existing_subs = product.sales.paid.not_chargedback_or_chargedback_reversed.recurring_charge.where("created_at > ? and created_at <= ?", @start_of_period, @end_of_period) %>
+      <% new_subs      = product.sales.paid.not_chargedback_or_chargedback_reversed.not_subscription_or_original_purchase.where("created_at > ? and created_at <= ?", @start_of_period, @end_of_period) %>
+      <% existing_subs = product.sales.paid.not_chargedback_or_chargedback_reversed.non_original_subscription_purchase.where("created_at > ? and created_at <= ?", @start_of_period, @end_of_period) %>
       <tr>
         <td class="wide" colspan="2">
           <a href="<%= edit_link_url(product) %>"><%= truncate(product.name, separator: " ", length: 48) %></a>

@@ -798,7 +798,7 @@ class Purchase < ApplicationRecord
   # after that lease expires.
   scope :active_once_per_cart_offer_code_reservations, lambda {
     in_progress
-      .not_recurring_charge
+      .not_subscription_or_original_purchase
       .not_is_additional_contribution
       .not_is_gift_receiver_purchase
       .not_is_archived_original_subscription_purchase
@@ -977,9 +977,8 @@ class Purchase < ApplicationRecord
           Purchase.flag_mapping["flags"][:is_original_subscription_purchase], Purchase.flag_mapping["flags"][:is_original_subscription_purchase],
           Purchase.flag_mapping["flags"][:is_gift_receiver_purchase], Purchase.flag_mapping["flags"][:is_gift_receiver_purchase])
   }
-  # TODO: since Memberships, `not_recurring_charge` & `recurring_charge` are not an accurate names for what the scopes filter, and they should be renamed.
-  scope :not_recurring_charge, lambda { not_subscription_or_original_purchase }
-  scope :recurring_charge, -> { where("purchases.subscription_id IS NOT NULL AND purchases.flags & ? = 0", Purchase.flag_mapping["flags"][:is_original_subscription_purchase]) }
+  # Renewals, but also upgrade charges and the gift receiver's own purchase.
+  scope :non_original_subscription_purchase, -> { where("purchases.subscription_id IS NOT NULL AND purchases.flags & ? = 0", Purchase.flag_mapping["flags"][:is_original_subscription_purchase]) }
   scope :has_active_subscription, lambda {
     without_purchase_state(:test_successful).joins("INNER JOIN subscriptions ON subscriptions.id = purchases.subscription_id")
       .where("subscriptions.failed_at IS NULL AND subscriptions.ended_at IS NULL AND (subscriptions.cancelled_at IS NULL OR subscriptions.cancelled_at > ?)", Time.current)
@@ -1006,7 +1005,7 @@ class Purchase < ApplicationRecord
   }
   scope :offer_code_statistics, lambda {
     where(purchase_state: NON_GIFT_SUCCESS_STATES)
-      .not_recurring_charge
+      .not_subscription_or_original_purchase
       .not_is_archived_original_subscription_purchase
   }
   scope :counts_towards_offer_code_uses, lambda {
@@ -1037,7 +1036,7 @@ class Purchase < ApplicationRecord
     all_success_states
     .not_is_deleted_by_buyer
     .not_is_additional_contribution
-    .not_recurring_charge
+    .not_subscription_or_original_purchase
     .not_is_gift_sender_purchase
     .not_refunded_except_subscriptions
     .not_chargedback_or_chargedback_reversed
@@ -1051,7 +1050,7 @@ class Purchase < ApplicationRecord
   scope :granting_access, lambda {
     all_success_states
       .not_is_additional_contribution
-      .not_recurring_charge
+      .not_subscription_or_original_purchase
       .not_refunded_except_subscriptions
       .not_chargedback_or_chargedback_reversed
       .not_is_archived_original_subscription_purchase
@@ -3510,9 +3509,7 @@ class Purchase < ApplicationRecord
   end
 
   def gifter_full_name
-    # TODO: don't check require_shipping; this is really hacky.
-    # we check require_shipping here because if the buyer entered shipping info,
-    # the full name will be the giftee's name, not the gifter's.
+    # With shipping info, `full_name` is the giftee's name, and checkout does not ask for the gifter's.
     full_name.present? && !require_shipping? ? full_name : nil
   end
 
