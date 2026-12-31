@@ -192,10 +192,10 @@ export const startOrderCreation = async (
     // A line that failed at creation has no purchase, so the confirm response cannot mention
     // it; keep its create-time failure or it becomes indistinguishable from a processing line.
     for (const [uid, lineItem] of Object.entries(response.line_items)) {
-      if (!lineItem.success) createFailures[uid] = lineItem;
       // A free add-on has no debit of its own. Confirmation can still deliver it or reject it.
-      else if ("processing" in lineItem && !lineItem.waiting_for_main_purchase)
-        processingPermalinks.add(lineItem.permalink);
+      if ("processing" in lineItem && lineItem.waiting_for_main_purchase) continue;
+      if (!lineItem.success) createFailures[uid] = lineItem;
+      else if ("processing" in lineItem) processingPermalinks.add(lineItem.permalink);
     }
     retryOfferCodes = mergeOfferCodes(
       offerCodesForSCALineItems(requestData, response.line_items, activeOfferCodes),
