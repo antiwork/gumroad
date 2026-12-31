@@ -131,7 +131,10 @@ export const PriceInput = React.forwardRef<
             <ChevronDown className="ml-auto size-5" />
           </Pill>
         ) : (
-          <Pill className="-ml-2 shrink-0">{getLongCurrencySymbol(currencyCode)}</Pill>
+          // As wide as it is high, so that a short symbol sits in a circle.
+          <Pill className="-ml-2 min-w-[calc(1lh+--spacing(4)+2px)] shrink-0 justify-center">
+            {getLongCurrencySymbol(currencyCode)}
+          </Pill>
         )}
         <Input
           type="text"

@@ -16,6 +16,7 @@ import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
 import { Label } from "$app/components/ui/Label";
 import { Select } from "$app/components/ui/Select";
+import { Switch } from "$app/components/ui/Switch";
 import { Textarea } from "$app/components/ui/Textarea";
 import { RecaptchaDisclosure } from "$app/components/useRecaptcha";
 
@@ -234,6 +235,32 @@ describe("the look that a page around the checkout gives", () => {
       "#d22b2b",
       "#e4e4e9",
     ]);
+  });
+
+  it("outlines a checkbox and a switch that are off in the muted color where the border is faint", () => {
+    const muted = "#62626a";
+    const borders = (given: { theme?: string; variables?: object; rules?: object }) => {
+      const variables = { colorTextSecondary: "#62626a", ...given.variables };
+      render(
+        <>
+          <style>{`input{border-color:black}${parsed({ ...given, variables }).css}`}</style>
+          <Checkbox title="box" />
+          <Checkbox title="ticked box" defaultChecked />
+          <Switch title="switch" />
+          <Switch title="switch that is on" defaultChecked />
+        </>,
+      );
+      const colors = ["box", "ticked box", "switch", "switch that is on"].map(
+        (title) => getComputedStyle(screen.getByTitle(title)).borderColor,
+      );
+      cleanup();
+      return colors;
+    };
+
+    expect(borders({})).toEqual(["black", "black", "black", "black"]);
+    expect(borders({ variables: { colorBorder: "#e4e4e9" } })).toEqual([muted, "black", muted, "black"]);
+    expect(borders({ theme: "night" })).toEqual([muted, "black", muted, "black"]);
+    expect(borders({ theme: "night", rules: { ".CheckboxInput": { borderColor: "#ff0000" } } })[0]).toBe("#ff0000");
   });
 
   it("takes the boxes away only in the compact layout", () => {

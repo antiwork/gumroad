@@ -73,10 +73,13 @@ const CustomField = ({ field, fieldKey }: { field: CustomFieldDescriptor; fieldK
               style={{ margin: 0 }}
               disabled={isProcessing(state)}
             />
-            I accept
-            <a href={field.name} target="_blank" rel="noreferrer">
-              Terms and Conditions
-            </a>
+            {/* One child: `Label` puts a gap between its children, on top of the space between the words. */}
+            <span className="min-w-0">
+              I accept{" "}
+              <a href={field.name} target="_blank" rel="noreferrer">
+                Terms and Conditions
+              </a>
+            </span>
           </Label>
           {hasError ? (
             <FieldsetDescription id={`${uid}-error`}>Please accept the Terms and Conditions.</FieldsetDescription>

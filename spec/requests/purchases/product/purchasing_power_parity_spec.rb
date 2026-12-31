@@ -297,7 +297,7 @@ describe "Purchasing power parity", type: :system, js: true do
         expect(page).to have_alert(text: "Discount not applied to some products. They already have a larger one for your country.")
         expect(page).to have_selector("[aria-label='Discount code']", text: @offer_code.code)
 
-        expect(page).to have_text("Discounts Purchasing power parity discount #{@offer_code.code} US$-14.09", normalize_ws: true)
+        expect(page).to have_text("Discounts Purchasing power parity discount #{@offer_code.code} -US$14.09", normalize_ws: true)
 
         check_out(@product, credit_card: { number: "4000004280000005" }, zip_code: nil)
 

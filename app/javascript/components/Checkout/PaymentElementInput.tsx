@@ -9,6 +9,7 @@ import {
 import * as React from "react";
 
 import { paymentElementBillingDetailsCollection } from "$app/data/card_payment_method_data";
+import { classNames } from "$app/utils/classNames";
 import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
 import { mergeStripeAppearance } from "$app/components/Checkout/appearance";
@@ -225,11 +226,37 @@ const AccountPaymentElementInput = ({
           />
         </StripePaymentElementProvider>
       ) : (
-        <div className="bg-input flex min-h-16 items-center justify-center rounded border border-border p-4">
+        <CardFieldsPlace compact={tabs} />
+      )}
+    </Fieldset>
+  );
+};
+
+// Holds a place for the card fields until Stripe has them, so the page below does not jump. It is as tall as
+// Stripe's skeleton or, in a frame, which has none, as the least that the fields take. In pixels, because a
+// given look can change the size of a rem while they load.
+const CardFieldsPlace = ({
+  compact,
+  hasSkeleton = false,
+  ready = false,
+  children,
+}: {
+  compact: boolean | undefined;
+  hasSkeleton?: boolean;
+  ready?: boolean;
+  children?: React.ReactNode;
+}) => {
+  const fieldsHeight = compact ? "min-h-[116px]" : "min-h-[232px]";
+  const height = useIsFramed() ? fieldsHeight : "min-h-[367px]";
+  return (
+    <div className={ready ? undefined : classNames("relative", height)}>
+      {hasSkeleton || ready ? null : (
+        <div className="absolute inset-0 flex items-center justify-center">
           <LoadingSpinner />
         </div>
       )}
-    </Fieldset>
+      {children}
+    </div>
   );
 };
 
@@ -280,6 +307,7 @@ const PaymentElementControllerInput = ({
   const stripe = useStripe();
   const elements = useElements();
   const [ready, setReady] = React.useState(false);
+  const [hasSkeleton, setHasSkeleton] = React.useState(false);
   // A load error destroys the element; react-stripe-js would still call update() on it for the
   // next option change (e.g. the debounced name prefill), which throws and blanks checkout.
   // Resets with the rest of this state when the provider's key remounts Elements.
@@ -328,7 +356,7 @@ const PaymentElementControllerInput = ({
 
   if (loadFailed) return null;
 
-  return (
+  const paymentElement = (
     <PaymentElement
       options={{
         readOnly: disabled ?? false,
@@ -399,6 +427,7 @@ const PaymentElementControllerInput = ({
         // element switches between payment and setup mode.
         ...(applePayOption ? { applePay: applePayOption } : {}),
       }}
+      onLoaderStart={() => setHasSkeleton(true)}
       onReady={() => setReady(true)}
       onLoadError={() => {
         setLoadFailed(true);
@@ -413,6 +442,11 @@ const PaymentElementControllerInput = ({
         onChange?.(event);
       }}
     />
+  );
+  return (
+    <CardFieldsPlace compact={tabs} hasSkeleton={hasSkeleton} ready={ready}>
+      {paymentElement}
+    </CardFieldsPlace>
   );
 };
 

@@ -19,7 +19,7 @@ export const Checkbox = React.forwardRef<
         className={classNames(
           "appearance-none",
           "size-6",
-          "border border-border mobile-app:border-foreground/40",
+          "border border-border",
           "bg-background",
           "text-base leading-snug",
           "shrink-0 cursor-pointer",
@@ -29,6 +29,7 @@ export const Checkbox = React.forwardRef<
           "rounded-[min(var(--radius-lg),calc(var(--radius)*2))]",
           "peer",
           stateBorderStyles[state],
+          state === "default" && "mobile-app:border-foreground/40",
           className,
         )}
         {...props}
