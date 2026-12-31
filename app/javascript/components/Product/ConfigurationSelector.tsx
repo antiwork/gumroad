@@ -39,8 +39,8 @@ import {
   isSingleChargeDuration,
   MembershipLengthChoice,
   recurrenceNames,
+  formatRecurrence,
   recurrenceDurationLabels,
-  recurrenceLabels,
   RecurrenceId,
 } from "$app/utils/recurringPricing";
 import { scrollIntoView } from "$app/utils/scrollIntoView";
@@ -202,6 +202,8 @@ export type Product = {
   quantity_remaining: number | null;
   recurrences: Recurrences | null;
   duration_in_months?: number | null;
+  // Set on the manage page, where the subscription and not the product decides how often the buyer pays.
+  is_single_charge?: boolean;
   // Set when the seller lets the buyer pick between ending after duration_in_months and renewing.
   membership_length_choice?: MembershipLengthChoice | null;
   // default_price_cents is the amount the box starts with; null leaves it empty. Rails decides it.
@@ -412,11 +414,13 @@ export const OptionRadioButton = ({
       {isPWYW ? "+" : null}
     </>
   );
-  const singleCharge = recurrence ? isSingleChargeDuration(recurrence, product.duration_in_months ?? null) : false;
+  const singleCharge =
+    product.is_single_charge ??
+    (recurrence ? isSingleChargeDuration(recurrence, product.duration_in_months ?? null) : false);
   const period = recurrence
     ? isGift
       ? ` for ${recurrenceDurationLabels[recurrence]}`
-      : ` ${singleCharge ? "once" : recurrenceLabels[recurrence]}`
+      : ` ${formatRecurrence(recurrence, singleCharge)}`
     : null;
   const offerPrice = includeInOffer ? (
     <>

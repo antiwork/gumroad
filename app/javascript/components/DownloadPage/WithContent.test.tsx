@@ -249,7 +249,15 @@ describe("DownloadPage content navigation", () => {
 describe("DownloadPage bundle products", () => {
   const bundle = (isBundlePage: boolean): ContentProps => ({
     ...content(null),
-    bundle_products: [{ id: "loops", name: "Drum loops", thumbnail_url: null, url: "https://example.com/d/loops" }],
+    bundle_products: [
+      {
+        id: "loops",
+        name: "Drum loops",
+        thumbnail_url: null,
+        url: "https://example.com/d/loops",
+        url_redirect_external_id: "loops-id==",
+      },
+    ],
     is_bundle_page: isBundlePage,
   });
 
@@ -270,6 +278,14 @@ describe("DownloadPage bundle products", () => {
     expect(screen.getByRole("link", { name: "View content" }).getAttribute("href")).toBe("https://example.com/d/loops");
     const text = container.textContent;
     expect(text.indexOf("Lesson 1 body")).toBeLessThan(text.indexOf("Drum loops"));
+  });
+
+  it("tells the mobile app which purchase to open", () => {
+    renderPage(bundle(true), purchaseProps(), true);
+
+    expect(screen.getByRole("link", { name: "View content" }).getAttribute("href")).toBe(
+      "https://example.com/d/loops?display=mobile_app&url_redirect_external_id=loops-id%3D%3D",
+    );
   });
 
   // A guest's page of a bundle with nothing of its own, or of a product sold before it became a bundle.

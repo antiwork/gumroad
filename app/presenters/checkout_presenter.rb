@@ -426,6 +426,7 @@ class CheckoutPresenter
         # every charge already collected) tells the client to declare no agreement at all, which
         # a bare count couldn't distinguish from "renews forever".
         remaining_charges_count: subscription.has_fixed_length? ? subscription.remaining_charges_count : nil,
+        is_single_charge: subscription.single_charge?,
         is_in_free_trial: subscription.in_free_trial?,
         is_test: subscription.is_test_subscription,
         is_overdue_for_charge: subscription.overdue_for_charge?,

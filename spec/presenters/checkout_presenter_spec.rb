@@ -1934,6 +1934,7 @@ describe CheckoutPresenter do
                                  end_time_of_subscription: @subscription.end_time_of_subscription.iso8601,
                                  successful_purchases_count: 1,
                                  remaining_charges_count: nil,
+                                 is_single_charge: false,
                                  is_in_free_trial: false,
                                  is_test: false,
                                  is_overdue_for_charge: false,
