@@ -2200,6 +2200,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
           allow(UpdateUserComplianceInfo).to receive(:new).and_return(instance_double(UpdateUserComplianceInfo, process: { success: false, error_message: "Invalid address" }))
           expect { put :update, params: request_params }.not_to change(BankAccount, :count)
           expect(session[:inertia_errors][:base]).to eq(["Invalid address"])
+          expect(user.comments.where(content: "Invalid address", author_id: GUMROAD_ADMIN_ID).count).to eq(1)
           expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("IT")
         end
       end
