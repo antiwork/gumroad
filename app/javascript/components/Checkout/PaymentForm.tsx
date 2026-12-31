@@ -104,7 +104,7 @@ import { Label } from "$app/components/ui/Label";
 import { LinkButton } from "$app/components/ui/LinkButton";
 import { Radio } from "$app/components/ui/Radio";
 import { Select } from "$app/components/ui/Select";
-import { useOnChangeSync } from "$app/components/useOnChange";
+import { useOnChange, useOnChangeSync } from "$app/components/useOnChange";
 import {
   RECAPTCHA_CANCELLED_MESSAGE,
   RECAPTCHA_UNAVAILABLE_MESSAGE,
@@ -132,6 +132,13 @@ const CountryInput = () => {
   const unshippableCountryName =
     state.country === "" && state.unshippableCountry ? state.countries[state.unshippableCountry] : undefined;
 
+  // A state or province from a list belongs to its own country, a county the buyer typed may stay.
+  const stateIn = (country: string) => {
+    if (country === "CA") return state.caProvinces[0];
+    if (country === "US" || state.usStates.includes(state.state) || state.caProvinces.includes(state.state)) return "";
+    return state.state;
+  };
+
   return (
     <Fieldset state={errors.has("country") ? "danger" : undefined}>
       <FieldsetTitle>
@@ -142,13 +149,7 @@ const CountryInput = () => {
         aria-invalid={errors.has("country")}
         aria-describedby={unshippableCountryName ? `${uid}country-unshippable` : countryError.describedBy}
         value={state.country}
-        onChange={(e) =>
-          dispatch({
-            type: "set-value",
-            country: e.target.value,
-            state: e.target.value === "CA" ? state.caProvinces[0] : state.state,
-          })
-        }
+        onChange={(e) => dispatch({ type: "set-value", country: e.target.value, state: stateIn(e.target.value) })}
         disabled={isProcessing(state)}
       >
         {state.country === "" ? (
@@ -233,7 +234,7 @@ const StateInput = () => {
       stateLabel = "County";
       break;
   }
-  const error = useFieldError("state", `Enter your ${stateLabel.toLowerCase()}.`);
+  const error = useFieldError("state", `${states ? "Choose a" : "Enter your"} ${stateLabel.toLowerCase()}.`);
 
   return (
     <Fieldset state={errors.has("state") ? "danger" : undefined}>
@@ -249,6 +250,12 @@ const StateInput = () => {
           onChange={(e) => dispatch({ type: "set-value", state: e.target.value })}
           disabled={isProcessing(state)}
         >
+          {/* Without an option of its own, such a value shows as the first state of the list. */}
+          {states.includes(state.state) ? null : (
+            <option value={state.state} disabled={!state.state}>
+              {state.state || "Choose"}
+            </option>
+          )}
           {states.map((state) => (
             <option key={state} value={state}>
               {state}
@@ -801,6 +808,8 @@ export const CreditCardContent = ({
   }, [dispatch, useSavedCard]);
 
   const [cardError, setCardError] = React.useState(false);
+  // CardElement says whether the card is complete only when that changes.
+  const cardElementCompleteRef = React.useRef(false);
   // The buyer types a card or takes the other one: what was refused is not what they pay with now.
   const markCard = (invalid: boolean) => {
     setCardError(invalid);
@@ -948,6 +957,25 @@ export const CreditCardContent = ({
       walletClickSubmitRef.current = null;
     };
   }, [walletClickSubmitRef]);
+
+  // A press on Pay that another field refuses never gets as far as the card, so the card is checked
+  // here too and the buyer sees everything that is missing at once. A wallet or Link is left alone:
+  // there, submit() starts its own window.
+  useOnChange(() => {
+    if (state.paymentMethod !== "card" || useSavedCard) return;
+    if (!usesPaymentElement) {
+      if (!cardElementCompleteRef.current) setCardError(true);
+      return;
+    }
+    const type = paymentElementTypeRef.current;
+    if (isWalletPaymentElementType(type) || type === "link") return;
+    paymentElementRef.current?.elements.submit().then(
+      ({ error }) => {
+        if (error) setCardError(true);
+      },
+      () => {},
+    );
+  }, [state.validationFailedCount]);
 
   React.useEffect(() => {
     onPaymentElementReadyChange?.(
@@ -1320,7 +1348,10 @@ export const CreditCardContent = ({
         <CreditCardInput
           savedCreditCard={state.savedCreditCard}
           disabled={isProcessing(state)}
-          onReady={(element) => (cardElementRef.current = element)}
+          onReady={(element) => {
+            cardElementRef.current = element;
+            cardElementCompleteRef.current = false;
+          }}
           invalid={cardError}
           error={state.cardRefusal}
           useSavedCard={useSavedCard}
@@ -1328,7 +1359,10 @@ export const CreditCardContent = ({
             setUseSavedCard(value);
             markCard(false);
           }}
-          onChange={(evt) => markCard(!!evt.error)}
+          onChange={(evt) => {
+            cardElementCompleteRef.current = evt.complete;
+            markCard(!!evt.error);
+          }}
           enableLink={cardElementLinkEnabled}
           savedCardAsRow={savedCardAsRow}
         />

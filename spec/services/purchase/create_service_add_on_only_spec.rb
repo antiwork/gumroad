@@ -53,7 +53,7 @@ describe Purchase::CreateService, "product sold only with other products" do
     other_product = create(:product, user: seller)
 
     expect_refused(buy)
-    expect_refused(buy(placed_permalinks: [other_product.unique_permalink]))
+    expect_refused(buy(placed_purchases: [create(:purchase, link: other_product)]))
   end
 
   it "refuses it when the request only claims to have the other product in the cart" do
@@ -61,7 +61,7 @@ describe Purchase::CreateService, "product sold only with other products" do
   end
 
   it "sells it next to a product it is sold with" do
-    expect_sold(buy(placed_permalinks: [main_product.unique_permalink]))
+    expect_sold(buy(placed_purchases: [create(:purchase, link: main_product)]))
   end
 
   it "sells it to a logged-in buyer who has a product it is sold with" do

@@ -63,11 +63,11 @@ class Order::CreateService
     failed_purchases = []
     cart_items = line_items.map { _1.slice(:permalink, :price_cents, :variants) }
     spent_once_per_cart_allocations = Set.new
-    placed_permalinks = []
+    placed_purchases = []
 
     # An add-on goes last, so it is refused when the product it is sold with was.
-    add_on_permalinks = Link.add_on_only.where(unique_permalink: line_items.map { _1[:permalink] }).pluck(:unique_permalink)
-    add_ons, others = line_items.each_with_index.partition { |line_item, _| add_on_permalinks.include?(line_item[:permalink]) }
+    add_on_permalinks = Link.add_on_only.where(unique_permalink: line_items.map { _1[:permalink] }).pluck(:unique_permalink).map(&:downcase).to_set
+    add_ons, others = line_items.each_with_index.partition { |line_item, _| add_on_permalinks.include?(line_item[:permalink].to_s.downcase) }
 
     (others + add_ons).each do |line_item_params, line_item_index|
       submitted_discount_code = line_item_params[:discount_code]
@@ -162,18 +162,19 @@ class Order::CreateService
           params: purchase_params.merge(is_part_of_combined_charge: true).merge(card_params).merge(
             buyer_currency_quote: params[:buyer_currency_quote],
             embedded:,
-            placed_permalinks:
+            placed_purchases:
           ),
           buyer:,
           manage_cookie_verifier:
         ).perform
-        placed_permalinks << product.unique_permalink if error.blank?
+        placed_purchases << purchase if error.blank? && purchase&.persisted?
 
         if sca_response
           # Subscription restart SCA: add the upgrade purchase to the order so the
           # confirm endpoint can find it, and use the `order` key the frontend expects
           if sca_response[:purchase].is_a?(Hash) && (upgrade_purchase = Purchase.find_by_secure_external_id(sca_response[:purchase][:id], scope: "confirm"))
             spent_once_per_cart_allocations << allocation_key if spends_once_per_cart_use
+            placed_purchases << upgrade_purchase
             order.purchases << upgrade_purchase
             order.save!
             sca_response = sca_response.except(:purchase).merge(
@@ -206,6 +207,7 @@ class Order::CreateService
             # Pre-existing purchase from subscription restart — don't add to order
             purchase_responses[line_item_uid] = purchase.purchase_response
           else
+            order.has_dependent_free_add_ons = true if purchase.dependent_free_add_on?
             order.purchases << purchase
             order.save!
           end

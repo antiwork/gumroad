@@ -479,6 +479,7 @@ describe CheckoutController, type: :controller, inertia: true do
       before do
         cookies[:_gumroad_guid] = browser_guid
         Feature.activate_user(:embedded_checkout, seller)
+        seller.update!(embedded_checkout_sites: ["https://example.com"])
       end
 
       it "opens with the link's product alone and leaves the buyer's saved cart as it is" do

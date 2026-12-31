@@ -33,6 +33,10 @@ class Order::FinalizeConfirmedChargeService
     # allocation updates its siblings.
     purchases_to_finalize = (@charge.present? ? charge.purchases : order.purchases).sort_by(&:id)
     purchases_to_finalize.each do |purchase|
+      if purchase.dependent_free_add_on?
+        responses[cart_item_uid(purchase)] = free_add_on_response(purchase)
+        next
+      end
       result = Purchase::FinalizeConfirmedChargeService.new(purchase:, charge_intent:).perform
       failed_purchases << purchase if result.present? && result != :pending
       responses[cart_item_uid(purchase)] = response_for(purchase, result)

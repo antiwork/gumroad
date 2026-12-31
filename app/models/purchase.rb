@@ -136,6 +136,7 @@ class Purchase < ApplicationRecord
   # Membership change charges only: the original purchase from before the change, so a payment that
   # fails later can put the member back on it.
   attr_json_data_accessor :previous_original_purchase_id
+  attr_json_data_accessor :add_on_main_purchase_ids
   attr_json_data_accessor :membership_card_action
   attr_json_data_accessor :reauthorize_mandate_on_restart
   attr_json_data_accessor :pending_membership_purchase_id
@@ -4511,6 +4512,10 @@ class Purchase < ApplicationRecord
     # Do not enqueue a blank seller_id — that is the job's nightly full-fleet sentinel.
     Rails.logger.error("high_volume_fee sync refresh failed for seller #{seller_id}: #{e.message}")
     RefreshHighVolumeSellerFeeEligibilityJob.perform_async(seller_id) if seller_id.present?
+  end
+
+  def dependent_free_add_on?
+    free_purchase? && add_on_main_purchase_ids.present?
   end
 
   def free_purchase?

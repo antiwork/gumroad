@@ -18,6 +18,7 @@ class Checkout::UpsellsPresenter
       pagination:,
       products:,
       can_offer_other_sellers_products: Feature.active?(:affiliate_cross_sells, pundit_user.seller),
+      can_reorder: Feature.active?(:checkout_upsell_order, pundit_user.seller),
     }
   end
 

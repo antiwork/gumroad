@@ -906,6 +906,7 @@ describe CheckoutPresenter do
             can_gift: true,
             upsell: {
               id: upsell.external_id,
+              position: nil,
               description: 'Visit <a href="https://google.com" target="_blank" rel="noopener">https://google.com</a> to learn more about this offer',
               text: "Take advantage of this excellent offer!",
             },
@@ -913,6 +914,7 @@ describe CheckoutPresenter do
             cross_sells: [
               {
                 id: cross_sell2.external_id,
+                position: nil,
                 replace_selected_products: false,
                 text: "Take advantage of this excellent offer!",
                 description: '<a href="https://gumroad.com" target="_blank" rel="noopener">https://gumroad.com</a> is the best!',
@@ -1520,15 +1522,23 @@ describe CheckoutPresenter do
 
   describe "#embeddable?" do
     let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
-    let(:seller) { create(:user) }
+    let(:seller) { create(:user, embedded_checkout_sites: ["https://example.com"]) }
     let(:product) { create(:product, user: seller) }
-    let(:other_product) { create(:product) }
+    let(:other_product) { create(:product, user: create(:user, embedded_checkout_sites: ["https://example.com"])) }
 
     before { Feature.activate_user(:embedded_checkout, seller) }
 
     it "needs the flag on the seller of every product in the link" do
       expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "needs a website from the seller of every product in the link" do
+      Feature.activate_user(:embedded_checkout, other_product.user)
+      other_product.user.update!(embedded_checkout_sites: [])
 
       expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
@@ -1729,6 +1739,23 @@ describe CheckoutPresenter do
         expect(instance.checkout_product(add_on, add_on.cart_item({}), {})[:product][:cross_sells]).to be_empty
         expect(instance.checkout_product(main_product, main_product.cart_item({}), {})[:product][:cross_sells].size).to eq(2)
       end
+    end
+
+    it "gives each offer the place the seller chose while the feature is on" do
+      seller = create(:named_user)
+      product = create(:product_with_digital_versions, user: seller)
+      version_upgrade = create(:upsell, seller:, product:)
+      add_on, unplaced_add_on = create_list(:upsell, 2, seller:, cross_sell: true, selected_products: [product])
+      seller.update!(checkout_upsell_order: [add_on.id, version_upgrade.id])
+      positions = lambda do
+        product_props = described_class.new(logged_in_user: nil, ip: "127.0.0.1").checkout_product(product, product.cart_item({}), {})[:product]
+        [product_props[:upsell], *product_props[:cross_sells]].to_h { [_1[:id], _1[:position]] }
+      end
+
+      expect(positions.call).to eq(add_on.external_id => nil, version_upgrade.external_id => nil, unplaced_add_on.external_id => nil)
+
+      Feature.activate_user(:checkout_upsell_order, seller)
+      expect(positions.call).to eq(add_on.external_id => 0, version_upgrade.external_id => 1, unplaced_add_on.external_id => nil)
     end
 
     context "when a cross-sell follows the version the buyer selected" do

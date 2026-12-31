@@ -6,7 +6,10 @@ describe "Checkout in a frame on the seller's site, in a browser that blocks thi
   let(:seller) { create(:named_seller) }
   let(:product) { create(:product, user: seller, price_range: "0+", price_cents: 0) }
 
-  before { Feature.activate_user(:embedded_checkout, seller) }
+  before do
+    Feature.activate_user(:embedded_checkout, seller)
+    seller.update!(embedded_checkout_sites: ["https://example.com", "http://localhost:3000"])
+  end
 
   # A new session for each request: the browser sends back none of the cookies it was given.
   def without_cookies
@@ -31,20 +34,32 @@ describe "Checkout in a frame on the seller's site, in a browser that blocks thi
     order.parsed_body.dig("line_items", "line")
   end
 
-  def frame_ancestors(**params)
-    headers = without_cookies { _1.get checkout_path(product: product.unique_permalink, **params) }.headers
+  def frame_ancestors(headers: {}, **params)
+    headers = without_cookies { _1.get checkout_path(product: product.unique_permalink, **params), headers: }.headers
     headers["Content-Security-Policy"][/frame-ancestors ([^;]+)/, 1]
   end
 
   it "tells the browser to show the frame only on the websites that the seller lists" do
-    expect(frame_ancestors(embed: true)).to eq("'self'")
-
-    seller.update!(embedded_checkout_sites: ["https://example.com", "http://localhost:3000"])
     expect(frame_ancestors(embed: true)).to eq("'self' https://example.com https://www.example.com http://localhost:3000")
   end
 
   it "sets no limit on the checkout that is not in a frame" do
     expect(frame_ancestors).to be_nil
+  end
+
+  it "opens the usual checkout, on any website, for a seller who lists none" do
+    seller.update!(embedded_checkout_sites: [])
+
+    expect(frame_ancestors(embed: true)).to be_nil
+    page = without_cookies { _1.get checkout_path(product: product.unique_permalink, embed: true) }
+    expect(page_props(page)["embed"]).to be(false)
+  end
+
+  it "opens the usual checkout when the address of the frame is opened in a window of its own" do
+    opened_as = ->(destination) { frame_ancestors(embed: true, headers: { "Sec-Fetch-Dest" => destination }) }
+
+    expect(opened_as.call("document")).to be_nil
+    expect(["iframe", "empty"].map(&opened_as)).to all(start_with("'self' https://example.com"))
   end
 
   it "opens, saves an edit and takes the order, all without a cookie" do

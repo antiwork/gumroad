@@ -392,7 +392,10 @@ class Checkout::StripePaymentPresenter
         stripe_connect_account_id: resolution.stripe_connect_account_id,
       }
       elements_options[:direct_listed_currency_rate] = signed_listed_rate if signed_listed_rate.present?
-      elements_options[:direct_listed_card] = true if direct_listed_card
+      if direct_listed_card
+        elements_options[:direct_listed_card] = true
+        elements_options[:direct_listed_shipping] = true if Checkout::BuyerCurrencyEligibility.listed_currency_shipping_enabled?(items.first[:seller])
+      end
 
       {
         integration: STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_INTEGRATION,

@@ -725,6 +725,9 @@ class Subscription::UpdaterService
       return if plan_change.nil?
 
       plan_change.mark_deleted!
+      AfterCommitEverywhere.after_commit do
+        ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).deliver_later(queue: "critical")
+      end
       return unless tiered_membership?
 
       subscription.send_updated_notifification_webhook(

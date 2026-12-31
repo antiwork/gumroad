@@ -192,6 +192,25 @@ export const getPagedUpsells = (page: number, query: string | null, sort: Sort<S
   };
 };
 
+export const getUpsellOrder = async () => {
+  const response = await request({
+    method: "GET",
+    accept: "json",
+    url: Routes.checkout_upsells_order_path(),
+  });
+  return (await readJson<{ upsells: Upsell[] }>(response)).upsells;
+};
+
+export const saveUpsellOrder = async (ids: string[]) => {
+  const response = await request({
+    method: "PUT",
+    accept: "json",
+    url: Routes.checkout_upsells_order_path(),
+    data: { upsell_ids: ids },
+  });
+  if (!response.ok) throw new ResponseError();
+};
+
 export type UpsellStatistics = {
   uses: { total: number; selected_products: Record<string, number>; upsell_variants: Record<string, number> };
   revenue_cents: number;

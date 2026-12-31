@@ -44,9 +44,9 @@ module Product::Tags
   end
 
   def save_tags!(tag_list)
-    tag_list = {} if tag_list.blank?
-    # TODO: Remove support for non-array argument when product edit page is migrated to React
-    tags_to_save = tag_list.is_a?(Array) ? tag_list : tag_list.values.map(&:downcase)
+    raise ArgumentError, "tag_list must be an Array" unless tag_list.is_a?(Array)
+
+    tags_to_save = tag_list
 
     current_names = tags.pluck(:name)
     names_to_remove = current_names - tags_to_save

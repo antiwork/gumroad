@@ -75,6 +75,18 @@ describe SearchProducts do
             get :index, params: { offer_code: "SUMMER2025", feature_key: "test_secret_key_123" }
             expect(JSON.parse(response.body)["offer_code"]).to eq("__no_match__")
           end
+
+          it "blocks offer_code when feature_key is an array" do
+            get :index, params: { offer_code: "BLACKFRIDAY2025", feature_key: ["a"] }
+            expect(response).to have_http_status(:ok)
+            expect(JSON.parse(response.body)["offer_code"]).to eq("__no_match__")
+          end
+
+          it "blocks offer_code when feature_key is a nested hash" do
+            get :index, params: { offer_code: "BLACKFRIDAY2025", feature_key: { a: "a" } }
+            expect(response).to have_http_status(:ok)
+            expect(JSON.parse(response.body)["offer_code"]).to eq("__no_match__")
+          end
         end
       end
     end

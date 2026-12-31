@@ -44,10 +44,10 @@ class Order::ChargeService
         purchase.charge = charge
         purchase.save!
         # Mark free or test purchase as successful as it does not require any further processing
-        mark_successful_if_free_or_test_purchase(purchase)
+        mark_successful_if_free_or_test_purchase(purchase) unless purchase.dependent_free_add_on?
       end
 
-      non_free_seller_purchases = seller_purchases.select(&:in_progress?)
+      non_free_seller_purchases = seller_purchases.select(&:in_progress?).reject(&:dependent_free_add_on?)
       next unless non_free_seller_purchases.present?
       # This initial value covers processor errors raised before purchase preparation can finish.
       setup_only_seller_group = non_free_seller_purchases.all? do |purchase|
@@ -132,6 +132,9 @@ class Order::ChargeService
         (non_free_seller_purchases || seller_purchases.select(&:in_progress?)) + (seller_purchases & rejected_by_offer_code_limit),
         setup_only_group: setup_only_seller_group
       )
+      seller_purchases.select(&:dependent_free_add_on?).each do |purchase|
+        charge_responses[line_item_uid_for(purchase)] = free_add_on_response(purchase)
+      end
     end
 
     charge_responses
@@ -761,7 +764,7 @@ class Order::ChargeService
     purchases.each do |purchase|
       line_item_uid = line_item_uid_for(purchase)
 
-      next if charge_responses[line_item_uid].present?
+      next if charge_responses[line_item_uid].present? || purchase.dependent_free_add_on?
 
       if purchase.errors.present? || purchase.failed?
         charge_responses[line_item_uid] = error_response(purchase.errors.first&.message || "Sorry, something went wrong. Please try again.", purchase:)

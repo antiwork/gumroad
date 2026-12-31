@@ -74,6 +74,13 @@ describe SubscribePreviewGeneratorService, type: :system, js: true do
       expect(images.first).to eq("\x89PNG".b)
     end
 
+    it "raises instead of screenshotting a page without the card, even when the avatar is not required" do
+      driver = stub_subscribe_preview_driver(script_result: "missing")
+
+      expect { described_class.generate_pngs([@user1], require_avatar: false) }.to raise_error(Selenium::WebDriver::Error::TimeoutError)
+      expect(driver).not_to have_received(:screenshot_as)
+    end
+
     it "always quits the webdriver on error" do
       error = "FAILURE"
       expect_any_instance_of(Selenium::WebDriver::Driver).to receive(:quit)

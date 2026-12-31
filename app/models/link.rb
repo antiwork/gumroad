@@ -1922,7 +1922,7 @@ class Link < ApplicationRecord
         recurring_prices.min_by { |price| BasePrice::Recurrence.number_of_months_in_recurrence(price.recurrence) }
     end
     attrs[:recurrence] = recurrence&.recurrence
-    attrs[:pay_in_installments] = !!params[:pay_in_installments] && allow_installment_plan?
+    attrs[:pay_in_installments] = ActiveModel::Type::Boolean.new.cast(params[:pay_in_installments]) == true && allow_installment_plan?
     if offers_membership_length_choice?
       buyer_choice = params[:renews_after_duration]
       attrs[:renews_after_duration] = buyer_choice.to_s.empty? ? renews_after_duration_by_default? : renews_after_duration?(buyer_choice)
@@ -1935,7 +1935,7 @@ class Link < ApplicationRecord
     attrs[:price] = currency["min_price"] if purchasing_power_parity_enabled? && attrs[:price] != 0 && attrs[:price] < currency["min_price"]
     attrs[:quantity] = params[:quantity].to_i if params[:quantity].present?
     attrs[:call_start_time] = native_type == NATIVE_TYPE_CALL ? params[:call_start_time] : nil
-    attrs[:force_new_subscription] = !!params[:force_new_subscription] && is_recurring_billing
+    attrs[:force_new_subscription] = ActiveModel::Type::Boolean.new.cast(params[:force_new_subscription]) == true && is_recurring_billing
     attrs
   end
 

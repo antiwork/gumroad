@@ -1224,6 +1224,25 @@ describe CustomerMailer do
       end
     end
 
+    context "with a custom receipt message" do
+      let(:note) { "مرحبا بكم في المتجر.\n\nThis line is in English." }
+      let(:purchase) { create(:purchase, link: create(:product, custom_receipt_text: note), email: "buyer@example.com") }
+
+      before do
+        purchase.seller.update!(name: "Seller")
+        purchase.create_url_redirect!
+      end
+
+      it "marks the message container and each of its paragraphs auto-direction" do
+        document = Nokogiri::HTML(CustomerMailer.receipt(purchase.id).html_body.decoded)
+        container = document.at_css(".item-details .rich-text")
+
+        expect(container["dir"]).to eq("auto")
+        expect(container.element_children.map { |node| [node.name, node["dir"]] }).to eq([["p", "auto"], ["p", "auto"]])
+        expect(container.text).to include("مرحبا بكم في المتجر.", "This line is in English.")
+      end
+    end
+
     context "product_questions_note" do
       let(:purchase) { create(:purchase) }
       subject(:mail) { CustomerMailer.receipt(purchase.id) }
@@ -1566,6 +1585,17 @@ describe CustomerMailer do
 
       expect(CustomerMailer.receipt(nil, charge.id).html_body.decoded).to have_css("a.button.primary", text: "View content", count: 2)
     end
+
+    it "marks a custom receipt message auto-direction so an Arabic or Hebrew note reads right to left" do
+      Feature.activate_user(:graphics_light_receipt, seller)
+      purchase_one.link.update!(custom_receipt_text: "مرحبا بكم في المتجر.\n\nThis line is in English.")
+      document = Nokogiri::HTML(CustomerMailer.receipt(nil, charge.id).html_body.decoded)
+      container = document.at_css(".rich-text")
+
+      expect(container["dir"]).to eq("auto")
+      expect(container.element_children.map { |node| [node.name, node["dir"]] }).to eq([["p", "auto"], ["p", "auto"]])
+      expect(container.text).to include("مرحبا بكم في المتجر.", "This line is in English.")
+    end
   end
 
   describe "receipt with seller branding" do
@@ -1631,6 +1661,16 @@ describe CustomerMailer do
       expect(mail.body).to have_link("and 1 more product", href: checkout_url(host: UrlService.domain_with_protocol))
       expect(sanitized_body).to have_text("Thanks!")
       expect(mail.body).to have_link("Complete checkout", href: checkout_url(host: UrlService.domain_with_protocol))
+    end
+
+    it "renders the message container with dir=auto so RTL-language content reads right-to-left" do
+      expect(mail.body.encoded).to include('<div class="rich-text" dir="auto">')
+    end
+
+    it "marks each top-level text block with dir=auto so mixed-language messages resolve direction per paragraph" do
+      installment.update!(message: "<p>English intro</p><p>مرحبا بك</p>")
+      paragraphs = Nokogiri::HTML(mail.body.encoded).css("div.rich-text > p")
+      expect(paragraphs.map { |p| p["dir"] }).to eq(%w[auto auto])
     end
 
     # The message sits on the email's white card, not on the seller's own page colour.

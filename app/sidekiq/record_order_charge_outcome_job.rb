@@ -11,7 +11,15 @@ class RecordOrderChargeOutcomeJob
     # Read the sibling purchase states from the primary: a replica that has not yet caught up with
     # the line item that just committed reads it as unsettled, and the flag is never written.
     ApplicationRecord.connected_to(role: :writing) do
-      Order.find_by(id: order_id)&.record_charge_outcome!
+      order = Order.find_by(id: order_id)
+      return unless order
+
+      if order.has_dependent_free_add_ons?
+        order.purchases.in_progress.where(price_cents: 0).each do |purchase|
+          Purchase::SettleFreeAddOnService.new(purchase).perform if purchase.dependent_free_add_on?
+        end
+      end
+      order.record_charge_outcome!
     end
   end
 end

@@ -29,12 +29,14 @@ const paymentElementInputRender = vi.hoisted<{
   setupFutureUsage: "off_session" | undefined;
   walletsEnabled: boolean | undefined;
   tabs: boolean | undefined;
+  invalid: boolean | undefined;
   onChange: ((evt: { value: { type: string } }) => void) | undefined;
 }>(() => ({
   controller: null,
   setupFutureUsage: undefined,
   walletsEnabled: undefined,
   tabs: undefined,
+  invalid: undefined,
   onChange: undefined,
 }));
 
@@ -47,7 +49,11 @@ type PayPalButtonsConfig = {
   onClick?: (data: Record<string, never>, actions: { resolve: () => void; reject: () => void }) => unknown;
 };
 
-const cardElementInputRender = vi.hoisted<{ enableLink: boolean | undefined }>(() => ({ enableLink: undefined }));
+const cardElementInputRender = vi.hoisted<{
+  enableLink: boolean | undefined;
+  invalid: boolean | undefined;
+  onChange: ((evt: { complete: boolean }) => void) | undefined;
+}>(() => ({ enableLink: undefined, invalid: undefined, onChange: undefined }));
 
 const paypalMock = vi.hoisted<{
   buttonsConfig: null | PayPalButtonsConfig;
@@ -86,8 +92,18 @@ vi.mock("$app/data/payment_method_result", () => ({
 vi.mock("$app/data/braintree_client_token_data", () => ({ useBraintreeToken: () => ({ type: "not-available" }) }));
 vi.mock("$app/utils/stripe_loader", () => ({ getCheckoutStripeInstance: vi.fn(), getStripeInstance: vi.fn() }));
 vi.mock("$app/components/Checkout/CreditCardInput", () => ({
-  CreditCardInput: ({ enableLink }: { enableLink?: boolean }) => {
+  CreditCardInput: ({
+    enableLink,
+    invalid,
+    onChange,
+  }: {
+    enableLink?: boolean;
+    invalid?: boolean;
+    onChange?: (evt: { complete: boolean }) => void;
+  }) => {
     cardElementInputRender.enableLink = enableLink;
+    cardElementInputRender.invalid = invalid;
+    cardElementInputRender.onChange = onChange;
     return null;
   },
   StripeElementsProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -97,12 +113,14 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
     setupFutureUsage,
     walletsEnabled,
     tabs,
+    invalid,
     onReady,
     onChange,
   }: {
     setupFutureUsage?: "off_session" | undefined;
     walletsEnabled: boolean;
     tabs?: boolean;
+    invalid?: boolean;
     onReady: (controller: PaymentElementController | null) => void;
     onChange?: (evt: { value: { type: string } }) => void;
   }) => {
@@ -112,6 +130,7 @@ vi.mock("$app/components/Checkout/PaymentElementInput", () => ({
     paymentElementInputRender.setupFutureUsage = setupFutureUsage;
     paymentElementInputRender.walletsEnabled = walletsEnabled;
     paymentElementInputRender.tabs = tabs;
+    paymentElementInputRender.invalid = invalid;
     paymentElementInputRender.onChange = onChange;
     return null;
   },
@@ -2210,6 +2229,53 @@ describe("PaymentForm shipping country", () => {
     expect(countryOptions()).toEqual(["United States", "Canada", "Germany"]);
     expect(payButton().hasAttribute("disabled")).toBe(false);
   });
+
+  describe("state", () => {
+    const renderShipping = (address: Pick<State, "country" | "state">) =>
+      render(
+        <StatefulPaymentForm
+          initial={state({
+            countries,
+            usStates: ["AA", "NY"],
+            caProvinces: ["AB", "QC"],
+            products: [physical("Lamp", ["US", "CA", "DE", "GB"])],
+            ...address,
+          })}
+          harness={{ dispatch: vi.fn(), actions: [] }}
+        />,
+      );
+    const stateSelect = () => screen.getByLabelText<HTMLSelectElement>("State");
+    const choose = () => within(stateSelect()).queryByRole<HTMLOptionElement>("option", { name: "Choose" });
+
+    it("asks for a state that is not known, instead of showing the first one", () => {
+      renderShipping({ country: "US", state: "" });
+      expect(stateSelect().value).toBe("");
+      expect(choose()?.disabled).toBe(true);
+
+      fireEvent.change(stateSelect(), { target: { value: "NY" } });
+      expect(stateSelect().value).toBe("NY");
+      expect(choose()).toBeNull();
+    });
+
+    it("shows a saved state that the list does not have", () => {
+      renderShipping({ country: "US", state: "New York" });
+      expect(stateSelect().value).toBe("New York");
+      expect(within(stateSelect()).getByRole<HTMLOptionElement>("option", { name: "New York" }).disabled).toBe(false);
+      expect(choose()).toBeNull();
+    });
+
+    it.each([
+      { what: "forgets a province in the United States", from: ["CA", "AB"], to: "US", label: "State", shows: "" },
+      { what: "forgets a state in Germany", from: ["US", "NY"], to: "DE", label: "County", shows: "" },
+      { what: "keeps a typed county in Germany", from: ["GB", "Kent"], to: "DE", label: "County", shows: "Kent" },
+      { what: "forgets a county in the United States", from: ["GB", "Kent"], to: "US", label: "State", shows: "" },
+      { what: "starts at the first province in Canada", from: ["US", "NY"], to: "CA", label: "Province", shows: "AB" },
+    ])("$what", ({ from: [country = "", known = ""], to, label, shows }) => {
+      renderShipping({ country, state: known });
+      fireEvent.change(screen.getByLabelText("Country"), { target: { value: to } });
+      expect(screen.getByLabelText<HTMLInputElement | HTMLSelectElement>(label).value).toBe(shows);
+    });
+  });
 });
 
 describe("PaymentForm saved PayPal account", () => {
@@ -2453,6 +2519,37 @@ describe("pay recap", () => {
 const paid = (overrides: Partial<State["products"][number]> = {}) =>
   state().products.map((product) => ({ ...product, price: 1000, requirePayment: true, ...overrides }));
 
+const paymentElement: CheckoutPaymentConfig = {
+  integration: "payment_element_client_confirm",
+  fallback_reason: null,
+  recurring_upi_registration: false,
+  save_card_available: false,
+  disable_wallets: false,
+  request_apple_pay_merchant_tokens: false,
+  payment_element_wallets: true,
+  flat_payment_methods: true,
+  elements_options: {
+    stripe_elements_mode: "payment",
+    currency: "usd",
+    buyer_currency_presentment: false,
+    presentment_amount_cents: null,
+    listed_currency_display: null,
+    payment_method_types: ["card"],
+    payment_method_list_token: null,
+    stripe_link_enabled: false,
+    stripe_connect_account_id: null,
+  },
+};
+const paidWith = (checkoutPayment: CheckoutPaymentConfig) => {
+  const { surcharges } = state();
+  if (surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
+  return state({
+    products: paid(),
+    checkoutPayment,
+    surcharges: { type: "loaded", result: { ...surcharges.result, subtotal: 1_000 } },
+  });
+};
+
 describe("PaymentForm with a wrong field", () => {
   afterEach(cleanup);
 
@@ -2467,7 +2564,8 @@ describe("PaymentForm with a wrong field", () => {
     ["Full name", "fullName", "Enter your full name.", { products: shipped }],
     ["Street address", "address", "Enter your street address.", { products: shipped }],
     ["City", "city", "Enter your city.", { products: shipped }],
-    ["State", "state", "Enter your state.", { products: shipped, usStates: ["AL"] }],
+    ["State", "state", "Choose a state.", { products: shipped, usStates: ["AL"] }],
+    ["Province", "state", "Choose a province.", { products: shipped, country: "CA", caProvinces: ["AB"] }],
     ["County", "state", "Enter your county.", { products: shipped, country: "DE" }],
   ])("says under %s what is wrong with it", (label, field, words, overrides) => {
     const wrong = state({ ...overrides, status: { type: "input", errors: new Set([field]) } });
@@ -2497,6 +2595,97 @@ describe("PaymentForm with a wrong field", () => {
     );
     expect(screen.queryByText("Choose a country.")).toBeNull();
   });
+
+  describe("after a press on Pay", () => {
+    const submit = vi.fn();
+
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+      submit.mockReset().mockResolvedValue({ error: { type: "validation_error" } });
+      const stripe: Stripe = Object.create(null);
+      const elements: StripeElements = Object.create(null);
+      elements.submit = submit;
+      elements.getElement = () => null;
+      paymentElementInputRender.controller = { stripe, elements, mountCurrency: "usd" };
+    });
+    afterEach(() => {
+      paymentElementInputRender.controller = null;
+    });
+
+    const checkout = (overrides: Partial<State> = {}, config: CheckoutPaymentConfig = paymentElement) => {
+      const harness: CheckoutHarness = { dispatch: vi.fn(), actions: [] };
+      render(<StatefulPaymentForm initial={{ ...paidWith(config), ...overrides }} harness={harness} />);
+      return () =>
+        act(async () => {
+          harness.dispatch({ type: "offer" });
+          await Promise.resolve();
+        });
+    };
+
+    it("marks the card together with the other fields, and goes to the first of them", async () => {
+      await checkout({ email: "" })();
+
+      for (const label of ["Nickname", "Email address", "ZIP code"])
+        expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
+      expect(paymentElementInputRender.invalid).toBe(true);
+      expect(document.activeElement).toBe(screen.getByLabelText("Nickname"));
+    });
+
+    it("does not mark a card that is complete", async () => {
+      submit.mockResolvedValue({ selectedPaymentMethod: "card" });
+      await checkout()();
+
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(paymentElementInputRender.invalid).toBe(false);
+    });
+
+    it("leaves the card to the payment itself when no other field is wrong", async () => {
+      await checkout({ zipCode: "10001", customFieldValues: { "field-1": "Nick" } })();
+
+      expect(submit).not.toHaveBeenCalled();
+      expect(paymentElementInputRender.invalid).toBe(false);
+    });
+
+    it.each(["apple_pay", "google_pay", "link"])("does not open the window of %s", async (type) => {
+      const press = checkout();
+      act(() => paymentElementInputRender.onChange?.({ value: { type } }));
+      await press();
+
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, Partial<State>]>([
+      ["PayPal", { paymentMethod: "paypal" }],
+      [
+        "a saved card",
+        {
+          usingSavedCard: true,
+          savedCreditCard: {
+            type: "visa",
+            number: "**** **** **** 4242",
+            expiration_date: "12/99",
+            requires_mandate: false,
+          },
+        },
+      ],
+    ])("does not ask for a card from a buyer who pays with %s", async (_, overrides) => {
+      await checkout(overrides)();
+
+      expect(screen.getByLabelText("Nickname").getAttribute("aria-invalid")).toBe("true");
+      expect(submit).not.toHaveBeenCalled();
+      expect(paymentElementInputRender.invalid).not.toBe(true);
+    });
+
+    it("marks the older card field until the card is complete", async () => {
+      const press = checkout({}, cardElementConfig);
+      await press();
+      expect(cardElementInputRender.invalid).toBe(true);
+
+      act(() => cardElementInputRender.onChange?.({ complete: true }));
+      await press();
+      expect(cardElementInputRender.invalid).toBe(false);
+    });
+  });
 });
 
 describe("PaymentForm in the look of the page around a framed checkout", () => {
@@ -2506,37 +2695,6 @@ describe("PaymentForm in the look of the page around a framed checkout", () => {
     paypalMock.loadScript.mockResolvedValue({ Buttons: () => ({ render: vi.fn() }) });
   });
   afterEach(cleanup);
-
-  const paymentElement: CheckoutPaymentConfig = {
-    integration: "payment_element_client_confirm",
-    fallback_reason: null,
-    recurring_upi_registration: false,
-    save_card_available: false,
-    disable_wallets: false,
-    request_apple_pay_merchant_tokens: false,
-    payment_element_wallets: true,
-    flat_payment_methods: true,
-    elements_options: {
-      stripe_elements_mode: "payment",
-      currency: "usd",
-      buyer_currency_presentment: false,
-      presentment_amount_cents: null,
-      listed_currency_display: null,
-      payment_method_types: ["card"],
-      payment_method_list_token: null,
-      stripe_link_enabled: false,
-      stripe_connect_account_id: null,
-    },
-  };
-  const paidWith = (checkoutPayment: CheckoutPaymentConfig) => {
-    const { surcharges } = state();
-    if (surcharges.type !== "loaded") throw new Error("Expected loaded surcharges");
-    return state({
-      products: paid(),
-      checkoutPayment,
-      surcharges: { type: "loaded", result: { ...surcharges.result, subtotal: 1_000 } },
-    });
-  };
 
   it("shows the card fields as tabs only without boxes, and not when PayPal ends the list", async () => {
     const checkout = paidWith(paymentElement);

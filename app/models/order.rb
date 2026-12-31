@@ -14,6 +14,7 @@ class Order < ApplicationRecord
 
   has_flags 1 => :DEPRECATED_seller_receipt_enabled,
             2 => :partially_successful,
+            3 => :has_dependent_free_add_ons,
             column: "flags",
             flag_query_mode: :bit_operator,
             check_for_column: false

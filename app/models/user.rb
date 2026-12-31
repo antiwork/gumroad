@@ -287,6 +287,9 @@ class User < ApplicationRecord
   # Seller setting (profile settings page): takes "Add to wishlist" off the seller's product pages.
   # Read it through `hides_wishlist_button?`.
   attr_json_data_reader :hide_wishlist_button, default: false
+  # The seller's upsells (their database IDs) in the order checkout offers them. Read it through
+  # `checkout_upsell_positions`.
+  attr_json_data_accessor :checkout_upsell_order, default: -> { [] }
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
@@ -719,6 +722,7 @@ class User < ApplicationRecord
     after_transition %i[suspended_for_fraud suspended_for_tos_violation not_reviewed] => %i[compliant on_probation], :do => :unblock_seller_ip!
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => :compliant, do: :enable_sellers_other_accounts
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :create_updated_stripe_apple_pay_domain
+    after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :enqueue_subscribe_preview_refresh
     after_transition %i[suspended_for_fraud suspended_for_tos_violation flagged_for_fraud flagged_for_tos_violation] => %i[compliant on_probation],
                      :do => :remove_from_gmail_abuse_filter
 
@@ -1816,6 +1820,12 @@ class User < ApplicationRecord
     hide_wishlist_button && Feature.active?(:wishlist_button_setting, self)
   end
 
+  def checkout_upsell_positions
+    return {} unless Feature.active?(:checkout_upsell_order, self)
+
+    checkout_upsell_order.each_with_index.to_h
+  end
+
   def account_level_refund_policy_enabled?
     return false if Feature.active?(:seller_refund_policy_disabled_for_all)
     # Allow select accounts to have the account policy-level refund policy disabled until the end of March 2025
@@ -2272,6 +2282,7 @@ class User < ApplicationRecord
 
     def should_subscribe_preview_be_regenerated?
       previously_new_record? ||
+        (alive? && saved_change_to_deleted_at?) ||
         %w[name username bio].intersect?(saved_changes.keys) ||
         %w[font background_color highlight_color].intersect?(seller_profile.saved_changes.keys) ||
         avatar_changed

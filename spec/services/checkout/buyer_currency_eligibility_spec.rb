@@ -44,6 +44,7 @@ describe Checkout::BuyerCurrencyEligibility do
     Feature.deactivate_user(:buyer_local_currency, seller)
     Feature.deactivate_user(described_class::FEATURE_NAME, seller)
     Feature.deactivate_user(described_class::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+    Feature.deactivate_user(described_class::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
     Feature.deactivate_user(described_class::SUBSCRIPTION_FEATURE_NAME, seller)
     Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, seller)
   end
@@ -421,6 +422,40 @@ describe Checkout::BuyerCurrencyEligibility do
     expect(decision).to be_eligible
     expect(decision.currency).to eq(Currency::CAD)
     expect(decision.direct_listed_amount?).to eq(true)
+  end
+
+  describe "a listed purchase that ships" do
+    before do
+      Feature.activate_user(described_class::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+      report_listed_currency_element(params)
+      purchase.update!(link: create(:product, user: seller, price_currency_type: Currency::CAD),
+                       displayed_price_currency_type: Currency::CAD,
+                       rate_converted_to_usd: "0.8",
+                       shipping_cents: 3_00)
+    end
+
+    it "falls back while the seller's shipping flag is off" do
+      expect(decision).not_to be_eligible
+      expect(decision.fallback_reason).to eq(:listed_currency_is_buyer_currency)
+    end
+
+    it "charges in the listed currency once the seller's shipping flag is on" do
+      Feature.activate_user(described_class::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+
+      expect(decision).to be_eligible
+      expect(decision.currency).to eq(Currency::CAD)
+      expect(decision.direct_listed_amount?).to eq(true)
+    end
+
+    it "falls back for a recurring product even with the shipping flag on" do
+      Feature.activate_user(described_class::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+      Feature.activate_user(described_class::SUBSCRIPTION_FEATURE_NAME, seller)
+      allow(purchase.link).to receive(:is_recurring_billing?).and_return(true)
+      allow_any_instance_of(described_class).to receive(:unsupported_product_type?).and_return(false)
+
+      expect(decision).not_to be_eligible
+      expect(decision.fallback_reason).to eq(:listed_currency_is_buyer_currency)
+    end
   end
 
   it "falls back from the listed lane when listed storage units differ from Stripe charge units" do
@@ -1312,6 +1347,31 @@ describe Checkout::BuyerCurrencyEligibility do
       expect(
         described_class.direct_listed_line_items_eligible?(line_items: shipped, buyer_currency: Currency::CAD, require_listed_direct_charge: false)
       ).to be(true)
+    end
+
+    it "allows shipping on the listed-card lane when the seller also has the shipping flag" do
+      merchant_account
+      Feature.activate_user(described_class::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+
+      expect(eligible_for?(cad_product, shipping_cents: 300)).to be(true)
+    end
+
+    it "refuses shipping when only the shipping flag is on" do
+      merchant_account
+      Feature.deactivate_user(described_class::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+      Feature.activate_user(described_class::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+
+      expect(eligible_for?(cad_product, shipping_cents: 300)).to be(false)
+    end
+
+    it "refuses shipping on a recurring product with the shipping flag on" do
+      merchant_account
+      Feature.activate_user(described_class::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+      Feature.activate_user(described_class::SUBSCRIPTION_FEATURE_NAME, seller)
+      membership = create(:membership_product, user: seller, price_currency_type: Currency::CAD)
+
+      expect(eligible_for?(membership, later_charge_kind: "subscription")).to be(true)
+      expect(eligible_for?(membership, later_charge_kind: "subscription", shipping_cents: 300)).to be(false)
     end
 
     it "refuses a seller whose charging account cannot create the intent" do

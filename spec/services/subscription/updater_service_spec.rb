@@ -1678,6 +1678,41 @@ describe Subscription::UpdaterService, :vcr do
             expect(plan_change.reload).to be_deleted
             expect(seller_price_change.reload).not_to be_deleted
           end
+
+          describe "emailing the seller" do
+            let(:params) do
+              {
+                price_id: @quarterly_product_price.external_id,
+                variants: [@original_tier.external_id],
+                quantity: 1,
+                use_existing_card: true,
+                perceived_price_cents: @original_tier_quarterly_price.price_cents,
+                perceived_upgrade_price_cents: 0,
+                keep_current_plan: true,
+              }
+            end
+            let(:updater) do
+              Subscription::UpdaterService.new(subscription: @subscription, gumroad_guid: @gumroad_guid, params:, logged_in_user: @user, remote_ip: @remote_ip)
+            end
+
+            it "says that the downgrade is off when the buyer takes it back" do
+              expect { updater.perform }.to have_enqueued_mail(ContactingCreatorMailer, :subscription_downgrade_taken_back).once.with(@subscription.id)
+            end
+
+            it "sends nothing when no change was waiting" do
+              plan_change.mark_deleted!
+
+              expect { updater.perform }.not_to have_enqueued_mail(ContactingCreatorMailer, :subscription_downgrade_taken_back)
+            end
+
+            it "sends nothing when the update fails and the change stays" do
+              allow(@subscription).to receive(:send_updated_notifification_webhook).and_raise(Subscription::UpdateFailed, "Not today.")
+
+              expect { expect(updater.perform).to include(success: false) }
+                .not_to have_enqueued_mail(ContactingCreatorMailer, :subscription_downgrade_taken_back)
+              expect(plan_change.reload).not_to be_deleted
+            end
+          end
         end
 
         context "when upgrading" do

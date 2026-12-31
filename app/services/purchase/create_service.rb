@@ -571,12 +571,19 @@ class Purchase::CreateService < Purchase::BaseService
       end
     end
 
-    # Order::CreateService passes the permalinks it has already placed.
     def validate_sold_with_main_product
       return unless product.sold_only_as_add_on?
 
       accepted_offer = Upsell.find_by_external_id(params[:accepted_offer][:id]) if params[:accepted_offer].present?
-      return if product.available_as_add_on?(permalinks: params.fetch(:placed_permalinks, []), buyer:, browser_guid: purchase.browser_guid, accepted_offer:)
+      return if accepted_offer&.sells_alone?(product) || product.main_product_bought?(buyer:, browser_guid: purchase.browser_guid)
+
+      # Keep the qualifying lines at checkout. The seller can change the offer before the bank answers.
+      placed = params.fetch(:placed_purchases, [])
+      main_ids = product.main_products.where(id: placed.map(&:link_id)).ids
+      if main_ids.any?
+        purchase.add_on_main_purchase_ids = placed.select { main_ids.include?(_1.link_id) }.map(&:id)
+        return
+      end
 
       purchase.error_code = PurchaseErrorCode::NOT_FOR_SALE
       raise Purchase::PurchaseInvalid, "This product isn't sold on its own. Open its page to see what to buy it with."

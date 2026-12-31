@@ -50,6 +50,10 @@ class Order::ConfirmService
     end
 
     order.purchases.each do |purchase|
+      if purchase.dependent_free_add_on?
+        purchase_responses[purchase.id] = free_add_on_response(purchase)
+        next
+      end
       error =
         if setup_charge_results.key?(purchase.id)
           result = setup_charge_results[purchase.id]

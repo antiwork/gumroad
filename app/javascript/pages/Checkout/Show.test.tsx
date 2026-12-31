@@ -433,6 +433,7 @@ it.each([false, true])("keeps the trial choice on the same product (same product
           cross_sells: [
             {
               id: "offer",
+              position: null,
               replace_selected_products: sameProduct,
               text: "Try another membership",
               description: "",
@@ -485,6 +486,7 @@ it.each([
     };
     const offer = {
       id: "offer",
+      position: null,
       replace_selected_products: replace,
       text: "Upgrade",
       description: "",
@@ -569,6 +571,7 @@ it.each([true, false])("copies the URL parameters to a cross-sell of the same se
           cross_sells: [
             {
               id: "offer",
+              position: null,
               replace_selected_products: false,
               text: "Add this",
               description: "",
@@ -598,6 +601,7 @@ it.each([true, false])("copies the URL parameters to a cross-sell of the same se
 
 describe("queued offers", () => {
   const setUp = async ({
+    order = cast<string[]>([]),
     acceptedAddOn = false,
     versionUpsell = false,
     sameOfferedProduct = false,
@@ -621,8 +625,10 @@ describe("queued offers", () => {
         ...(addOnSeller && id === "add-on" ? { creator: { ...starter.product.creator, id: addOnSeller } } : {}),
       },
     });
+    const position = (id: string) => (order.includes(id) ? order.indexOf(id) : null);
     const crossSell = (id: string, product: string, replace: boolean) => ({
       id,
+      position: position(id),
       replace_selected_products: replace,
       text: id,
       description: "",
@@ -660,7 +666,7 @@ describe("queued offers", () => {
         ...(versionUpsell
           ? {
               options: [option, { ...option, id: "pro", upsell_offered_variant_id: null }],
-              upsell: { id: "version-offer", text: "", description: "" },
+              upsell: { id: "version-offer", position: position("version-offer"), text: "", description: "" },
             }
           : {}),
         cross_sells: [
@@ -820,6 +826,26 @@ describe("queued offers", () => {
     await click("Accept cross-sell");
     await click("Accept upsell");
     expect(mocks.savedCarts.at(-1)?.items.map(({ option_id }) => option_id)).toContain("pro");
+  });
+
+  it("starts with the offers that the seller placed, then goes back to the default order", async () => {
+    await setUp({ versionUpsell: true, laterAddOn: true, order: ["version-offer", "later-offer"] });
+    await click("Accept upsell");
+    expect(currentOffer()).toBe("later-offer");
+    await click("Decline cross-sell");
+    expect(currentOffer()).toBe("replacement-offer");
+    await click("Decline cross-sell");
+    expect(currentOffer()).toBe("add-on-offer");
+    await click("Decline cross-sell");
+    expect(mocks.savedCarts.at(-1)?.items.map(({ option_id }) => option_id)).toEqual(["pro"]);
+  });
+
+  it("skips a replacement that the seller placed after an add-on once the add-on is accepted", async () => {
+    await setUp({ order: ["add-on-offer", "replacement-offer"] });
+    expect(currentOffer()).toBe("add-on-offer");
+    await click("Accept cross-sell");
+    expect(currentOffer()).toBeUndefined();
+    expect(savedPermalinks()).toEqual(["test-product", "add-on"]);
   });
 
   it("does not offer a product an accepted offer already added", async () => {
@@ -1207,6 +1233,7 @@ it.each([
   const original = cast<CartItem>(cart.items[0]);
   const crossSell = (id: string) => ({
     id,
+    position: null,
     replace_selected_products: false,
     text: id,
     description: "",

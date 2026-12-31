@@ -137,13 +137,14 @@ class CheckoutPresenter
     { message:, url: product.long_url }
   end
 
-  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
-  # products of sellers the link does not name, so it never opens there.
+  # Whether these products may be bought in a frame on the seller's own site. Until a seller lists a
+  # website, a site that already frames our checkout keeps the page it has. A wishlist brings products
+  # of sellers the link does not name, so it never opens there.
   def embeddable?(params:)
     return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
 
     sellers = url_sellers(params)
-    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
+    sellers.any? && sellers.all? { _1.embedded_checkout_sites.any? && Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
   end
 
   def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))
@@ -225,6 +226,7 @@ class CheckoutPresenter
         ppp_details: product.ppp_details(@ip),
         upsell: product.available_upsell.present? ? {
           id: product.available_upsell.external_id,
+          position: product.user.checkout_upsell_positions[product.available_upsell.id],
           text: product.available_upsell.text.to_s,
           description: Rinku.auto_link(sanitize(product.available_upsell.description).to_s, :all, 'target="_blank" rel="noopener"'),
         } : nil,
@@ -269,6 +271,7 @@ class CheckoutPresenter
     end
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
+      upsell_positions = product.user.checkout_upsell_positions
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
         next unless cross_sell.offerable? &&
@@ -290,6 +293,7 @@ class CheckoutPresenter
         )
         {
           id: cross_sell.external_id,
+          position: upsell_positions[cross_sell.id],
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),

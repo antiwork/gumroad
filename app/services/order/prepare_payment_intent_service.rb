@@ -82,6 +82,10 @@ class Order::PreparePaymentIntentService
       ErrorNotifier.notify(cleanup_error, order_id: order.id)
     end
     responses
+  ensure
+    free_or_test_purchases.select(&:dependent_free_add_on?).each do |purchase|
+      responses[line_item_uid_for(purchase)] = free_add_on_response(purchase)
+    end
   end
 
   private
@@ -97,6 +101,7 @@ class Order::PreparePaymentIntentService
 
     def mark_free_or_test_purchases_successful
       free_or_test_purchases.each do |purchase|
+        next if purchase.dependent_free_add_on?
         Purchase::MarkSuccessfulService.new(purchase).perform
         responses[line_item_uid_for(purchase)] = purchase.purchase_response
       end
@@ -733,8 +738,8 @@ class Order::PreparePaymentIntentService
       end
 
       # Method-forced iDEAL/UPI/Pix still charge listed cents (including shipping) through
-      # DirectListedPresentment. The listed-card decision above skips that lane when shipping
-      # is present, so the amount token must be checked here or prepare can mint a different
+      # DirectListedPresentment. The listed-card decision above skips that lane for a cart that
+      # ships unless its seller has the shipping flag, so the amount token must be checked here or prepare can mint a different
       # total than the Element mounted.
       unless method_forced_listed_allocations_match?(charge, forced_currency)
         @direct_listed_amount_mismatch = true

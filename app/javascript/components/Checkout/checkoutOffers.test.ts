@@ -1,92 +1,59 @@
 import { describe, expect, it } from "vitest";
 
-import type { CartItem, CartState, CrossSell, Product } from "$app/components/Checkout/cartState";
+import { PLACEHOLDER_CART_ITEM } from "$app/utils/cart";
+
+import { type CartItem, type CartState, type CrossSell, type Product } from "$app/components/Checkout/cartState";
 import { offersForCart } from "$app/components/Checkout/checkoutOffers";
 
+const cartItem = (id: string, cross_sells: CrossSell[] = []): CartItem => ({
+  ...PLACEHOLDER_CART_ITEM,
+  product: { ...PLACEHOLDER_CART_ITEM.product, id, permalink: id, cross_sells },
+});
+
+const addOn = (id: string, position: number | null): CrossSell => ({
+  id,
+  position,
+  replace_selected_products: false,
+  text: "",
+  description: "",
+  offered_product: { ...cartItem(`${id}-product`), accepted_offer: null },
+  discount: null,
+  ratings: null,
+});
+
+it("keeps the order of each seller in a cart with several sellers", () => {
+  const cart = {
+    items: [
+      cartItem("first-seller-product", [addOn("first-seller-9", 9), addOn("first-seller-2", 2)]),
+      cartItem("second-seller-product", [addOn("second-seller-unplaced", null), addOn("second-seller-0", 0)]),
+    ],
+    discountCodes: [],
+  };
+
+  expect(offersForCart(cart, new Set()).map(({ id }) => id)).toEqual([
+    "second-seller-0",
+    "first-seller-2",
+    "first-seller-9",
+    "second-seller-unplaced",
+  ]);
+});
+
 const product = (permalink: string, overrides: Partial<Product> = {}): Product => ({
-  id: `${permalink}-id`,
-  permalink,
-  name: permalink,
-  creator: { id: "seller-id", name: "Seller", profile_url: "#", avatar_url: "" },
-  url: "#",
-  thumbnail_url: null,
-  currency_code: "usd",
-  price_cents: 1_000,
-  quantity_remaining: null,
-  pwyw: null,
-  installment_plan: null,
-  is_preorder: false,
-  is_tiered_membership: false,
-  is_legacy_subscription: false,
-  is_multiseat_license: false,
-  is_quantity_enabled: false,
-  free_trial: null,
-  options: [],
-  recurrences: null,
-  duration_in_months: null,
-  native_type: "digital",
-  custom_fields: [],
-  require_shipping: false,
-  supports_paypal: null,
-  paypal_card_funding_disabled: false,
-  has_offer_codes: true,
-  has_tipping_enabled: false,
-  analytics: { google_analytics_id: null, facebook_pixel_id: null, tiktok_pixel_id: null, free_sales: false },
-  exchange_rate: 1,
-  rental: null,
-  shippable_country_codes: [],
-  ppp_details: null,
-  upsell: null,
-  cross_sells: [],
-  archived: false,
-  can_gift: false,
-  bundle_products: [],
+  ...cartItem(permalink).product,
   ...overrides,
 });
 
-const item = (itemProduct: Product): CartItem => ({
-  product: itemProduct,
-  price: itemProduct.price_cents,
-  quantity: 1,
-  recurrence: null,
-  option_id: null,
-  recommended_by: null,
-  affiliate_id: null,
-  rent: false,
-  url_parameters: {},
-  referrer: "",
-  recommender_model_name: null,
-  call_start_time: null,
-  pay_in_installments: false,
-  force_new_subscription: false,
-});
-
 const crossSell = (offered: Product, overrides: Partial<CrossSell> = {}): CrossSell => ({
-  id: `offer-of-${offered.permalink}`,
-  replace_selected_products: false,
-  text: "Offer",
-  description: "",
-  offered_product: {
-    product: offered,
-    recurrence: null,
-    price: offered.price_cents,
-    option_id: null,
-    rent: false,
-    quantity: 1,
-    affiliate_id: null,
-    recommended_by: null,
-    call_start_time: null,
-    accepted_offer: null,
-    pay_in_installments: false,
-    force_new_subscription: false,
-  },
-  discount: null,
-  ratings: null,
+  ...addOn(`offer-of-${offered.permalink}`, null),
+  offered_product: { ...cartItem(offered.permalink), product: offered, accepted_offer: null },
   ...overrides,
 });
 
 const offeredIn = (...products: Product[]) => {
-  const cart: CartState = { items: products.map(item), discountCodes: [] };
+  const cart: CartState = {
+    items: products.map((product) => ({ ...cartItem(product.permalink), product })),
+    discountCodes: [],
+  };
   return offersForCart(cart, new Set()).map(({ id }) => id);
 };
 

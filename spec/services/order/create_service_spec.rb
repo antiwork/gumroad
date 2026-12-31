@@ -241,6 +241,48 @@ describe Order::CreateService, :vcr do
         expect(order.purchases.map(&:link)).to contain_exactly(product_1, product_2)
       end
 
+      context "when the add-on is free" do
+        before do
+          product_1.update!(price_cents: 0, customizable_price: true)
+          params[:line_items] = params[:line_items].first(2)
+          params[:line_items].first[:perceived_price_cents] = 0
+        end
+
+        it "does not deliver it when the card for the main product fails" do
+          order, = Order::CreateService.new(params:).perform
+          responses = Order::ChargeService.new(order:, params: params.merge(stripe_error: "card_declined")).perform
+
+          expect(order.purchases.find_by!(link: product_2)).to be_failed
+          expect(order.purchases.find_by!(link: product_1)).to be_failed
+          expect(responses.fetch("unique-id-0")).to include(success: false)
+        end
+
+        it "waits for payment confirmation and delivers the add-on only once" do
+          order, = Order::CreateService.new(params:).perform
+          service = Order::PreparePaymentIntentService.new(order:, params:, confirmation_token: "ctoken_test")
+          allow(service).to receive(:retrieve_payment_method_preview).and_return(nil)
+          responses = service.perform
+          add_on = order.purchases.find_by!(link: product_1)
+          expect(add_on).to be_in_progress
+          expect(responses.fetch("unique-id-0")).to include(processing: true)
+
+          main = order.purchases.find_by!(link: product_2)
+          main.update_column(:purchase_state, "successful")
+          2.times { RecordOrderChargeOutcomeJob.new.perform(order.id) }
+          expect(add_on.reload).to be_successful
+        end
+
+        it "delivers it when the main product is also free" do
+          product_2.update!(price_cents: 0, customizable_price: true)
+          params[:line_items].last[:perceived_price_cents] = 0
+          order, = Order::CreateService.new(params:).perform
+          responses = Order::ChargeService.new(order:, params:).perform
+
+          expect(order.purchases.reload.map(&:purchase_state)).to eq(%w[successful successful])
+          expect(responses.fetch("unique-id-0")).to include(success: true)
+        end
+      end
+
       it "refuses it without that product, and sells the rest of the cart" do
         params[:line_items] = [params[:line_items].first, params[:line_items].third]
 

@@ -11,6 +11,10 @@ describe Product::Tags do
   end
 
   describe "#save_tags!" do
+    it "raises when the tag list is not an array" do
+      expect { @product.save_tags!({ "0" => "alpha" }) }.to raise_error(ArgumentError)
+    end
+
     it "saves the given tag list" do
       @product.save_tags!(["gamma", "beta"])
 

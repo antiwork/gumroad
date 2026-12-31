@@ -19,6 +19,14 @@ module Order::ResponseHelpers
       end
     end
 
+    def free_add_on_response(purchase)
+      Purchase::SettleFreeAddOnService.new(purchase).perform
+      return { success: true, processing: true, permalink: purchase.link.unique_permalink } if purchase.in_progress?
+      return error_response("The product this add-on needs was not purchased.", purchase:) if purchase.failed?
+
+      purchase.purchase_response
+    end
+
     # CreateService finds the product through the column's case-insensitive collation, so the
     # submitted permalink can differ in case from unique_permalink.
     def line_item_uid_for(purchase)

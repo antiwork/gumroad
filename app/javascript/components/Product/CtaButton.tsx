@@ -95,6 +95,7 @@ export const getUndiscountedPWYWPrice = (
 
 const PARAMETERS_NOT_INHERITED_FROM_URL = new Set([
   "code",
+  "embed",
   "option",
   "pay_in_installments",
   "price",
