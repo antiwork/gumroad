@@ -57,15 +57,16 @@ module IbanBankAccount
       refuse_iban_without_recipient_agreement(iban.country_code)
     end
 
-    # Stripe takes an IBAN from Iceland, Monaco or San Marino only on a connected account with the
-    # recipient service agreement, which we set from the seller's country, not from the IBAN.
-    # Skips an unchanged number, so a seller with such a row on file can still delete or replace it.
+    # A seller must still be able to delete or replace an old account that Stripe refused.
     def refuse_iban_without_recipient_agreement(iban_country)
       return unless will_save_change_to_account_number?
       return unless Country.new(iban_country).supports_stripe_cross_border_payouts?
 
-      seller_country = legal_country_after_save || user&.alive_user_compliance_info&.legal_entity_country_code
-      return if seller_country.blank? || Country.new(seller_country).supports_stripe_cross_border_payouts?
+      # Stripe fixes the agreement at account creation. Before that, the bank save can survive
+      # a failed compliance update, so both the current and proposed countries must qualify.
+      account_country = user&.stripe_account&.country.presence
+      countries = account_country ? [account_country] : [user&.alive_user_compliance_info&.legal_entity_country_code, legal_country_after_save]
+      return if countries.compact_blank.all? { Country.new(_1).supports_stripe_cross_border_payouts? }
 
       errors.add(:base, "We can't pay out to an IBAN from #{ISO3166::Country[iban_country].common_name} on your account. Enter an IBAN from your own country instead.")
     end
