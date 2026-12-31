@@ -810,8 +810,11 @@ class UrlRedirectsController < ApplicationController
     end
 
     def set_download_page_meta_tags
-      set_favicon_meta_tags(@url_redirect.seller)
+      seller = @url_redirect.seller
+      set_favicon_meta_tags(seller)
       set_meta_tag(title: @url_redirect.with_product_files.name == "Untitled" ? @url_redirect.referenced_link.name : @url_redirect.with_product_files.name)
+      return if seller&.hide_gumroad_app_links?
+
       set_meta_tag(name: "apple-itunes-app", content: "app-id=#{IOS_APP_ID}, app-argument=#{@url_redirect.download_page_url}")
     end
 

@@ -111,6 +111,7 @@ export type ContentProps = {
   video_transcoding_info: { transcode_on_first_sale: boolean } | null;
   custom_receipt: string | null;
   discord: { connected: boolean } | null;
+  hide_gumroad_app_links: boolean;
   ios_app_url: string;
   android_app_url: string;
   download_all_button: { name: string } | null;
@@ -297,34 +298,43 @@ export const WithContent = ({
     videoCastingEnabled: video_casting_enabled ?? false,
   };
 
+  // Not a fragment: that is truthy even when nothing in it renders, and Layout hides the product name on a phone
+  // whenever it gets header actions.
+  const headerActions = [
+    props.purchase && content.discord ? (
+      <DiscordButton
+        key="discord"
+        purchaseId={props.purchase.id}
+        token={props.token}
+        connected={content.discord.connected}
+      />
+    ) : null,
+    content.community_chat_url ? (
+      <Button key="community" asChild color="accent">
+        <a href={content.community_chat_url}>Community</a>
+      </Button>
+    ) : null,
+    content.hide_gumroad_app_links ? null : (
+      <OpenInAppButton key="app" iosAppUrl={content.ios_app_url} androidAppUrl={content.android_app_url} />
+    ),
+    content.download_all_button ? (
+      <DownloadAllButton
+        key={props.token}
+        name={content.download_all_button.name}
+        zip_path={Routes.url_redirect_download_archive_path(props.token)}
+        getDropboxFiles={() =>
+          getProductFileDownloadInfos(
+            Routes.url_redirect_download_product_files_path(props.token, { all_post_files: true }),
+          )
+        }
+      />
+    ) : null,
+  ].filter((action) => action !== null);
+
   return (
     <Layout
       {...props}
-      headerActions={
-        <>
-          {props.purchase && content.discord ? (
-            <DiscordButton purchaseId={props.purchase.id} token={props.token} connected={content.discord.connected} />
-          ) : null}
-          {content.community_chat_url ? (
-            <Button asChild color="accent">
-              <a href={content.community_chat_url}>Community</a>
-            </Button>
-          ) : null}
-          <OpenInAppButton iosAppUrl={content.ios_app_url} androidAppUrl={content.android_app_url} />
-          {content.download_all_button ? (
-            <DownloadAllButton
-              key={props.token}
-              name={content.download_all_button.name}
-              zip_path={Routes.url_redirect_download_archive_path(props.token)}
-              getDropboxFiles={() =>
-                getProductFileDownloadInfos(
-                  Routes.url_redirect_download_product_files_path(props.token, { all_post_files: true }),
-                )
-              }
-            />
-          ) : null}
-        </>
-      }
+      headerActions={headerActions.length > 0 ? headerActions : null}
       pageList={
         showPageList && isDesktop ? (
           <PageList aria-label="Table of Contents">

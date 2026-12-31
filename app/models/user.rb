@@ -310,6 +310,16 @@ class User < ApplicationRecord
     set_json_data_for_attr("disable_buyer_refund_requests", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
+  # Seller setting: takes the app button and the iPhone app banner off the seller's download pages.
+  def hide_gumroad_app_links
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("hide_gumroad_app_links", default: false))
+  end
+  alias_method :hide_gumroad_app_links?, :hide_gumroad_app_links
+
+  def hide_gumroad_app_links=(value)
+    set_json_data_for_attr("hide_gumroad_app_links", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
   def disable_buyer_local_currency
     ActiveModel::Type::Boolean.new.cast(json_data_for_attr("disable_buyer_local_currency", default: false))
   end

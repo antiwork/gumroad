@@ -246,6 +246,7 @@ describe UrlRedirectPresenter do
           discord: nil,
           community_chat_url: nil,
           download_all_button: nil,
+          hide_gumroad_app_links: false,
           ios_app_url: IOS_APP_STORE_URL,
           android_app_url: ANDROID_APP_STORE_URL,
         },
@@ -299,6 +300,33 @@ describe UrlRedirectPresenter do
         )
       }]
       expect(instance.download_page_with_content_props).to eq(@props)
+    end
+
+    describe "hide_gumroad_app_links" do
+      def app_links_hidden?(url_redirect, logged_in_user: nil)
+        described_class.new(url_redirect:, logged_in_user:).download_page_with_content_props[:content][:hide_gumroad_app_links]
+      end
+
+      it "follows the setting of the product's seller, not the one of the logged-in buyer" do
+        buyer = create(:user, hide_gumroad_app_links: true)
+        expect(app_links_hidden?(@url_redirect, logged_in_user: buyer)).to be(false)
+
+        @user.update!(hide_gumroad_app_links: true)
+        expect(app_links_hidden?(UrlRedirect.find(@url_redirect.id), logged_in_user: create(:user))).to be(true)
+      end
+
+      it "follows the seller's setting on a bundle" do
+        purchase = create(:purchase, link: create(:product, :bundle, user: @user), is_bundle_purchase: true)
+        @user.update!(hide_gumroad_app_links: true)
+
+        expect(app_links_hidden?(create(:url_redirect, purchase:))).to be(true)
+      end
+
+      it "follows the seller's setting on a post sent to followers, which has no purchase" do
+        post = create(:follower_installment, seller: create(:user, hide_gumroad_app_links: true))
+
+        expect(app_links_hidden?(create(:installment_url_redirect, installment: post))).to be(true)
+      end
     end
 
     describe "custom_styles" do

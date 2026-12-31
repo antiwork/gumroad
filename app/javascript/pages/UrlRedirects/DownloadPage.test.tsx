@@ -68,6 +68,7 @@ const pageProps = () => ({
     video_transcoding_info: null,
     custom_receipt: null,
     discord: null,
+    hide_gumroad_app_links: false,
     ios_app_url: "",
     android_app_url: "",
     download_all_button: null,

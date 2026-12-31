@@ -274,9 +274,12 @@ export const Layout = ({
     </>
   );
 
+  // A post sent to followers has no purchase to take a name from, so without buttons the bar would be blank.
+  const isHeaderEmpty = !loggedInUser && !purchase?.product_name && !headerActions;
+
   return (
     <div className="flex flex-1 flex-col">
-      {is_mobile_app_web_view ? null : (
+      {is_mobile_app_web_view || isHeaderEmpty ? null : (
         <header className="sticky top-0 z-20 flex border-b border-border bg-body text-foreground">
           {loggedInUser ? (
             <a
