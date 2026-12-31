@@ -454,7 +454,7 @@ describe("LuluEditionEditor", () => {
     product.price_cents = 1000;
     const view = await renderEditor(PASSED, { price_difference_cents: 234 });
     expect(screen.getByText("$12.34")).toBeDefined();
-    expect(screen.queryByText(/until you raise it/u)).toBeNull();
+    expect(screen.queryByText(/Raise it to/u)).toBeNull();
 
     view.rerender(tree({ price_difference_cents: null }));
     expect(screen.getByText(/The price of this version is \$10\. Raise it to \$12\.34 or more/u)).toBeDefined();
@@ -465,11 +465,11 @@ describe("LuluEditionEditor", () => {
     currencyType = "jpy";
     view.rerender(tree());
 
-    expect(screen.queryByText(/lowest price/u)).toBeNull();
+    expect(screen.queryByText(/Charge at least/u)).toBeNull();
 
     view.rerender(tree({}, false));
     view.rerender(tree());
-    expect(screen.queryByText(/lowest price/u)).toBeNull();
+    expect(screen.queryByText(/Charge at least/u)).toBeNull();
 
     api.getLuluEdition.mockResolvedValueOnce(respond({ ...PASSED, currency_type: "jpy", lowest_price_cents: 1851 }));
     await saveProduct(view);

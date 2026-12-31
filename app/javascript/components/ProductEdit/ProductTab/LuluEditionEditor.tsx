@@ -303,8 +303,8 @@ export const LuluEditionEditor = () => {
         label="Set up printing with Lulu"
       />
       <small className="text-muted">
-        With this on, buyers can't order this version until Lulu accepts its pages and cover. A new file, binding, ink
-        or page size stops orders again until the check ends.
+        With this on, buyers can't order this version until Lulu accepts its pages and cover. If you change a file, the
+        binding, ink or page size, orders stop until Lulu accepts the change.
       </small>
       {loadFailed ? (
         <p role="alert">
@@ -546,9 +546,9 @@ const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdit
   return (
     <div className="grid gap-2">
       <p>
-        The lowest price that covers printing and all fees for every buyer is <strong>{formatPrice(cents)}</strong>.
-        Below it, including after a discount, we refuse orders that don't pay for their copy. An affiliate's or
-        collaborator's share comes on top.
+        Charge at least <strong>{formatPrice(cents)}</strong> to cover printing and all fees for every buyer. If the
+        price is lower, even after a discount, some orders won't go through. This doesn't include an affiliate's or
+        collaborator's share.
       </p>
       {priceCents < cents ? (
         <Alert variant="warning" role="status">

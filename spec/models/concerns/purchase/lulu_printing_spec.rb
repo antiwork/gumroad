@@ -107,7 +107,7 @@ describe Purchase::LuluPrinting do
       product.update!(price_cents: 10_60)
       expect(refusal).to include(
         success: false, error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW,
-        error_message: "The price of #{product.name} is too low to print and ship a copy. Remove any discount, or choose a version that is not printed."
+        error_message: "We can't print and ship #{product.name} at this price. Choose another version."
       )
       expect(product.sales.last).to be_failed
       expect(buy(variant: ebook)).to be_in_progress
@@ -116,7 +116,9 @@ describe Purchase::LuluPrinting do
     it "is refused when a discount makes the price too low" do
       create(:offer_code, user: seller, products: [product], code: "cheap", amount_cents: 25_00)
 
-      expect(refusal(discount_code: "cheap", perceived_price_cents: 5_00)).to include(error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW)
+      expect(refusal(discount_code: "cheap", perceived_price_cents: 5_00)).to include(
+        error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, error_message: "We can't print and ship #{product.name} at this price. Remove the discount to buy the printed copy."
+      )
     end
 
     it "counts the share of an affiliate" do
@@ -148,7 +150,7 @@ describe Purchase::LuluPrinting do
 
       responses = Order::PreparePaymentIntentService.new(order: created, params: { line_items: [{ uid: "line", permalink: product.unique_permalink }] }, confirmation_token: "ctoken").perform
 
-      expect(responses["line"]).to include(success: false, error_message: /too low to print and ship/)
+      expect(responses["line"]).to include(success: false, error_message: /can't print and ship/)
       expect(purchase.reload).to have_attributes(purchase_state: "failed", error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW)
     end
 
