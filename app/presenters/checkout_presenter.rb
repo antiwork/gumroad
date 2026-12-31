@@ -317,9 +317,10 @@ class CheckoutPresenter
       categories = categories.where(id: versions.map(&:variant_category_id))
     end
     variant_category = categories.first
-    options = variant_category ? variant_category.variants.in_order.alive.map do |variant|
+    # An option needs the prices of its tier and the recurrences the product sells. Load both once for all tiers.
+    options = variant_category ? variant_category.variants.in_order.alive.includes(:alive_prices, variant_category: { link: :alive_prices }).map do |variant|
       subscribed = !subscription.deactivated? && tier_attrs[:variants].include?(variant)
-      show_current_prices ? variant.to_option(subscribed:) : variant.to_option(subscription_attrs: tier_attrs, subscribed:)
+      variant.to_option(subscription_attrs: (tier_attrs unless show_current_prices), subscribed:, use_loaded_counts: true)
     end : []
     tier = versions.find { |version| version.variant_category_id == variant_category&.id } || versions.first
     # Manage lets the member change one category at a time.

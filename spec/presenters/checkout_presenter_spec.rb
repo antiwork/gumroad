@@ -1691,6 +1691,37 @@ describe CheckoutPresenter do
         expect(presenter.subscription_manager_props(subscription: @subscription.reload)[:used_card]).to be_present
       end
 
+      it "runs as many queries for many tiers as for a few",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        load_options = lambda do
+          queries = []
+          counter = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+          subscription = Subscription.find(@subscription.id)
+          props = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+            described_class.new(logged_in_user: nil, ip: "127.0.0.1").subscription_manager_props(subscription:)
+          end
+          [props[:product][:options].map { _1.slice(:quantity_left, :recurrence_price_values) }, queries.size]
+        end
+        load_options.call
+        options, query_count = load_options.call
+        expect(options.size).to eq(2)
+
+        3.times do |index|
+          tier = create(:variant, variant_category: @product.tier_category, max_purchase_count: 10, sales_count_for_inventory_cache: index)
+          tier.save_recurring_prices!("monthly" => { enabled: true, price: index + 7 })
+        end
+
+        more_options, more_query_count = load_options.call
+        expect(more_options.last(3)).to eq(
+          [
+            { quantity_left: 10, recurrence_price_values: { "monthly" => { price_cents: 700, suggested_price_cents: nil } } },
+            { quantity_left: 9, recurrence_price_values: { "monthly" => { price_cents: 800, suggested_price_cents: nil } } },
+            { quantity_left: 8, recurrence_price_values: { "monthly" => { price_cents: 900, suggested_price_cents: nil } } },
+          ]
+        )
+        expect(more_query_count).to eq(query_count)
+      end
+
       it "keeps the old price when a paid member restarts before renewal",
          vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
         @subscription.update!(cancelled_by_buyer: true, cancelled_at: 1.day.ago, deactivated_at: 1.day.ago)
