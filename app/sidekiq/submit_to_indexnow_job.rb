@@ -7,6 +7,15 @@ class SubmitToIndexnowJob
   ENDPOINT = "https://api.indexnow.org/indexnow"
   MAX_URLS_PER_SUBMISSION = 10_000
 
+  def self.enqueue_for_seller(seller)
+    seller.products.alive.in_batches(of: 500) do |batch|
+      perform_async(batch.ids)
+    end
+  rescue => e
+    # A search notification must not interrupt the receipt or the rest of the sale callbacks.
+    ErrorNotifier.notify(e, seller_id: seller.id)
+  end
+
   def perform(product_ids)
     key = GlobalConfig.get("INDEXNOW_KEY")
     return if key.blank? || $redis.exists?(RedisKey.indexnow_quota_exhausted)
@@ -47,12 +56,11 @@ class SubmitToIndexnowJob
   end
 
   private
-    # Skips unproven sellers (the rule that noindexes their storefronts) and opted-out products, so the
-    # daily quota goes to pages we want indexed. Proven sellers' removals still go out so engines drop them.
     def submittable?(product)
-      return false if product.alive? && product.exclude_from_search?
+      # A removed page could have been indexed before the seller lost eligibility.
+      return true unless product.alive?
 
-      product.user.search_indexable?
+      product.published? && !product.exclude_from_search? && product.user.search_indexable?
     end
 
     def retry_after_seconds(header)

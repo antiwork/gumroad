@@ -462,6 +462,10 @@ class Purchase < ApplicationRecord
   after_save :fence_lifted_buyer_opt_out, if: :lifted_buyer_opt_out?
   after_save :mirror_buyer_opt_out, if: :new_buyer_opt_out?
 
+  after_commit :submit_products_after_first_sale, if: -> {
+    purchase_state_previously_changed? && successful? && price_cents.to_i.positive?
+  }
+
   after_commit :enqueue_update_sales_related_products_infos_job, if: -> (purchase) {
     purchase.purchase_state_previously_changed? && purchase.purchase_state == "successful"
   }
@@ -4463,6 +4467,13 @@ class Purchase < ApplicationRecord
 
   def is_direct_to_australian_customer?
     ships_physical_good? && country == Compliance::Countries::AUS.common_name
+  end
+
+  def submit_products_after_first_sale
+    return if seller.nil? || seller.compliant?
+    return if seller.sales.successful.non_free.where("purchases.id < ?", id).exists?
+
+    SubmitToIndexnowJob.enqueue_for_seller(seller)
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)

@@ -149,6 +149,30 @@ describe SubmitToIndexnowJob do
       expect(WebMock).not_to have_requested(:post, described_class::ENDPOINT)
     end
 
+    it "submits a removal even after the seller loses eligibility" do
+      product.update!(deleted_at: Time.current)
+      stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
+      described_class.new.perform([product.id])
+      expect(stub).to have_been_requested
+    end
+
+    it "queues the seller's live products once on the first paid sale" do
+      other = create(:product, user: seller)
+      create(:product, user: seller, purchase_disabled_at: Time.current)
+      product
+      described_class.jobs.clear
+      create(:purchase, link: product, price_cents: 100)
+      create(:purchase, link: other, price_cents: 100)
+      expect(described_class.jobs.flat_map { _1["args"].first }).to match_array([product.id, other.id])
+    end
+
+    it "queues the products when the seller becomes compliant without a sale" do
+      product
+      described_class.jobs.clear
+      seller.update!(user_risk_state: "compliant")
+      expect(described_class).to have_enqueued_sidekiq_job([product.id])
+    end
+
     it "submits their products once they have a non-free sale" do
       create(:purchase, link: product, price_cents: 100)
       stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
