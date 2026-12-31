@@ -14,8 +14,16 @@ export interface HeaderAction {
   onPress: () => void;
 }
 
-export const TabStack = ({ title, action }: { title: string; action?: HeaderAction }) => {
-  const background = useCSSVariable("--color-background") as string;
+export const TabStack = ({
+  title,
+  action,
+  grouped = false,
+}: {
+  title: string;
+  action?: HeaderAction;
+  grouped?: boolean;
+}) => {
+  const background = useCSSVariable(grouped ? "--color-grouped" : "--color-background") as string;
   const isAndroid = Platform.OS === "android";
 
   return (
