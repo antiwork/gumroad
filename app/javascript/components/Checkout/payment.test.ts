@@ -436,6 +436,32 @@ describe("paymentFailedCount", () => {
   });
 });
 
+describe("cardRefusal", () => {
+  const charging = state({ status: { type: "finished", paymentMethod: { type: "saved" } } as const });
+  const refused = reduceCheckoutState(charging, { type: "cancel", cardRefusal: "Your card was declined." });
+
+  it("says why the card was refused, once the form can be used again", () => {
+    expect(charging.cardRefusal).toBeUndefined();
+    expect(refused.cardRefusal).toBe("Your card was declined.");
+    expect(refused.status).toEqual({ type: "input", errors: new Set() });
+  });
+
+  it.each<[string, Parameters<typeof reduceCheckoutState>[1]]>([
+    ["a new submit", { type: "offer" }],
+    ["another card", { type: "set-value", cardRefusal: undefined }],
+    ["another purchase", { type: "update-products", products: [product({ price: 2_000 })] }],
+    ["a failure that has another reason", { type: "cancel" }],
+  ])("ends with %s", (_reason, action) => {
+    expect(reduceCheckoutState(refused, action).cardRefusal).toBeUndefined();
+  });
+
+  it("stays while the buyer fills in another field", () => {
+    expect(reduceCheckoutState(refused, { type: "set-value", fullName: "Hal" }).cardRefusal).toBe(
+      "Your card was declined.",
+    );
+  });
+});
+
 describe("expired buyer-currency quote submission", () => {
   const quotedState = (checkoutPayment: CheckoutPaymentConfig, expiresAt = "2000-01-01T00:00:00Z") => {
     const s = state({ checkoutPayment });

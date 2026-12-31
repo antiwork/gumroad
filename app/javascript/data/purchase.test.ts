@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { type Stripe } from "@stripe/stripe-js";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   type CardPaymentMethodParams,
@@ -7,11 +8,22 @@ import {
   type StripeErrorParams,
 } from "$app/data/payment_method_params";
 import {
+  confirmLineItem,
   createPurchasesRequestData,
   getPaymentDetailsSource,
   type PurchasePaymentMethod,
   type StartCartPurchaseRequestPayload,
 } from "$app/data/purchase";
+import { cast } from "$app/utils/cast";
+import { request } from "$app/utils/request";
+import { getStripeInstance } from "$app/utils/stripe_loader";
+
+vi.mock("$app/utils/request", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/utils/request")>()),
+  request: vi.fn(),
+}));
+vi.mock("$app/utils/stripe_loader", () => ({ getStripeInstance: vi.fn(), getConnectedAccountStripeInstance: vi.fn() }));
+vi.stubGlobal("Routes", { confirm_purchase_path: (id: string) => `/purchases/${id}/confirm` });
 
 const cardParams: CardPaymentMethodParams = {
   status: "success",
@@ -379,5 +391,40 @@ describe("createPurchasesRequestData zip_code mapping", () => {
   it("marks only an order that was paid in a frame on the seller's site", () => {
     expect(createPurchasesRequestData(payloadWith({ embed: true }), {}).embed).toBe(true);
     expect(createPurchasesRequestData(payloadWith({}), {}).embed).toBe(false);
+  });
+});
+
+describe("confirmLineItem", () => {
+  const confirm = (error: object | undefined, answer: object) => {
+    vi.mocked(getStripeInstance).mockResolvedValue(
+      cast<Stripe>({ confirmCardPayment: () => Promise.resolve({ error }) }),
+    );
+    vi.mocked(request).mockResolvedValue(Response.json(answer));
+    return confirmLineItem({
+      success: true,
+      requires_card_action: true,
+      client_secret: "secret",
+      purchase: { id: "purchase", stripe_connect_account_id: null },
+    });
+  };
+  const failed = { success: false, error_message: "You were not charged." };
+
+  it.each([
+    ["the bank declines the card", { type: "card_error", code: "card_declined" }],
+    [
+      "the buyer does not pass the check of the bank",
+      { type: "invalid_request_error", code: "payment_intent_authentication_failure" },
+    ],
+  ])("says that the card was refused when %s", async (_when, error) => {
+    await expect(confirm(error, failed)).resolves.toEqual({ ...failed, card_refused: true });
+  });
+
+  it("does not blame the card for any other failure", async () => {
+    await expect(confirm({ type: "api_error" }, failed)).resolves.toEqual(failed);
+    await expect(confirm(undefined, failed)).resolves.toEqual(failed);
+  });
+
+  it("does not blame the card when the purchase went through in the meantime", async () => {
+    await expect(confirm({ type: "card_error" }, { success: true })).resolves.toEqual({ success: true });
   });
 });

@@ -143,7 +143,8 @@ export const useManagedSubscription = ({
   // `quantity`: the seats that the seller's app opens the page with.
   frame?: { quantity: number | null };
   onDone: (message: string, next: string | null) => void;
-  onError: (message: string, options?: { html?: boolean; expired?: boolean }) => void;
+  // With `cardRefused`, the card field says the message too.
+  onError: (message: string, options?: { html?: boolean; expired?: boolean; cardRefused?: boolean }) => void;
 }) => {
   const {
     product,
@@ -500,6 +501,9 @@ export const useManagedSubscription = ({
 
   async function pay() {
     if (state.status.type !== "finished") return;
+    // The card in a wallet is not the one that the card fields show, so its refusal must not mark them.
+    const usesCardFields = state.paymentMethod === "card";
+    let cardRefusal: string | undefined;
     const result = await updateSubscription({
       cardParams:
         state.status.paymentMethod.type === "not-applicable" ||
@@ -538,9 +542,11 @@ export const useManagedSubscription = ({
         if (itemResult.success) {
           onDone(`Your ${subscriptionEntity} has been updated.`, null);
         } else {
+          if (usesCardFields && itemResult.card_refused) cardRefusal = itemResult.error_message;
           onError(
             itemResult.error_message ??
               "We couldn't confirm your payment. Refresh this page to check your membership before you try again.",
+            { cardRefused: cardRefusal !== undefined },
           );
         }
       });
@@ -551,9 +557,14 @@ export const useManagedSubscription = ({
         { html: true },
       );
     } else {
-      onError(result.message, { html: true, expired: result.expired ?? false });
+      if (usesCardFields && result.cardRefused) cardRefusal = result.message;
+      onError(result.message, {
+        html: true,
+        expired: result.expired ?? false,
+        cardRefused: cardRefusal !== undefined,
+      });
     }
-    dispatchAction({ type: "cancel" });
+    dispatchAction({ type: "cancel", cardRefusal });
   }
   React.useEffect(() => void pay(), [state.status]);
 

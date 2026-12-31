@@ -37,13 +37,15 @@ vi.mock("@inertiajs/react", () => ({
 
 const mocks = vi.hoisted(() => ({
   updateSubscription: vi.fn(),
+  confirmLineItem: vi.fn(),
   showAlert: vi.fn(),
   tax: 0,
   totalFails: false,
   newCard: { type: "new", cardParamsResult: { type: "cc", cardParams: { status: "success", reusable: true } } },
+  typeCard: (_event: object) => {},
 }));
 vi.mock("$app/data/subscription", () => ({ updateSubscription: mocks.updateSubscription }));
-vi.mock("$app/data/purchase", () => ({ confirmLineItem: vi.fn() }));
+vi.mock("$app/data/purchase", () => ({ confirmLineItem: mocks.confirmLineItem }));
 vi.mock("$app/data/customer_surcharge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/data/customer_surcharge")>()),
   getSurcharges: vi.fn(({ products }: { products: { price: number }[] }) =>
@@ -73,7 +75,8 @@ vi.mock("$app/data/payment_method_result", () => ({
 vi.mock("@stripe/react-stripe-js", () => ({
   useStripe: () => null,
   Elements: ({ children }: { children: React.ReactNode }) => children,
-  CardElement: ({ onReady }: { onReady: (element: object) => void }) => {
+  CardElement: ({ onReady, onChange }: { onReady: (element: object) => void; onChange: (event: object) => void }) => {
+    mocks.typeCard = onChange;
     React.useEffect(() => {
       onReady({});
     }, []);
@@ -416,6 +419,75 @@ describe("EmbeddedManage", () => {
 
     fireEvent.click(button("Fewer seats"));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  describe("when the card is refused", () => {
+    const refused = { type: "error", message: "Your card was declined.", cardRefused: true };
+    // The part of the form that is marked, with the words why.
+    const marked = () => document.querySelector(".danger")?.textContent;
+
+    it("marks the saved card and says why there, and nowhere else", async () => {
+      mocks.updateSubscription.mockResolvedValue(refused);
+      await open(pageProps(), "/manage?quantity=5");
+      await press("Pay US$8.08");
+
+      expect((await screen.findByRole("alert")).textContent).toBe("Your card was declined.");
+      expect(marked()).toBe("Visa •••• 4242Expires 12/30Change cardYour card was declined.");
+      await waitFor(() => expect(button("Pay US$8.08").disabled).toBe(false));
+      expect(mocks.showAlert).not.toHaveBeenCalled();
+
+      await press("Change card");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(marked()).toBeUndefined();
+    });
+
+    it("marks the fields of a new card until the buyer types another one", async () => {
+      mocks.updateSubscription.mockResolvedValue(refused);
+      await open(pageProps());
+      await press("Change card");
+      await press("Save card");
+
+      expect((await screen.findByRole("alert")).textContent).toBe("Your card was declined.");
+      expect(marked()).toContain("Card number, date and code");
+      expect(screen.getByLabelText("Card information").getAttribute("aria-invalid")).toBe("true");
+
+      act(() => mocks.typeCard({}));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByLabelText("Card information").getAttribute("aria-invalid")).toBe("false");
+    });
+
+    it("drops the words with the next try and with another choice", async () => {
+      mocks.updateSubscription.mockResolvedValue(refused);
+      await open(pageProps(), "/manage?quantity=5");
+      await press("Pay US$8.08");
+      await screen.findByRole("alert");
+
+      mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Sorry, something went wrong." });
+      await press("Pay US$8.08");
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Sorry, something went wrong."));
+      expect(marked()).toBeUndefined();
+
+      mocks.updateSubscription.mockResolvedValue(refused);
+      await press("Pay US$8.08");
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Your card was declined."));
+      fireEvent.click(button("Fewer seats"));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    });
+
+    it("marks the card also when the bank refuses it in its own check", async () => {
+      const purchase = { id: "purchase", stripe_connect_account_id: null };
+      mocks.updateSubscription.mockResolvedValue({ type: "requires_card_action", client_secret: "secret", purchase });
+      mocks.confirmLineItem.mockResolvedValue({
+        success: false,
+        error_message: "Your bank did not approve this payment.",
+        card_refused: true,
+      });
+      await open(pageProps(), "/manage?quantity=5");
+      await press("Pay US$8.08");
+
+      expect((await screen.findByRole("alert")).textContent).toBe("Your bank did not approve this payment.");
+      expect(marked()).toContain("Visa •••• 4242");
+    });
   });
 
   it("cancels after one question, and tells the app only when the server has done it", async () => {

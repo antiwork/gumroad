@@ -530,8 +530,10 @@ const ManageForm = ({
       setFinished(true);
       onDone(words.done);
     },
-    onError: (message, { html = false, expired = false } = {}) =>
-      expired ? router.reload() : setError({ message, html }),
+    onError: (message, { html = false, expired = false, cardRefused = false } = {}) => {
+      if (expired) router.reload();
+      else if (!cardRefused) setError({ message, html });
+    },
   });
   const words = describeChange(managed, getMethod(managed.reducer[0]));
   // What was refused is not what the buyer chooses now.

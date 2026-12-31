@@ -497,6 +497,9 @@ export type State = {
   // Counts payments that failed while the buyer stays on the form. It never resets, so the in-app
   // browser notice stays up, and each new failure brings the notice back into view.
   paymentFailedCount: number;
+  // Why the last submit refused the card, in words for the card field. A new submit, another card or another
+  // purchase ends it.
+  cardRefusal?: string | undefined;
   // True while a confirmation the submit itself raised is what the buyer owes — the large-tip and
   // duplicate-purchase modals. Those hold the status at `finished` so their retry can resubmit, and
   // nothing is in flight meanwhile, so Pay must not keep reading as a charge in progress.
@@ -566,7 +569,8 @@ type SimpleValue =
   | "warning"
   | "tip"
   | "emailTypoSuggestion"
-  | "buyerCurrency";
+  | "buyerCurrency"
+  | "cardRefusal";
 
 type PublicAction =
   | ({ type: "set-value" } & Partial<{ [key in SimpleValue]?: State[key] | undefined }>)
@@ -617,7 +621,7 @@ type PublicAction =
   // Go back through the CAPTCHA step so the retry carries a token minted for it.
   | { type: "remint-recaptcha-for-duplicate-retry" }
   // `paymentFailed` separates a payment that failed from a buyer who backed out or a submit we stopped.
-  | { type: "cancel"; paymentFailed?: true };
+  | { type: "cancel"; paymentFailed?: true; cardRefusal?: string | undefined };
 
 type Action =
   | PublicAction
@@ -1983,6 +1987,7 @@ function applyCheckoutAction(state: State, action: Action) {
         state.availablePaymentMethods.push(action.paymentMethod);
       break;
     case "offer": {
+      state.cardRefusal = undefined;
       // Never start a payment on a stale total: while surcharges are pending/loading (or
       // errored), the on-screen totals and the buyer-currency quote token aren't the ones the
       // charge would use. The submit button is disabled while a quote is on its way, but after a
@@ -2089,6 +2094,7 @@ function applyCheckoutAction(state: State, action: Action) {
       state.resumeSubmitAfterCheckoutPayment = false;
       state.awaitingBuyerConfirmation = false;
       if (action.paymentFailed) state.paymentFailedCount += 1;
+      state.cardRefusal = action.cardRefusal;
       if (state.status.type === "input") return;
       state.status = { type: "input", errors: new Set() };
       break;
@@ -2129,6 +2135,7 @@ function applyCheckoutAction(state: State, action: Action) {
     }
     case "update-products":
       state.products = action.products;
+      state.cardRefusal = undefined;
       state.buyerCurrencyRemint = null;
       state.unavailableBuyerCurrency = null;
       if (state.warning === BUYER_CURRENCY_QUOTE_REFRESH_MESSAGE) state.warning = null;
