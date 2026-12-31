@@ -221,4 +221,15 @@ describe("Rentals from product page", type: :system, js: true) do
       end
     end
   end
+
+  it "lets a rent-only product be paid for from a link that goes straight to checkout" do
+    product = create(:product_with_video_file, purchase_type: :rent_only, rental_price_cents: 200, name: "rent-only test")
+
+    visit "/l/#{product.unique_permalink}?wanted=true"
+    check_out(product)
+
+    expect(Purchase.last.price_cents).to eq 200
+    expect(Purchase.last.is_rental).to be(true)
+    expect(UrlRedirect.last.is_rental).to be(true)
+  end
 end

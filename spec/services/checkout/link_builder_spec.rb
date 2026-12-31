@@ -61,6 +61,12 @@ describe Checkout::LinkBuilder do
         .to eq([small, large].flat_map { [["product", poster.unique_permalink], ["option", _1.external_id]] })
     end
 
+    it "accepts a product that can only be rented" do
+      rental = create(:product, user: seller, purchase_type: :rent_only, rental_price_cents: 3_00)
+
+      expect(query_for(products: [rental.external_id])).to eq([["product", rental.unique_permalink]])
+    end
+
     it "refuses a missing, overlong or malformed list" do
       [nil, "", [], {}].each { expect(error_for(products: _1)).to eq("products is required.") }
       expect(error_for(products: ["a"] * 51)).to eq("products can list at most 50 products.")
@@ -83,13 +89,11 @@ describe Checkout::LinkBuilder do
       unpublished = create(:product, user: seller, purchase_disabled_at: Time.current)
       draft = create(:product, user: seller, draft: true)
       banned = create(:product, user: seller, banned_at: Time.current)
-      rental = create(:product, user: seller, purchase_type: :rent_only, rental_price_cents: 3_00)
       call = create(:call_product, user: seller)
 
       [unpublished.external_id, draft.external_id, banned.unique_permalink].each do |id|
         expect(error_for(products: [id])).to eq("products: product #{id} is not published.")
       end
-      expect(error_for(products: [rental.external_id])).to include("is for rent only")
       expect(error_for(products: [line(call, call.alive_variants.first)])).to include("the buyer picks a time on its product page")
     end
 

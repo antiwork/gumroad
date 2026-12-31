@@ -98,7 +98,6 @@ class Checkout::LinkBuilder
     def ensure_checkout_can_sell!(product, name)
       options = product.option_records
       invalid!("products: #{name} is not published.") unless product.alive? && product.published?
-      invalid!("products: #{name} is for rent only. Link to its product page instead.") if product.rent_only?
       invalid!("products: #{name} is a call, and the buyer picks a time on its product page. Link to that page instead.") if product.native_type == Link::NATIVE_TYPE_CALL
       invalid!("products: #{name} is closed to new customers.") if options.any? && options.all?(&:closed_to_new_buyers?)
     end
