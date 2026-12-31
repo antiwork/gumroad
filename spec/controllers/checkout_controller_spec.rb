@@ -379,6 +379,35 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:sold_out_arrival][:message]).to eq("#{membership.name} (#{sold_out.name}) is sold out.")
     end
 
+    it "adds a product that is only sold with another product when the saved cart holds that product, and says why when it doesn't" do
+      Feature.activate_user(:add_on_only_products, seller)
+      main_product = create(:product, user: seller)
+      add_on = create(:product, user: seller, add_on_only: true)
+      create(:upsell, seller:, product: add_on, cross_sell: true, selected_products: [main_product])
+
+      get :show, params: { product: add_on.unique_permalink }
+      expect(inertia.props[:checkout][:add_products]).to be_empty
+      expect(inertia.props[:sold_out_arrival]).to include(url: main_product.long_url, link_text: "View #{main_product.name}")
+
+      cookies[:_gumroad_guid] = SecureRandom.uuid
+      create(:cart, :guest, browser_guid: cookies[:_gumroad_guid]).tap { create(:cart_product, cart: _1, product: main_product) }
+      get :show, params: { product: add_on.unique_permalink }
+      expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq([add_on.unique_permalink])
+      expect(inertia.props[:sold_out_arrival]).to be_nil
+    end
+
+    it "adds a product that is only sold with another product for a guest whose browser bought that product" do
+      Feature.activate_user(:add_on_only_products, seller)
+      main_product = create(:product, user: seller)
+      add_on = create(:product, user: seller, add_on_only: true)
+      create(:upsell, seller:, product: add_on, cross_sell: true, selected_products: [main_product])
+      cookies[:_gumroad_guid] = create(:free_purchase, link: main_product, browser_guid: SecureRandom.uuid).browser_guid
+
+      get :show, params: { product: add_on.unique_permalink }
+
+      expect(inertia.props[:checkout][:add_products].map { _1[:product][:permalink] }).to eq([add_on.unique_permalink])
+    end
+
     it "says nothing about a sold-out arrival when the link adds a product" do
       product = create(:product, user: seller)
 

@@ -22,6 +22,8 @@ describe RequestAffiliateCrossSellService do
     it "is nil, with the reason, when the product can't be offered" do
       own = create(:product, user: seller)
       call = create(:call_product, user: create(:user, :eligible_for_service_products))
+      Feature.activate_user(:add_on_only_products, owner)
+      add_on = create(:product, user: owner, add_on_only: true)
       not_found = "We couldn't find a product at this URL. Paste the link to its Gumroad product page."
       {
         "https://example.org" => not_found,
@@ -31,6 +33,7 @@ describe RequestAffiliateCrossSellService do
         create(:product, user: create(:user, user_risk_state: "suspended_for_fraud")).long_url => not_found,
         own.long_url => "This is your own product. Choose it from the list instead.",
         call.long_url => "Calls cannot be offered as upsells.",
+        add_on.long_url => "This product isn't sold on its own. Paste the link to another seller's product.",
       }.each do |url, error|
         request = service(url:)
         expect(request.product).to be_nil

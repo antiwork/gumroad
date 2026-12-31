@@ -75,6 +75,8 @@ module Product::StructuredData
     end
 
     def build_offer_data(url)
+      return if sold_only_as_add_on?
+
       price_cents = minimum_offer_price_cents
       usd_cents = usd_offer_price_cents(price_cents)
       # Merchant Center's feed always reports USD (MerchantCenterFeedService); when

@@ -178,7 +178,7 @@ export const CtaButton = React.forwardRef<HTMLAnchorElement, Props>(
     const referrerValue = searchParams.get("referrer") || referrer || null;
     if (referrerValue) url.searchParams.set("referrer", referrerValue);
 
-    if (getNotForSaleMessage(product)) return null;
+    if (getNotForSaleMessage(product) || product.sold_with) return null;
 
     const urlWithInstallments = new URL(url);
     urlWithInstallments.searchParams.set("pay_in_installments", "true");

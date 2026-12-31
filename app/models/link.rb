@@ -46,6 +46,7 @@ class Link < ApplicationRecord
             34 => :hide_bundle_product_reviews,
             35 => :waitlist_enabled,
             36 => :exclude_from_search,
+            37 => :add_on_only,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -56,7 +57,7 @@ class Link < ApplicationRecord
           Product::ReviewStat, Product::Utils, Product::PublicationStatus, Product::StructuredData, ActionView::Helpers::SanitizeHelper,
           ActionView::Helpers::NumberHelper, TimestampScopes, ExternalId,
           WithFileProperties, JsonData, Deletable, WithProductFiles, WithCdnUrl, MaxPurchaseCount,
-          Integrations, Product::StaffPicked, RichContents, Product::Sorting, Product::CreationLimit
+          Integrations, Product::StaffPicked, RichContents, Product::Sorting, Product::CreationLimit, Product::AddOnOnly
 
   has_cdn_url :description
 

@@ -187,21 +187,21 @@ class CheckoutController < ApplicationController
     # cart, returned `cart: null` and an empty-cart `checkout_payment`, and the payment form remounted
     # in the wrong currency (gp#6033).
     def render_checkout(cart_presenter, embedded: false)
-      checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip, embedded:)
+      checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip, embedded:, browser_guid: cookies[:_gumroad_guid])
       # Keep this cache request-scoped; callers can reuse presenters across product state changes.
       arrival_props = nil
-      load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params) }
+      load_arrival_props = -> { arrival_props ||= checkout_presenter.checkout_arrival_props(params: checkout_params, cart: cart_presenter.cart) }
       rendered_products = checkout_rendered_products(cart_presenter.cart, checkout_presenter.checkout_seller_context(arrival_props: load_arrival_props.call))
       set_checkout_analytics_meta_tags(rendered_products)
       record_checkout_page_view(rendered_products)
       render inertia: "Checkout/Show", props: {
         embed: embedded,
         several_link_codes: Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE),
-        # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
-        # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
-        # viewport. The page strips the link's params after the first render, so it shows once rather
-        # than on every cart save.
-        sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
+        # A legacy /checkout link whose tier is closed or sold out, or whose product isn't sold on its
+        # own, adds no line, so the page says why. In the page rather than as a flash: a toast floats
+        # over the Checkout heading on a narrow viewport. The page strips the link's params after the
+        # first render, so it shows once rather than on every cart save.
+        sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params, arrival_props: load_arrival_props.call) },
         owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
         cart: -> { cart_presenter.cart_props },
         # The share URL changes on each save. A reload needs a stable key that cannot open the cart.

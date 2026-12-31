@@ -63,8 +63,13 @@ class Order::CreateService
     failed_purchases = []
     cart_items = line_items.map { _1.slice(:permalink, :price_cents, :variants) }
     spent_once_per_cart_allocations = Set.new
+    placed_permalinks = []
 
-    line_items.each_with_index do |line_item_params, line_item_index|
+    # An add-on goes last, so it is refused when the product it is sold with was.
+    add_on_permalinks = Link.add_on_only.where(unique_permalink: line_items.map { _1[:permalink] }).pluck(:unique_permalink)
+    add_ons, others = line_items.each_with_index.partition { |line_item, _| add_on_permalinks.include?(line_item[:permalink]) }
+
+    (others + add_ons).each do |line_item_params, line_item_index|
       submitted_discount_code = line_item_params[:discount_code]
       product = Link.find_by(unique_permalink: line_item_params[:permalink])
       line_item_uid = line_item_params[:uid]
@@ -156,11 +161,13 @@ class Order::CreateService
           product:,
           params: purchase_params.merge(is_part_of_combined_charge: true).merge(card_params).merge(
             buyer_currency_quote: params[:buyer_currency_quote],
-            embedded:
+            embedded:,
+            placed_permalinks:
           ),
           buyer:,
           manage_cookie_verifier:
         ).perform
+        placed_permalinks << product.unique_permalink if error.blank?
 
         if sca_response
           # Subscription restart SCA: add the upgrade purchase to the order so the

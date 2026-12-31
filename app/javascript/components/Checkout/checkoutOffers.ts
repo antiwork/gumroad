@@ -1,4 +1,10 @@
-import { type CartItem, type CartState, type CrossSell, findCartItem } from "$app/components/Checkout/cartState";
+import {
+  type CartItem,
+  type CartState,
+  type CrossSell,
+  findCartItem,
+  lacksMainProduct,
+} from "$app/components/Checkout/cartState";
 import { type OfferedUpsell } from "$app/components/Checkout/UpsellModal";
 
 export type CheckoutOffer = (CrossSell & { type: "cross-sell" }) | (OfferedUpsell & { type: "upsell" });
@@ -43,6 +49,12 @@ const strandsAcceptedAddOn = (crossSell: CrossSell, cart: CartState) =>
       ),
   );
 
+const strandsProductNotSoldAlone = (crossSell: CrossSell, cart: CartState) => {
+  if (!crossSell.replace_selected_products) return false;
+  const kept = cart.items.filter((item) => !isReplacedBy(crossSell, item));
+  return kept.some((item) => lacksMainProduct(item, [...kept, crossSell.offered_product]));
+};
+
 const isInCartBundle = (cart: CartState, productId: string) =>
   cart.items.some(({ product }) => product.bundle_products.some(({ product_id }) => product_id === productId));
 
@@ -51,7 +63,8 @@ export const offerApplies = (offer: CheckoutOffer, cart: CartState) =>
     ? cart.items.some((item) => isSource(offer, item)) &&
       !findCartItem(cart, offer.offered_product.product.permalink, offer.offered_product.option_id) &&
       !isInCartBundle(cart, offer.offered_product.product.id) &&
-      !strandsAcceptedAddOn(offer, cart)
+      !strandsAcceptedAddOn(offer, cart) &&
+      !strandsProductNotSoldAlone(offer, cart)
     : cart.items.includes(offer.item) && !findCartItem(cart, offer.item.product.permalink, offer.offeredOption.id);
 
 export const offersForCart = (cart: CartState, completedOfferIds: ReadonlySet<string>): CheckoutOffer[] => {

@@ -166,6 +166,37 @@ describe CartPresenter do
 
     # visible_cart_products backs both the cart items and the checkout seller theme, so a row it
     # stops excluding would theme the page for a seller whose product is not on screen.
+    context "when the cart contains a product that is only sold with another product" do
+      let(:seller) { create(:user) }
+      let(:main_product) { create(:product, user: seller) }
+      let(:add_on) { create(:product, user: seller, add_on_only: true) }
+      let!(:cart_product) { create(:cart_product, cart: create(:cart, user:), product: add_on) }
+
+      before do
+        Feature.activate_user(:add_on_only_products, seller)
+        create(:upsell, seller:, product: add_on, cross_sell: true, selected_products: [main_product])
+      end
+
+      it "tells checkout which products sell it, unless its line came from an offer that sells it alone" do
+        line = -> { described_class.new(logged_in_user: user, ip:, browser_guid:).cart_props[:items].sole }
+
+        expect(line.call[:product][:sold_with]).to eq(any: false, permalinks: [main_product.unique_permalink])
+
+        cart_product.update!(accepted_offer: create(:upsell, seller:, product: add_on, cross_sell: true, is_content_upsell: true), accepted_offer_details: { original_product_id: nil, original_variant_id: nil })
+        expect(line.call[:product]).not_to have_key(:sold_with)
+      end
+
+      it "leaves them out for a guest who bought one of them in this browser" do
+        create(:cart_product, cart: create(:cart, :guest, browser_guid:), product: add_on)
+        line = -> { described_class.new(logged_in_user: nil, ip:, browser_guid:).cart_props[:items].sole }
+
+        expect(line.call[:product]).to have_key(:sold_with)
+
+        create(:free_purchase, link: main_product, browser_guid:)
+        expect(line.call[:product]).not_to have_key(:sold_with)
+      end
+    end
+
     context "when the cart contains deleted cart products" do
       let(:cart) { create(:cart, user:) }
       let(:removed_product) { create(:product) }

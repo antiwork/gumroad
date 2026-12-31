@@ -401,6 +401,14 @@ describe Upsell do
       expect { owner.update!(user_risk_state: "suspended_for_fraud") }.to change { Upsell.find(upsell.id).offerable? }.from(true).to(false)
     end
 
+    it "stops being offerable when the owner sells the product only with their own products" do
+      Feature.activate_user(:add_on_only_products, owner)
+      upsell
+
+      expect { affiliated_product.update!(add_on_only: true) }.to change { Upsell.find(upsell.id).offerable? }.from(true).to(false)
+      expect(seller.products_to_cross_sell_as_affiliate).to be_empty
+    end
+
     it "can be paused, resumed and deleted after the affiliation ends" do
       upsell
       affiliate.mark_deleted!

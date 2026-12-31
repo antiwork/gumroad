@@ -1197,6 +1197,7 @@ class LinksController < ApplicationController
         permitted.delete(:custom_html) unless Feature.active?(:custom_html_pages, @product.user)
         # Dropped, not refused: an editor opened before the flag went off must still save the rest.
         permitted.delete(:product_layout) unless @product.layouts_enabled?
+        permitted.delete(:add_on_only) unless @product.can_be_sold_only_as_add_on?
         sanitize_product_param_shapes!(permitted)
       end
     end

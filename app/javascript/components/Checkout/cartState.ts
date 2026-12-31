@@ -69,6 +69,9 @@ export type Product = {
   upsell: Upsell | null;
   cross_sells: CrossSell[];
   archived: boolean;
+  // Set when the product isn't sold on its own, so the cart must hold one it is sold with: any other
+  // product of the seller, or one of these.
+  sold_with?: { any: boolean; permalinks: string[] };
   can_gift: boolean;
   bundle_products: {
     product_id: string;
@@ -152,6 +155,14 @@ export type ProductToAdd = {
   restart_intent?: string | null;
 };
 
+// Why a /checkout link added nothing. See CheckoutPresenter#sold_out_arrival_notice.
+export type ArrivalNotice = {
+  message: string;
+  url: string | null;
+  link_text?: string | null;
+  variant?: "warning";
+};
+
 export type CartState = {
   isGift?: boolean;
   items: CartItem[];
@@ -196,6 +207,28 @@ export const hasFreeTrial = (item: CartItem, isGift: boolean) => usesFreeTrial(i
 
 export const findCartItem = (cart: CartState, permalink: string, optionId: string | null) =>
   cart.items.find((item) => item.product.permalink === permalink && item.option_id === optionId);
+
+// Another add-on doesn't count: two of them would sell each other. The server checks the same at payment.
+export const lacksMainProduct = (
+  { product }: Pick<CartItem, "product">,
+  lines: Pick<CartItem, "product">[],
+): boolean => {
+  const { sold_with: soldWith } = product;
+  return (
+    !!soldWith &&
+    !lines.some(
+      ({ product: other }) =>
+        !other.sold_with &&
+        (soldWith.any ? other.creator.id === product.creator.id : soldWith.permalinks.includes(other.permalink)),
+    )
+  );
+};
+
+// An add-on leaves the cart with the last product it is sold with.
+export const cartItemsWithout = (items: CartItem[], removed: CartItem) => {
+  const others = items.filter((item) => item !== removed);
+  return others.filter((item) => !lacksMainProduct(item, others));
+};
 
 export const ACCEPTED_OFFER_UNAVAILABLE_ERROR_CODE = "accepted_offer_unavailable";
 

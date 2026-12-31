@@ -170,6 +170,7 @@ class ProductPresenter
     collaborator = product.collaborator_for_display
     cancellation_discount = product.cancellation_discount_offer_code
     default_offer_code = product.default_offer_code
+    sold_with = product.sold_with_props if product.can_be_sold_only_as_add_on?
     {
       product: {
         name: product.name,
@@ -222,6 +223,8 @@ class ProductPresenter
         waitlist_enabled: product.waitlist_enabled?,
         is_epublication: product.is_epublication?,
         exclude_from_search: product.exclude_from_search?,
+        # Like the layout: the editor offers and saves this switch only when it gets the key.
+        **(sold_with ? { add_on_only: product.add_on_only? } : {}),
         product_refund_policy_enabled: product.product_refund_policy_enabled?,
         refund_policy: {
           allowed_refund_periods_in_days: RefundPolicy::ALLOWED_REFUND_PERIODS_IN_DAYS.keys.map do
@@ -446,6 +449,7 @@ class ProductPresenter
       **(Feature.active?(:pdf_reader_controls, product.user) ? { pdf_reader_controls_enabled: true } : {}),
       **(Feature.active?(:description_image_gallery, product.user) ? { description_image_gallery_enabled: true } : {}),
       **(Feature.active?(:media_embed_display_settings, product.user) ? { media_embed_display_settings_enabled: true } : {}),
+      **(sold_with ? { sold_with: } : {}),
       web_build_player_enabled: product.build_player_enabled?,
       has_web_builds: product.build_player_enabled? && product.product_builds.exists?,
       custom_html_pages_enabled: Feature.active?(:custom_html_pages, product.user),

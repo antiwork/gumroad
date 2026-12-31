@@ -79,7 +79,9 @@ import {
   toCanonicalCents,
 } from "./buyerCurrencyDisplay";
 import {
+  type ArrivalNotice,
   type CartState,
+  cartItemsWithout,
   checkoutDiscount,
   convertToUSD,
   hasFreeTrial,
@@ -284,16 +286,31 @@ const linkDiscountCodes = (url: URL, several: boolean) => {
 };
 
 const removeCartItem = (cart: CartState, item: CartItemProps, updateCart: (updated: Partial<CartState>) => void) => {
-  const newItems = cart.items.filter((i) => i !== item);
+  const newItems = cartItemsWithout(cart.items, item);
+  const removedItems = cart.items.filter((i) => !newItems.includes(i));
   updateCart({
     discountCodes: cart.discountCodes.filter(({ products }) =>
       Object.keys(products).some((permalink) => newItems.some((item) => item.product.permalink === permalink)),
     ),
     items: newItems.map(({ accepted_offer, ...rest }) => ({
       ...rest,
-      accepted_offer: accepted_offer?.original_product_id === item.product.id ? null : (accepted_offer ?? null),
+      accepted_offer: removedItems.some(({ product }) => product.id === accepted_offer?.original_product_id)
+        ? null
+        : (accepted_offer ?? null),
     })),
   });
+
+  const addOnNames = removedItems.flatMap((removed) => (removed === item ? [] : [removed.product.name]));
+  if (addOnNames.length === 1) {
+    showAlert(`We also removed ${joinNames(addOnNames)}. It isn't sold on its own.`, "info");
+  } else if (addOnNames.length > 1) {
+    showAlert(
+      addOnNames.length > 3
+        ? `We also removed ${addOnNames.length} products that aren't sold on their own.`
+        : `We also removed ${joinNames(addOnNames)}. They aren't sold on their own.`,
+      "info",
+    );
+  }
 };
 
 export const Checkout = ({
@@ -316,8 +333,8 @@ export const Checkout = ({
   // Experiment arm: on phones the row sits above the payment form, in a slot that holds its height
   // while the products load so the form does not move.
   recommendationsAbovePaymentForm?: boolean;
-  // Set when a legacy /checkout link named a tier that is closed or sold out, so nothing was added.
-  soldOutArrival?: { message: string; url: string } | null;
+  // Set when a /checkout link named something it could not add.
+  soldOutArrival?: ArrivalNotice | null;
   // Filtered against the live cart, so removing a line clears its warning.
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
   // What the in-app browser notice's "Copy link" copies; the current address when null.
@@ -805,8 +822,8 @@ export const Checkout = ({
         <GiftForm isMembership={state.products[0].nativeType === "membership"} />
       </div>
     ) : null;
-  // Without its only line a checkout in a frame has nothing to show and no way to another product.
-  const canRemoveItems = !embedded || cart.items.length > 1;
+  // Without any line a checkout in a frame has nothing to show and no way to another product.
+  const canRemoveItem = (item: CartItemProps) => !embedded || cartItemsWithout(cart.items, item).length > 0;
   // A sold-out line has quantity 0: a price of 0 and a button that buys nothing.
   const soldOut =
     embedded &&
@@ -835,7 +852,7 @@ export const Checkout = ({
             <NavigationButton color="accent" href={restart.product.restart_url}>
               Review membership
             </NavigationButton>
-            {canRemoveItems ? (
+            {canRemoveItem(restart) ? (
               <Button onClick={() => removeCartItem(cart, restart, updateCart)}>Remove from cart</Button>
             ) : null}
           </div>
@@ -867,11 +884,16 @@ export const Checkout = ({
           above it, and the buyer loses the page title right when the message needs context. */}
       {soldOutArrival ? (
         <div data-slot="checkout-page" className={classNames("px-4 pt-4", !compact && "md:px-16 md:pt-8")}>
-          <Alert variant="danger">
-            {soldOutArrival.message}{" "}
-            <a href={soldOutArrival.url} className="underline">
-              View the product
-            </a>
+          <Alert variant={soldOutArrival.variant ?? "danger"} role={soldOutArrival.variant ? "status" : "alert"}>
+            {soldOutArrival.message}
+            {soldOutArrival.url ? (
+              <>
+                {" "}
+                <a href={soldOutArrival.url} className="underline">
+                  {soldOutArrival.link_text ?? "View the product"}
+                </a>
+              </>
+            ) : null}
           </Alert>
         </div>
       ) : null}
@@ -879,7 +901,7 @@ export const Checkout = ({
         <div data-slot="checkout-page" className={classNames("px-4 pt-4", !compact && "md:px-16 md:pt-8")}>
           <Alert variant="warning">
             You already own {joinNames(ownedNames)}.{secondChargeNotice}
-            {canRemoveItems
+            {ownedLines.every(({ item }) => canRemoveItem(item))
               ? ` Remove ${ownedNames.length > 1 ? "them" : "it"} from your cart if you don't want to buy again.`
               : null}
           </Alert>
@@ -918,7 +940,7 @@ export const Checkout = ({
                     discountedPrice={linePrices[index]?.isDiscounted ? linePrices[index].price : null}
                     noCentsIfWhole={noCentsIfWhole}
                     updateCart={updateCart}
-                    canRemove={canRemoveItems}
+                    canRemove={canRemoveItem(item)}
                   />
                 ))}
                 {giftForm}

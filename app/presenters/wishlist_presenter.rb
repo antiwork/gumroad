@@ -79,7 +79,7 @@ class WishlistPresenter
       can_follow: pundit_user&.seller != wishlist.user,
       can_edit: pundit_user&.user ? Pundit.policy!(pundit_user, wishlist).update? : false,
       discover_opted_out: pundit_user&.user && Pundit.policy!(pundit_user, wishlist).update? ? wishlist.discover_opted_out? : nil,
-      checkout_enabled: wishlist.alive_wishlist_products.available_to_buy.any?,
+      checkout_enabled: checkout_enabled?,
     }.merge(items_with_pagination)
 
     props[:layout] = layout if layout.present?
@@ -130,6 +130,13 @@ class WishlistPresenter
   end
 
   private
+    # A list of only add-ons has nothing to buy them with.
+    def checkout_enabled?
+      products = wishlist.alive_wishlist_products.available_to_buy
+      products.merge(Link.not_add_on_only).any? ||
+        products.merge(Link.add_on_only).preload(product: :user).any? { !_1.product.sold_only_as_add_on? }
+    end
+
     # The card renders imagery for the last four products on the list. Discover's
     # product grid, directly above or below the strip, already hides adult products
     # from a viewer who has not turned adult content on (`Product::Searchable`
@@ -247,7 +254,8 @@ class WishlistPresenter
         quantity: wishlist_product.quantity,
         rent: wishlist_product.rent,
         created_at: wishlist_product.created_at,
-        purchasable: wishlist_product.product.alive? && wishlist_product.product.published? && wishlist_product.variant_available?,
+        purchasable: wishlist_product.product.alive? && wishlist_product.product.published? && wishlist_product.variant_available? &&
+          !wishlist_product.product.sold_only_as_add_on?,
         giftable: wishlist_product.product.can_gift? && wishlist_product.variant_available? && wishlist.user != current_seller,
       }
     end

@@ -42,6 +42,7 @@ import { request, ResponseError } from "$app/utils/request";
 import { Button } from "$app/components/Button";
 import { Modal } from "$app/components/Modal";
 import { Seller } from "$app/components/Product";
+import type { SoldWith } from "$app/components/Product/SoldWithNotice";
 import { ContentTab } from "$app/components/ProductEdit/ContentTab";
 import { getDownloadUrl } from "$app/components/ProductEdit/ContentTab/FileEmbed";
 import { Page, titleWithFallback } from "$app/components/ProductEdit/ContentTab/PageTab";
@@ -134,6 +135,7 @@ type Props = {
   hide_wishlist_button?: boolean;
   description_image_gallery_enabled?: boolean;
   media_embed_display_settings_enabled?: boolean;
+  sold_with?: SoldWith;
   web_build_player_enabled: boolean;
   has_web_builds: boolean;
   custom_html_pages_enabled: boolean;
@@ -203,6 +205,7 @@ const createContextValue = (props: Props) => ({
   hideWishlistButton: props.hide_wishlist_button ?? false,
   descriptionImageGalleryEnabled: props.description_image_gallery_enabled ?? false,
   mediaEmbedDisplaySettingsEnabled: props.media_embed_display_settings_enabled ?? false,
+  soldWith: props.sold_with,
   webBuildPlayerEnabled: props.web_build_player_enabled,
   hasWebBuilds: props.has_web_builds,
   customHtmlPagesEnabled: props.custom_html_pages_enabled,

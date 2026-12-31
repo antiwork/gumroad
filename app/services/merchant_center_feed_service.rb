@@ -118,7 +118,7 @@ class MerchantCenterFeedService
 
     # recommendable? is the Discover gate (alive, not archived, taxonomy, sale made,
     # seller payable/compliant). The extra checks are Merchant Center requirements it
-    # doesn't cover: no adult content, a nonzero price, and a real image resource
+    # doesn't cover: no adult content, a nonzero price, a page that sells it, and a real image resource
     # (social_share_image is the cover image, an oEmbed THUMBNAIL, or a video poster —
     # never the oEmbed iframe URL, which Merchant Center rejects for g:image_link).
     # The checks before recommendable? need no database query, so the rows they reject skip
@@ -130,6 +130,7 @@ class MerchantCenterFeedService
         cover_image_possible?(product) &&
         usd_price_cents(product).to_i.positive? &&
         !product.rated_as_adult? &&
+        !product.sold_only_as_add_on? &&
         product.recommendable? &&
         product.social_share_image.present?
     end

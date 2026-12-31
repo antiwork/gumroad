@@ -20,13 +20,14 @@ class CheckoutPresenter
   include PreorderHelper
   include CardParamsHelper
 
-  attr_reader :logged_in_user, :ip, :embedded
+  attr_reader :logged_in_user, :ip, :embedded, :browser_guid
 
   # `embedded`: the checkout is in a frame on the seller's own site.
-  def initialize(logged_in_user:, ip:, embedded: false)
+  def initialize(logged_in_user:, ip:, embedded: false, browser_guid: nil)
     @logged_in_user = logged_in_user
     @ip = ip
     @embedded = embedded
+    @browser_guid = browser_guid
   end
 
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
@@ -40,7 +41,7 @@ class CheckoutPresenter
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
     user = checkout_user(params)
-    arrival_props ||= checkout_arrival_props(params:, user:)
+    arrival_props ||= checkout_arrival_props(params:, cart:, user:)
 
     props = {
       **checkout_common,
@@ -83,7 +84,7 @@ class CheckoutPresenter
     # request's params (the "buy now" links land on checkout before the cart is persisted) on top
     # of the saved cart, and the same clear-cart signal a wishlist gift sets. Once an edit has
     # been saved, the params are gone and the cart alone is the whole story.
-    add_products = params_add_products(params:, user:)
+    add_products = params_add_products(params:, user:, cart:)
 
     Checkout::StripePaymentPresenter.new(
       cart:,
@@ -96,10 +97,10 @@ class CheckoutPresenter
     ).props
   end
 
-  def checkout_arrival_props(params:, user: checkout_user(params))
+  def checkout_arrival_props(params:, cart: nil, user: checkout_user(params))
     {
       clear_cart: false,
-      **params_add_products(params:, user:),
+      **params_add_products(params:, user:, cart:),
     }
   end
 
@@ -116,10 +117,11 @@ class CheckoutPresenter
   # add_url_products_props), so the page has to say why. Name the product and its real state, and
   # link to the product page: "pick another option" is a dead end on a single-tier membership, and
   # the /checkout link carries no way back on its own.
-  def sold_out_arrival_notice(params:)
+  def sold_out_arrival_notice(params:, arrival_props: checkout_arrival_props(params:))
+    lines = url_lines(params)
     # The notice holds one product, so a list names its first unavailable one.
-    product, line_params = url_lines(params).find { |product, line_params| no_selectable_tier?(product, product.cart_item(line_params)) }
-    return if product.blank?
+    product, line_params = lines.find { |product, line_params| no_selectable_tier?(product, product.cart_item(line_params)) }
+    return add_on_arrival_notice(lines, arrival_props) if product.blank?
 
     tiers = product.tiers.alive.to_a
     requested = tiers.find { _1.external_id == line_params[:option] }
@@ -166,13 +168,16 @@ class CheckoutPresenter
   # `arrival` marks a product the buyer is adding to the cart right now, by arriving at checkout or by
   # accepting a cross-sell (as opposed to one read back from the saved cart); only an arrival can carry
   # proof that they want a cancelled membership restarted.
-  def checkout_product(product, cart_item, params, include_cross_sells: true, arrival: false)
+  #
+  # `sold_through` is the upsell a line comes from, when `params` does not name it.
+  def checkout_product(product, cart_item, params, include_cross_sells: true, arrival: false, sold_through: nil)
     return unless product.present?
     upsell_variants = product.available_upsell_variants.alive.includes(:selected_variant, :offered_variant)
     bundle_products = product.bundle_products.in_order.includes(:product, :variant).alive.load
     offer = Upsell.find_by_external_id(params[:accepted_offer_id]) if params[:accepted_offer_id]
     accepted_offer = offer if offer&.available_for_checkout?(product)
     option_id = accepted_offer&.variant&.external_id || cart_item[:option]&.fetch(:id)
+    sold_with = product.checkout_sold_with_props if needs_main_product?(product, sold_through || accepted_offer)
 
     value = {
       product: {
@@ -224,6 +229,7 @@ class CheckoutPresenter
           description: Rinku.auto_link(sanitize(product.available_upsell.description).to_s, :all, 'target="_blank" rel="noopener"'),
         } : nil,
         archived: product.archived?,
+        **(sold_with ? { sold_with: } : {}),
         bundle_products: bundle_products.map do |bundle_product|
           {
             product_id: bundle_product.product.external_id,
@@ -267,6 +273,7 @@ class CheckoutPresenter
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
         next unless cross_sell.offerable? &&
           cross_sell.product.alive? &&
+          !(product.sold_only_as_add_on? && cross_sell.product.sold_only_as_add_on?) &&
           (cross_sell.product.remaining_for_sale_count.nil? || cross_sell.product.remaining_for_sale_count > 0) &&
           (offered_variant.blank? || offered_variant.available?) &&
           (
@@ -286,7 +293,7 @@ class CheckoutPresenter
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),
-          offered_product: checkout_product(offered_product, offered_product_cart_item, affiliate_params_for(cross_sell), include_cross_sells: false, arrival: true),
+          offered_product: checkout_product(offered_product, offered_product_cart_item, affiliate_params_for(cross_sell), include_cross_sells: false, arrival: true, sold_through: cross_sell),
           discount: cross_sell.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
           ratings: offered_product.display_product_reviews? ? {
             count: offered_product.reviews_count,
@@ -463,26 +470,70 @@ class CheckoutPresenter
     # The items this request's params add to the page's cart, and whether they replace it. Shared
     # by checkout_props (which renders them) and checkout_payment_props (which needs the same set
     # to decide the payment lane), so the two can never disagree about what the cart holds.
-    def params_add_products(params:, user:)
+    def params_add_products(params:, user:, cart:)
       props = {
         add_products: [],
         **add_url_products_props(params:, user:),
         **checkout_wishlist_props(params:),
         **checkout_wishlist_gift_props(params:),
       }
+      saved_cart = cart unless props[:clear_cart] || clears_cart?(params)
+      props[:add_products] = without_lone_add_ons(props[:add_products], saved_cart)
       props[:clear_cart] = true if link_replaces_cart?(params, props[:add_products])
       props
+    end
+
+    # A product sold only with others arrives when one of them comes with it or is in the saved cart.
+    def without_lone_add_ons(add_products, saved_cart)
+      add_ons, others = add_products.compact.pluck(:product).partition { _1.key?(:sold_with) }.map { |products| products.pluck(:permalink) }
+      return add_products if add_ons.empty?
+
+      permalinks = others + (saved_cart ? saved_cart.visible_cart_products.pluck("links.unique_permalink") : [])
+      lone = Link.where(unique_permalink: add_ons).reject { _1.available_as_add_on?(permalinks:) }.map(&:unique_permalink)
+      add_products.reject { _1 && lone.include?(_1[:product][:permalink]) }
+    end
+
+    def add_on_arrival_notice(lines, arrival_props)
+      arrived = arrival_props[:add_products].compact.map { _1[:product][:permalink] }
+      product, = lines.find { |product, _| product.sold_only_as_add_on? && arrived.exclude?(product.unique_permalink) }
+      return if product.nil?
+
+      message = "#{product.name} isn't sold on its own"
+      # Checkout doesn't offer it either, so don't send the buyer to buy another product for it.
+      sold_with = product.sold_with_props if product.alive? && product.remaining_for_sale_count != 0
+      if sold_with.nil? || (!sold_with[:any] && sold_with[:products].empty?)
+        return { message: "#{message}, and it can't be bought right now.", url: nil, link_text: nil, variant: "warning" }
+      end
+
+      next_step, url, link_text = if sold_with[:any]
+        seller = product.user.name_or_username
+        ["any other product from #{seller}", product.user.profile_url, "View products from #{seller}"]
+      elsif sold_with[:products].one?
+        name, url = sold_with[:products].first.values_at(:name, :url)
+        [name, url, "View #{name}"]
+      else
+        ["one of the products it is sold with", product.long_url, "See the products it is sold with"]
+      end
+      { message: "#{message}, so we didn't add it to your cart. Buy #{next_step}, then add it at checkout.", url:, link_text:, variant: "warning" }
+    end
+
+    # No other product in the cart, so only an offer that sells it alone or an earlier purchase does.
+    def needs_main_product?(product, offer)
+      product.sold_only_as_add_on? &&
+        !product.available_as_add_on?(permalinks: [], buyer: logged_in_user, browser_guid:, accepted_offer: offer)
     end
 
     # `clear_cart=true` makes a seller's link start from an empty cart. The link must bring something
     # the buyer can buy: a sold-out or unpublished product still arrives as a line, and a dead link
     # must never cost the buyer their saved cart.
     def link_replaces_cart?(params, add_products)
-      return false unless params[:clear_cart] == "true" && Feature.active?(CLEAR_CART_LINK_FEATURE)
+      return false unless clears_cart?(params)
 
       in_stock = add_products.compact.select { arrival_in_stock?(_1) }
       Link.alive.where(unique_permalink: in_stock.map { _1.dig(:product, :permalink) }).any?(&:published?)
     end
+
+    def clears_cart?(params) = params[:clear_cart] == "true" && Feature.active?(CLEAR_CART_LINK_FEATURE)
 
     def arrival_in_stock?(add_product)
       product = add_product[:product]
@@ -623,6 +674,8 @@ class CheckoutPresenter
       return if wishlist_product.wishlist&.user == logged_in_user
       # A deleted version cannot be gifted: `cart_item` would swap in the first option in stock.
       return unless wishlist_product.variant_available?
+      # A gift from a wishlist is the only line in its cart.
+      return if wishlist_product.product.sold_only_as_add_on?
 
       wishlist_product
     end

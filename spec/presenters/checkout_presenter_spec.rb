@@ -540,6 +540,114 @@ describe CheckoutPresenter do
       end
     end
 
+    describe "arriving on a product that is only sold with another product" do
+      let(:seller) { create(:named_user) }
+      let(:main_product) { create(:product, user: seller, name: "Photo course") }
+      let(:add_on) { create(:product, user: seller, name: "Workbook", add_on_only: true) }
+      let!(:offer) { create(:upsell, seller:, product: add_on, cross_sell: true, selected_products: [main_product]) }
+      let(:params) { { product: add_on.unique_permalink } }
+
+      before { Feature.activate_user(:add_on_only_products, seller) }
+
+      def added_permalinks(params, **options)
+        @instance.checkout_props(params:, browser_guid:, **options)[:add_products].map { _1[:product][:permalink] }
+      end
+
+      it "leaves it out, for the payment setup too, and names the product to buy first" do
+        expect(added_permalinks(params)).to be_empty
+        expect(@instance.checkout_payment_props(params:)[:fallback_reason]).to eq("empty_cart")
+        expect(@instance.sold_out_arrival_notice(params:)).to eq(
+          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy Photo course, then add it at checkout.",
+          url: main_product.long_url,
+          link_text: "View Photo course",
+          variant: "warning",
+        )
+      end
+
+      it "links to the list on the product's page when several products sell it" do
+        offer.selected_products << create(:product, user: seller)
+
+        expect(@instance.sold_out_arrival_notice(params:)).to include(
+          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy one of the products it is sold with, then add it at checkout.",
+          url: add_on.long_url,
+          link_text: "See the products it is sold with",
+        )
+      end
+
+      it "links to the seller's profile when any of the seller's products sells it" do
+        main_product
+        offer.update!(universal: true, selected_products: [])
+
+        expect(@instance.sold_out_arrival_notice(params:)).to include(
+          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy any other product from #{seller.name}, then add it at checkout.",
+          url: seller.profile_url,
+          link_text: "View products from #{seller.name}",
+        )
+      end
+
+      it "names no product to buy when checkout can't offer it" do
+        nothing_to_buy = { message: "Workbook isn't sold on its own, and it can't be bought right now.", url: nil, link_text: nil, variant: "warning" }
+
+        add_on.update!(max_purchase_count: 0)
+        expect(@instance.sold_out_arrival_notice(params:)).to eq(nothing_to_buy)
+
+        add_on.update!(max_purchase_count: nil)
+        offer.update!(paused: true)
+        expect(@instance.sold_out_arrival_notice(params:)).to eq(nothing_to_buy)
+      end
+
+      it "adds it next to that product, whether the link or the saved cart brings it" do
+        both = [add_on, main_product].map(&:unique_permalink)
+        cart = create(:cart, user: nil, browser_guid:)
+        create(:cart_product, cart:, product: main_product)
+
+        expect(added_permalinks({ product: both })).to eq(both)
+        expect(added_permalinks(params, cart:)).to eq([add_on.unique_permalink])
+        arrival_props = @instance.checkout_arrival_props(params:, cart:)
+        expect(@instance.sold_out_arrival_notice(params:, arrival_props:)).to be_nil
+
+        Feature.activate(:checkout_link_clear_cart)
+        expect(@instance.checkout_props(params: params.merge(clear_cart: "true"), browser_guid:, cart:)).to include(add_products: [], clear_cart: false)
+      end
+
+      it "adds it for a buyer who has that product" do
+        create(:free_purchase, link: main_product, purchaser: @user)
+
+        expect(added_permalinks(params)).to eq([add_on.unique_permalink])
+        expect(@instance.sold_out_arrival_notice(params:)).to be_nil
+      end
+
+      it "adds it through an offer the seller placed in a post, not through a paused one" do
+        post_offer = create(:upsell, seller:, product: add_on, cross_sell: true, is_content_upsell: true)
+        params[:accepted_offer_id] = post_offer.external_id
+
+        expect(added_permalinks(params)).to eq([add_on.unique_permalink])
+
+        post_offer.update!(paused: true)
+        expect(added_permalinks(params)).to be_empty
+      end
+
+      it "adds it while the feature is off for the seller" do
+        Feature.deactivate_user(:add_on_only_products, seller)
+
+        expect(added_permalinks(params)).to eq([add_on.unique_permalink])
+        expect(@instance.sold_out_arrival_notice(params:)).to be_nil
+      end
+
+      it "leaves it out of a wishlist that lacks that product, and doesn't gift it" do
+        wishlist = create(:wishlist)
+        wishlist_product = create(:wishlist_product, wishlist:, product: add_on)
+        other_product = create(:wishlist_product, wishlist:).product
+
+        expect(added_permalinks({ wishlist: wishlist.external_id })).to eq([other_product.unique_permalink])
+        expect(@instance.checkout_props(params: { gift_wishlist_product: wishlist_product.external_id }, browser_guid:))
+          .to include(add_products: [], gift: nil, clear_cart: false)
+
+        create(:wishlist_product, wishlist:, product: main_product)
+        expect(added_permalinks({ wishlist: wishlist.external_id })).to contain_exactly(*[add_on, other_product, main_product].map(&:unique_permalink))
+      end
+    end
+
     describe "reviewing a membership restart" do
       let(:membership) { create(:membership_product, :with_free_trial_enabled, user: create(:named_user)) }
       let(:params) { { product: membership.unique_permalink } }
@@ -1582,6 +1690,42 @@ describe CheckoutPresenter do
 
       instance = described_class.new(logged_in_user: buyer, ip: "127.0.0.1")
       expect(instance.checkout_product(product, cart_item, {})[:product][:cross_sells]).to be_empty
+    end
+
+    context "when a product is only sold with another product" do
+      let(:seller) { create(:named_user) }
+      let(:main_product) { create(:product, user: seller) }
+      let(:add_on) { create(:product, user: seller, add_on_only: true) }
+      let!(:offer) { create(:upsell, seller:, product: add_on, cross_sell: true, selected_products: [main_product]) }
+      let(:instance) { described_class.new(logged_in_user: nil, ip: "127.0.0.1", browser_guid: SecureRandom.uuid) }
+
+      before { Feature.activate_user(:add_on_only_products, seller) }
+
+      it "tells checkout which products sell it, on its own line and in their offers" do
+        sold_with = { any: false, permalinks: [main_product.unique_permalink] }
+
+        expect(instance.checkout_product(add_on, add_on.cart_item({}), {})[:product]).to include(sold_with:)
+        main_line = instance.checkout_product(main_product, main_product.cart_item({}), {})
+        expect(main_line[:product]).not_to have_key(:sold_with)
+        expect(main_line[:product][:cross_sells].sole[:offered_product][:product]).to include(sold_with:)
+      end
+
+      it "leaves them out when the buyer has one of them, or when the offer sells it alone" do
+        create(:free_purchase, link: main_product, browser_guid: instance.browser_guid)
+        expect(instance.checkout_product(add_on, add_on.cart_item({}), {})[:product]).not_to have_key(:sold_with)
+
+        guest = described_class.new(logged_in_user: nil, ip: "127.0.0.1", browser_guid: SecureRandom.uuid)
+        offer.update!(replace_selected_products: true)
+        main_line = guest.checkout_product(main_product, main_product.cart_item({}), {})
+        expect(main_line[:product][:cross_sells].sole[:offered_product][:product]).not_to have_key(:sold_with)
+      end
+
+      it "doesn't offer it next to another product that isn't sold on its own" do
+        create(:upsell, seller:, product: create(:product, user: seller, add_on_only: true), cross_sell: true, selected_products: [add_on, main_product])
+
+        expect(instance.checkout_product(add_on, add_on.cart_item({}), {})[:product][:cross_sells]).to be_empty
+        expect(instance.checkout_product(main_product, main_product.cart_item({}), {})[:product][:cross_sells].size).to eq(2)
+      end
     end
 
     context "when a cross-sell follows the version the buyer selected" do

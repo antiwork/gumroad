@@ -45,7 +45,7 @@ class ReceiptPresenter::ReceiptUpsellInfo
         next unless link.receipt_upsell_product_id.present? && Feature.active?(:receipt_upsell, link.user)
 
         offered = Link.find_by_external_id(link.receipt_upsell_product_id)
-        next unless offered && offered.user_id == link.user_id && offered.alive? && offered.published?
+        next unless offered && offered.user_id == link.user_id && offered.alive? && offered.published? && !offered.sold_only_as_add_on?
         next if bought_ids.include?(offered.id)
 
         @_source_product = link

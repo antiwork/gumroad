@@ -1037,6 +1037,21 @@ describe ProductPresenter do
       expect(presenter.edit_props[:media_embed_display_settings_enabled]).to eq(true)
     end
 
+    it "serves the switch for a product that isn't sold on its own only when the seller may use it" do
+      expect(presenter.edit_props).not_to have_key(:sold_with)
+      expect(presenter.edit_props[:product]).not_to have_key(:add_on_only)
+
+      Feature.activate_user(:add_on_only_products, product.user)
+      main_product = create(:product, user: product.user, name: "Photo course")
+      create(:upsell, seller: product.user, product:, cross_sell: true, selected_products: [main_product])
+
+      expect(presenter.edit_props[:product][:add_on_only]).to be(false)
+      expect(presenter.edit_props[:sold_with]).to eq(any: false, products: [{ name: "Photo course", url: main_product.long_url }])
+
+      product.update!(native_type: Link::NATIVE_TYPE_COFFEE)
+      expect(described_class.new(product:, request:).edit_props).not_to have_key(:sold_with)
+    end
+
     context "when the price_checker feature flag is enabled for the seller" do
       before { Flipper.enable(:price_checker, product.user) }
 

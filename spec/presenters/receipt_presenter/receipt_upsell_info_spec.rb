@@ -46,6 +46,13 @@ describe ReceiptPresenter::ReceiptUpsellInfo do
       offered.update!(purchase_disabled_at: Time.current)
       expect(info.present?).to eq(false)
     end
+
+    it "skips the offer once the offered product isn't sold on its own" do
+      Feature.activate_user(:add_on_only_products, seller)
+      product.update!(receipt_upsell_product_id: offered.external_id)
+      offered.update!(add_on_only: true)
+      expect(info.present?).to eq(false)
+    end
   end
 
   describe "product validation" do
@@ -57,6 +64,14 @@ describe ReceiptPresenter::ReceiptUpsellInfo do
       expect(product).not_to be_valid
       product.receipt_upsell_product_id = offered.external_id
       expect(product).to be_valid
+    end
+
+    it "rejects a product that isn't sold on its own" do
+      Feature.activate_user(:add_on_only_products, seller)
+      offered.update!(add_on_only: true)
+      product.receipt_upsell_product_id = offered.external_id
+      expect(product).not_to be_valid
+      expect(product.errors.full_messages).to eq(["Receipt offer: choose another published product of yours."])
     end
 
     it "lets the seller keep saving the product after the offered product is unpublished" do

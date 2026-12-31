@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { Discount } from "$app/parsers/checkout";
 
-import { cartItemsForRetry, getDiscountedPrice, hasFreeTrial } from "$app/components/Checkout/cartState";
+import {
+  cartItemsForRetry,
+  cartItemsWithout,
+  getDiscountedPrice,
+  hasFreeTrial,
+  lacksMainProduct,
+} from "$app/components/Checkout/cartState";
 import type { CartItem, CartState, Product } from "$app/components/Checkout/cartState";
 
 const product: Product = {
@@ -647,6 +653,44 @@ describe("getDiscountedPrice", () => {
     const copiedItem = { ...secondItem, option_id: "offered-option" };
 
     expect(getDiscountedPrice(cart, copiedItem, secondItem).price).toBe(1_900);
+  });
+});
+
+describe("a product that isn't sold on its own", () => {
+  const line = (permalink: string, overrides: Partial<Product> = {}): CartItem => ({
+    ...item,
+    product: { ...product, id: `${permalink}-id`, permalink, name: permalink, ...overrides },
+  });
+  const course = line("course");
+  const other = line("other");
+  const workbook = line("workbook", { sold_with: { any: false, permalinks: ["course", "pro"] } });
+
+  it("lacks a main product until the cart holds one it is sold with", () => {
+    expect(lacksMainProduct(workbook, [workbook, other])).toBe(true);
+    expect(lacksMainProduct(workbook, [workbook, other, course])).toBe(false);
+    expect(lacksMainProduct(other, [other])).toBe(false);
+  });
+
+  it("takes any other product of the same seller when an offer covers all of them", () => {
+    const workbookForAll = line("workbook", { sold_with: { any: true, permalinks: [] } });
+    const elsewhere = line("elsewhere", { creator: { ...product.creator, id: "other-seller-id" } });
+
+    expect(lacksMainProduct(workbookForAll, [workbookForAll, elsewhere])).toBe(true);
+    expect(lacksMainProduct(workbookForAll, [workbookForAll, elsewhere, other])).toBe(false);
+  });
+
+  it("does not count another product that isn't sold on its own", () => {
+    const courseAddOn = line("course", { sold_with: { any: true, permalinks: [] } });
+
+    expect(lacksMainProduct(workbook, [workbook, courseAddOn])).toBe(true);
+  });
+
+  it("leaves the cart with the last product it is sold with", () => {
+    const pro = line("pro");
+
+    expect(cartItemsWithout([course, pro, workbook], course)).toEqual([pro, workbook]);
+    expect(cartItemsWithout([course, workbook, other], course)).toEqual([other]);
+    expect(cartItemsWithout([course, workbook], workbook)).toEqual([course]);
   });
 });
 

@@ -84,6 +84,8 @@ class Purchase::CreateService < Purchase::BaseService
         )
       end
 
+      validate_sold_with_main_product
+
       # build pre-order if purchase is for pre-order product & return
       if purchase.is_preorder_authorization
         build_preorder(locked_rate: buyer_currency_quote_rate_hint(purchase))
@@ -567,6 +569,17 @@ class Purchase::CreateService < Purchase::BaseService
       elsif free_trial_params.present?
         raise Purchase::PurchaseInvalid, "Invalid free trial information provided. Please try again."
       end
+    end
+
+    # Order::CreateService passes the permalinks it has already placed.
+    def validate_sold_with_main_product
+      return unless product.sold_only_as_add_on?
+
+      accepted_offer = Upsell.find_by_external_id(params[:accepted_offer][:id]) if params[:accepted_offer].present?
+      return if product.available_as_add_on?(permalinks: params.fetch(:placed_permalinks, []), buyer:, browser_guid: purchase.browser_guid, accepted_offer:)
+
+      purchase.error_code = PurchaseErrorCode::NOT_FOR_SALE
+      raise Purchase::PurchaseInvalid, "This product isn't sold on its own. Add a product it is sold with to your cart, or remove this one."
     end
 
     def validate_bundle_products

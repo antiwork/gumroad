@@ -9,7 +9,7 @@ class CartPresenter
     @logged_in_user = logged_in_user
     @ip = ip
     @cart = cart || Cart.fetch_by(user: logged_in_user, browser_guid:)
-    @checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip:, embedded:)
+    @checkout_presenter = CheckoutPresenter.new(logged_in_user:, ip:, embedded:, browser_guid:)
   end
 
   def cart_props
@@ -112,6 +112,6 @@ class CartPresenter
         pay_in_installments: cart_product.pay_in_installments,
         renews_after_duration: cart_product.renews_after_duration,
       )
-      checkout_presenter.checkout_product(cart_product.product, cart_item, params)
+      checkout_presenter.checkout_product(cart_product.product, cart_item, params, sold_through: cart_product.accepted_offer)
     end
 end

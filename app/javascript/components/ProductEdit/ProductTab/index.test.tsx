@@ -65,6 +65,7 @@ beforeAll(() => {
   Object.assign(globalThis, {
     Routes: {
       custom_domain_coffee_url: url("/coffee"),
+      checkout_upsells_path: url("/checkout/upsells"),
       edit_link_path: url("/products/product-permalink/edit"),
       follow_user_from_embed_form_url: url("/follow_from_embed_form"),
       new_email_path: url("/emails/new"),
@@ -372,6 +373,51 @@ describe("ProductTab layout", () => {
     renderProductTab({ ...product, custom_html: "<p>Mine</p>" }, seller, vi.fn(), { customHtmlPagesEnabled: true });
 
     expect(picker()).toBeNull();
+  });
+});
+
+describe("ProductTab sold only with other products", () => {
+  const toggle = () => screen.queryByRole("switch", { name: "Sell only with other products" });
+  const product: Product = { ...baseProduct, add_on_only: true };
+  const soldWith = (...names: string[]) => ({
+    soldWith: { any: false, products: names.map((name) => ({ name, url: `/l/${name}` })) },
+  });
+
+  it("puts the switch into the product that gets saved", () => {
+    const updateProduct = vi.fn();
+    renderProductTab({ ...product, add_on_only: false }, seller, updateProduct, soldWith("Course"));
+
+    expect(screen.queryByText(/Offered at checkout with/u)).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Sell only with other products" }));
+    expect(updateProduct).toHaveBeenLastCalledWith({ add_on_only: true });
+  });
+
+  it.each([
+    ["the products that offer it", soldWith("Course", "Pro"), "Offered at checkout with Course and Pro."],
+    ["how many more offer it", soldWith("A", "B", "C", "D", "E"), "Offered at checkout with A, B, C, and 2 more."],
+    [
+      "that every other product offers it",
+      { soldWith: { any: true, products: [] } },
+      "Offered at checkout with any other product of yours.",
+    ],
+  ])("says %s", (_, context, message) => {
+    renderProductTab(product, seller, vi.fn(), context);
+
+    expect(screen.getByText(message, { exact: false })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Manage upsells" }).getAttribute("href")).toBe("/checkout/upsells");
+  });
+
+  it("warns that nobody can buy it while no upsell offers it", () => {
+    renderProductTab(product, seller, vi.fn(), soldWith());
+
+    expect(screen.getByText(/No active upsell offers this product/u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to Upsells" }).getAttribute("href")).toBe("/checkout/upsells");
+  });
+
+  it("offers no switch when the seller cannot limit how the product is sold", () => {
+    renderProductTab(baseProduct);
+
+    expect(toggle()).toBeNull();
   });
 });
 

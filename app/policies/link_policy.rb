@@ -97,6 +97,7 @@ class LinkPolicy < ApplicationPolicy
       :product_layout,
       :waitlist_enabled,
       :exclude_from_search,
+      :add_on_only,
       :custom_button_text_option,
       :custom_summary,
       :custom_view_content_button_text,

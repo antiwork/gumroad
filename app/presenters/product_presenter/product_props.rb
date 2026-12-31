@@ -66,6 +66,7 @@ class ProductPresenter::ProductProps
         hide_sold_out_variants: product.hide_sold_out_variants?,
         **(product.user.hides_wishlist_button? ? { hide_wishlist_button: true } : {}),
         **(product.layouts_enabled? ? { product_layout: product.product_layout } : {}),
+        **(product.sold_only_as_add_on? ? { sold_with: product.sold_with_props } : {}),
         native_type: product.native_type,
         preorder: product.is_in_preorder_state ? { release_date: product.preorder_link.release_at } : nil,
         duration_in_months: product.duration_in_months,

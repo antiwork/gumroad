@@ -71,8 +71,16 @@ class Upsell < ApplicationRecord
     alive? && !paused? && product_id == product.id && offerable?(affiliates:)
   end
 
+  # A post links its offer straight to checkout, and a replacement takes the selected products out of
+  # the cart. Either way the offered product can be the only one the buyer pays for.
+  def sells_alone?(product)
+    cross_sell? && available_for_checkout?(product) && (is_content_upsell? || replace_selected_products?)
+  end
+
   def affiliation(affiliates: nil)
     return unless offers_affiliated_product? && cross_sell? && not_is_content_upsell?
+    # Its owner decides which products it is sold with.
+    return if product.sold_only_as_add_on?
     return unless Feature.active?(:affiliate_cross_sells, seller) && product.user&.account_active?
 
     affiliate = affiliates ? affiliates[[product.user_id, seller_id]] : direct_affiliate

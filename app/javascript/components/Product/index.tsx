@@ -86,6 +86,7 @@ import { initialOptionId } from "$app/components/Product/purchaseReadiness";
 import { Ribbon } from "$app/components/Product/Ribbon";
 import type { SelectionDiscounts, SelectionQuote } from "$app/components/Product/selectionDiscounts";
 import { ShareSection } from "$app/components/Product/ShareSection";
+import { type SoldWith, SoldWithNotice } from "$app/components/Product/SoldWithNotice";
 import { Thumbnail } from "$app/components/Product/Thumbnail";
 import { WaitlistForm } from "$app/components/Product/WaitlistForm";
 import { InstallmentPlan } from "$app/components/ProductEdit/state";
@@ -192,6 +193,8 @@ export type Product = {
   hide_wishlist_button?: boolean;
   // Sent only when the seller can choose a layout.
   product_layout?: ProductLayoutName;
+  // Sent only when the seller doesn't sell the product on its own.
+  sold_with?: SoldWith;
   native_type: ProductNativeType;
   sales_count: number | null;
   summary: string | null;
@@ -412,9 +415,12 @@ export const Product = ({
   // Kept by code, so another option's quote for an expired code cannot bring it back.
   const [expiredCodes, setExpiredCodes] = React.useState<string[]>([]);
   const isExpired = (code: ProductDiscount | null | undefined) => !!code?.valid && expiredCodes.includes(code.code);
-  const discountCode: ProductDiscount | null | undefined = isExpired(initialDiscountCode)
-    ? { valid: false, error_code: "inactive" }
-    : initialDiscountCode;
+  // A code only works for a product bought from this page.
+  const discountCode: ProductDiscount | null | undefined = product.sold_with
+    ? null
+    : isExpired(initialDiscountCode)
+      ? { valid: false, error_code: "inactive" }
+      : initialDiscountCode;
 
   const discount = discountCode?.valid ? discountCode.discount : null;
   const durationInMonths = durationForSelection(product, selection.renewsAfterDuration);
@@ -858,6 +864,8 @@ export const Product = ({
                 <Alert role="status" variant="warning">
                   {notForSaleMessage}
                 </Alert>
+              ) : product.sold_with ? (
+                <SoldWithNotice soldWith={product.sold_with} seller={product.seller} />
               ) : canTestPurchaseUnpublished(product) ? (
                 <Alert role="status" variant="info">
                   {UNPUBLISHED_TEST_PURCHASE_NOTICE}
@@ -947,16 +955,18 @@ export const Product = ({
                   </Alert>
                 )
               ) : null}
-              <ConfigurationSelector
-                product={product}
-                selection={selection}
-                setSelection={setSelection}
-                discount={discountCode?.valid ? withConfiguredOncePerCartAmount(discountCode.discount) : null}
-                rowDiscount={selectionDiscountCode ? rowDiscount : undefined}
-                discountPending={!!quote && quote.state !== "ready"}
-                pwywAmountIsAfterDiscount
-                ref={configurationSelectorRef}
-              />
+              {product.sold_with ? null : (
+                <ConfigurationSelector
+                  product={product}
+                  selection={selection}
+                  setSelection={setSelection}
+                  discount={discountCode?.valid ? withConfiguredOncePerCartAmount(discountCode.discount) : null}
+                  rowDiscount={selectionDiscountCode ? rowDiscount : undefined}
+                  discountPending={!!quote && quote.state !== "ready"}
+                  pwywAmountIsAfterDiscount
+                  ref={configurationSelectorRef}
+                />
+              )}
               <FileSummaryNote product={product} optionId={selection.optionId} />
               {product.ppp_details && pppDiscounted ? (
                 <Alert role="status" variant="info">
@@ -990,12 +1000,12 @@ export const Product = ({
                   This membership will automatically end after {formatDurationInMonths(durationInMonths)}
                 </Alert>
               ) : null}
-              {renewalNotice ? (
+              {renewalNotice && !product.sold_with ? (
                 <p className="text-sm" role="note">
                   {renewalNotice}
                 </p>
               ) : null}
-              {quote?.state === "failed" ? (
+              {quote?.state === "failed" && !product.sold_with ? (
                 <Alert role="alert" variant="danger">
                   <div className="flex flex-col gap-4">
                     We couldn't check the discount for this selection.

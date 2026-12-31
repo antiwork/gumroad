@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import type { SoldWith } from "$app/components/Product/SoldWithNotice";
 import { ProductEditContext, type Product } from "$app/components/ProductEdit/state";
 
 vi.mock("$app/components/CurrentSeller", () => ({
@@ -23,6 +24,7 @@ type PreviewedProduct = {
   membership_length_choice: unknown;
   product_layout?: string;
   hide_wishlist_button?: boolean;
+  sold_with?: SoldWith;
 };
 type PreviewedSelection = { renewsAfterDuration: unknown };
 const captured = vi.hoisted<{ product: PreviewedProduct | undefined; selection: PreviewedSelection | undefined }>(
@@ -133,12 +135,14 @@ const renderPreview = ({
   sellerRefundPolicy = { title: "", fine_print: null },
   membershipLengthChoiceAvailable = false,
   hideWishlistButton = false,
+  soldWith,
 }: {
   product: Product;
   sellerRefundPolicyEnabled?: boolean;
   sellerRefundPolicy?: { title: string; fine_print: string | null };
   membershipLengthChoiceAvailable?: boolean;
   hideWishlistButton?: boolean;
+  soldWith?: SoldWith;
 }) =>
   render(
     <ProductEditContext.Provider
@@ -187,6 +191,7 @@ const renderPreview = ({
         priceCheckerEnabled: false,
         membershipLengthChoiceAvailable,
         hideWishlistButton,
+        soldWith,
         webBuildPlayerEnabled: false,
         hasWebBuilds: false,
         customHtmlPagesEnabled: false,
@@ -286,5 +291,18 @@ describe("ProductPreview wishlist button", () => {
     renderPreview({ product: baseProduct, hideWishlistButton });
 
     expect(captured.product?.hide_wishlist_button).toBe(hideWishlistButton);
+  });
+});
+
+describe("ProductPreview of a product sold only with other products", () => {
+  const soldWith = { any: false, products: [{ name: "Course", url: "https://seller.test.gumroad.com/l/course" }] };
+
+  it("shows the notice as soon as the seller turns the switch on", () => {
+    renderPreview({ product: { ...baseProduct, add_on_only: false }, soldWith });
+    expect(captured.product?.sold_with).toBeUndefined();
+
+    cleanup();
+    renderPreview({ product: { ...baseProduct, add_on_only: true }, soldWith });
+    expect(captured.product?.sold_with).toEqual(soldWith);
   });
 });

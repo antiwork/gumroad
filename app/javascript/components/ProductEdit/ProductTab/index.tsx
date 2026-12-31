@@ -35,6 +35,7 @@ import { MaxPurchaseCountToggle } from "$app/components/ProductEdit/ProductTab/M
 import { PriceCheckerCard } from "$app/components/ProductEdit/ProductTab/PriceChecker";
 import { PriceEditor } from "$app/components/ProductEdit/ProductTab/PriceEditor";
 import { ShippingDestinationsEditor } from "$app/components/ProductEdit/ProductTab/ShippingDestinationsEditor";
+import { SoldWithToggle } from "$app/components/ProductEdit/ProductTab/SoldWithToggle";
 import { SuggestedAmountsEditor } from "$app/components/ProductEdit/ProductTab/SuggestedAmountsEditor";
 import { ThumbnailEditor } from "$app/components/ProductEdit/ProductTab/ThumbnailEditor";
 import { TiersEditor } from "$app/components/ProductEdit/ProductTab/TiersEditor";
@@ -79,6 +80,7 @@ export const ProductTab = () => {
     savedWaitlistEnabled,
     customHtmlPagesEnabled,
     canSetPrintedEditions,
+    soldWith,
   } = useProductEditContext();
   const hasPrintedEdition =
     canSetPrintedEditions === true &&
@@ -484,6 +486,13 @@ export const ProductTab = () => {
                       checked={product.hide_sold_out_variants}
                       onChange={(e) => updateProduct({ hide_sold_out_variants: e.target.checked })}
                       label="Hide sold out versions"
+                    />
+                  ) : null}
+                  {soldWith ? (
+                    <SoldWithToggle
+                      enabled={product.add_on_only ?? false}
+                      onChange={(add_on_only) => updateProduct({ add_on_only })}
+                      soldWith={soldWith}
                     />
                   ) : null}
                   {/* A coffee page has no product controls to swap for the form. */}

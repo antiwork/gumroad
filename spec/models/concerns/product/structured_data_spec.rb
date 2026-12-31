@@ -295,6 +295,20 @@ describe Product::StructuredData do
             expect(product.structured_data["offers"]["availability"]).to eq(Product::StructuredData::AVAILABILITY_SOLD_OUT)
           end
         end
+
+        context "when the product isn't sold on its own" do
+          before do
+            Feature.activate_user(:add_on_only_products, user)
+            product.update!(add_on_only: true)
+          end
+
+          it "omits the offer, because the page doesn't sell the product" do
+            data = product.structured_data
+
+            expect(data["name"]).to eq("My Great Book")
+            expect(data).not_to have_key("offers")
+          end
+        end
       end
     end
 

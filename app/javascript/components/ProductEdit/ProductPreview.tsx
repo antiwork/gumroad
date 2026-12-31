@@ -31,6 +31,7 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
     customHtmlGlobalNavPaths,
     membershipLengthChoiceAvailable,
     hideWishlistButton = false,
+    soldWith,
   } = useProductEditContext();
 
   const url = useProductUrl();
@@ -105,6 +106,7 @@ export const ProductPreview = ({ showRefundPolicyModal }: { showRefundPolicyModa
     hide_sold_out_variants: product.hide_sold_out_variants,
     hide_wishlist_button: hideWishlistButton,
     product_layout: product.product_layout ?? "classic",
+    ...(product.add_on_only && soldWith ? { sold_with: soldWith } : {}),
     waitlist: showsWaitlist ? { recaptcha_site_key: null, count: null } : null,
     sales_count: product.should_show_sales_count ? successfulSalesCount : null,
     custom_button_text_option: product.custom_button_text_option,

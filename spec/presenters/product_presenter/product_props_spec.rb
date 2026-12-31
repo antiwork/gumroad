@@ -507,6 +507,21 @@ describe ProductPresenter::ProductProps do
       end
     end
 
+    context "with a product that is only sold with another product" do
+      let(:product) { create(:product, user: seller, add_on_only: true) }
+      let(:main_product) { create(:product, user: seller, name: "Photo course") }
+
+      it "names the products that sell it only while the feature is on for the seller" do
+        create(:upsell, seller:, product:, cross_sell: true, selected_products: [main_product])
+        product_props = -> { described_class.new(product:).props(seller_custom_domain_url: nil, request:, pundit_user: nil)[:product] }
+
+        expect(product_props.call).not_to have_key(:sold_with)
+
+        Feature.activate_user(:add_on_only_products, seller)
+        expect(product_props.call[:sold_with]).to eq(any: false, products: [{ name: "Photo course", url: main_product.long_url }])
+      end
+    end
+
     context "with a shop-wide auto-applied code and sale label" do
       let(:product) { create(:product, user: seller, price_cents: 1000) }
       let!(:sale) { seller.offer_codes.create!(code: "BF30", amount_percentage: 30, universal: true, products: [], auto_apply: true, sale_label: "Black Friday") }

@@ -19,7 +19,7 @@ module Product::Validations
       return if receipt_upsell_product_id_unchanged?
 
       offered = Link.find_by_external_id(receipt_upsell_product_id)
-      if offered.nil? || offered.user_id != user_id || offered.id == id || !offered.alive? || !offered.published?
+      if offered.nil? || offered.user_id != user_id || offered.id == id || !offered.alive? || !offered.published? || offered.sold_only_as_add_on?
         errors.add(:base, "Receipt offer: choose another published product of yours.")
       end
     end

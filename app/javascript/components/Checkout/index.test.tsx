@@ -2612,6 +2612,86 @@ describe("Checkout in a frame on the seller's site", () => {
   });
 });
 
+describe("Checkout with a product that isn't sold on its own", () => {
+  const line = (name: string, overrides: Partial<CartProduct> = {}) =>
+    cartItem({ product: cartProduct({ id: `${name}-id`, permalink: name, name, ...overrides }) });
+  const course = line("Course");
+  const other = line("Other");
+  const addOn = (name: string) => line(name, { sold_with: { any: false, permalinks: ["Course"] } });
+  const renderCart = (items: CartItem[], props: Partial<React.ComponentProps<typeof Checkout>> = {}) => {
+    vi.mocked(showAlert).mockClear();
+    const updateCart = vi.fn<(updated: Partial<CartState>) => void>();
+    const view = render(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={{ items, discountCodes: [] }} updateCart={updateCart} {...props} />
+      </StateContext.Provider>,
+    );
+    const remove = (index: number) => {
+      const button = view.getAllByRole("button", { name: "Remove" })[index];
+      if (button) fireEvent.click(button);
+      return updateCart.mock.lastCall?.[0].items ?? [];
+    };
+    return { view, remove };
+  };
+
+  it.each([
+    [["Workbook"], "We also removed Workbook. It isn't sold on its own."],
+    [["Workbook", "Map"], "We also removed Workbook and Map. They aren't sold on their own."],
+    [["Workbook", "Map", "Kit", "Log"], "We also removed 4 products that aren't sold on their own."],
+  ])("takes %s out with the product it is sold with and says so", (names, message) => {
+    const { remove } = renderCart([course, other, ...names.map(addOn)]);
+
+    expect(remove(0).map(({ product }) => product.name)).toEqual(["Other"]);
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith(message, "info");
+  });
+
+  it("says nothing when the buyer removes only the product itself", () => {
+    const { remove } = renderCart([course, addOn("Workbook")]);
+
+    expect(remove(1).map(({ product }) => product.name)).toEqual(["Course"]);
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it("drops an offer that a product taken out with the main one had made", () => {
+    const offered = { ...other, accepted_offer: { id: "offer", original_product_id: "Workbook-id", discount: null } };
+    const { remove } = renderCart([course, addOn("Workbook"), offered]);
+
+    expect(remove(0)).toEqual([{ ...other, accepted_offer: null }]);
+  });
+
+  it("offers no removal in a frame when it would empty the cart", () => {
+    const inFrame = (...items: CartItem[]) =>
+      renderCart(items, { embedded: true }).view.getAllByRole("button", { name: "Remove" });
+
+    expect(inFrame(course, addOn("Workbook"))).toHaveLength(1);
+    cleanup();
+    expect(inFrame(course, addOn("Workbook"), other)).toHaveLength(3);
+  });
+
+  it("says why a link added nothing, with a way to the product to buy first", () => {
+    const { view } = renderCart([], {
+      soldOutArrival: {
+        message: "Workbook isn't sold on its own.",
+        url: "https://example.com/l/course",
+        link_text: "View Course",
+        variant: "warning",
+      },
+    });
+
+    expect(view.getByRole("status").textContent).toBe("Workbook isn't sold on its own. View Course");
+    expect(view.getByRole("link", { name: "View Course" }).getAttribute("href")).toBe("https://example.com/l/course");
+  });
+
+  it("shows no link when there is no product to buy first", () => {
+    const { view } = renderCart([], {
+      soldOutArrival: { message: "Workbook can't be bought right now.", url: null, variant: "warning" },
+    });
+
+    expect(view.getByRole("status").textContent).toBe("Workbook can't be bought right now.");
+    expect(view.queryByRole("link", { name: "View the product" })).toBeNull();
+  });
+});
+
 describe("Checkout link with several discount codes", () => {
   const covers = (products: Record<string, ReturnType<typeof percent>>) => ({
     valid: true as const,

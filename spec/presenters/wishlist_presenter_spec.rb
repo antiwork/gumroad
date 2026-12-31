@@ -329,6 +329,30 @@ describe WishlistPresenter do
       end
     end
 
+    context "when a product is only sold with another product" do
+      let(:add_on) { wishlist.wishlist_products.first.product }
+
+      before do
+        add_on.update!(add_on_only: true)
+        Feature.activate_user(:add_on_only_products, add_on.user)
+      end
+
+      it "can't be bought from the list, and the rest of the list can" do
+        props = described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)
+
+        expect(props[:items].pluck(:purchasable)).to eq([false, true])
+        expect(props[:checkout_enabled]).to eq(true)
+      end
+
+      it "disables checkout when the list has nothing else to buy" do
+        wishlist.wishlist_products.second.product.unpublish!
+        expect(described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:checkout_enabled]).to eq(false)
+
+        Feature.deactivate_user(:add_on_only_products, add_on.user)
+        expect(described_class.new(wishlist:).public_props(request: nil, pundit_user: nil)[:checkout_enabled]).to eq(true)
+      end
+    end
+
     context "when the user is following the wishlist" do
       let(:user) { create(:user) }
       let(:pundit_user) { SellerContext.new(user:, seller: user) }

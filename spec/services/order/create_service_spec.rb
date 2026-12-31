@@ -225,6 +225,48 @@ describe Order::CreateService, :vcr do
       ))
     end
 
+    context "with a product that is only sold with another product" do
+      before do
+        Feature.activate_user(:add_on_only_products, seller_1)
+        product_1.update!(add_on_only: true)
+        create(:upsell, seller: seller_1, product: product_1, cross_sell: true, selected_products: [product_2])
+      end
+
+      it "sells it with that product, whichever comes first in the cart" do
+        params[:line_items] = params[:line_items].first(2)
+
+        order, purchase_responses = Order::CreateService.new(params:).perform
+
+        expect(purchase_responses).to be_empty
+        expect(order.purchases.map(&:link)).to contain_exactly(product_1, product_2)
+      end
+
+      it "refuses it without that product, and sells the rest of the cart" do
+        params[:line_items] = [params[:line_items].first, params[:line_items].third]
+
+        order, purchase_responses = Order::CreateService.new(params:).perform
+
+        expect(purchase_responses.keys).to eq(["unique-id-0"])
+        expect(purchase_responses["unique-id-0"]).to include(
+          success: false,
+          error_code: PurchaseErrorCode::NOT_FOR_SALE,
+          error_message: "This product isn't sold on its own. Add a product it is sold with to your cart, or remove this one."
+        )
+        expect(order.purchases.in_progress.map(&:link)).to eq([product_3])
+      end
+
+      it "refuses it when that product is refused" do
+        params[:line_items] = params[:line_items].first(2)
+        product_2.update!(max_purchase_count: 0)
+
+        order, purchase_responses = Order::CreateService.new(params:).perform
+
+        expect(purchase_responses["unique-id-0"]).to include(success: false, error_code: PurchaseErrorCode::NOT_FOR_SALE)
+        expect(purchase_responses["unique-id-1"]).to include(success: false, error_code: PurchaseErrorCode::PRODUCT_SOLD_OUT)
+        expect(order.purchases.in_progress).to be_empty
+      end
+    end
+
     context "with a fixed discount applied once per cart" do
       let(:offer_code) do
         create(

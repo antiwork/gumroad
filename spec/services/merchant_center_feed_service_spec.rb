@@ -140,6 +140,14 @@ describe MerchantCenterFeedService do
       expect(items(generate_xml)).to be_empty
     end
 
+    it "excludes products that aren't sold on their own" do
+      product = create_eligible_product
+      Feature.activate_user(:add_on_only_products, product.user)
+      product.update!(add_on_only: true)
+
+      expect(items(generate_xml)).to be_empty
+    end
+
     it "excludes products from suspended sellers" do
       product = create_eligible_product
       allow_any_instance_of(User).to receive(:suspended?).and_return(true)

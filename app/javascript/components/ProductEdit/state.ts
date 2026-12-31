@@ -18,6 +18,7 @@ import { Taxonomy } from "$app/utils/discover";
 import { RecurrenceId } from "$app/utils/recurringPricing";
 
 import { PublicFile, Seller } from "$app/components/Product";
+import type { SoldWith } from "$app/components/Product/SoldWithNotice";
 import { PublishSchedule } from "$app/components/PublishScheduleCard";
 import { SubtitleFile } from "$app/components/SubtitleList/Row";
 
@@ -184,6 +185,8 @@ export type Product = {
   hide_sold_out_variants: boolean;
   // Absent when the seller cannot choose a layout. A save then leaves the stored one alone.
   product_layout?: ProductLayoutName;
+  // Absent when the seller cannot limit how the product is sold.
+  add_on_only?: boolean;
   waitlist_enabled: boolean;
   exclude_from_search: boolean;
   is_epublication: boolean;
@@ -408,6 +411,7 @@ export const ProductEditContext = React.createContext<{
   hideWishlistButton?: boolean;
   descriptionImageGalleryEnabled?: boolean;
   mediaEmbedDisplaySettingsEnabled?: boolean;
+  soldWith?: SoldWith | undefined;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;
