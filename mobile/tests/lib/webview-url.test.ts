@@ -1,5 +1,6 @@
 import {
   buildAuthenticatedWebViewUrl,
+  bundledPurchaseFromUrl,
   isSignedInPageUrl,
   isStorefrontUrl,
   isWebBuildContentPageUrl,
@@ -91,5 +92,19 @@ describe("purchaseTokenFromUrl", () => {
     expect(purchaseTokenFromUrl("https://example.com/d/token123/play")).toBeNull();
     expect(purchaseTokenFromUrl("https://example.com/library")).toBeNull();
     expect(purchaseTokenFromUrl("https://example.org/d/token123")).toBeNull();
+  });
+});
+
+describe("bundledPurchaseFromUrl", () => {
+  it("reads the token and the ID of a product on its bundle's page", () => {
+    expect(
+      bundledPurchaseFromUrl("https://example.com/d/token123?display=mobile_app&url_redirect_external_id=id%3D%3D"),
+    ).toEqual({ token: "token123", urlRedirectExternalId: "id==" });
+  });
+
+  it("leaves other URLs alone", () => {
+    expect(bundledPurchaseFromUrl("https://example.com/d/token123?display=mobile_app")).toBeNull();
+    expect(bundledPurchaseFromUrl("https://example.com/library?url_redirect_external_id=id")).toBeNull();
+    expect(bundledPurchaseFromUrl("https://example.org/d/token123?url_redirect_external_id=id")).toBeNull();
   });
 });
