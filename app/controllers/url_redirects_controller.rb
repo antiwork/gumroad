@@ -541,6 +541,8 @@ class UrlRedirectsController < ApplicationController
     def redirect_bundle_purchase_to_library_if_needed
       purchase = @url_redirect.purchase
       return unless purchase&.is_bundle_purchase?
+      # The Library shows the products in the bundle, not the files of a post sent to its buyers.
+      return if @url_redirect.with_product_files.is_a?(Installment)
       # A guest checkout mints no account, so /library — which requires one — offers a login for an
       # account that never existed. Every other guest purchase renders `/d/<token>` directly; the
       # bundle's own download page lists the members instead (gumroad-private#1720).
