@@ -351,6 +351,26 @@ describe UrlRedirectsController, inertia: true do
           expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL }))
         end
 
+        it "opens the files of a post sent to the bundle's buyers" do
+          post = create(:published_installment, link: purchase.link)
+          file = create(:product_file, link: nil, installment: post)
+          sign_in purchase.purchaser
+
+          get :download_page, params: { id: create(:url_redirect, installment: post, purchase:, link: purchase.link).token }
+
+          expect(response).to be_successful
+          expect(inertia.props.dig(:content, :content_items).map { _1[:id] }).to eq([file.external_id])
+          expect(inertia.props.dig(:content, :bundle_products)).to be_empty
+        end
+
+        it "redirects a post without files to the library page" do
+          post = create(:published_installment, link: purchase.link)
+
+          get :download_page, params: { id: create(:url_redirect, installment: post, purchase:, link: purchase.link).token }
+
+          expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL }))
+        end
+
         it "returns 401 for a rejected mobile app token instead of redirecting over it" do
           get :download_page, params: {
             id: purchase.url_redirect.token,
