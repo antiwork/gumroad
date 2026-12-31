@@ -111,7 +111,7 @@ class RequestAffiliateCrossSellService
       # Someone else's collaboration is fine: checkout credits the affiliate and the collaborator.
       return "You can't offer this product because you already earn a share of it as a collaborator." if seller.collaborator_for?(found)
       return "Calls cannot be offered as upsells." if found.native_type == Link::NATIVE_TYPE_CALL
-      return "This product isn't sold on its own. Paste the link to another seller's product." if found.sold_only_as_add_on?
+      return "You can't offer this product because it isn't sold on its own. Paste the link to another product." if found.sold_only_as_add_on?
       return "This seller can't have affiliates. Paste the link to another seller's product." if found.user.has_brazilian_stripe_connect_account?
       return "You can't offer other sellers' products because you're using a Brazilian Stripe account. Choose one of your own products instead." if seller.has_brazilian_stripe_connect_account?
 

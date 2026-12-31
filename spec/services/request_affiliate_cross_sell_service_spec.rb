@@ -33,7 +33,7 @@ describe RequestAffiliateCrossSellService do
         create(:product, user: create(:user, user_risk_state: "suspended_for_fraud")).long_url => not_found,
         own.long_url => "This is your own product. Choose it from the list instead.",
         call.long_url => "Calls cannot be offered as upsells.",
-        add_on.long_url => "This product isn't sold on its own. Paste the link to another seller's product.",
+        add_on.long_url => "You can't offer this product because it isn't sold on its own. Paste the link to another product.",
       }.each do |url, error|
         request = service(url:)
         expect(request.product).to be_nil
