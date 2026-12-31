@@ -135,13 +135,14 @@ class CheckoutPresenter
     { message:, url: product.long_url }
   end
 
-  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
-  # products of sellers the link does not name, so it never opens there.
+  # Whether these products may be bought in a frame on the seller's own site. Until a seller lists a
+  # website, a site that already frames our checkout keeps the page it has. A wishlist brings products
+  # of sellers the link does not name, so it never opens there.
   def embeddable?(params:)
     return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
 
     sellers = url_sellers(params)
-    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
+    sellers.any? && sellers.all? { _1.embedded_checkout_sites.any? && Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
   end
 
   def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))

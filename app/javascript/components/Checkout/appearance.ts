@@ -3,7 +3,7 @@ import * as React from "react";
 import { getContrastColor, getMutedOpacity, hexToRgb } from "$app/utils/color";
 import { hasType, isNumber, isRecord, isString } from "$app/utils/guards";
 
-import { type CheckoutTheme } from "$app/components/Checkout/checkoutTheme";
+import { type CheckoutTheme, useCheckoutAppearance } from "$app/components/Checkout/checkoutTheme";
 import { useGlobalEventListener } from "$app/components/useGlobalEventListener";
 
 type Declarations = Record<string, string>;
@@ -46,6 +46,9 @@ const TOKENS: Declarations = {
 const BLOCK = ":is([data-slot=card],[data-slot=cart-item-list])";
 const INPUT = ":is([data-slot=input],[data-slot=input-group],[data-slot=select],[data-slot=textarea])";
 const TITLE = "[data-slot=fieldset-title]";
+// Marks a title that is too long for the inside of its field, so it stays above.
+const TOO_LONG = "data-too-long";
+const TITLE_INSIDE = `${TITLE}:not([${TOO_LONG}])`;
 // What can hold its title inside: one line to type in or to choose from.
 const FIELD = ":is([data-slot=input],[data-slot=input-group],[data-slot=select])";
 // Empty and not in use. React keeps the `value` attribute of an input in step.
@@ -69,9 +72,9 @@ const PARTS: Declarations = {
 };
 const STATES: Declarations = {
   "--checked": ":checked",
-  "--floating": `:has(${beside(FIELD)}):not(:has(${beside(RESTING)}))`,
+  "--floating": `:not([${TOO_LONG}]):has(${beside(FIELD)}):not(:has(${beside(RESTING)}))`,
   "--invalid": ":is([aria-invalid=true],:has([aria-invalid=true]),.danger *)",
-  "--resting": `:has(${beside(RESTING)})`,
+  "--resting": `:not([${TOO_LONG}]):has(${beside(RESTING)})`,
   "--selected": "[aria-checked=true]",
   ":active": ":active",
   ":autofill": ":autofill",
@@ -140,10 +143,10 @@ const FLOATING_LABELS: Rules = {
 };
 // The title lies over its field and its label moves as Stripe's do: the full size in the middle of an empty field,
 // small at the top of one in use. The measures come from `measureLabels`.
-const FLOATS = `${TITLE}:has(${beside(FIELD)})`;
-const RESTS = `${TITLE}:has(${beside(RESTING)})`;
+const FLOATS = `${TITLE_INSIDE}:has(${beside(FIELD)})`;
+const RESTS = `${TITLE_INSIDE}:has(${beside(RESTING)})`;
 const FLOATING_RULES: Rules = {
-  [`fieldset:has(${beside(FIELD, `>${TITLE}`)})`]: { position: "relative" },
+  [`fieldset:has(${beside(FIELD, `>${TITLE_INSIDE}`)})`]: { position: "relative" },
   [FLOATS]: {
     position: "absolute",
     inset: "0 0 auto",
@@ -168,12 +171,12 @@ const FLOATING_RULES: Rules = {
     transformOrigin: "0 0",
   },
   [`${RESTS}>*`]: { top: "50%", transform: "translateY(-50%)" },
-  [beside(`${RESTING}::placeholder`, TITLE)]: { opacity: "0" },
+  [beside(`${RESTING}::placeholder`, TITLE_INSIDE)]: { opacity: "0" },
   // Each field is as high as one with a label in it.
   [INPUT]: {
     paddingBlock: "calc(var(--field-top) + var(--label-line)/2) calc(var(--field-bottom) + var(--label-line)/2)",
   },
-  [beside(FIELD, TITLE)]: { paddingBlock: "calc(var(--field-top) + var(--label-line)) var(--field-bottom)" },
+  [beside(FIELD, TITLE_INSIDE)]: { paddingBlock: "calc(var(--field-top) + var(--label-line)) var(--field-bottom)" },
 };
 const FLOATING_MOVE = `@media (prefers-reduced-motion:no-preference){${FLOATS}>*{transition:0.5s cubic-bezier(0.19,1,0.22,1);transition-property:top,transform}}`;
 
@@ -456,4 +459,38 @@ export const useFrameAppearance = (embedded: boolean) => {
       setAppearance(parseAppearance(data.appearance));
   });
   return appearance;
+};
+
+/**
+ * With `labels: "floating"`, a title that a seller wrote can be longer than its field. Inside it would be cut, so it
+ * stands above, as without floating labels. Needs the title in a label next to its field.
+ */
+export const useTitleAboveWhenTooLong = (text: string) => {
+  const ref = React.useRef<HTMLLegendElement>(null);
+  const appearance = useCheckoutAppearance();
+  const floating = appearance?.stripe.labels === "floating";
+
+  React.useLayoutEffect(() => {
+    const title = ref.current;
+    const label = title?.firstElementChild;
+    const field = title?.nextElementSibling;
+    if (!floating || !title || !label || !field) return;
+
+    const measure = () => {
+      // Only a title inside its field is on one line and shows whether it fits.
+      title.removeAttribute(TOO_LONG);
+      title.toggleAttribute(TOO_LONG, label.scrollWidth > label.clientWidth);
+    };
+    measure();
+    void document.fonts.ready.then(measure);
+    // A field has the same size under both titles, so this never starts itself.
+    const observer = new ResizeObserver(measure);
+    observer.observe(field);
+    return () => {
+      observer.disconnect();
+      title.removeAttribute(TOO_LONG);
+    };
+  }, [text, appearance]);
+
+  return ref;
 };
