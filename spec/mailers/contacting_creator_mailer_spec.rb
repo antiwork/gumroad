@@ -2305,7 +2305,7 @@ describe ContactingCreatorMailer do
 
       expect(mail.to).to eq [subscription.seller.email]
       expect(mail.subject).to eq "A subscription will not be downgraded."
-      expect(body).to include "has decided not to downgrade their subscription to #{product.name}."
+      expect(body).to include "has decided not to downgrade their #{product.name} subscription."
       expect(body).to include "They will stay on tier First Tier at $3 a month."
     end
 
