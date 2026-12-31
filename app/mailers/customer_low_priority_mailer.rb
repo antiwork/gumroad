@@ -573,7 +573,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
       paid_cents = purchase.later_charge_cents_for(listed_cents)
       price =
         if recurrence
-          formatted_price_in_currency_with_recurrence(paid_cents, purchase.displayed_price_currency_type, recurrence, nil)
+          formatted_price_in_currency_with_recurrence(paid_cents, purchase.displayed_price_currency_type, recurrence, purchase.subscription.charge_occurrence_count)
         else
           purchase.format_displayed_price_cents(paid_cents)
         end

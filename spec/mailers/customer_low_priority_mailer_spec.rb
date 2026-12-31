@@ -314,6 +314,11 @@ describe CustomerLowPriorityMailer do
       expect(Nokogiri::HTML(mail.body.encoded).css("table.details th").map { _1.text.strip }).to eq ["New price", "Price if you don't confirm"]
     end
 
+    it "shows no recurring price for a membership with a single payment" do
+      subscription.update!(charge_occurrence_count: 1)
+      expect(mail.body.encoded).to include "$48 once"
+    end
+
     it "says that taxes come on top" do
       purchase.update!(was_purchase_taxable: true)
       expect(mail.body.encoded).to include "$48 a year (plus taxes)"
