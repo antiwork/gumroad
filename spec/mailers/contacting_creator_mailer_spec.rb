@@ -2315,7 +2315,7 @@ describe ContactingCreatorMailer do
 
       body = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).body.encoded.squish
 
-      expect(body).to include "They will stay on 3 of tier First Tier at $9 a month."
+      expect(body).to include "They will keep 3 seats on tier First Tier at $9 a month."
     end
 
     it "names no tier for a membership without tiers" do

@@ -2,6 +2,6 @@
 <div>
   <p>
     Your customer (<%= link_to @subscription.email, customers_url(query: @subscription.email) %>) has decided not to downgrade their subscription to <%= @subscription.link.name %>.
-    They will stay on<%= @subscription.original_purchase.is_multiseat_license ? " #{@subscription.original_purchase.quantity} of" : "" %> <%= @subscription.tier ? "tier #{@subscription.tier.name}" : "their current plan" %> at <%= @current_price %>.
+    They will <%= @subscription.original_purchase.is_multiseat_license ? "keep #{pluralize(@subscription.original_purchase.quantity, "seat")} on" : "stay on" %> <%= @subscription.tier ? "tier #{@subscription.tier.name}" : "their current plan" %> at <%= @current_price %>.
   </p>
 </div>
