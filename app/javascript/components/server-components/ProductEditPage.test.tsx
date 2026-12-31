@@ -275,7 +275,7 @@ it("saves changed state after the active save reconciles server ids", async () =
   });
   await waitFor(() => expect(saveProductMock).toHaveBeenCalledTimes(2));
 
-  const secondProduct: unknown = saveProductMock.mock.calls[1]?.[2];
+  const secondProduct: unknown = saveProductMock.mock.calls[1]?.[1];
   expect(secondProduct).toMatchObject({ name: "Changed name", variants: [{ id: "server-version-id" }] });
   expect(secondProduct).not.toHaveProperty("variants.0.newlyAdded");
 
@@ -684,7 +684,7 @@ it("keeps a newly-created variant's move provenance after its own id is remapped
   // itself created.
   const call = applyRichContentPageSaveResponseSpy.mock.calls[0];
   expect(call).toBeDefined();
-  const sentScope: unknown = call?.[4];
+  const sentScope: unknown = call?.[3];
   expect(sentScope).toBe("server-new-tier");
   expect(contextCapture.current?.richContentIdMappings["server-new-tier\u0000moved-page"]).toBe(
     "server-page-canonical",
@@ -861,7 +861,7 @@ describe("shipping exclusion rows without a country", () => {
     act(() => contextCapture.current?.updateProduct({ shipping_excluded_country_codes: ["US", "DE"] }));
 
     expect(await save()).toBe(true);
-    expect(saveProductMock.mock.lastCall?.[2]).toMatchObject({ shipping_excluded_country_codes: ["US", "DE"] });
+    expect(saveProductMock.mock.lastCall?.[1]).toMatchObject({ shipping_excluded_country_codes: ["US", "DE"] });
   });
 
   it("saves once the last destination is removed, which also hides the unchosen row", async () => {
@@ -885,7 +885,7 @@ describe("shipping exclusion rows without a country", () => {
     expect(screen.queryByText("Do not ship to")).toBeNull();
 
     expect(await save()).toBe(true);
-    expect(saveProductMock.mock.lastCall?.[2]).toMatchObject({
+    expect(saveProductMock.mock.lastCall?.[1]).toMatchObject({
       shipping_destinations: [],
       shipping_excluded_country_codes: ["US", ""],
     });
@@ -900,7 +900,7 @@ describe("shipping exclusion rows without a country", () => {
     act(() => contextCapture.current?.updateProduct({ shipping_excluded_country_codes: [] }));
 
     expect(await save()).toBe(true);
-    expect(saveProductMock.mock.lastCall?.[2]).toMatchObject({ shipping_excluded_country_codes: [] });
+    expect(saveProductMock.mock.lastCall?.[1]).toMatchObject({ shipping_excluded_country_codes: [] });
   });
 });
 
@@ -947,7 +947,7 @@ describe("cancellation discount editing", () => {
     await act(async () => {
       await contextCapture.current?.save();
     });
-    expect(saveProductMock.mock.lastCall?.[2]).toMatchObject({
+    expect(saveProductMock.mock.lastCall?.[1]).toMatchObject({
       cancellation_discount: { discount: { type: "percent", percents: 15 }, duration_in_billing_cycles: 2 },
     });
     expect(screen.queryByText("Editor did not settle")).toBeNull();
@@ -956,7 +956,7 @@ describe("cancellation discount editing", () => {
     await act(async () => {
       await contextCapture.current?.save();
     });
-    expect(saveProductMock.mock.lastCall?.[2]).toMatchObject({ cancellation_discount: null });
+    expect(saveProductMock.mock.lastCall?.[1]).toMatchObject({ cancellation_discount: null });
     expect(screen.queryByText("Editor did not settle")).toBeNull();
   });
 });
@@ -2077,7 +2077,7 @@ it("keeps the deletion summary when a tier deleted mid-save held a page that sav
   });
   await expect(secondSave).resolves.toBe(true);
   // The second save carries the canonical row id as the confirmed deletion.
-  const secondPayload: unknown = saveProductMock.mock.calls[1]?.[2];
+  const secondPayload: unknown = saveProductMock.mock.calls[1]?.[1];
   expect(secondPayload).toMatchObject({ confirmed_removed_rich_content_ids: ["server-new-page"] });
 });
 
@@ -2169,7 +2169,7 @@ it("remaps a mid-save tier deletion's page through its own scope, never the dupl
   });
   await expect(secondSave).resolves.toBe(true);
   // Tier A's row is the confirmed deletion; tier B's row must never be.
-  const secondPayload: unknown = saveProductMock.mock.calls[1]?.[2];
+  const secondPayload: unknown = saveProductMock.mock.calls[1]?.[1];
   expect(secondPayload).toMatchObject({ confirmed_removed_rich_content_ids: ["server-row-a"] });
 });
 
@@ -2249,7 +2249,7 @@ it("keeps a description clear the seller made while the save was in flight", asy
     save = contextCapture.current?.save();
   });
   await waitFor(() => expect(saveProductMock).toHaveBeenCalledOnce());
-  expect(saveProductMock.mock.calls[0]?.[2]).toMatchObject({ description: "<p>Old copy</p>" });
+  expect(saveProductMock.mock.calls[0]?.[1]).toMatchObject({ description: "<p>Old copy</p>" });
 
   // The seller empties the description while the request runs: the clear is not
   // in this request, so the follow-up save must still claim it.
@@ -2280,7 +2280,7 @@ it("spends a description marker the completed save carried", async () => {
     save = contextCapture.current?.save();
   });
   await waitFor(() => expect(saveProductMock).toHaveBeenCalledOnce());
-  expect(saveProductMock.mock.calls[0]?.[2]).toMatchObject({ description_changed: true });
+  expect(saveProductMock.mock.calls[0]?.[1]).toMatchObject({ description_changed: true });
 
   await act(async () => {
     requests[0]?.resolve({});
@@ -2318,7 +2318,7 @@ describe("a file removal", () => {
       }),
     );
   const sentDeletedFileIds = (call: number) => {
-    const sent = cast<Product | undefined>(saveProductMock.mock.calls[call]?.[2]);
+    const sent = cast<Product | undefined>(saveProductMock.mock.calls[call]?.[1]);
     return sent ? buildDeletionOperations(sent).deleted_ids.files : undefined;
   };
 
@@ -2404,11 +2404,11 @@ describe("a file removal", () => {
     });
     await waitFor(() => expect(saveProductMock).toHaveBeenCalledTimes(2));
     expect(sentDeletedFileIds(1)).toBeUndefined();
-    const sent = cast<Product | undefined>(saveProductMock.mock.calls[1]?.[2]);
+    const sent = cast<Product | undefined>(saveProductMock.mock.calls[1]?.[1]);
     expect(sent?.files.find(({ id }) => id === "detach")?.status).toEqual({ type: "saved" });
     // The server deleted its row, so the next save creates one and must carry the stamp setting.
     expect(
-      cast<{ storedFileIds?: ReadonlySet<string> }>(saveProductMock.mock.calls[1]?.[4]).storedFileIds?.has("detach"),
+      cast<{ storedFileIds?: ReadonlySet<string> }>(saveProductMock.mock.calls[1]?.[3]).storedFileIds?.has("detach"),
     ).toBe(false);
     await act(async () => {
       requests[1]?.resolve({});
@@ -2681,7 +2681,7 @@ it("shows an unmarked installment-plan clear refusal inline, keeps the seller's 
   });
 
   expect(saved).toBe(true);
-  expect(saveProductMock.mock.calls[1]?.[2]).toMatchObject({ name: "Unsaved name" });
+  expect(saveProductMock.mock.calls[1]?.[1]).toMatchObject({ name: "Unsaved name" });
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
