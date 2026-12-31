@@ -14,6 +14,8 @@ export type ProfileSettingsForm = {
   banner_blob_id: string | null;
   product_page_storefront_enabled: boolean;
   hide_follow_form: boolean;
+  // null while the feature is off for this seller.
+  hide_wishlist_button: boolean | null;
 };
 
 export const profileThemeColors = (backgroundColor: string, highlightColor: string) => {
@@ -53,6 +55,9 @@ export const changedProfileSettings = (
   if (current.hide_follow_form !== baseline.hide_follow_form) {
     changes.hide_follow_form = current.hide_follow_form;
   }
+  if (current.hide_wishlist_button !== baseline.hide_wishlist_button) {
+    changes.hide_wishlist_button = current.hide_wishlist_button;
+  }
   return changes;
 };
 
@@ -89,4 +94,8 @@ export const rebaseProfileSettings = (
     current.hide_follow_form === previousBaseline.hide_follow_form
       ? incoming.hide_follow_form
       : current.hide_follow_form,
+  hide_wishlist_button:
+    current.hide_wishlist_button === previousBaseline.hide_wishlist_button
+      ? incoming.hide_wishlist_button
+      : current.hide_wishlist_button,
 });

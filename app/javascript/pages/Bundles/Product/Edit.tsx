@@ -88,6 +88,7 @@ type ProductPageProps = {
   ratings: RatingsWithPercentages;
   refund_policies: OtherRefundPolicy[];
   seller_refund_policy_enabled: boolean;
+  hide_wishlist_button?: boolean;
   description_image_gallery_enabled?: boolean;
   seller_refund_policy: Pick<RefundPolicy, "title" | "fine_print">;
 };
@@ -133,6 +134,7 @@ export default function BundlesProductEdit() {
     refund_policies,
     seller_refund_policy_enabled,
     description_image_gallery_enabled,
+    hide_wishlist_button,
     seller_refund_policy,
   } = props;
 
@@ -313,6 +315,7 @@ export default function BundlesProductEdit() {
           ratings={ratings}
           sellerRefundPolicyEnabled={seller_refund_policy_enabled}
           sellerRefundPolicy={seller_refund_policy}
+          hideWishlistButton={hide_wishlist_button ?? false}
           showRefundPolicyModal={showRefundPolicyPreview}
         />
       }
