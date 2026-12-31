@@ -8,8 +8,6 @@
       "subunit_to_unit": 100,
       "whole_units": false,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": 500,
@@ -24,6 +22,8 @@
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -41,7 +41,7 @@
       {
         "listed": 150,
         "exact": 135,
-        "price": 135
+        "price": 130
       },
       {
         "listed": 999,
@@ -56,7 +56,7 @@
       {
         "listed": 1050,
         "exact": 945,
-        "price": 950
+        "price": 900
       },
       {
         "listed": 1999,
@@ -79,8 +79,6 @@
       "subunit_to_unit": 100,
       "whole_units": false,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": 500,
@@ -95,6 +93,8 @@
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 10
       }
     },
@@ -102,7 +102,7 @@
       {
         "listed": 1050,
         "exact": 945,
-        "price": 950
+        "price": 1000
       },
       {
         "listed": 2500,
@@ -143,8 +143,6 @@
       "subunit_to_unit": 100,
       "whole_units": false,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": 500,
@@ -159,6 +157,8 @@
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -184,14 +184,14 @@
       "subunit_to_unit": 1,
       "whole_units": false,
       "ending": {
-        "min_cents": 1,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": null,
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -214,7 +214,7 @@
       {
         "listed": 1234,
         "exact": 1851,
-        "price": 1834
+        "price": 1850
       }
     ]
   },
@@ -227,14 +227,14 @@
       "subunit_to_unit": 1,
       "whole_units": false,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": null,
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -242,7 +242,7 @@
       {
         "listed": 999,
         "exact": 14486,
-        "price": 14499
+        "price": 14500
       },
       {
         "listed": 1000,
@@ -260,8 +260,6 @@
       "subunit_to_unit": 100,
       "whole_units": true,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": 500,
@@ -276,6 +274,8 @@
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -293,7 +293,7 @@
       {
         "listed": 1234,
         "exact": 39500,
-        "price": 39500
+        "price": 40000
       }
     ]
   },
@@ -306,8 +306,6 @@
       "subunit_to_unit": 100,
       "whole_units": false,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": 500,
@@ -322,6 +320,8 @@
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -329,12 +329,17 @@
       {
         "listed": 1000,
         "exact": 1125,
-        "price": 1150
+        "price": 1100
       },
       {
         "listed": 799,
         "exact": 899,
         "price": 899
+      },
+      {
+        "listed": 4900,
+        "exact": 5513,
+        "price": 5500
       }
     ]
   },
@@ -347,8 +352,6 @@
       "subunit_to_unit": 100,
       "whole_units": false,
       "ending": {
-        "min_cents": 100,
-        "step": 100,
         "percent_caps": [
           {
             "below_minor": 500,
@@ -363,6 +366,8 @@
             "max_percent": 3
           }
         ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
         "max_down_per_thousand": 90
       }
     },
@@ -371,6 +376,309 @@
         "listed": 1500,
         "exact": 900,
         "price": 900
+      }
+    ]
+  },
+  {
+    "name": "US dollars to rupees, where a price in whole units looks better",
+    "currency": "inr",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 89.8,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 199,
+        "exact": 17870,
+        "price": 17900
+      },
+      {
+        "listed": 499,
+        "exact": 44810,
+        "price": 44900
+      },
+      {
+        "listed": 999,
+        "exact": 89710,
+        "price": 89900
+      },
+      {
+        "listed": 1000,
+        "exact": 89800,
+        "price": 90000
+      },
+      {
+        "listed": 1234,
+        "exact": 110813,
+        "price": 110000
+      },
+      {
+        "listed": 1999,
+        "exact": 179510,
+        "price": 179900
+      },
+      {
+        "listed": 2900,
+        "exact": 260420,
+        "price": 259900
+      },
+      {
+        "listed": 4900,
+        "exact": 440020,
+        "price": 439900
+      },
+      {
+        "listed": 4999,
+        "exact": 448910,
+        "price": 449900
+      },
+      {
+        "listed": 9900,
+        "exact": 889020,
+        "price": 899900
+      },
+      {
+        "listed": 19900,
+        "exact": 1787020,
+        "price": 1790000
+      },
+      {
+        "listed": 19999,
+        "exact": 1795910,
+        "price": 1790000
+      },
+      {
+        "listed": 50000,
+        "exact": 4490000,
+        "price": 4500000
+      }
+    ]
+  },
+  {
+    "name": "US dollars to rupiah, where prices have many digits",
+    "currency": "idr",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 16324.0,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 199,
+        "exact": 3248476,
+        "price": 3290000
+      },
+      {
+        "listed": 499,
+        "exact": 8145676,
+        "price": 8190000
+      },
+      {
+        "listed": 999,
+        "exact": 16307676,
+        "price": 16500000
+      },
+      {
+        "listed": 1000,
+        "exact": 16324000,
+        "price": 16500000
+      },
+      {
+        "listed": 1234,
+        "exact": 20143816,
+        "price": 20000000
+      },
+      {
+        "listed": 1999,
+        "exact": 32631676,
+        "price": 32900000
+      },
+      {
+        "listed": 2900,
+        "exact": 47339600,
+        "price": 46900000
+      },
+      {
+        "listed": 4900,
+        "exact": 79987600,
+        "price": 79900000
+      },
+      {
+        "listed": 4999,
+        "exact": 81603676,
+        "price": 81900000
+      },
+      {
+        "listed": 9900,
+        "exact": 161607600,
+        "price": 160000000
+      },
+      {
+        "listed": 19900,
+        "exact": 324847600,
+        "price": 329000000
+      },
+      {
+        "listed": 19999,
+        "exact": 326463676,
+        "price": 329000000
+      },
+      {
+        "listed": 50000,
+        "exact": 816200000,
+        "price": 820000000
+      }
+    ]
+  },
+  {
+    "name": "US dollars to euros at a real rate",
+    "currency": "eur",
+    "pricing": {
+      "exchange_rate": 1.0,
+      "rate": 0.8539999999999999,
+      "subunit_to_unit": 100,
+      "whole_units": false,
+      "ending": {
+        "percent_caps": [
+          {
+            "below_minor": 500,
+            "max_percent": 10
+          },
+          {
+            "below_minor": 2500,
+            "max_percent": 6
+          },
+          {
+            "below_minor": null,
+            "max_percent": 3
+          }
+        ],
+        "wide_step_max_per_thousand": 15,
+        "whole_price_from_units": 100,
+        "max_down_per_thousand": 90
+      }
+    },
+    "prices": [
+      {
+        "listed": 199,
+        "exact": 170,
+        "price": 169
+      },
+      {
+        "listed": 499,
+        "exact": 426,
+        "price": 399
+      },
+      {
+        "listed": 999,
+        "exact": 853,
+        "price": 899
+      },
+      {
+        "listed": 1000,
+        "exact": 854,
+        "price": 900
+      },
+      {
+        "listed": 1234,
+        "exact": 1054,
+        "price": 1100
+      },
+      {
+        "listed": 1999,
+        "exact": 1707,
+        "price": 1699
+      },
+      {
+        "listed": 2900,
+        "exact": 2477,
+        "price": 2500
+      },
+      {
+        "listed": 4900,
+        "exact": 4185,
+        "price": 4200
+      },
+      {
+        "listed": 4999,
+        "exact": 4269,
+        "price": 4299
+      },
+      {
+        "listed": 9900,
+        "exact": 8455,
+        "price": 8500
+      },
+      {
+        "listed": 19900,
+        "exact": 16995,
+        "price": 16900
+      },
+      {
+        "listed": 19999,
+        "exact": 17079,
+        "price": 16900
+      },
+      {
+        "listed": 50000,
+        "exact": 42700,
+        "price": 43000
+      },
+      {
+        "listed": 100,
+        "exact": 85,
+        "price": 85
+      },
+      {
+        "listed": 118,
+        "exact": 101,
+        "price": 100
+      },
+      {
+        "listed": 150,
+        "exact": 128,
+        "price": 130
       }
     ]
   }

@@ -721,6 +721,7 @@ describe SettingsPresenter do
         disable_buyer_local_currency: false,
         buyer_currency_charging_enabled: false,
         disable_buyer_currency_rounding: false,
+        buyer_currency_clean_prices_enabled: false,
         aus_backtax_details: {
           show_au_backtax_prompt: false,
           total_amount_to_au: "$0.00",

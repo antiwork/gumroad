@@ -12,46 +12,68 @@ export type BuyerLocalPricing = {
   whole_units: boolean;
   // null when the converted amount is charged as it is.
   ending: {
-    min_cents: number;
-    step: number;
     percent_caps: { below_minor: number | null; max_percent: number }[];
+    wide_step_max_per_thousand: number;
+    whole_price_from_units: number;
     max_down_per_thousand: number;
   } | null;
 };
 
-const withPriceEnding = (
+// The browser's copy of Checkout::CleanPrice.
+const cleanPrice = (
   exactCents: number,
-  usdCents: number,
-  { ending, whole_units }: Pick<BuyerLocalPricing, "ending" | "whole_units">,
-) => {
-  if (!ending || exactCents <= 0 || usdCents <= 0 || exactCents < ending.min_cents) return exactCents;
+  listedCents: number,
+  { ending: rules, whole_units, subunit_to_unit: unit }: BuyerLocalPricing,
+): number => {
+  if (!rules || exactCents < unit || listedCents <= 0) return exactCents;
 
-  const endingCents = whole_units ? 0 : Math.floor(((usdCents % 100) * ending.step) / 100);
-  const slot = Math.floor(exactCents / ending.step);
-  const candidates = [slot - 1, slot, slot + 1].map((index) => index * ending.step + endingCents);
-  if (candidates.includes(exactCents)) return exactCents;
+  const wholeOnly = whole_units || unit === 1;
+  const justBelowCents = listedCents % 100 >= 90;
+  const justBelowUnits = listedCents % 1000 === 900 && listedCents > 1000;
 
-  const maxPercent =
-    ending.percent_caps.find(({ below_minor }) => below_minor === null || exactCents < below_minor)?.max_percent ?? 0;
-  const maxDownCents = Math.floor((exactCents * ending.max_down_per_thousand) / 1000);
+  const wideSteps: number[] = [];
+  for (let step = unit; step * 5 <= exactCents; ) {
+    wideSteps.unshift(step * 5);
+    step *= 10;
+    if (step <= exactCents) wideSteps.unshift(step);
+  }
+  const steps = [...wideSteps, ...(wholeOnly ? [unit] : [unit, unit / 2, unit / 10])];
 
-  return candidates
-    .filter((candidate) => {
-      const delta = candidate - exactCents;
-      return candidate > 0 && -delta <= maxDownCents && Math.abs(delta) * 100 <= exactCents * maxPercent;
-    })
-    .reduce<number>(
-      (nearest, candidate) =>
-        // Candidates go up, so a tie keeps the lower one.
-        nearest === exactCents || Math.abs(candidate - exactCents) < Math.abs(nearest - exactCents)
-          ? candidate
-          : nearest,
-      exactCents,
-    );
+  // How far below the round number the price sits: 0.01 for €8.99, 1 for ₹899, 1,000 for Rp159,000.
+  // The round number decides, not the exact amount, so two near amounts get the same ending.
+  const offsetFor = (roundNumber: number, step: number) => {
+    if (!justBelowCents && !justBelowUnits) return 0;
+    if (justBelowCents && !wholeOnly && roundNumber <= rules.whole_price_from_units * unit) return 1;
+
+    let offset = unit;
+    if (roundNumber > unit * 10_000) while (offset * 1000 < roundNumber) offset *= 10;
+    return step >= offset * 10 ? offset : 0;
+  };
+
+  const capPercent =
+    rules.percent_caps.find(({ below_minor }) => below_minor === null || exactCents < below_minor)?.max_percent ?? 0;
+  const maxDownCents = Math.floor((exactCents * rules.max_down_per_thousand) / 1000);
+
+  for (const step of steps) {
+    const slot = Math.floor(exactCents / step);
+    const maxPerThousand = step > unit ? rules.wide_step_max_per_thousand : capPercent * 10;
+    const [nearest] = [slot, slot + 1, slot + 2]
+      .map((index) => index * step - offsetFor(index * step, step))
+      .filter(
+        (price) =>
+          price > 0 &&
+          exactCents - price <= maxDownCents &&
+          Math.abs(price - exactCents) * 1000 <= exactCents * maxPerThousand,
+      )
+      // A tie goes to the lower price.
+      .sort((a, b) => Math.abs(a - exactCents) - Math.abs(b - exactCents) || a - b);
+    if (nearest !== undefined) return nearest;
+  }
+  return exactCents;
 };
 
-// What one unit with this listed price costs in the buyer's currency. `exact` leaves out the
-// price ending, for amounts that are not the price of a product: "€5 off", an installment.
+// What one unit with this listed price costs in the buyer's currency. `exact` keeps the
+// converted amount, for amounts that are not the price of a product: "€5 off", an installment.
 export const buyerLocalPriceCents = (
   listedCents: number,
   pricing: BuyerLocalPricing,
@@ -61,5 +83,5 @@ export const buyerLocalPriceCents = (
   const converted = Math.round(usdCents * pricing.rate);
   const exactCents =
     pricing.whole_units && converted > 0 ? Math.max(Math.round(converted / 100) * 100, 100) : converted;
-  return exact ? exactCents : withPriceEnding(exactCents, usdCents, pricing);
+  return exact ? exactCents : cleanPrice(exactCents, listedCents, pricing);
 };

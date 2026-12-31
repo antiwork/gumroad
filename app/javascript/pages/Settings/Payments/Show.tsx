@@ -313,6 +313,7 @@ type PaymentsPageProps = {
   buyer_local_currency_enabled: boolean;
   disable_buyer_local_currency: boolean;
   buyer_currency_charging_enabled: boolean;
+  buyer_currency_clean_prices_enabled: boolean;
   disable_buyer_currency_rounding: boolean;
   can_manage_beneficial_owners: boolean;
   legal_guardian: LegalGuardianProps;
@@ -334,6 +335,9 @@ export default function PaymentsPage() {
   const page = usePage();
   const props = cast<PaymentsPageProps>(page.props);
   const errors = cast<{ base?: string[]; field?: string; status?: "info" } | undefined>(page.props.errors);
+  const cleanPricesLabel = props.buyer_currency_clean_prices_enabled
+    ? "Show rounded prices in other currencies"
+    : "Keep price endings in local currency";
 
   const [clientErrorMessage, setClientErrorMessage] = React.useState<ErrorMessageInfo | null>(null);
   const formRef = React.useRef<HTMLDivElement & HTMLFormElement>(null);
@@ -1708,16 +1712,14 @@ export default function PaymentsPage() {
                 <Switch
                   checked={!form.data.disable_buyer_currency_rounding}
                   onChange={(e) => form.setData("disable_buyer_currency_rounding", !e.target.checked)}
-                  aria-label="Keep price endings in local currency"
+                  aria-label={cleanPricesLabel}
                   disabled={props.is_form_disabled}
-                  label="Keep price endings in local currency"
+                  label={cleanPricesLabel}
                 />
                 <FieldsetDescription>
-                  Buyers charged in their own currency see the ending of the USD total rather than the exact converted
-                  amount: a $9.99 total shows €8.99 instead of €8.53, and a $10 total shows €9. When tax is added, the
-                  ending mirrored is the taxed total's, so a buyer paying in their own currency sees the same ending a
-                  buyer paying in USD would. Your earnings, taxes and payouts are unchanged — the difference is absorbed
-                  on our side.
+                  {props.buyer_currency_clean_prices_enabled
+                    ? "Buyers paying in another currency see a clean price, like €8.99 instead of €8.53 for a $9.99 product. Your earnings stay the same, and Gumroad covers any difference. Turn this off to show the exact converted amount."
+                    : "Buyers charged in their own currency see the ending of the USD total rather than the exact converted amount: a $9.99 total shows €8.99 instead of €8.53, and a $10 total shows €9. When tax is added, the ending mirrored is the taxed total's, so a buyer paying in their own currency sees the same ending a buyer paying in USD would. Your earnings, taxes and payouts are unchanged — the difference is absorbed on our side."}
                 </FieldsetDescription>
               </Fieldset>
             ) : null}

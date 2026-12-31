@@ -5,8 +5,8 @@
 # Two things used to make them disagree. The page converted with an hourly market rate while
 # the checkout used Stripe's live rate, which includes Stripe's conversion fee. And the page
 # showed the plain converted price while the checkout moved the cart TOTAL to the seller's
-# price ending. Here both sides convert with one hourly Stripe rate, and the ending goes on
-# each product's own price. The checkout adds up prices the buyer has already seen.
+# price ending. Here both sides convert with one hourly Stripe rate, and each product's own
+# price is made clean (Checkout::CleanPrice). The checkout adds up prices the buyer has seen.
 #
 # utils/buyerLocalPricing.ts is the browser's copy of #amount_cents, driven by #as_json, so
 # option and discount prices follow the same steps. Both use plain doubles on purpose: the
@@ -130,19 +130,21 @@ class Checkout::PagePrice
 
   # What one unit costs, in the units Stripe charges. `listed_cents` is in the seller's currency.
   def amount_cents(listed_cents)
-    amount_for_usd_cents((listed_cents / exchange_rate).round)
+    amount_for_usd_cents((listed_cents / exchange_rate).round, listed_cents:)
   end
 
-  def amount_for_usd_cents(usd_cents)
+  # `listed_cents` tells which kind of price the seller chose, such as 9.99 or 10.
+  def amount_for_usd_cents(usd_cents, listed_cents: usd_cents)
     exact_cents = StripeChargeProcessor.align_charge_amount_cents((usd_cents * rate).round, currency)
     return exact_cents if ending.nil?
 
-    Checkout::PresentmentRounding.round(
-      presentment_total_cents: exact_cents,
-      canonical_total_cents: usd_cents,
-      currency:,
-      max_downward_cents: exact_cents * ending.max_down_per_thousand / 1000
-    ).presentment_total_cents
+    Checkout::CleanPrice.call(
+      exact_cents:,
+      listed_cents:,
+      unit: StripeChargeProcessor.charge_subunit_to_unit(currency),
+      whole_units: whole_units?,
+      rules: ending_rules
+    )
   end
 
   # The same amount in the units Gumroad stores and formats (they differ for the won).
@@ -160,8 +162,19 @@ class Checkout::PagePrice
       exchange_rate:,
       rate:,
       subunit_to_unit: StripeChargeProcessor.charge_subunit_to_unit(currency),
-      whole_units: StripeChargeProcessor::AMOUNT_DIVISIBLE_BY_100_CURRENCIES.include?(currency),
-      ending: ending && Checkout::PresentmentRounding.rules_for(currency).merge(max_down_per_thousand: ending.max_down_per_thousand),
+      whole_units: whole_units?,
+      ending: ending_rules,
     }
   end
+
+  private
+    def whole_units?
+      StripeChargeProcessor::AMOUNT_DIVISIBLE_BY_100_CURRENCIES.include?(currency)
+    end
+
+    def ending_rules
+      return if ending.nil?
+
+      @ending_rules ||= Checkout::CleanPrice.rules_for(currency, max_down_per_thousand: ending.max_down_per_thousand)
+    end
 end

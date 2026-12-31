@@ -226,9 +226,9 @@ describe("getCheckoutPresentmentAmounts", () => {
       subunit_to_unit: 100,
       whole_units: false,
       ending: {
-        min_cents: 100,
-        step: 100,
         percent_caps: [{ below_minor: null, max_percent: 10 }],
+        wide_step_max_per_thousand: 15,
+        whole_price_from_units: 100,
         max_down_per_thousand: 100,
       },
     };
