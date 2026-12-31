@@ -20,7 +20,7 @@ class Order::CreateService
 
   # Checkout leaves Gumroad's own link parameters out in the browser (GUMROAD_PARAMS in
   # initialCheckout.ts). Parameters read from the referrer never pass through there.
-  RESERVED_REFERRER_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id].freeze
+  RESERVED_REFERRER_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id affiliate_clicked_at].freeze
 
   # Terminal states a purchase can reach that mean its attempt is over and bought nothing. Used to
   # decide whether the buyer's cart survives a wholly-failed checkout. It lists every way a purchase

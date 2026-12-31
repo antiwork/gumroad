@@ -32,14 +32,41 @@ type TranslationsMessage = { type: "translations"; translations: Record<string, 
 export const isTranslationsMessage = (data: unknown): data is TranslationsMessage =>
   hasType(data, "translations") && isRecord(data.translations) && Object.values(data.translations).every(isString);
 
+const affiliateIdOfPage = () => {
+  const searchParams = new URLSearchParams(window.location.search);
+  return searchParams.get("affiliate_id") ?? searchParams.get("a");
+};
+
+const AFFILIATE_KEY = "gumroad-affiliate";
+
+// A customer can arrive on one page with an affiliate's link and buy on another. Our cookie does not reach a
+// checkout on the seller's website, so the website keeps the last affiliate. Our server decides how long it counts.
+export const rememberAffiliate = () => {
+  const id = affiliateIdOfPage();
+  // Other tools use `a` too.
+  if (!id || !/^\d+$/u.test(id)) return;
+  try {
+    localStorage.setItem(AFFILIATE_KEY, JSON.stringify({ id, clickedAt: Math.floor(Date.now() / 1000) }));
+  } catch {}
+};
+
+export const addRememberedAffiliate = (url: URL) => {
+  if (url.searchParams.has("affiliate_id")) return;
+  try {
+    const affiliate: unknown = JSON.parse(localStorage.getItem(AFFILIATE_KEY) ?? "null");
+    if (!isRecord(affiliate) || !isString(affiliate.id) || !isNumber(affiliate.clickedAt)) return;
+    url.searchParams.set("affiliate_id", affiliate.id);
+    url.searchParams.set("affiliate_clicked_at", String(affiliate.clickedAt));
+  } catch {}
+};
+
 export const parseProductURL = (href: string, customDomain?: string) => {
   try {
     const url = new URL(href);
     if (!isValidHost(url, customDomain)) return;
 
     // include affiliate params from the page containing the widget
-    const searchParams = new URLSearchParams(window.location.search);
-    const affiliateId = searchParams.get("affiliate_id") ?? searchParams.get("a");
+    const affiliateId = affiliateIdOfPage();
     if (affiliateId) url.searchParams.set("affiliate_id", affiliateId);
 
     url.searchParams.set("referrer", window.location.href);

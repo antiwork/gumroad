@@ -65,6 +65,24 @@ describe CheckoutController, type: :controller, inertia: true do
       end
     end
 
+    describe "an affiliate that the seller's website remembers" do
+      let(:product) { create(:product) }
+      let(:direct) { create(:direct_affiliate, seller: product.user, products: [product]) }
+      let(:global) { create(:user).global_affiliate }
+
+      def credited(affiliate, clicked_at)
+        get :show, params: { product: product.unique_permalink, affiliate_id: affiliate.external_id_numeric, affiliate_clicked_at: clicked_at.to_i }
+        inertia.props[:checkout][:add_products].sole[:affiliate_id]
+      end
+
+      it "counts as long as our cookie for that kind of affiliate" do
+        expect(credited(direct, 29.days.ago)).to eq(direct.external_id_numeric.to_s)
+        expect(credited(direct, 31.days.ago)).to be_nil
+        expect(credited(global, 6.days.ago)).to eq(global.external_id_numeric.to_s)
+        expect(credited(global, 8.days.ago)).to be_nil
+      end
+    end
+
     describe "cart_share_url" do
       let(:browser_guid) { SecureRandom.uuid }
 
