@@ -94,6 +94,7 @@ class CustomerSurchargeController < ApplicationController
         uid: item[:uid],
         line_index:,
         quantity: item[:quantity],
+        page_rate_token: item[:page_rate_token],
         listed_line_price_cents: item[:listed_line_price_cents],
         undiscounted_line_price_cents: item[:undiscounted_line_price_cents]
       )

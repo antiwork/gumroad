@@ -42,6 +42,16 @@ class Checkout::PagePrice
         Checkout::BuyerCurrencyEligibility.seller_enabled?(seller)
     end
 
+    def sign_exchange_rate(currency, rate)
+      Rails.application.message_verifier(:checkout_page_rate).generate(rate, purpose: currency.to_s.downcase, expires_in: RATE_TTL)
+    end
+
+    def verified_exchange_rate(currency, token)
+      return unless token.is_a?(String) && token.present?
+
+      Rails.application.message_verifier(:checkout_page_rate).verified(token, purpose: currency.to_s.downcase)
+    end
+
     def store_rate(currency, fx_rate)
       currency_namespace.set(rate_key(currency), fx_rate.to_d.to_s("F"), ex: RATE_TTL.to_i)
     end

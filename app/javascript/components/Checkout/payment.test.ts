@@ -4647,12 +4647,13 @@ describe("loadSurcharges", () => {
     const [discounted, full] =
       sentProducts({
         products: [
-          product({ listedPriceCents: 1_500, listedChargePriceCents: 1_200 }),
+          product({ listedPriceCents: 1_500, listedChargePriceCents: 1_200, pageRateToken: "signed" }),
           product({ listedPriceCents: 1_500, listedChargePriceCents: 1_500 }),
         ],
       }) ?? [];
 
     expect(discounted).toMatchObject({ listed_line_price_cents: 1_200, undiscounted_line_price_cents: 1_500 });
+    expect(discounted).toHaveProperty("page_rate_token", "signed");
     expect(full).not.toHaveProperty("undiscounted_line_price_cents");
   });
 

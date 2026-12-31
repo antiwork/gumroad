@@ -253,6 +253,28 @@ describe "the product page price and the charged amount" do
     expect(charged_cents([cart_line(product, send_listed_price: false)], "eur")).to eq(page_price_cents(product, "eur"))
   end
 
+  it "keeps the page rate when only the full price changes at the next refresh" do
+    product = product_at(9_99, currency: "gbp")
+    currency_namespace.set("GBP", "0.752")
+    line = cart_line(product, unit_price_cents: 1_00, page_rate_token: Checkout::PagePrice.sign_exchange_rate("gbp", 0.752))
+    expect(line.price_cents).to eq(133)
+    currency_namespace.set("GBP", "0.751")
+    Current.reset
+    expect(quote_for([line], "eur").line_allocations.first.page_price.exchange_rate).to eq(0.752)
+
+    line.page_rate_token = Checkout::PagePrice.sign_exchange_rate("aud", 0.752)
+    expect(quote_for([line], "eur").line_allocations.first.page_price.exchange_rate).to eq(0.751)
+  end
+
+  it "charges ten whole-unit prices when the seller disables endings" do
+    seller.update!(disable_buyer_currency_rounding: true)
+    stripe_rates["twd"] = (1.to_d / 32.4).to_s("F")
+    Checkout::PagePrice.store_rate("twd", BigDecimal(stripe_rates["twd"]))
+    Current.reset
+    product = product_at(1_00)
+    expect(charged_cents([cart_line(product, quantity: 10)], "twd")).to eq(10 * page_price_cents(product, "twd"))
+  end
+
   it "is still the same amount when the hourly rate changes after the page was loaded" do
     product = product_at(12_99, currency: "gbp")
     lines = [cart_line(product), cart_line(product, unit_price_cents: 11_69)]

@@ -67,7 +67,12 @@ class Checkout::PagePriceAllocation
         # The hourly rate can change after the page loads. Return the same rate we charge at.
         usd = line_item.listed_price_usd_cents
         listed = line_item.listed_line_price_cents.to_i
-        next price unless usd.positive? && listed.positive? && !gives_usd_cents?(listed, price.exchange_rate, usd)
+        next price unless usd.positive? && listed.positive?
+
+        # A small discount can still give the same USD cent after a refresh, even when the full price changes.
+        original = Checkout::PagePrice.verified_exchange_rate(product.price_currency_type, line_item.page_rate_token)
+        next price.with_exchange_rate(original) if original&.positive? && gives_usd_cents?(listed, original, usd)
+        next price if gives_usd_cents?(listed, price.exchange_rate, usd)
 
         price.with_exchange_rate(listed.fdiv(usd))
       end
@@ -142,6 +147,10 @@ class Checkout::PagePriceAllocation
         else
           page_price.amount_cents(listed_cents, undiscounted_cents:, units: quantity)
         end
+
+      # With no price ending, each unit can still round to a whole currency unit. Keep that unit total.
+      return price_cents if page_price.ending.nil? && price_cents.positive? && (listed_cents % quantity).zero? &&
+                            undiscounted_cents >= line_item.product.price_cents * quantity
 
       # Bound the preview too. The signed quote checks both inputs against the purchase before payment.
       [price_cents, page_price.lowest_line_cents(listed_cents)].max

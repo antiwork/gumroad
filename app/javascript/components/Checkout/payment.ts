@@ -220,6 +220,7 @@ export type Product = {
   listedPriceCents?: number;
   // The post-discount amount the listed-currency charge will collect for this line today.
   listedChargePriceCents?: number;
+  pageRateToken?: string | undefined;
   // The code whose discount this line got, as the order submits it.
   discountCode?: string | null;
   // What one renewal of a membership will charge, when it differs from `price` (e.g. a discount
@@ -1536,6 +1537,7 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
           ...(item.listedChargePriceCents && !(item.hasFreeTrial && !isGift)
             ? {
                 listed_line_price_cents: Math.round(item.listedChargePriceCents),
+                ...(item.pageRateToken ? { page_rate_token: item.pageRateToken } : {}),
                 ...(item.listedPriceCents && item.listedPriceCents > item.listedChargePriceCents
                   ? { undiscounted_line_price_cents: Math.round(item.listedPriceCents) }
                   : {}),

@@ -67,7 +67,7 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
-                        :quantity, :listed_line_price_cents, :undiscounted_line_price_cents,
+                        :quantity, :listed_line_price_cents, :undiscounted_line_price_cents, :page_rate_token,
                         :included_tax_cents, :included_tax_rate, :removed_tax_cents, :removed_tax_rate,
                         :charge_included_tax_cents, :charge_removed_tax_cents,
                         keyword_init: true) do
@@ -97,7 +97,7 @@ class Checkout::BuyerCurrencyQuote
                             charge_tax_result: nil, charge_tip_cents: nil, charge_shipping_usd_cents: nil,
                             later_charge_kind: nil, later_charge_price_cents: nil, charge_now: true,
                             listed_currency_rate: nil, uid: nil, line_index: nil,
-                            quantity: nil, listed_line_price_cents: nil, undiscounted_line_price_cents: nil)
+                            quantity: nil, listed_line_price_cents: nil, undiscounted_line_price_cents: nil, page_rate_token: nil)
       price_cents = tax_result.price_cents.to_i
       # The submitted price and tip are buyer-controlled request params. A crafted
       # negative price would make clamp's bounds invalid (min > max) and raise, and a
@@ -148,6 +148,7 @@ class Checkout::BuyerCurrencyQuote
         later_charge_price_cents:,
         listed_currency_rate:,
         quantity: integer_param(quantity),
+        page_rate_token:,
         listed_line_price_cents: integer_param(listed_line_price_cents),
         undiscounted_line_price_cents: integer_param(undiscounted_line_price_cents),
         australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate),
@@ -581,7 +582,7 @@ class Checkout::BuyerCurrencyQuote
     # A negative component means the submitted request was malformed (prices and tips
     # are sanitized above, but defense in depth: never lock a quote whose lines could
     # not represent a real cart).
-    return false if line_items.any? { |line| line.to_h.except(:permalink, :uid, :product, :later_charge_kind, :listed_currency_rate, :australian_gst).values.compact.any?(&:negative?) }
+    return false if line_items.any? { |line| line.to_h.except(:permalink, :uid, :product, :later_charge_kind, :listed_currency_rate, :australian_gst, :page_rate_token).values.compact.any?(&:negative?) }
     # A line item can carry a nil product when the caller built it from a product lookup
     # that found nothing (seen from an ad-hoc QA script — Sentry GUMROAD-Z5). The surcharge
     # endpoint already withholds the quote for unknown products, but the service must not
