@@ -55,9 +55,9 @@ class SubscriptionsController < ApplicationController
     else
       set_subscription_confirmed_redirect_cookie
     end
-    return render inertia: "Subscriptions/EmbeddedManage", props: { **props, manage_session:, scheduled_change: } if embedded?
 
-    render inertia: "Subscriptions/Manage", props: { **props, manage_session: }
+    render inertia: embedded? ? "Subscriptions/EmbeddedManage" : "Subscriptions/Manage",
+           props: { **props, manage_session:, scheduled_change: }
   end
 
   private

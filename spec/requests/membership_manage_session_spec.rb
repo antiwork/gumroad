@@ -166,12 +166,14 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(page_props(browser.response)["subscription"]).to include("pending_cancellation" => true)
     end
 
-    it "shows the change that the buyer scheduled, not the seller's new price, and lets the buyer take it back" do
+    it "shows the change that the buyer scheduled, not the seller's new price, here and in a tab, and lets the buyer take it back" do
       scheduled = create(:subscription_plan_change, subscription: membership, tier: membership.tier, recurrence: "yearly", quantity: 2, perceived_price_cents: 20_00)
       new_price = create(:subscription_plan_change, subscription: membership, tier: membership.tier, for_product_price_change: true, effective_on: 1.month.from_now)
-      expect(page_props(manage_page(manage_session:, embed: true))["scheduled_change"]).to eq(
-        "option_id" => membership.tier.external_id, "name" => membership.tier.name, "recurrence" => "yearly", "quantity" => 2, "price" => 20_00
-      )
+      [manage_page(manage_session:, embed: true), manage_page(manage_session:)].each do |page|
+        expect(page_props(page)["scheduled_change"]).to eq(
+          "option_id" => membership.tier.external_id, "name" => membership.tier.name, "recurrence" => "yearly", "quantity" => 2, "price" => 20_00
+        )
+      end
 
       current_plan = { price_id: membership.price.external_id, variants: [membership.tier.external_id], quantity: 1 }
       expect(update_membership(manage_session:, **current_plan, keep_current_plan: true).parsed_body).to include("success" => true)
