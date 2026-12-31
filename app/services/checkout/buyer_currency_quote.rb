@@ -381,6 +381,10 @@ class Checkout::BuyerCurrencyQuote
 
         purchase = item[:purchase]
         raise InvalidToken, "quantity mismatch" unless purchase && purchase.quantity == signed["quantity"]
+        if signed.key?("listed_line_price_cents")
+          listed = purchase.displayed_price_cents - purchase.tip&.value_cents.to_i
+          raise InvalidToken, "listed price mismatch" unless listed == signed["listed_line_price_cents"]
+        end
         next unless signed.key?("undiscounted_line_price_cents")
 
         # The USD total alone cannot prove which tier or discount the buyer chose.
@@ -1009,16 +1013,19 @@ class Checkout::BuyerCurrencyQuote
 
           [line_item.permalink.to_s, line_item.charge_canonical_total_cents.to_i]
         end,
-        canonical_line_components: charge_line_items.filter_map do |line_item|
+        canonical_line_components: charge_line_items.each_with_index.filter_map do |line_item, index|
           next if line_item.charge_canonical_total_cents.zero?
 
           components = line_item.charge_canonical_component_cents
+          page_price = page_allocation&.page_prices&.fetch(index)
           {
             uid: line_item.uid.presence,
             line_index: line_item.line_index,
             permalink: line_item.permalink.to_s,
             quantity: ([line_item.quantity.to_i, 1].max if page_allocation),
-            undiscounted_line_price_cents: (line_item.undiscounted_line_price_cents if page_allocation),
+            listed_line_price_cents: (line_item.listed_line_price_cents if page_price && !line_item.product.price_currency_type.to_s.casecmp?(Currency::USD)),
+            # Only a price ending uses the original price. A buyer can choose more than the minimum otherwise.
+            undiscounted_line_price_cents: (line_item.undiscounted_line_price_cents if page_price&.ending),
             price_cents: components[0].to_i,
             tip_cents: components[1].to_i,
             seller_tax_cents: components[2].to_i,

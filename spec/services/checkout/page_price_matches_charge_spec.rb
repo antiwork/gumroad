@@ -96,6 +96,7 @@ describe "the product page price and the charged amount" do
     create(:purchase, link: line.product, seller: line.product.user, merchant_account:, quantity: line.quantity).tap do |purchase|
       purchase.update_columns(
         price_cents: line.price_cents + line.tip_cents,
+        displayed_price_cents: (line.listed_line_price_cents || line.product.price_cents * line.quantity) + line.tip_cents,
         total_transaction_cents: line.canonical_total_cents,
         fee_cents: (line.price_cents + line.tip_cents) / 5,
         gumroad_tax_cents: line.gumroad_tax_cents,
@@ -272,6 +273,24 @@ describe "the product page price and the charged amount" do
     line.listed_line_price_cents = 1_00
 
     expect(charged_cents([line], "eur")).to eq(page_price_cents(line.product, "eur"))
+  end
+
+  it "rejects a different listed amount with the same dollar total" do
+    line = cart_line(product_at(12_99, currency: "gbp"))
+    line.listed_line_price_cents = 13_00
+    quote = quote_for([line], "eur")
+    line.listed_line_price_cents = 12_99
+
+    expect { charge(quote, [line], "eur") }.to raise_error(Checkout::BuyerCurrencyQuote::InvalidToken, "listed price mismatch")
+  end
+
+  it "accepts a discount on the price the buyer chose above the minimum" do
+    product = product_at(5_00)
+    product.update!(customizable_price: true)
+    line = cart_line(product, unit_price_cents: 9_00)
+    line.undiscounted_line_price_cents = 10_00
+
+    expect(charged_cents([line], "eur")).to eq(page_price_cents(product, "eur", price_cents: 9_00))
   end
 
   it "rejects a quote with a made-up price before discount" do
