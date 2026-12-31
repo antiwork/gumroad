@@ -3,7 +3,8 @@
 // The email editor's Save button reads the shared image-upload guard; the guard has to stay up
 // until the CDN URL resolves, because the editor holds a blob: preview until then and the
 // sanitizer drops blob: srcs from a saved body.
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { Editor } from "@tiptap/core";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -89,6 +90,7 @@ const post = vi.hoisted(() =>
 // what the form would submit.
 type SentPayload = {
   installment: {
+    message: string;
     not_clicked_post_id: string | null;
     opened_post_id: string | null;
     not_bought_products: string[] | null;
@@ -579,6 +581,68 @@ describe("EmailForm unsaved-changes guard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Send now" }));
     await waitFor(() => expect(unload()).toBe(false));
+  });
+});
+
+describe("EmailForm message with HTML the editor cannot hold", () => {
+  const html =
+    '<table style="width:100%"><tbody><tr><td><img src="https://example.com/cover.png"></td><td><p style="color:red">Our new book</p></td></tr></tbody></table>';
+  const draft: Installment = {
+    external_id: "email-1",
+    display_type: "draft",
+    name: "Book launch",
+    message: html,
+    published_at: null,
+    updated_at: "2026-08-01T00:00:00Z",
+    stream_only: false,
+    streamable: false,
+    send_emails: true,
+    shown_on_profile: true,
+    installment_type: "audience",
+    paid_more_than_cents: null,
+    paid_less_than_cents: null,
+    allow_comments: true,
+    full_url: "https://seller.gumroad.com/p/book-launch",
+    has_been_blasted: false,
+    files: [],
+  };
+  const messageBox = (container: HTMLElement) =>
+    assertDefined(container.querySelector<HTMLElement & { editor?: Editor }>('[aria-label="Email message"]'));
+  const save = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent.payload).not.toBeNull());
+  };
+
+  it("sends the stored HTML back when only another field was edited", async () => {
+    const { container } = renderForm(draft);
+    await waitFor(() => expect(messageBox(container).textContent).toContain("Our new book"));
+    fireEvent.change(screen.getByPlaceholderText("Title"), { target: { value: "Book launch today" } });
+
+    await save();
+    expect(sent.payload?.installment.message).toBe(html);
+  });
+
+  it("sends the editor's content once the message was edited", async () => {
+    const { container } = renderForm(draft);
+    await waitFor(() => expect(messageBox(container).textContent).toContain("Our new book"));
+    act(() => {
+      assertDefined(messageBox(container).editor).commands.insertContentAt(1, "Read: ");
+    });
+
+    await save();
+    expect(sent.payload?.installment.message).toContain("Read: ");
+    expect(sent.payload?.installment.message).not.toContain("<table");
+  });
+
+  it("follows the saved record, so a second save keeps the newly stored HTML", async () => {
+    const { container, rerender } = renderForm(draft);
+    await waitFor(() => expect(messageBox(container).textContent).toContain("Our new book"));
+    const updated = html.replace("Our new book", "Our second book");
+    rerender(formTree({ ...draft, message: updated }));
+    await waitFor(() => expect(messageBox(container).textContent).toContain("Our second book"));
+
+    await save();
+    expect(sent.payload?.installment.message).toBe(updated);
   });
 });
 

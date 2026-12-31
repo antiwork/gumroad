@@ -30,6 +30,23 @@ describe("Email Editing Flow", :js, :elasticsearch_wait_for_refresh, type: :syst
     create(:payment_completed, user: seller)
   end
 
+  it "keeps HTML the editor cannot hold when only another field is edited" do
+    html = %(<table style="width:100%"><tbody><tr><td><img src="https://example.com/cover.png"></td><td><p style="color:red">Our new book</p></td></tr></tbody></table>)
+    installment.update!(message: html)
+
+    visit edit_email_path(installment.external_id)
+    within find("[aria-label='Email message']") do
+      expect(page).to have_text "Our new book"
+    end
+    fill_in "Title", with: "Updated email"
+    click_on "Save"
+    expect(page).to have_alert(text: "Changes saved!")
+
+    installment.reload
+    expect(installment.name).to eq("Updated email")
+    expect(installment.message).to eq(html)
+  end
+
   it "allows editing an unpublished email" do
     # Ensure that an archived product with successful sales is shown in the "Bought", "Has not yet bought", etc. filters
     product.update!(archived: true)
