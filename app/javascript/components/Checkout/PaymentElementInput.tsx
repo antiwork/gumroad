@@ -235,8 +235,8 @@ const AccountPaymentElementInput = ({
 const FIELDS_SHOW_AFTER_MS = 1_000;
 
 // Holds a place for the card fields until Stripe has them, so the page below does not jump. It is as tall as
-// Stripe's skeleton or, in a frame, which has none, as the least that the fields take. In pixels, because a
-// given look can change the size of a rem while they load.
+// Stripe's skeleton or, in a frame, which has none, as the least that the fields take, which Stripe puts on one
+// row where there is room. In pixels, because a given look can change the size of a rem while they load.
 const CardFieldsPlace = ({
   compact,
   hasSkeleton = false,
@@ -265,16 +265,18 @@ const CardFieldsPlace = ({
     return () => clearInterval(timer);
   }, [ready, isFilled]);
   useHoldsBackReady(ready && !isFilled);
-  const fieldsHeight = compact ? "min-h-[116px]" : "min-h-[232px]";
+  const fieldsHeight = compact ? "min-h-[116px] @min-[752px]:min-h-[52px]" : "min-h-[232px] @min-[638px]:min-h-[146px]";
   const height = isFramed ? fieldsHeight : "min-h-[367px]";
   return (
-    <div ref={ref} className={ready && isFilled ? undefined : classNames("relative", height)}>
-      {hasSkeleton || ready ? null : (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      )}
-      <div ref={fieldsRef}>{children}</div>
+    <div className={isFramed ? "@container" : undefined}>
+      <div ref={ref} className={ready && isFilled ? undefined : classNames("relative flow-root", height)}>
+        {hasSkeleton || ready ? null : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <LoadingSpinner />
+          </div>
+        )}
+        <div ref={fieldsRef}>{children}</div>
+      </div>
     </div>
   );
 };
