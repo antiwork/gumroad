@@ -241,6 +241,18 @@ describe Order::CreateService, :vcr do
         expect(order.purchases.map(&:link)).to contain_exactly(product_1, product_2)
       end
 
+      it "keeps a paid add-on retryable until a separate membership payment is approved" do
+        params[:line_items] = params[:line_items].first(2)
+        order, = Order::CreateService.new(params:).perform
+        main = order.purchases.find_by!(link: product_2)
+        main.create_processor_payment_intent!(intent_id: "pi_pending_restart")
+        responses = Order::ChargeService.new(order: order.reload, params:).perform
+
+        expect(main.reload).to be_in_progress
+        expect(order.charges).to be_empty
+        expect(responses.fetch("unique-id-0")).to include(success: false, error_message: "Approve the membership payment first. Then try this add-on again.")
+      end
+
       it "does not charge a paid add-on if a shared discount limit rejects its main product" do
         params[:line_items] = params[:line_items].first(3)
         order, = Order::CreateService.new(params:).perform

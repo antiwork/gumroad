@@ -155,6 +155,7 @@ describe Product::AddOnOnly do
     it "keeps guest purchases after sign-in without using another account on the browser" do
       buyer = create(:user)
       create(:free_purchase, link: main, purchaser: create(:user), browser_guid: "shared")
+      expect(add_on.available_as_add_on?(permalinks: [], browser_guid: "shared")).to be(false)
       expect(add_on.available_as_add_on?(permalinks: [], buyer:, browser_guid: "shared")).to be(false)
       create(:free_purchase, link: main, purchaser: nil, browser_guid: "shared")
       expect(add_on.available_as_add_on?(permalinks: [], buyer:, browser_guid: "shared")).to be(true)

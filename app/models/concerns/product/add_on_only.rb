@@ -49,9 +49,9 @@ module Product::AddOnOnly
 
     purchases = Purchase.where(purchaser_id: buyer.id) if buyer
     if browser_guid.present?
-      browser_purchases = Purchase.where(browser_guid:)
-      # A shared browser cannot transfer a signed-in buyer's purchases to another account.
-      purchases = buyer ? purchases.or(browser_purchases.where(purchaser_id: nil)) : browser_purchases
+      # A shared browser cannot transfer a signed-in buyer's purchases to someone else.
+      guest = Purchase.where(browser_guid:, purchaser_id: nil)
+      purchases = buyer ? purchases.or(guest) : guest
     end
     purchases = purchases.where(seller_id: user_id)
     main_products.where(id: purchases.distinct.pluck(:link_id)).ids.each_slice(Cart::PURCHASE_LOOKUP_IN_LIST_BATCH_SIZE).any? do |ids|

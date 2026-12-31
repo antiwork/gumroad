@@ -156,7 +156,9 @@ class Order::ChargeService
 
       purchase.error_code = PurchaseErrorCode::NOT_FOR_SALE
       Purchase::MarkFailedService.new(purchase).perform
-      purchase.errors.add(:base, "The product this add-on needs was not purchased.")
+      # A restart with its own intent can still fail independently of the add-on charge.
+      pending = order.purchases.any? { |main| purchase.add_on_main_purchase_ids.include?(main.id) && main.in_progress? && main.processor_payment_intent.present? }
+      purchase.errors.add(:base, pending ? "Approve the membership payment first. Then try this add-on again." : "The product this add-on needs was not purchased.")
       true
     end
   end

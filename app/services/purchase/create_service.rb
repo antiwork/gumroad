@@ -581,7 +581,11 @@ class Purchase::CreateService < Purchase::BaseService
       placed = params.fetch(:placed_purchases, [])
       main_ids = product.main_products.where(id: placed.map(&:link_id)).ids
       if main_ids.any?
-        purchase.add_on_main_purchase_ids = placed.select { main_ids.include?(_1.link_id) }.map(&:id)
+        qualifying = placed.select { main_ids.include?(_1.link_id) }
+        # A restart that already succeeded is not charged through the new order.
+        return if qualifying.any? { _1.purchase_state.in?(Purchase::CHECKOUT_SUCCESS_STATES) }
+
+        purchase.add_on_main_purchase_ids = qualifying.map(&:id)
         return
       end
 
