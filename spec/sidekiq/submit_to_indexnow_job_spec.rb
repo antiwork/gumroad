@@ -96,6 +96,39 @@ describe SubmitToIndexnowJob do
   context "when the IndexNow API responds with 429" do
     before { stub_request(:post, described_class::ENDPOINT).to_return(status: 429) }
 
+    it "uses Retry-After for the affected host and continues submitting other hosts" do
+      other = create(:product, user: create(:compliant_user))
+      limited = stub_request(:post, described_class::ENDPOINT)
+        .with(body: hash_including("host" => URI(product.long_url).host))
+        .to_return(status: 429, headers: { "Retry-After" => "120" })
+      accepted = stub_request(:post, described_class::ENDPOINT)
+        .with(body: hash_including("host" => URI(other.long_url).host))
+        .to_return(status: 200)
+
+      described_class.new.perform([product.id])
+      described_class.new.perform([product.id, other.id])
+
+      expect(limited).to have_been_requested.once
+      expect(accepted).to have_been_requested.once
+      expect($redis.ttl(RedisKey.indexnow_rate_limited(URI(product.long_url).host))).to be_within(3).of(120)
+    end
+
+    it "honors an HTTP date past the next midnight" do
+      travel_to(Time.utc(2026, 12, 31, 23, 59)) do
+        stub_request(:post, described_class::ENDPOINT).to_return(status: 429, headers: { "Retry-After" => 5.minutes.from_now.httpdate })
+
+        described_class.new.perform([product.id])
+
+        expect($redis.ttl(RedisKey.indexnow_rate_limited(URI(product.long_url).host))).to be_within(3).of(300)
+      end
+    end
+
+    it "falls back to the daily limit for an invalid Retry-After header" do
+      stub_request(:post, described_class::ENDPOINT).to_return(status: 429, headers: { "Retry-After" => "unknown" })
+      described_class.new.perform([product.id])
+      expect($redis.ttl(RedisKey.indexnow_quota_exhausted)).to be_positive
+    end
+
     it "stops submitting until midnight UTC instead of raising for a retry" do
       travel_to(Time.utc(2026, 12, 31, 5)) do
         expect { described_class.new.perform([product.id]) }.not_to raise_error

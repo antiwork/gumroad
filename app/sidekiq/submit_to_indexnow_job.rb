@@ -17,6 +17,8 @@ class SubmitToIndexnowJob
     # IndexNow requires every URL in a submission to share the `host` param — seller
     # subdomains (custom_permalink) don't match DOMAIN, so submissions are grouped per host.
     urls.group_by { |url| URI(url).host }.each do |host, host_urls|
+      next if $redis.exists?(RedisKey.indexnow_rate_limited(host))
+
       # The key file must live on the submitted host (IndexNow spec), so the
       # keyLocation follows each group's host; the route serves it on any host.
       key_location = URI.join(host_urls.first, "/#{key}.txt").to_s
@@ -29,7 +31,12 @@ class SubmitToIndexnowJob
         )
         Rails.logger.info("SubmitToIndexnowJob response=#{response.code} urls=#{url_list.size}")
         if response.code == 429
-          # The quota is daily and resets at midnight UTC, so retrying before then only spends requests.
+          if (delay = retry_after_seconds(response.headers["retry-after"]))
+            $redis.set(RedisKey.indexnow_rate_limited(host), "1", ex: delay)
+            break
+          end
+
+          # Without a wait time, the daily limit we see on Gumroad spans seller subdomains.
           $redis.set(RedisKey.indexnow_quota_exhausted, "1", ex: seconds_until_utc_midnight)
           return
         end
@@ -46,6 +53,15 @@ class SubmitToIndexnowJob
       return false if product.alive? && product.exclude_from_search?
 
       product.user.search_indexable?
+    end
+
+    def retry_after_seconds(header)
+      return if header.blank?
+
+      seconds = header.match?(/\A\d+\z/) ? header.to_i : (Time.httpdate(header) - Time.current).ceil
+      seconds.clamp(1, 1.day.to_i)
+    rescue ArgumentError
+      nil
     end
 
     def seconds_until_utc_midnight
