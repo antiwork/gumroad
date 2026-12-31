@@ -2,21 +2,27 @@ import { Plus, Search } from "@boxicons/react";
 import { router, useForm, usePage } from "@inertiajs/react";
 import * as React from "react";
 
+import { type RichContent } from "$app/parsers/richContent";
 import { cast } from "$app/utils/cast";
 
 import {
   BundleContentUpdatedStatus,
   type SkippedBuyers,
 } from "$app/components/BundleEdit/ContentTab/BundleContentUpdatedStatus";
+import { BundleFilesEditor, type FileUploadConfig } from "$app/components/BundleEdit/ContentTab/BundleFilesEditor";
+import { BundlePagePreview } from "$app/components/BundleEdit/ContentTab/BundlePagePreview";
+import { BundlePageText } from "$app/components/BundleEdit/ContentTab/BundlePageText";
 import { BundleProductItem } from "$app/components/BundleEdit/ContentTab/BundleProductItem";
 import { BundleProductSelector } from "$app/components/BundleEdit/ContentTab/BundleProductSelector";
 import { BundleEditLayout, useProductUrl } from "$app/components/BundleEdit/Layout";
+import { type RetainedFile } from "$app/components/BundleEdit/RetainedFilesEditor";
 import { BundleProduct } from "$app/components/BundleEdit/types";
 import { Button } from "$app/components/Button";
 import { CartItemList } from "$app/components/CartItemList";
 import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { Card } from "$app/components/Product/Card";
 import { PublishSchedule } from "$app/components/PublishScheduleCard";
+import { showAlert } from "$app/components/server-components/Alert";
 import { Checkbox } from "$app/components/ui/Checkbox";
 import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
@@ -33,6 +39,7 @@ type ContentPageProps = {
     name: string;
     is_published: boolean;
     products: BundleProduct[];
+    retained_files: RetainedFile[];
     custom_permalink: string | null;
     publish_schedule?: PublishSchedule | null;
     can_create_publish_schedule?: boolean;
@@ -44,6 +51,9 @@ type ContentPageProps = {
   has_bundle_purchases: boolean;
   has_pre_bundle_purchases: boolean;
   skipped_buyers: SkippedBuyers | null;
+  // Both are absent when this seller's bundles don't have a page of their own yet.
+  file_uploads?: FileUploadConfig;
+  page_text?: RichContent | null;
   search_data?: {
     products: BundleProduct[];
     has_more: boolean;
@@ -70,6 +80,8 @@ export default function BundlesContentEdit() {
     has_bundle_purchases,
     has_pre_bundle_purchases,
     skipped_buyers,
+    file_uploads,
+    page_text = null,
     search_data: initialSearchData,
   } = props;
 
@@ -81,6 +93,10 @@ export default function BundlesContentEdit() {
   const currentPage = searchData?.page ?? 1;
   const [isSearchLoading, setIsSearchLoading] = React.useState(false);
   const [query, setQuery] = React.useState("");
+  const [files, setFiles] = React.useState(bundle.retained_files);
+  const [hasUnsavedFiles, setHasUnsavedFiles] = React.useState(false);
+  const [isTextRemoved, setIsTextRemoved] = React.useState(false);
+  const text = isTextRemoved ? null : page_text;
 
   const form = useForm<ContentFormData>({
     products: bundle.products,
@@ -164,13 +180,24 @@ export default function BundlesContentEdit() {
     form.put(Routes.bundle_content_path(id), { preserveScroll: true });
   };
 
+  // Publishing and the other tabs leave this page, which ends the uploads; a plain save stays on it.
+  const waitsForFiles = () => {
+    if (hasUnsavedFiles) {
+      showAlert("Some files aren't in the bundle yet. Check their status under Files.", "warning");
+    }
+    return hasUnsavedFiles;
+  };
+
   const handleSave = () => submitForm();
-  const handlePublish = () => submitForm({ publish: true });
+  const handlePublish = () => {
+    if (!waitsForFiles()) submitForm({ publish: true });
+  };
   const handleUnpublish = () => submitForm({ unpublish: true });
   const handlePreview = () => {
     window.open(url);
   };
   const saveBeforeNavigate = (targetPath: string) => {
+    if (waitsForFiles()) return true;
     if (!form.isDirty) return false;
     submitForm({ redirect_to: targetPath });
     return true;
@@ -216,18 +243,22 @@ export default function BundlesContentEdit() {
       canCreatePublishSchedule={bundle.can_create_publish_schedule ?? false}
       receiptTabEnabled={bundle.receipt_tab_enabled ?? false}
       preview={
-        <div>
-          <header>
-            <h1>Library</h1>
-          </header>
-          <section>
-            <ProductCardGrid>
-              {form.data.products.map((bundleProduct) => (
-                <Card key={bundleProduct.id} product={bundleProduct} />
-              ))}
-            </ProductCardGrid>
-          </section>
-        </div>
+        file_uploads && files.length > 0 ? (
+          <BundlePagePreview name={bundle.name} text={text} files={files} products={form.data.products} />
+        ) : (
+          <div>
+            <header>
+              <h1>Library</h1>
+            </header>
+            <section>
+              <ProductCardGrid>
+                {form.data.products.map((bundleProduct) => (
+                  <Card key={bundleProduct.id} product={bundleProduct} />
+                ))}
+              </ProductCardGrid>
+            </section>
+          </div>
+        )
       }
       {...(bundle.is_published && { onSave: handleSave })}
       {...(bundle.is_published && { onUnpublish: handleUnpublish })}
@@ -246,6 +277,17 @@ export default function BundlesContentEdit() {
               skippedBuyers={skipped_buyers}
             />
           ) : null}
+          {file_uploads ? (
+            <BundleFilesEditor
+              bundleId={id}
+              files={files}
+              uploadConfig={file_uploads}
+              onAdded={(file) => setFiles((current) => [...current.filter(({ id }) => id !== file.id), file])}
+              onRemoved={(fileId) => setFiles((current) => current.filter(({ id }) => id !== fileId))}
+              onUnsavedChange={setHasUnsavedFiles}
+            />
+          ) : null}
+          {text ? <BundlePageText bundleId={id} text={text} onRemoved={() => setIsTextRemoved(true)} /> : null}
           {isSelecting ? (
             <>
               <header

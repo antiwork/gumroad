@@ -35,6 +35,20 @@ describe("updateSubscription", () => {
     );
   });
 
+  it.each([
+    [{ card_refused: true }, true],
+    [{}, false],
+  ])("tells a refused card from every other failure", async (answer, cardRefused) => {
+    vi.mocked(request).mockResolvedValue(
+      Response.json({ success: false, error_message: "Your card was declined.", ...answer }),
+    );
+    await expect(updateSubscription(payload("signed"))).resolves.toEqual({
+      type: "error",
+      message: "Your card was declined.",
+      cardRefused,
+    });
+  });
+
   it("keeps the general error for a page that was opened without a session", async () => {
     await expect(updateSubscription(payload(null))).resolves.toEqual({
       type: "error",

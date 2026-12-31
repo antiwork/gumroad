@@ -673,6 +673,34 @@ describe("Checkout upsells page", type: :system, js: true) do
     expect(upsell2.reload.paused).to eq(false)
   end
 
+  it "offers upsells at checkout in the order the seller chooses" do
+    Feature.activate_user(:checkout_upsell_order, seller)
+    upsell2.update!(text: "Take the second version")
+    universal_upsell.update!(text: "Add Product 1")
+
+    visit checkout_upsells_path
+    click_on "Reorder"
+    within_modal "Reorder upsells" do
+      expect(all("[role='listitem'] b", count: 3).map(&:text)).to eq(["Upsell 1", "Universal Upsell", "Upsell 2"])
+      find("[role='listitem']", text: "Upsell 2").find("[aria-grabbed='false']").drag_to find("[role='listitem']", text: "Upsell 1")
+      expect(page).to have_selector("[role='listitem']:first-child", text: "Upsell 2")
+      click_on "Save"
+    end
+    expect(page).to have_alert(text: "Changes saved!")
+
+    Capybara.using_session("buyer") do
+      visit product2.long_url
+      add_to_cart(product2, option: "Untitled 1")
+      fill_checkout_form(product2)
+      click_on "Pay"
+
+      within_modal "Take the second version" do
+        click_on "Don't upgrade"
+      end
+      expect(page).to have_modal("Add Product 1")
+    end
+  end
+
   it "allows duplicating the selected upsell" do
     visit checkout_upsells_path
 

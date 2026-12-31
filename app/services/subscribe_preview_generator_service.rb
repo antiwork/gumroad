@@ -33,7 +33,7 @@ class SubscribePreviewGeneratorService
   # one, or a normal attempt would attach an incomplete card instead of retrying.
   AVATAR_READY_SCRIPT = <<~JS
     const img = document.querySelector("[data-subscribe-preview-avatar]");
-    if (!img) return false;
+    if (!img) return "missing";
     if (window.__gumroadAvatarDecoded) return true;
     if (window.__gumroadAvatarDecodeFailed) return "failed";
     if (!window.__gumroadAvatarDecodeStarted) {
@@ -67,6 +67,7 @@ class SubscribePreviewGeneratorService
       )
       driver.navigate.to url
       wait = Selenium::WebDriver::Wait.new(timeout: AVATAR_WAIT_SECONDS)
+      result = nil
       begin
         # A rejected decode only satisfies the wait when the avatar is optional —
         # otherwise it must time out like a slow one, so retries get a chance
@@ -76,7 +77,8 @@ class SubscribePreviewGeneratorService
           result == true || (result == "failed" && !require_avatar)
         end
       rescue Selenium::WebDriver::Error::TimeoutError
-        raise if require_avatar
+        # No avatar element means this is not the card (an error page, or one that never mounted).
+        raise if require_avatar || result == "missing"
         Rails.logger.error("SubscribePreviewGeneratorService: avatar never loaded for user.id=#{user.id}, generating card without it")
       end
       driver.manage.window.size = Selenium::WebDriver::Dimension.new(WIDTH, HEIGHT)

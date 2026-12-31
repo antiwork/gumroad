@@ -68,6 +68,33 @@ describe Subdomain do
     end
   end
 
+  describe "#subdomain_host?" do
+    it "returns true for a seller subdomain" do
+      expect(Subdomain.subdomain_host?("seller.#{@root_domain_without_port}")).to eq(true)
+    end
+
+    it "ignores case and a trailing dot" do
+      expect(Subdomain.subdomain_host?("Seller.#{@root_domain_without_port.upcase}.")).to eq(true)
+    end
+
+    it "returns false for the root domain" do
+      expect(Subdomain.subdomain_host?(@root_domain_without_port)).to eq(false)
+    end
+
+    it "returns false for a lookalike host that only looks like it ends with our domain" do
+      expect(Subdomain.subdomain_host?("evil-#{@root_domain_without_port}")).to eq(false)
+    end
+
+    it "returns false when the subdomain has more than one label" do
+      expect(Subdomain.subdomain_host?("a.b.#{@root_domain_without_port}")).to eq(false)
+    end
+
+    it "returns false for a non-string" do
+      expect(Subdomain.subdomain_host?(true)).to eq(false)
+      expect(Subdomain.subdomain_host?(nil)).to eq(false)
+    end
+  end
+
   describe "#subdomain_request?" do
     it "returns true when it's a valid subdomain request" do
       domain = "test.#{@root_domain_without_port}"

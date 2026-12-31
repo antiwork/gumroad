@@ -1,3 +1,5 @@
+import { sortBy } from "lodash-es";
+
 import { type CartItem, type CartState, type CrossSell, findCartItem } from "$app/components/Checkout/cartState";
 import { type OfferedUpsell } from "$app/components/Checkout/UpsellModal";
 
@@ -69,5 +71,9 @@ export const offersForCart = (cart: CartState, completedOfferIds: ReadonlySet<st
         : [];
     }),
   ];
-  return offers.filter((offer) => !completedOfferIds.has(offer.id) && offerApplies(offer, cart));
+  return sortBy(
+    offers.filter((offer) => !completedOfferIds.has(offer.id) && offerApplies(offer, cart)),
+    // Offers the seller has not placed keep the order above, after the placed ones.
+    ({ position }) => position ?? Number.MAX_SAFE_INTEGER,
+  );
 };

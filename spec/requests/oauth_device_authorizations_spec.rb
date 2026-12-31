@@ -815,8 +815,8 @@ describe "OAuth device authorizations", type: :request do
   def submit_device_authorization(user_code, decision:)
     get oauth_device_authorization_path, params: { user_code: }
     doc = Nokogiri::HTML(response.body)
-    authenticity_token_node = doc.at_css("input[name='authenticity_token']") || doc.at_css("meta[name='csrf-token']")
-    authenticity_token = authenticity_token_node["value"] || authenticity_token_node["content"]
+    input = doc.at_css("form[action='#{oauth_device_authorization_path}'] input[name='authenticity_token']")
+    authenticity_token = (input && input["value"]) || doc.at_css("meta[name='csrf-token']")["content"]
 
     post oauth_device_authorization_path, params: { user_code:, decision:, authenticity_token: }
   end

@@ -115,6 +115,11 @@ module User::Risk
     AfterCommitEverywhere.after_commit { LiftPlatformStripePauseJob.perform_async(id) }
   end
 
+  # The job skips suspended accounts, so it must not read the row before this transition commits.
+  def enqueue_subscribe_preview_refresh
+    AfterCommitEverywhere.after_commit { generate_subscribe_preview }
+  end
+
   def disable_refunds!
     self.refunds_disabled = true
     save!

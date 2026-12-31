@@ -3993,6 +3993,18 @@ describe User, :vcr do
       expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(created_user.id)
     end
 
+    it "schedules GenerateSubscribePreviewJob when a suspension is cleared" do
+      @user.update_column(:user_risk_state, "suspended_for_fraud")
+      @user.reload.mark_compliant!(author_name: "iffy", clear_suspension: true)
+      expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(@user.id)
+    end
+
+    it "schedules GenerateSubscribePreviewJob when a deleted account is reactivated" do
+      @user.update_column(:deleted_at, Time.current)
+      @user.reload.reactivate!
+      expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(@user.id)
+    end
+
     it "schedules GenerateSubscribePreviewJob when the username changes" do
       @user.update!(username: "newusername")
       expect(GenerateSubscribePreviewJob).to have_enqueued_sidekiq_job(@user.id)

@@ -51,6 +51,10 @@ export const initialSubscriptionUnitPrice = (subscription: SubscriptionPrice) =>
     ? subscription.price
     : subscription.pre_discount_price) / subscription.quantity;
 
+// `selectedSubscriptionTotal` read backwards, with the same discount: what the buyer enters for one seat to pay this total.
+export const unitPriceForSubscriptionTotal = (total: number, quantity: number, discount: Discount | null) =>
+  (total + (oncePerCartAmount(discount) ?? 0)) / quantity;
+
 export const subscriptionPWYWMinimumUnitPrice = (
   undiscountedPrice: number,
   discountedPrice: number,

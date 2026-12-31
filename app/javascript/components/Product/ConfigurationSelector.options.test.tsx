@@ -260,6 +260,67 @@ describe("version selector accessibility", () => {
   });
 });
 
+describe("layout of the options", () => {
+  const membership: Product = {
+    ...versionedProduct,
+    is_tiered_membership: true,
+    price_cents: 0,
+    recurrences: {
+      default: "monthly",
+      enabled: [
+        { recurrence: "monthly", price_cents: 0, id: "monthly" },
+        { recurrence: "yearly", price_cents: 0, id: "yearly" },
+      ],
+    },
+    options: [
+      {
+        ...versionedOption(0),
+        status: "Your current plan is $15 a month.",
+        recurrence_price_values: {
+          monthly: { price_cents: 1500, suggested_price_cents: null },
+          yearly: { price_cents: 15000, suggested_price_cents: null },
+        },
+      },
+    ],
+  };
+  const renderLayout = (props: Partial<React.ComponentProps<typeof ConfigurationSelector>>) =>
+    render(
+      <ConfigurationSelector
+        product={membership}
+        selection={{ ...initialSelection, recurrence: "monthly" }}
+        setSelection={() => {}}
+        discount={null}
+        {...props}
+      />,
+    );
+
+  it.each(["cards", "rows"] as const)("announces everything that an option says, as %s", (layout) => {
+    renderLayout({ layout });
+
+    const texts = describedByTexts(screen.getByRole("radio", { name: "Listener's Edition" }));
+    expect(texts).toEqual([
+      expect.stringContaining("$15 a month"),
+      "5 left",
+      "Enjoy the complete album in a simple digital edition.",
+      "Your current plan is $15 a month.",
+    ]);
+  });
+
+  it("puts a label in front of the billing period in rows", () => {
+    renderLayout({ layout: "rows" });
+
+    expect(screen.getByText("Billing period").tagName).toBe("LABEL");
+    expect(screen.getByRole("combobox", { name: "Billing period" })).toBeTruthy();
+  });
+
+  it("writes the prices of the options as the page does", () => {
+    renderLayout({ layout: "rows", formatPrice: (cents) => `US$${cents / 100}` });
+
+    const [price] = describedByTexts(screen.getByRole("radio", { name: "Listener's Edition" }));
+    expect(price).toContain("US$15 a month");
+  });
+});
+
 describe("minimum spend in option previews", () => {
   const discount = {
     type: "percent" as const,
@@ -299,10 +360,11 @@ describe("minimum spend in option previews", () => {
 });
 
 describe("option prices in the buyer's currency", () => {
-  it("takes a discount from the price it crosses out", () => {
+  it.each(["cards", "rows"] as const)("takes a discount from the crossed-out price in %s", (layout) => {
     const pricing = pricingCases.find(({ name }) => name === "US dollars to euros at a real rate")?.pricing ?? null;
     render(
       <ConfigurationSelector
+        layout={layout}
         product={{ ...versionedProduct, buyer_currency: "eur", buyer_local_pricing: pricing }}
         selection={initialSelection}
         discount={{

@@ -795,6 +795,7 @@ describe CheckoutPresenter do
             can_gift: true,
             upsell: {
               id: upsell.external_id,
+              position: nil,
               description: 'Visit <a href="https://google.com" target="_blank" rel="noopener">https://google.com</a> to learn more about this offer',
               text: "Take advantage of this excellent offer!",
             },
@@ -802,6 +803,7 @@ describe CheckoutPresenter do
             cross_sells: [
               {
                 id: cross_sell2.external_id,
+                position: nil,
                 replace_selected_products: false,
                 text: "Take advantage of this excellent offer!",
                 description: '<a href="https://gumroad.com" target="_blank" rel="noopener">https://gumroad.com</a> is the best!',
@@ -1409,15 +1411,23 @@ describe CheckoutPresenter do
 
   describe "#embeddable?" do
     let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
-    let(:seller) { create(:user) }
+    let(:seller) { create(:user, embedded_checkout_sites: ["https://example.com"]) }
     let(:product) { create(:product, user: seller) }
-    let(:other_product) { create(:product) }
+    let(:other_product) { create(:product, user: create(:user, embedded_checkout_sites: ["https://example.com"])) }
 
     before { Feature.activate_user(:embedded_checkout, seller) }
 
     it "needs the flag on the seller of every product in the link" do
       expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "needs a website from the seller of every product in the link" do
+      Feature.activate_user(:embedded_checkout, other_product.user)
+      other_product.user.update!(embedded_checkout_sites: [])
 
       expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
@@ -1584,6 +1594,23 @@ describe CheckoutPresenter do
       expect(instance.checkout_product(product, cart_item, {})[:product][:cross_sells]).to be_empty
     end
 
+    it "gives each offer the place the seller chose while the feature is on" do
+      seller = create(:named_user)
+      product = create(:product_with_digital_versions, user: seller)
+      version_upgrade = create(:upsell, seller:, product:)
+      add_on, unplaced_add_on = create_list(:upsell, 2, seller:, cross_sell: true, selected_products: [product])
+      seller.update!(checkout_upsell_order: [add_on.id, version_upgrade.id])
+      positions = lambda do
+        product_props = described_class.new(logged_in_user: nil, ip: "127.0.0.1").checkout_product(product, product.cart_item({}), {})[:product]
+        [product_props[:upsell], *product_props[:cross_sells]].to_h { [_1[:id], _1[:position]] }
+      end
+
+      expect(positions.call).to eq(add_on.external_id => nil, version_upgrade.external_id => nil, unplaced_add_on.external_id => nil)
+
+      Feature.activate_user(:checkout_upsell_order, seller)
+      expect(positions.call).to eq(add_on.external_id => 0, version_upgrade.external_id => 1, unplaced_add_on.external_id => nil)
+    end
+
     context "when a cross-sell follows the version the buyer selected" do
       let(:seller) { create(:named_user) }
       let(:product) { create(:product, user: seller) }
@@ -1689,6 +1716,37 @@ describe CheckoutPresenter do
 
         @subscription.update!(cancelled_by_buyer: true)
         expect(presenter.subscription_manager_props(subscription: @subscription.reload)[:used_card]).to be_present
+      end
+
+      it "runs as many queries for many tiers as for a few",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        load_options = lambda do
+          queries = []
+          counter = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+          subscription = Subscription.find(@subscription.id)
+          props = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+            described_class.new(logged_in_user: nil, ip: "127.0.0.1").subscription_manager_props(subscription:)
+          end
+          [props[:product][:options].map { _1.slice(:quantity_left, :recurrence_price_values) }, queries.size]
+        end
+        load_options.call
+        options, query_count = load_options.call
+        expect(options.size).to eq(2)
+
+        3.times do |index|
+          tier = create(:variant, variant_category: @product.tier_category, max_purchase_count: 10, sales_count_for_inventory_cache: index)
+          tier.save_recurring_prices!("monthly" => { enabled: true, price: index + 7 })
+        end
+
+        more_options, more_query_count = load_options.call
+        expect(more_options.last(3)).to eq(
+          [
+            { quantity_left: 10, recurrence_price_values: { "monthly" => { price_cents: 700, suggested_price_cents: nil } } },
+            { quantity_left: 9, recurrence_price_values: { "monthly" => { price_cents: 800, suggested_price_cents: nil } } },
+            { quantity_left: 8, recurrence_price_values: { "monthly" => { price_cents: 900, suggested_price_cents: nil } } },
+          ]
+        )
+        expect(more_query_count).to eq(query_count)
       end
 
       it "keeps the old price when a paid member restarts before renewal",

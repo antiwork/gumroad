@@ -48,8 +48,11 @@ const ResourceSubscriptionsDescription = () => (
         subscriptions to the user's products have been upgraded or downgraded with an HTTP POST to your post_url. A
         subscription is "upgraded" when the subscriber switches to an equally or more expensive tier and/or subscription
         duration. It is "downgraded" when the subscriber switches to a less expensive tier and/or subscription duration.
-        In the case of a downgrade, this change will take effect at the end of the current billing period. (Note: This
-        currently applies only to tiered membership products, not to all subscription products.)
+        In the case of a downgrade, this change will take effect at the end of the current billing period. If the
+        subscriber takes the downgrade back before then, you will be notified again, with type "upgrade": old_plan is
+        the plan that will not start, new_plan is the plan they keep, and effective_as_of is when the downgrade would
+        have taken effect. They are not charged for this. (Note: This currently applies only to tiered membership
+        products, not to all subscription products.)
       </p>
 
       <p>

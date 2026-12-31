@@ -4,6 +4,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ErrorLineItemResult, LineItemResult, SuccessfulLineItemResult } from "$app/data/purchase";
+import { trackUserProductAction } from "$app/data/user_action_event";
 import { cast } from "$app/utils/cast";
 
 import type { CartItem } from "$app/components/Checkout/cartState";
@@ -15,7 +16,10 @@ vi.mock("$app/components/Checkout/payment", () => ({
     { status: { type: "finished", paymentMethod: { type: "not-applicable" } }, email: "repeat.buyer@example.com" },
   ],
 }));
-vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => null }));
+let mockLoggedInUser: { id: string } | null = null;
+
+vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => mockLoggedInUser }));
+vi.mock("$app/data/user_action_event", () => ({ trackUserProductAction: vi.fn() }));
 
 const domains = {
   scheme: "https",
@@ -410,6 +414,40 @@ describe("Receipt header", () => {
       renderReceipt([{ item: item("Starter Pack"), result: declined }]);
 
       expect(screen.queryByText(notice)).toBeNull();
+    });
+  });
+
+  describe("tracking a click on view content", () => {
+    const withContent = () =>
+      renderReceipt([
+        {
+          item: item("Starter Pack"),
+          result: succeeded({
+            content_url: "/content",
+            view_content_button_text: "View content",
+            permalink: "starter",
+          }),
+        },
+      ]);
+
+    afterEach(() => {
+      mockLoggedInUser = null;
+      vi.mocked(trackUserProductAction).mockClear();
+    });
+
+    it("does not track the click for a guest", () => {
+      withContent();
+      fireEvent.click(screen.getByRole("link", { name: "View content" }));
+
+      expect(trackUserProductAction).not.toHaveBeenCalled();
+    });
+
+    it("tracks the click for a logged-in buyer", () => {
+      mockLoggedInUser = { id: "user-1" };
+      withContent();
+      fireEvent.click(screen.getByRole("link", { name: "View content" }));
+
+      expect(trackUserProductAction).toHaveBeenCalledWith({ name: "receipt_view_content", permalink: "starter" });
     });
   });
 });

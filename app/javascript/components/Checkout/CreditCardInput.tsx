@@ -16,7 +16,7 @@ import {
 } from "$app/components/Checkout/checkoutTheme";
 import { ManageRow } from "$app/components/Checkout/ManageRow";
 import { useFont } from "$app/components/DesignSettings";
-import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { InputGroup } from "$app/components/ui/InputGroup";
 import { Label } from "$app/components/ui/Label";
 import { LinkButton } from "$app/components/ui/LinkButton";
@@ -25,6 +25,7 @@ export const CreditCardInput = ({
   disabled,
   savedCreditCard,
   invalid,
+  error,
   onReady,
   useSavedCard,
   setUseSavedCard,
@@ -35,6 +36,8 @@ export const CreditCardInput = ({
   disabled?: boolean;
   savedCreditCard: SavedCreditCard | null;
   invalid?: boolean;
+  // Why the card was refused.
+  error?: string | undefined;
   onReady: (element: StripeCardElement) => void;
   useSavedCard: boolean;
   setUseSavedCard: (value: boolean) => void;
@@ -59,25 +62,35 @@ export const CreditCardInput = ({
   const savedCardName = savedCreditCard
     ? `${cardTypeNames[savedCreditCard.type]} •••• ${savedCreditCard.number.slice(-4)}`
     : "";
+  const marked = invalid || !!error;
+  const state = marked ? "danger" : undefined;
   const savedCardRow =
     savedCreditCard && savedCardAsRow ? (
-      <ManageRow
-        title={useSavedCard ? savedCardName : "New card"}
-        detail={
-          useSavedCard
-            ? savedCreditCard.expiration_date && `Expires ${savedCreditCard.expiration_date}`
-            : `Replaces ${savedCardName}`
-        }
-      >
-        <Button size="sm" className="min-h-11 px-4" disabled={disabled} onClick={() => setUseSavedCard(!useSavedCard)}>
-          {useSavedCard ? "Change card" : "Keep old card"}
-        </Button>
-      </ManageRow>
+      <Fieldset state={useSavedCard ? state : undefined}>
+        <ManageRow
+          title={useSavedCard ? savedCardName : "New card"}
+          detail={
+            useSavedCard
+              ? savedCreditCard.expiration_date && `Expires ${savedCreditCard.expiration_date}`
+              : `Replaces ${savedCardName}`
+          }
+        >
+          <Button
+            size="sm"
+            className="min-h-11 px-4"
+            disabled={disabled}
+            onClick={() => setUseSavedCard(!useSavedCard)}
+          >
+            {useSavedCard ? "Change card" : "Keep old card"}
+          </Button>
+        </ManageRow>
+        {useSavedCard && error ? <FieldsetDescription role="alert">{error}</FieldsetDescription> : null}
+      </Fieldset>
     ) : null;
   if (savedCardRow && useSavedCard) return savedCardRow;
 
   const fields = (
-    <Fieldset state={invalid ? "danger" : undefined}>
+    <Fieldset state={state}>
       <FieldsetTitle>
         <Label>Card information</Label>
         {savedCreditCard && !savedCardAsRow ? (
@@ -93,7 +106,7 @@ export const CreditCardInput = ({
           <span style={{ marginLeft: "auto" }}>{savedCreditCard.expiration_date}</span>
         </InputGroup>
       ) : (
-        <InputGroup disabled={disabled} aria-label="Card information" aria-invalid={invalid}>
+        <InputGroup disabled={disabled} aria-label="Card information" aria-invalid={marked}>
           <StripeElementsProvider>
             <CardElement
               // As high as a line of text in any other field: Stripe's own line is lower.
@@ -111,6 +124,7 @@ export const CreditCardInput = ({
           </StripeElementsProvider>
         </InputGroup>
       )}
+      {error ? <FieldsetDescription role="alert">{error}</FieldsetDescription> : null}
     </Fieldset>
   );
   return (

@@ -37,6 +37,7 @@ import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "$app/com
 import { PriceInput } from "$app/components/PriceInput";
 import { useSectionImageUploadSettings } from "$app/components/Profile/EditSections";
 import {
+  hasEditsSinceContentLoaded,
   ImageUploadSettingsContext,
   RichTextEditor,
   serializeEditorContentToHTML,
@@ -331,8 +332,14 @@ export const EmailForm = ({ context, installment, singleCustomerRecipient = null
   );
 
   const [messageEditor, setMessageEditor] = React.useState<Editor | null>(null);
-  const getCurrentMessage = () =>
-    messageEditor ? serializeEditorContentToHTML(messageEditor) : form.data.installment.message;
+  const getCurrentMessage = () => {
+    if (!messageEditor) return form.data.installment.message;
+    // An email created through the API can hold HTML the editor has no node for (tables, inline
+    // styles, bare images). Saving other fields must not strip it from a message nobody edited.
+    if (installment?.message && typeof initialMessageValue === "string" && !hasEditsSinceContentLoaded(messageEditor))
+      return installment.message;
+    return serializeEditorContentToHTML(messageEditor);
+  };
   React.useEffect(() => {
     if (form.data.installment.message !== "" && messageEditor?.isEmpty) {
       queueMicrotask(() => {

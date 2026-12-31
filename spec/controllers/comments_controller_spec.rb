@@ -87,19 +87,18 @@ describe CommentsController do
       context "when post exists" do
         let(:params) { { post_id: post.external_id } }
 
-        # TODO: investigate how to make this work. CommentContext new object from controller doesn't match the object
-        # instantiated below, so the spec fails
-        # TODO :once figured out, add a spec for all other controller actions
-        # it_behaves_like "authorize called for action", :get, :index do
-        #   let(:record) do
-        #     CommentContext.new(
-        #       comment: nil,
-        #       commentable: post,
-        #       purchase: nil
-        #     )
-        #   end
-        #   let(:request_params) { params }
-        # end
+        it_behaves_like "authorize called for action", :get, :index do
+          let(:policy_klass) { CommentContextPolicy }
+          # The controller builds its own CommentContext, so compare the fields instead of the object.
+          let(:record) do
+            an_instance_of(CommentContext).and have_attributes(
+              comment: nil,
+              commentable: post,
+              purchase: nil
+            )
+          end
+          let(:request_params) { params }
+        end
 
         it "returns paginated comments with pagination metadata" do
           get(:index, xhr: true, params:)
@@ -240,6 +239,19 @@ describe CommentsController do
 
         include_examples "creates a comment" do
           let(:author) { user }
+        end
+
+        it_behaves_like "authorize called for action", :post, :create do
+          let(:policy_klass) { CommentContextPolicy }
+          # The controller builds its own CommentContext with a new comment, so check the fields.
+          let(:record) do
+            an_instance_of(CommentContext).and have_attributes(
+              comment: have_attributes(content: "Good article!", commentable: product_post),
+              commentable: nil,
+              purchase: nil
+            )
+          end
+          let(:request_params) { params }
         end
 
         context "when post belongs to user's purchased product" do
@@ -403,6 +415,18 @@ describe CommentsController do
       context "when commenter tries to delete own comment on the specified post" do
         let(:comment) { post1_comment1 }
         let(:params) { { post_id: post1.external_id, id: comment.external_id } }
+
+        it_behaves_like "authorize called for action", :delete, :destroy do
+          let(:policy_klass) { CommentContextPolicy }
+          let(:record) do
+            an_instance_of(CommentContext).and have_attributes(
+              comment: comment,
+              commentable: nil,
+              purchase: nil
+            )
+          end
+          let(:request_params) { params }
+        end
 
         it "soft deletes commenter's comment" do
           expect do
@@ -593,6 +617,18 @@ describe CommentsController do
       context "when commenter tries to update own comment on the specified post" do
         let(:comment) { post1_comment1 }
         let(:params) { { post_id: post1.external_id, id: comment.external_id, comment: { content: "Nice\t\t\t\tarticle!!!\n\n\n\n\tKeep it up.   <script>evil</script>" } } }
+
+        it_behaves_like "authorize called for action", :put, :update do
+          let(:policy_klass) { CommentContextPolicy }
+          let(:record) do
+            an_instance_of(CommentContext).and have_attributes(
+              comment: comment,
+              commentable: nil,
+              purchase: nil
+            )
+          end
+          let(:request_params) { params }
+        end
 
         it "updates commenter's comment" do
           expect do

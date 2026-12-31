@@ -85,7 +85,7 @@ describe "Two-Factor Authentication", js: true, type: :system do
         expect(page).to have_current_path(dashboard_path)
 
         # Clear the session by logging out
-        visit logout_path
+        logout(:user)
         visit dashboard_path
         expect(page).to have_current_path(login_path(next: dashboard_path))
         login_to_app

@@ -96,10 +96,13 @@ class Integrations::DiscordController < ApplicationController
     if seller_id.is_a?(String) && seller_id.present?
       seller = User.find(ObfuscateIds.decrypt(CGI.unescape(seller_id)))
       if seller.present?
-        host = state.dig("is_custom_domain") ? seller.custom_domain.domain : seller.subdomain
-        redirect_to oauth_redirect_integrations_discord_index_url(host:, params: { code: params[:code] }),
-                    allow_other_host: true
-        return
+        custom_domain = state.dig("is_custom_domain") ? seller.custom_domain&.domain : nil
+        host = custom_domain.presence || seller.subdomain
+        if host.present?
+          redirect_to oauth_redirect_integrations_discord_index_url(host:, params: { code: params[:code] }),
+                      allow_other_host: true
+          return
+        end
       end
     end
 

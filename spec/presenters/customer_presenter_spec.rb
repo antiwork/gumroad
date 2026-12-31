@@ -675,4 +675,31 @@ describe CustomerPresenter do
       )
     end
   end
+
+  describe "#purchase_history_item" do
+    it "returns the same values as #customer, which draws the row of the open sale" do
+      pundit_user = SellerContext.new(user: seller, seller:)
+      membership_product = create(:membership_product, user: seller)
+      purchases = [
+        create(:purchase, link: create(:product, user: seller)),
+        create(:refunded_purchase, link: create(:product, user: seller)),
+        create(:purchase, link: create(:product, user: seller), chargeback_date: Time.current),
+        create(:membership_purchase, link: membership_product),
+        create(:installment_plan_purchase, link: create(:product, :with_installment_plan, user: seller)),
+      ]
+
+      purchases.each do |purchase|
+        presenter = described_class.new(purchase: purchase.reload)
+        item = presenter.purchase_history_item
+
+        expect(item.keys).to eq(%i[id product created_at price is_bundle_purchase subscription refunded partially_refunded chargedback])
+        expect(presenter.customer(pundit_user:)).to match(hash_including(expected_customer(item)))
+      end
+    end
+
+    # `customer` has more keys inside product, price and subscription.
+    def expected_customer(item)
+      item.transform_values { _1.is_a?(Hash) ? hash_including(_1) : _1 }
+    end
+  end
 end
