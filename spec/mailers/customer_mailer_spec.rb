@@ -1224,6 +1224,25 @@ describe CustomerMailer do
       end
     end
 
+    context "with a custom receipt message" do
+      let(:note) { "مرحبا بكم في المتجر.\n\nThis line is in English." }
+      let(:purchase) { create(:purchase, link: create(:product, custom_receipt_text: note), email: "buyer@example.com") }
+
+      before do
+        purchase.seller.update!(name: "Seller")
+        purchase.create_url_redirect!
+      end
+
+      it "marks the message container and each of its paragraphs auto-direction" do
+        document = Nokogiri::HTML(CustomerMailer.receipt(purchase.id).html_body.decoded)
+        container = document.at_css(".item-details .rich-text")
+
+        expect(container["dir"]).to eq("auto")
+        expect(container.element_children.map { |node| [node.name, node["dir"]] }).to eq([["p", "auto"], ["p", "auto"]])
+        expect(container.text).to include("مرحبا بكم في المتجر.", "This line is in English.")
+      end
+    end
+
     context "product_questions_note" do
       let(:purchase) { create(:purchase) }
       subject(:mail) { CustomerMailer.receipt(purchase.id) }
@@ -1565,6 +1584,17 @@ describe CustomerMailer do
       Feature.activate_user(:graphics_light_receipt, create(:user))
 
       expect(CustomerMailer.receipt(nil, charge.id).html_body.decoded).to have_css("a.button.primary", text: "View content", count: 2)
+    end
+
+    it "marks a custom receipt message auto-direction so an Arabic or Hebrew note reads right to left" do
+      Feature.activate_user(:graphics_light_receipt, seller)
+      purchase_one.link.update!(custom_receipt_text: "مرحبا بكم في المتجر.\n\nThis line is in English.")
+      document = Nokogiri::HTML(CustomerMailer.receipt(nil, charge.id).html_body.decoded)
+      container = document.at_css(".rich-text")
+
+      expect(container["dir"]).to eq("auto")
+      expect(container.element_children.map { |node| [node.name, node["dir"]] }).to eq([["p", "auto"], ["p", "auto"]])
+      expect(container.text).to include("مرحبا بكم في المتجر.", "This line is in English.")
     end
   end
 
