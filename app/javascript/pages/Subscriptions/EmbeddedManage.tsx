@@ -140,8 +140,9 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
   } else if (addsCard || onlyCardChanges) label = method === "none" ? null : "Save card";
 
   if (unchanged && label) {
-    // Why the button is off.
-    const reason = managed.isScheduledPlan ? "This change is already saved." : "No changes to save yet.";
+    // Why the button is off. Above "Save card", "This change is already saved." would read as the card.
+    const reason =
+      managed.isScheduledPlan && label !== "Save card" ? "This change is already saved." : "No changes to save yet.";
     note = note ? `${note} ${reason}` : reason;
   }
 

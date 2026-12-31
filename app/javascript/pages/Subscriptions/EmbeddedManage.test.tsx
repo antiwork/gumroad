@@ -316,6 +316,12 @@ describe("EmbeddedManage", () => {
       "Change membership",
       "You keep 3 seats until then. This change is already saved.",
     ],
+    [
+      "seats that wait and renewals that are paused",
+      { scheduled_change: twoSeatsLater, subscription: { payment_method_update_required: true } },
+      "Save card",
+      `You keep 3 seats until then. ${nothingYet}`,
+    ],
   ])("says why the main button is off, where the buyer can choose %s", async (_, props, label, reason) => {
     await open(pageProps(props));
     expect(button(label).disabled).toBe(true);
