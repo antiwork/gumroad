@@ -646,6 +646,19 @@ describe("EmbeddedManage", () => {
     expect(sent("cancelled")).toHaveLength(0);
   });
 
+  it.each([
+    ["/manage", { ended: "ended", is_installment_plan: false }, "This membership has ended."],
+    ["/manage?noun=subscription", { ended: "ended", is_installment_plan: false }, "This subscription has ended."],
+    ["/manage", { ended: "ended", is_installment_plan: true }, "This installment plan has ended."],
+    ["/manage", { ended: "paid_off", is_installment_plan: true }, "This installment plan is paid off."],
+  ])("says at %s that nothing is left to manage", async (address, props, text) => {
+    await open(props, address);
+
+    expect(words()).toBe(text);
+    expect(sent("ended")).toHaveLength(1);
+    expect(sent("expired")).toHaveLength(0);
+  });
+
   it("keeps the saved PayPal account until the buyer wants a card, and offers no other account", async () => {
     await open(
       pageProps({ used_card: null, used_paypal: { visual: "hal@example.com", usable: true } }),

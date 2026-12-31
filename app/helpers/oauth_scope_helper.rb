@@ -10,6 +10,7 @@ module OauthScopeHelper
     "edit_sales" => "Refund your sales, revoke or restore buyer access, and resend purchase receipts to customers.",
     "helper_api" => "Helper API",
     "ifttt" => "See your sales data.",
+    "manage_memberships" => "Change the plan, seats or card of your members and cancel their memberships.",
     "mark_sales_as_shipped" => "Mark your sales as shipped.",
     "mobile_api" => "Mobile API",
     "partner_api" => "Link your Gumroad account to your account on this application. It can then list your published products and send you products to import, which you confirm first.",

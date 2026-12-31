@@ -90,7 +90,7 @@ describe "OauthApplicationsPages", type: :system, js: true do
     expect(page).to have_field("Access Token", with: application.access_tokens.last.token)
     expect(application.access_grants.count).to eq 1
     expect(application.access_tokens.count).to eq 1
-    expect(application.access_tokens.last.scopes.to_a).to eq %w[edit_products edit_emails view_sales mark_sales_as_shipped edit_sales revenue_share ifttt view_profile edit_profile view_payouts view_tax_data view_library account]
+    expect(application.access_tokens.last.scopes.to_a).to eq %w[edit_products edit_emails view_sales mark_sales_as_shipped edit_sales manage_memberships revenue_share ifttt view_profile edit_profile view_payouts view_tax_data view_library account]
   end
 
   it "generates a read-only token by default" do
