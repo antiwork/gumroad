@@ -25,13 +25,24 @@ const inertia = vi.hoisted(() => {
     },
     reload: vi.fn((options?: { onFinish?: () => void }) => host.respond(options)),
     post: vi.fn((_form: object) => host.respond()),
+    // The server answers a cancellation with an address that has only what the server knows.
+    visit: (form: object, options: { replace?: boolean; onSuccess?: () => void }) => {
+      const answer = "/manage?embed=true&manage_session=signed";
+      if (options.replace) window.history.replaceState(null, "", answer);
+      else window.history.pushState(null, "", answer);
+      host.post(form);
+      options.onSuccess?.();
+    },
   };
   return host;
 });
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: inertia.props }),
-  useForm: (form: object) => ({ post: () => inertia.post(form) }),
-  router: { reload: inertia.reload },
+  useForm: (form: object) => ({ post: (_path: string, options: object) => inertia.visit(form, options) }),
+  router: {
+    reload: inertia.reload,
+    replace: ({ url }: { url: string }) => window.history.replaceState(null, "", url),
+  },
   Head: () => null,
 }));
 
@@ -557,6 +568,22 @@ describe("EmbeddedManage", () => {
 
     expect(screen.queryByRole("heading", { name: /^Cancel your/u })).toBeNull();
     expect(screen.queryByRole("button", { name: /^(?:Cancel|Keep) /u })).toBeNull();
+  });
+
+  it("keeps its address after a cancellation, and adds no step to the history of the app's page", async () => {
+    const look = encodeURIComponent(JSON.stringify({ theme: "night" }));
+    const address = `/manage?manage_session=signed&embed=true&noun=subscription#appearance=${look}`;
+    await open(pageProps(), address);
+    const steps = window.history.length;
+    await press("Cancel subscription");
+    inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
+    await act(() =>
+      fireEvent.click(cast<HTMLElement>(screen.getAllByRole("button", { name: "Cancel subscription" })[1])),
+    );
+
+    await waitFor(() => expect(button("Restart subscription").disabled).toBe(false));
+    expect(window.location.href).toBe(new URL(address, window.location.origin).href);
+    expect(window.history.length).toBe(steps);
   });
 
   it("says subscription, when the seller's app does", async () => {

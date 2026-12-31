@@ -577,8 +577,15 @@ export const useManagedSubscription = ({
 
   const cancelForm = useForm({ manage_session, ...(frame && { embed: true }) });
   const unsubscribe = () => {
+    const address = window.location.href;
     cancelForm.post(Routes.unsubscribe_by_user_subscription_path(subscription.id), {
       preserveScroll: true,
+      // The answer comes with a plain address. A frame goes back to its own, which has the seller's look and word, and
+      // adds no step to the history of the page around it.
+      ...(frame && {
+        replace: true,
+        onSuccess: () => router.replace({ url: address, preserveScroll: true, preserveState: true }),
+      }),
       onError: () => showAlert("Sorry, something went wrong.", "error"),
     });
   };
