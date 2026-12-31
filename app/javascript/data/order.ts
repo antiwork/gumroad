@@ -177,6 +177,9 @@ export const startOrderCreation = async (
   const processingPermalinks = new Set<string>();
   // Hoisted so the catch-path recovery confirm can keep create-time failures retryable.
   const createFailures: CartPurchaseResult["lineItems"] = {};
+  // A restarted membership is paid at creation and has no purchase in the order, so the confirm
+  // response cannot mention it. Without its create-time result the buyer sees it as failed.
+  const createSuccesses: CartPurchaseResult["lineItems"] = {};
   let retryOfferCodes = activeOfferCodes;
   let lastAuthError: StripeError | undefined;
   try {
@@ -189,6 +192,7 @@ export const startOrderCreation = async (
     for (const [uid, lineItem] of Object.entries(response.line_items)) {
       if (!lineItem.success) createFailures[uid] = lineItem;
       else if ("processing" in lineItem) processingPermalinks.add(lineItem.permalink);
+      else if (!doesLineItemRequireSCA(lineItem)) createSuccesses[uid] = lineItem;
     }
     retryOfferCodes = mergeOfferCodes(
       offerCodesForSCALineItems(requestData, response.line_items, activeOfferCodes),
@@ -348,6 +352,7 @@ export const startOrderCreation = async (
         const resultItem =
           confirmLineItems[lineItem.uid] ??
           createFailures[lineItem.uid] ??
+          createSuccesses[lineItem.uid] ??
           confirmLineItemResults.find((item) => item.permalink === lineItem.permalink);
         if (resultItem) lineItems[lineItem.uid] = resultItem;
         return lineItems;
@@ -453,6 +458,7 @@ export const startOrderCreation = async (
           const resultItem =
             recoveryConfirmItems[lineItem.uid] ??
             createFailures[lineItem.uid] ??
+            createSuccesses[lineItem.uid] ??
             recoveryConfirmResults.find((item) => item.permalink === lineItem.permalink);
           if (resultItem) items[lineItem.uid] = resultItem;
           return items;
@@ -501,7 +507,10 @@ export const startOrderCreation = async (
     }
     const result: CartPurchaseResult = {
       lineItems: requestData.lineItems.reduce<CartPurchaseResult["lineItems"]>(
-        (lineItems, lineItem) => ({ ...lineItems, [lineItem.uid]: { success: false } }),
+        (lineItems, lineItem) => ({
+          ...lineItems,
+          [lineItem.uid]: createSuccesses[lineItem.uid] ?? { success: false },
+        }),
         {},
       ),
       canBuyerSignUp: false,

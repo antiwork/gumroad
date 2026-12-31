@@ -697,6 +697,59 @@ describe("startOrderCreation", () => {
     expect(confirmCall?.[0]).toMatchObject({ data: { stripe_error: stripeError } });
   });
 
+  it("keeps the result of a membership that was restarted while another seller's product waited for approval", async () => {
+    // A restart is paid at creation and has no purchase in the order, so neither the confirm
+    // response nor a browser error after it says anything about the membership.
+    vi.stubGlobal("Routes", {
+      orders_path: () => "/orders",
+      confirm_order_path: (id: string) => `/orders/${id}/confirm`,
+      confirm_error_order_path: (id: string) => `/orders/${id}/confirm_error`,
+    });
+    const membership = requestData.lineItems.at(0);
+    if (!membership) throw new Error("Missing test line item");
+    const product = { ...membership, uid: "product-b", permalink: "product-b" };
+    const twoSellerRequestData = { ...requestData, lineItems: [membership, product] };
+    const createResponse = {
+      success: true,
+      line_items: {
+        [membership.uid]: confirmedPurchase(membership.permalink),
+        [product.uid]: {
+          success: true,
+          requires_card_action: true,
+          client_secret: "pi_secret",
+          order: { id: "order-token", stripe_connect_account_id: null },
+        },
+      },
+      can_buyer_sign_up: false,
+      offer_codes: [],
+    };
+    const stripe = cast<Stripe>({});
+    requestMock.mockReset();
+    getStripeInstanceMock.mockReset();
+    getStripeInstanceMock.mockResolvedValue(stripe);
+
+    stripe.confirmCardPayment = vi.fn().mockResolvedValue({ paymentIntent: { id: "pi" } });
+    requestMock.mockResolvedValueOnce(jsonResponse(createResponse)).mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        line_items: { [product.uid]: confirmedPurchase(product.permalink) },
+        can_buyer_sign_up: false,
+        offer_codes: [],
+      }),
+    );
+    expect((await startOrderCreation(twoSellerRequestData, [])).lineItems).toMatchObject({
+      [membership.uid]: { success: true, permalink: membership.permalink },
+      [product.uid]: { success: true, permalink: product.permalink },
+    });
+
+    stripe.confirmCardPayment = vi.fn().mockRejectedValue(new Error("stripe.js blew up"));
+    requestMock.mockResolvedValueOnce(jsonResponse(createResponse)).mockResolvedValue(jsonResponse({}));
+    expect((await startOrderCreation(twoSellerRequestData, [])).lineItems).toMatchObject({
+      [membership.uid]: { success: true, permalink: membership.permalink },
+      [product.uid]: { success: false },
+    });
+  });
+
   it("maps a purchase-id-keyed confirm response back to the cart line by permalink", async () => {
     // The legacy confirm endpoint (Order::ConfirmService) keys line items by purchase id, not
     // cart uid. Dropping such a response loses its error_message and the buyer gets the generic
