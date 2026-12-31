@@ -71,7 +71,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     it "changes nothing and says that the bank did not approve the payment" do
       result = change_plan
 
-      expect(result).to eq(success: false, error_message: bank_did_not_approve)
+      expect(result).to eq(success: false, error_message: bank_did_not_approve, card_refused: true)
       expect(pending_purchase).to be_nil
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
     end

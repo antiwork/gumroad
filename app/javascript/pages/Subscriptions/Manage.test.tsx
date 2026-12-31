@@ -9,6 +9,7 @@ import SubscriptionsManage from "$app/pages/Subscriptions/Manage";
 
 import { getApplePayRecurringPaymentRequest } from "$app/components/Checkout/applePayRecurringPaymentRequest";
 import { LoggedInUserProvider } from "$app/components/LoggedInUser";
+import { showAlert } from "$app/components/server-components/Alert";
 
 vi.mock("$app/components/Checkout/applePayRecurringPaymentRequest", { spy: true });
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
@@ -90,16 +91,23 @@ vi.mock("$app/components/Checkout/CreditCardInput", () => ({
   CreditCardInput: ({
     savedCreditCard,
     useSavedCard,
+    error,
     onReady,
   }: {
     savedCreditCard: { number: string } | null;
     useSavedCard: boolean;
+    error?: string;
     onReady: (element: object) => void;
   }) => {
     React.useEffect(() => {
       onReady({});
     }, [onReady]);
-    return savedCreditCard && useSavedCard ? <div aria-label="Saved credit card">{savedCreditCard.number}</div> : null;
+    return (
+      <>
+        {savedCreditCard && useSavedCard ? <div aria-label="Saved credit card">{savedCreditCard.number}</div> : null}
+        <div aria-label="Card error">{error}</div>
+      </>
+    );
   },
   StripeElementsProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
@@ -214,7 +222,10 @@ const submitUpdate = async () => {
 };
 
 describe("SubscriptionsManage saved payment method", () => {
-  beforeEach(() => mocks.updateSubscription.mockReset());
+  beforeEach(() => {
+    mocks.updateSubscription.mockReset();
+    vi.mocked(showAlert).mockClear();
+  });
   afterEach(cleanup);
 
   it("shows no charge when the member restarts before the current period ends", async () => {
@@ -402,6 +413,40 @@ describe("SubscriptionsManage saved payment method", () => {
     renderManage(pageProps({ subscription: subscription(overrides) }));
 
     expect(screen.getByRole("radio", { name: "PayPal · paypal-buyer@example.com" })).toHaveProperty("checked", true);
+  });
+
+  it("says why a card was refused in a toast and at the card, until the next try", async () => {
+    mocks.updateSubscription.mockResolvedValue({
+      type: "error",
+      message: "Your card was declined.",
+      cardRefused: true,
+    });
+    renderManage(pageProps({ used_paypal: null, used_card: savedCard }));
+    await submitUpdate();
+
+    await waitFor(() => expect(screen.getByLabelText("Card error").textContent).toBe("Your card was declined."));
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith("Your card was declined.", "error", { html: true });
+
+    mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Sorry, something went wrong." });
+    await submitUpdate();
+    await waitFor(() => expect(showAlert).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("Card error").textContent).toBe("");
+  });
+
+  it("leaves the card fields unmarked when another payment method was refused", async () => {
+    mocks.updateSubscription.mockResolvedValue({
+      type: "error",
+      message: "Your card was declined.",
+      cardRefused: true,
+    });
+    renderManage(pageProps());
+    await submitUpdate();
+    await waitFor(() =>
+      expect(showAlert).toHaveBeenCalledExactlyOnceWith("Your card was declined.", "error", { html: true }),
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Card" }));
+    expect((await screen.findByLabelText("Card error")).textContent).toBe("");
   });
 
   it("names a PayPal account the seller can no longer charge and opens on the card fields instead", async () => {

@@ -198,6 +198,20 @@ describe BundlePresenter do
       expect([seller, collaborator].map(&upload_folder)).to eq([seller.external_id, collaborator.external_id])
     end
 
+    it "shows the text the bundle's page still has only when the seller has the flag" do
+      text = [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Hello!" }] }]
+      create(:product_rich_content, entity: bundle, description: text)
+      page_text = -> { described_class.new(bundle: Link.find(bundle.id)).edit_content_props[:page_text] }
+
+      expect(described_class.new(bundle:).edit_content_props).not_to have_key(:page_text)
+
+      Feature.activate_user(:bundle_pages, seller)
+      expect(page_text.call).to eq(type: "doc", content: text)
+
+      bundle.update!(is_bundle: false)
+      expect(page_text.call).to be_nil
+    end
+
     it "still offers earlier buyers when the bundle purchases are current" do
       create(:purchase, link: bundle, created_at: 1.year.ago)
       create(:purchase, link: bundle, is_bundle_purchase: true)

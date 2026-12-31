@@ -801,6 +801,11 @@ export const CreditCardContent = ({
   }, [dispatch, useSavedCard]);
 
   const [cardError, setCardError] = React.useState(false);
+  // The buyer types a card or takes the other one: what was refused is not what they pay with now.
+  const markCard = (invalid: boolean) => {
+    setCardError(invalid);
+    if (state.cardRefusal) dispatch({ type: "set-value", cardRefusal: undefined });
+  };
 
   // The in-flight elements.submit() started synchronously by the pay-button click for a wallet
   // payment (see walletClickSubmitRef above). Consumed (and cleared) by the tokenization
@@ -1317,9 +1322,13 @@ export const CreditCardContent = ({
           disabled={isProcessing(state)}
           onReady={(element) => (cardElementRef.current = element)}
           invalid={cardError}
+          error={state.cardRefusal}
           useSavedCard={useSavedCard}
-          setUseSavedCard={setUseSavedCard}
-          onChange={(evt) => setCardError(!!evt.error)}
+          setUseSavedCard={(value) => {
+            setUseSavedCard(value);
+            markCard(false);
+          }}
+          onChange={(evt) => markCard(!!evt.error)}
           enableLink={cardElementLinkEnabled}
           savedCardAsRow={savedCardAsRow}
         />

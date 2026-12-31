@@ -480,6 +480,7 @@ const Analytics = ({
                       endTime,
                       timeZone: seller_time_zone,
                       hourly,
+                      returningCustomers: returningCustomers === "loading" ? null : returningCustomers,
                     }
                   : null
               }

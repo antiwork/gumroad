@@ -1,5 +1,8 @@
 import * as React from "react";
 
+import { type RichContent } from "$app/parsers/richContent";
+
+import { BundlePageTextView } from "$app/components/BundleEdit/ContentTab/BundlePageText";
 import { type RetainedFile } from "$app/components/BundleEdit/RetainedFilesEditor";
 import { BundleProduct } from "$app/components/BundleEdit/types";
 import { Button } from "$app/components/Button";
@@ -10,10 +13,12 @@ import { Row, RowActions, RowContent, Rows } from "$app/components/ui/Rows";
 // Mirrors the page buyers get for a bundle with files of its own (DownloadPage/WithContent).
 export const BundlePagePreview = ({
   name,
+  text,
   files,
   products,
 }: {
   name: string;
+  text: RichContent | null;
   files: RetainedFile[];
   products: BundleProduct[];
 }) => (
@@ -22,6 +27,7 @@ export const BundlePagePreview = ({
       <h1>{name}</h1>
     </header>
     <section className="grid gap-4">
+      {text ? <BundlePageTextView text={text} /> : null}
       <Rows role="list" aria-label="Files">
         {files.map((file) => {
           const extension = file.filetype?.toUpperCase() ?? null;

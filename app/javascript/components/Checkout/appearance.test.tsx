@@ -9,6 +9,7 @@ import { Button } from "$app/components/Button";
 import { CartItemList } from "$app/components/CartItemList";
 import { mergeStripeAppearance, parseAppearance, useFrameAppearance } from "$app/components/Checkout/appearance";
 import { getCheckoutThemeColors } from "$app/components/Checkout/checkoutTheme";
+import { ManageRow } from "$app/components/Checkout/ManageRow";
 import { Alert } from "$app/components/ui/Alert";
 import { Card } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
@@ -237,6 +238,29 @@ describe("the look that a page around the checkout gives", () => {
       "#d22b2b",
       "#e4e4e9",
     ]);
+  });
+
+  it("starts the words under a row where the row does, however far the page insets those under a field", () => {
+    const { css } = parsed({ rules: { ".Error": { paddingLeft: "16px" } } });
+
+    render(
+      <>
+        <style>{css}</style>
+        <Fieldset state="danger">
+          <Input aria-invalid />
+          <FieldsetDescription title="under a field">Enter a valid email address.</FieldsetDescription>
+        </Fieldset>
+        <Fieldset state="danger">
+          <ManageRow title="Visa •••• 4242" detail="Expires 12/30">
+            <Button>Change card</Button>
+          </ManageRow>
+          <FieldsetDescription title="under a row">Your card was declined.</FieldsetDescription>
+        </Fieldset>
+      </>,
+    );
+    expect(
+      ["under a field", "under a row"].map((title) => getComputedStyle(screen.getByTitle(title)).paddingLeft),
+    ).toEqual(["16px", "0px"]);
   });
 
   it("outlines a checkbox and a switch that are off in the muted color where the border is faint", () => {

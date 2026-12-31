@@ -302,4 +302,39 @@ describe Bundles::ContentController, inertia: true do
       expect(UpdateBundlePurchasesContentJob).to have_enqueued_sidekiq_job(bundle.id, true)
     end
   end
+
+  describe "POST remove_text" do
+    let(:request_params) { { bundle_id: bundle.external_id } }
+
+    before do
+      Feature.activate_user(:bundle_pages, seller)
+      create(:product_rich_content, entity: bundle)
+    end
+
+    it_behaves_like "authorize called for action", :post, :remove_text do
+      let(:policy_klass) { LinkPolicy }
+      let(:record) { bundle }
+    end
+
+    it "removes the text of the bundle's page" do
+      post :remove_text, params: request_params
+
+      expect(response).to be_successful
+      expect(response.parsed_body).to eq("success" => true)
+      expect(bundle.reload.alive_rich_contents).to be_empty
+    end
+
+    {
+      "the seller has no bundle pages" => -> { Feature.deactivate_user(:bundle_pages, seller) },
+      "the product is not a bundle" => -> { bundle.update!(is_bundle: false) },
+    }.each do |reason, change|
+      it "keeps the text when #{reason}" do
+        instance_exec(&change)
+
+        expect { post :remove_text, params: request_params }.to raise_error(ActionController::RoutingError)
+
+        expect(bundle.reload.alive_rich_contents).to be_present
+      end
+    end
+  end
 end

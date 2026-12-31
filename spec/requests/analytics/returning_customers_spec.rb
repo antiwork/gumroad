@@ -15,13 +15,14 @@ describe "Returning customers analytics", :js, :sidekiq_inline, :elasticsearch_w
     create(:purchase, link: guide, email: "once@example.com", created_at: 15.days.ago)
   end
 
-  it "shows how many customers came back, what they paid, and which products they first bought" do
+  it "shows how many customers came back, what they paid, who brought them, and which products they first bought" do
     visit sales_dashboard_path
 
     within "section[aria-labelledby]", text: "Returning customers" do
       expect(page).to have_text("1 of 2 (50%)")
       expect(page).to have_text("$30 of $50 (60%)")
       expect(page).to have_text("the percentages can still go up")
+      within("tbody tr", text: "Direct, email, IM") { expect(page).to have_text("50% (1)", count: 3) }
       within("tbody tr", text: "Camera guide") { expect(page).to have_text("50% (1)", count: 3) }
       within("tbody tr", text: "Photo presets") { expect(page).to have_text("0% (0)", count: 3) }
     end
@@ -29,6 +30,16 @@ describe "Returning customers analytics", :js, :sidekiq_inline, :elasticsearch_w
     help_window = window_opened_by { click_link "Returning customers" }
     within_window(help_window) do
       expect(page).to have_css("h3#returning-customers", exact_text: "Returning customers")
+    end
+  end
+
+  it "adds the figures to the CSV export" do
+    visit sales_dashboard_path
+    expect(page).to have_text("Back in 30 days")
+
+    select_disclosure "Export analytics" do
+      expect(page).to have_button("Returning customers by product", disabled: false)
+      expect(page).to have_button("Returning customers by referrer", disabled: false)
     end
   end
 
