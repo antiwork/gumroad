@@ -4473,7 +4473,10 @@ class Purchase < ApplicationRecord
     return if seller.nil? || seller.compliant?
     return if seller.sales.successful.non_free.where("purchases.id < ?", id).exists?
 
-    SubmitSellerToIndexnowJob.enqueue(seller_id)
+    SubmitSellerToIndexnowJob.perform_async(seller_id)
+  rescue => e
+    # An indexing failure after commit must not turn a paid checkout into a failed request.
+    ErrorNotifier.notify(e, seller_id:)
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)

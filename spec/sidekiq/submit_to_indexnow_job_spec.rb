@@ -165,6 +165,21 @@ describe SubmitToIndexnowJob do
       expect(stub).to have_been_requested.twice
     end
 
+    it "uses the compliance history for pages submitted before the marker existed" do
+      seller.comments.create!(comment_type: Comment::COMMENT_TYPE_COMPLIANT, content: "Approved", author_id: GUMROAD_ADMIN_ID)
+      product.update!(deleted_at: Time.current)
+      stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
+      described_class.new.perform([product.id])
+      expect(stub).to have_been_requested
+    end
+
+    it "does not interrupt checkout if the eligibility lookup fails" do
+      purchase = build(:purchase, link: product, seller:)
+      allow(seller).to receive(:compliant?).and_raise(ActiveRecord::StatementInvalid)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(ActiveRecord::StatementInvalid), seller_id: seller.id)
+      expect { purchase.submit_products_after_first_sale }.not_to raise_error
+    end
+
     it "skips removals for sellers who were never eligible" do
       product.update!(deleted_at: Time.current)
       described_class.new.perform([product.id])

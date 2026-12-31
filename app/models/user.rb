@@ -1062,7 +1062,9 @@ class User < ApplicationRecord
   end
 
   def submit_newly_indexable_products
-    SubmitSellerToIndexnowJob.enqueue(id) unless sales.successful.non_free.exists?
+    SubmitSellerToIndexnowJob.perform_async(id) unless sales.successful.non_free.exists?
+  rescue => e
+    ErrorNotifier.notify(e, seller_id: id)
   end
 
   def is_name_invalid_for_email_delivery?

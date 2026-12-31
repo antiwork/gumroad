@@ -15,7 +15,9 @@ class SubmitToIndexnowJob
     products = ApplicationRecord.connected_to(role: :writing) do
       Link.where(id: Array.wrap(product_ids)).includes(:user).group_by(&:user).flat_map do |seller, links|
         eligible = seller.search_indexable?
-        links.select { submittable?(_1, eligible:) }
+        # Older submissions predate the per-product marker. A compliance record proves prior eligibility.
+        allow_removals = eligible || (links.any? { !_1.alive? } && seller.comments.exists?(comment_type: Comment::COMMENT_TYPE_COMPLIANT))
+        links.select { submittable?(_1, eligible:, allow_removals:) }
       end
     end
     by_url = products.index_by(&:long_url)
@@ -63,9 +65,9 @@ class SubmitToIndexnowJob
   end
 
   private
-    def submittable?(product, eligible:)
+    def submittable?(product, eligible:, allow_removals:)
       # A removed page could have been indexed before the seller lost eligibility.
-      return eligible || $redis.exists?(RedisKey.indexnow_submitted(product.id)) unless product.alive?
+      return allow_removals || $redis.exists?(RedisKey.indexnow_submitted(product.id)) unless product.alive?
 
       eligible && product.published? && !product.exclude_from_search?
     end
