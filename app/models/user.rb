@@ -287,6 +287,9 @@ class User < ApplicationRecord
   # Seller setting (profile settings page): takes "Add to wishlist" off the seller's product pages.
   # Read it through `hides_wishlist_button?`.
   attr_json_data_reader :hide_wishlist_button, default: false
+  # The seller's upsells (their database IDs) in the order checkout offers them. Read it through
+  # `checkout_upsell_positions`.
+  attr_json_data_accessor :checkout_upsell_order, default: -> { [] }
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
@@ -1814,6 +1817,12 @@ class User < ApplicationRecord
 
   def hides_wishlist_button?
     hide_wishlist_button && Feature.active?(:wishlist_button_setting, self)
+  end
+
+  def checkout_upsell_positions
+    return {} unless Feature.active?(:checkout_upsell_order, self)
+
+    checkout_upsell_order.each_with_index.to_h
   end
 
   def account_level_refund_policy_enabled?

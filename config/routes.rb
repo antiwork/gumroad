@@ -866,6 +866,10 @@ Rails.application.routes.draw do
         get :affiliate_product, on: :collection
         get :statistics, on: :member
 
+        collection do
+          resource :order, only: %i[show update], module: :upsells, as: :upsells_order
+        end
+
         scope module: :upsells do
           resource :pause, only: [:create, :destroy]
         end

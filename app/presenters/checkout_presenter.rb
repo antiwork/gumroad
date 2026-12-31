@@ -220,6 +220,7 @@ class CheckoutPresenter
         ppp_details: product.ppp_details(@ip),
         upsell: product.available_upsell.present? ? {
           id: product.available_upsell.external_id,
+          position: product.user.checkout_upsell_positions[product.available_upsell.id],
           text: product.available_upsell.text.to_s,
           description: Rinku.auto_link(sanitize(product.available_upsell.description).to_s, :all, 'target="_blank" rel="noopener"'),
         } : nil,
@@ -263,6 +264,7 @@ class CheckoutPresenter
     end
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
+      upsell_positions = product.user.checkout_upsell_positions
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
         next unless cross_sell.offerable? &&
@@ -283,6 +285,7 @@ class CheckoutPresenter
         )
         {
           id: cross_sell.external_id,
+          position: upsell_positions[cross_sell.id],
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),

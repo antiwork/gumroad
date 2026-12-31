@@ -262,7 +262,14 @@ describe("checkout offer modals", () => {
       is_pwyw: false,
       duration_in_minutes: null,
     };
-    const upsell: OfferedUpsell = { id: "upsell-id", text: "Upgrade", description: "Upgrade", item, offeredOption };
+    const upsell: OfferedUpsell = {
+      id: "upsell-id",
+      position: null,
+      text: "Upgrade",
+      description: "Upgrade",
+      item,
+      offeredOption,
+    };
     const cart: CartState = {
       items: [item],
       discountCodes: [{ code: "SAVE", products: { [itemProduct.permalink]: discount }, fromUrl: false }],
@@ -281,6 +288,7 @@ describe("checkout offer modals", () => {
     });
     const crossSell: CrossSell = {
       id: "cross-sell-id",
+      position: null,
       replace_selected_products: true,
       text: "Upgrade",
       description: "Upgrade",
@@ -344,6 +352,7 @@ describe("checkout offer modals", () => {
     };
     const crossSell: CrossSell = {
       id: "cross-sell-id",
+      position: null,
       replace_selected_products: true,
       text: "Upgrade",
       description: "Upgrade",
@@ -381,6 +390,7 @@ describe("checkout offer modals", () => {
     const offeredProduct = product();
     const crossSell = (ratings: CrossSell["ratings"]): CrossSell => ({
       id: "cross-sell-id",
+      position: null,
       replace_selected_products: true,
       text: "Upgrade",
       description: "Upgrade",
