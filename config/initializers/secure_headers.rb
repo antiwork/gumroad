@@ -108,6 +108,9 @@ SecureHeaders::Configuration.default do |config|
 
       # lottie - homepage (pinned version; no @latest)
       "unpkg.com/@lottiefiles/lottie-player@2.0.12/",
+
+      # google fonts - Stripe.js fetches the style sheet for its card fields
+      "fonts.googleapis.com",
     ],
     script_src: [
       "'self'",
