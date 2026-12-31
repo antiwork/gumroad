@@ -92,6 +92,35 @@ class Bundles::ProductController < Bundles::BaseController
     redirect_to edit_bundle_product_path(@bundle.external_id), alert: error_message
   end
 
+  # The editor calls this as soon as an upload ends, not with the form: an upload that took hours must
+  # not be lost to a form that is never saved.
+  def add_file
+    authorize @bundle
+    e404 unless Feature.active?(:bundle_pages, @bundle.user)
+
+    file_params = params.permit(:url, :name, :size)
+    # Sellers share the bucket, and save_files! also takes any external link.
+    unless S3UploadFolder.from_url(file_params[:url]) == current_seller.external_id
+      return render json: { success: false, error_message: "That file could not be added. Rename it and upload it again." },
+                    status: :unprocessable_entity
+    end
+
+    begin
+      file = Product::AttachUploadedFile.new(
+        @bundle, url: file_params[:url], display_name: file_params[:name].presence, size: file_params[:size]
+      ).perform
+    rescue StandardError => e
+      # Commit callbacks raise after COMMIT, as in remove_file: a row that is there now is a file buyers get.
+      file = @bundle.product_files.alive.find_by(url: file_params[:url])
+      raise if file.nil?
+      ErrorNotifier.notify(e, product_id: @bundle.id, seller_id: @bundle.user_id, commit_callback_failed: true)
+    end
+
+    render json: { success: true, file: BundlePresenter.file_props(file) }
+  rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotSaved => e
+    render json: { success: false, error_message: e.message }, status: :unprocessable_entity
+  end
+
   # Separate from `update`: retained files aren't part of the bundle form.
   def remove_file
     authorize @bundle
