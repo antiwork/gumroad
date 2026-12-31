@@ -55,40 +55,38 @@ export const TemporaryLibrary = ({ results, canBuyerSignUp }: { results: Result[
             </UICard>
           ) : null}
           <ProductCardGrid>
-            {results.flatMap(({ result, item }) =>
-              result.success && result.content_url ? (
-                result.bundle_products?.length ? (
-                  result.bundle_products.map(({ id, content_url }) => {
-                    const bundleProduct = item.product.bundle_products.find(({ product_id }) => product_id === id);
-                    if (!bundleProduct) return null;
-                    return (
-                      <Card
-                        key={`${result.id}-${id}`}
-                        name={formatName(bundleProduct.name, bundleProduct.variant?.name ?? null)}
-                        contentUrl={content_url}
-                        thumbnailUrl={bundleProduct.thumbnail_url}
-                        nativeType={bundleProduct.native_type}
-                        creator={item.product.creator}
-                      />
-                    );
-                  })
-                ) : (
+            {results.flatMap(({ result, item }) => {
+              if (!result.success || !result.content_url) return [];
+              const card = (
+                <Card
+                  key={result.id}
+                  name={formatName(
+                    item.product.name,
+                    item.product.options.find(({ id }) => id === item.option_id)?.name ?? null,
+                  )}
+                  contentUrl={result.content_url}
+                  thumbnailUrl={item.product.thumbnail_url}
+                  nativeType={item.product.native_type}
+                  creator={item.product.creator}
+                />
+              );
+              if (!result.bundle_products?.length) return card;
+              const bundleProductCards = result.bundle_products.map(({ id, content_url }) => {
+                const bundleProduct = item.product.bundle_products.find(({ product_id }) => product_id === id);
+                if (!bundleProduct) return null;
+                return (
                   <Card
-                    key={result.id}
-                    name={formatName(
-                      item.product.name,
-                      item.product.options.find(({ id }) => id === item.option_id)?.name ?? null,
-                    )}
-                    contentUrl={result.content_url}
-                    thumbnailUrl={item.product.thumbnail_url}
-                    nativeType={item.product.native_type}
+                    key={`${result.id}-${id}`}
+                    name={formatName(bundleProduct.name, bundleProduct.variant?.name ?? null)}
+                    contentUrl={content_url}
+                    thumbnailUrl={bundleProduct.thumbnail_url}
+                    nativeType={bundleProduct.native_type}
                     creator={item.product.creator}
                   />
-                )
-              ) : (
-                []
-              ),
-            )}
+                );
+              });
+              return result.has_bundle_page ? [card, ...bundleProductCards] : bundleProductCards;
+            })}
           </ProductCardGrid>
         </div>
       </section>

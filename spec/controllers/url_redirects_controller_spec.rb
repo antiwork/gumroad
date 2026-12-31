@@ -449,6 +449,50 @@ describe UrlRedirectsController, inertia: true do
           end
         end
 
+        context "when the bundle has a page with its own files" do
+          let!(:own_file) { create(:product_file, link: purchase.link) }
+
+          before do
+            Feature.activate_user(:bundle_pages, purchase.seller)
+            sign_in purchase.purchaser
+          end
+
+          def bundle_product_urls
+            inertia.props.dig(:content, :bundle_products).map { _1[:url] }
+          end
+
+          it "opens the page, with the bundle's own files and its products" do
+            get :download_page, params: { id: purchase.url_redirect.token }
+
+            expect(response).to be_successful
+            expect(inertia.props.dig(:content, :is_bundle_page)).to be(true)
+            expect(inertia.props.dig(:content, :content_items).map { _1[:id] }).to eq([own_file.external_id])
+            expect(bundle_product_urls).to match_array(purchase.product_purchases.map { _1.url_redirect.download_page_url })
+          end
+
+          it "lists only the products that are in the buyer's Library" do
+            kept, moved = purchase.product_purchases.to_a
+            moved.update!(purchaser: create(:user))
+
+            get :download_page, params: { id: purchase.url_redirect.token }
+            expect(bundle_product_urls).to eq([kept.url_redirect.download_page_url])
+
+            kept.update!(is_deleted_by_buyer: true)
+
+            get :download_page, params: { id: purchase.url_redirect.token }
+            expect(response).to be_successful
+            expect(bundle_product_urls).to be_empty
+          end
+
+          it "redirects to the library page when the seller does not have the feature" do
+            Feature.deactivate_user(:bundle_pages, purchase.seller)
+
+            get :download_page, params: { id: purchase.url_redirect.token }
+
+            expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL }))
+          end
+        end
+
         context "when the buyer checked out as a guest" do
           let(:purchase) { create(:purchase, link: create(:product, :bundle), is_bundle_purchase: true) }
 

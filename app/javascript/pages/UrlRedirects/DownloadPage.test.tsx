@@ -42,6 +42,7 @@ const pageProps = () => ({
     last_content_page_id: null,
     license: null,
     bundle_products: [],
+    is_bundle_page: false,
     content_items: [
       {
         type: "file",

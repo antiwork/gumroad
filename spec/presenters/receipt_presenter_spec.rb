@@ -173,6 +173,17 @@ describe ReceiptPresenter do
         expect(described_class.new(purchase.reload, for_email: true).items_infos.map { _1.props[:product][:name] }).to eq(separate)
       end
 
+      it "starts with an item for the bundle when it has a page with its own files" do
+        bundle.update!(combined_receipt_enabled: false)
+        create(:product_file, link: bundle)
+        Feature.activate_user(:bundle_pages, seller)
+        purchase.create_artifacts_and_send_receipt!
+
+        expect(items.map { _1[:product][:name] }).to eq(["Bundle", "Bundle Product 1", "Bundle Product 2"])
+        expect(items.first[:show_download_button]).to eq(true)
+        expect(items.first[:custom_receipt_note]).to include("Welcome to the bundle")
+      end
+
       it "shows one item per product when the bundle purchase has no download page to link to" do
         purchase.create_artifacts_and_send_receipt!
         purchase.url_redirect.destroy!

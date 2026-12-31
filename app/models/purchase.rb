@@ -1658,6 +1658,7 @@ class Purchase < ApplicationRecord
       json[:enabled_integrations] = Integration.enabled_integrations_for(purchase)
     end
     if purchase.is_bundle_purchase?
+      json[:has_bundle_page] = link.has_bundle_page?
       json[:bundle_products] = purchase.product_purchases.map do |product_purchase|
         {
           id: product_purchase.link.external_id,
@@ -2754,6 +2755,12 @@ class Purchase < ApplicationRecord
 
     first_product_added_at = link.bundle_products.minimum(:created_at)
     first_product_added_at.present? && created_at < first_product_added_at.change(usec: 0)
+  end
+
+  # Whether this bundle purchase has content of its own to show, next to the products it includes.
+  # `LibraryPresenter#bundle_page_purchases` is the same rule as a query: keep the two in step.
+  def opens_bundle_page?
+    made_before_bundle? || (is_bundle_purchase? && link.has_bundle_page?)
   end
 
   def mark_product_purchases_as_refunded!(is_partially_refunded:)
