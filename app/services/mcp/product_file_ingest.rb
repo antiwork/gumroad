@@ -151,7 +151,8 @@ module Mcp
       end
 
       def attach(key, byte_size)
-        Product::AttachUploadedFile.new(product, url: "#{S3_BASE_URL}#{key}", display_name:, size: byte_size).perform
+        # Every call stores the file under a new key, so only its bytes tell a repeated call from a new file.
+        Product::AttachUploadedFile.new(product, url: "#{S3_BASE_URL}#{key}", display_name:, size: byte_size, reuse_identical: true).perform
       end
 
       def inline_tempfile(content)

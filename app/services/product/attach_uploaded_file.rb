@@ -3,11 +3,14 @@
 # Adds one file that is already in storage to a product and makes sure its buyers see it. For callers
 # that add a file on its own; an editor save sends all of the product's files to SaveFilesService.
 class Product::AttachUploadedFile
-  def initialize(product, url:, display_name:, size:)
+  # +reuse_identical+ gives the upload the row of a file with the same bytes, for a caller that stores
+  # the file again each time it tries. Without it, the files already on the product stay as they are.
+  def initialize(product, url:, display_name:, size:, reuse_identical: false)
     @product = product
     @url = url
     @display_name = display_name
     @size = size
+    @reuse_identical = reuse_identical
   end
 
   # @return [ProductFile] the file now attached to the product
@@ -21,7 +24,7 @@ class Product::AttachUploadedFile
       # Appends to the download list and sets the size the analyze job would only fill in later.
       # delete_missing stays false: this adds a file, it is not a full snapshot of them.
       file_params = { url:, display_name:, size:, position: (product.alive_product_files.map(&:position).compact.max || 0) + 1 }
-      product.save_files!([file_params], [], delete_missing: false)
+      product.save_files!([file_params], [], delete_missing: false, unreusable_external_ids:)
       # save_files! only assigns the product's content_updated_at, which orders the buyers' libraries.
       # Unvalidated: a product that fails an unrelated validation must still take the file.
       product.save!(validate: false)
@@ -34,7 +37,15 @@ class Product::AttachUploadedFile
   end
 
   private
-    attr_reader :product, :url, :display_name, :size
+    attr_reader :product, :url, :display_name, :size, :reuse_identical
+
+    # The row of this same upload stays reusable, so trying again adds it once. Storage can hold its
+    # name in another Unicode form than the caller sends.
+    def unreusable_external_ids
+      return [] if reuse_identical
+
+      product.alive_product_files.reject { _1.url.unicode_normalize == url.unicode_normalize }.map(&:external_id)
+    end
 
     # A per-variant product delivers each variant's own files, hence the links. Buyers without a
     # version still read the product's own pages while any has content (UrlRedirect).
