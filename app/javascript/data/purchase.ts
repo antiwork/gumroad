@@ -275,6 +275,8 @@ export type ConfirmedPurchaseResponse = {
   membership?: { tier_name: string; tier_description: string | null; manage_url: string };
   enabled_integrations: { circle: boolean; discord: boolean };
   bundle_products?: { id: string; content_url: string | null }[];
+  // Whether `content_url` opens a page with the bundle's own files, next to the products in it.
+  has_bundle_page?: boolean;
   native_type: ProductNativeType;
 };
 

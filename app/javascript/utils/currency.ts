@@ -92,6 +92,10 @@ export const formatUSDCentsWithExpandedCurrencySymbol = (
   { noCentsIfWhole = true }: { noCentsIfWhole?: boolean } = {},
 ) => formatPrice("US$", priceCentsToUnit(amountCents, false), 2, { noCentsIfWhole });
 
+// The same for a price that the server has written out, such as "$12 a month".
+export const withExpandedUSDSymbol = (formattedPrice: string, currencyCode: string) =>
+  currencyCode.toLowerCase() === "usd" ? formattedPrice.replace(/^\$/u, "US$") : formattedPrice;
+
 export const formatPriceCentsWithoutCurrencySymbol = (code: CurrencyCode, amountCents: number): string => {
   const currency = findCurrencyByCode(code);
   return formatPrice("", priceCentsToUnit(amountCents, currency.isSingleUnit), currency.isSingleUnit ? 0 : 2, {

@@ -742,6 +742,27 @@ describe Link do
     it "is not a rental when rent is missing" do
       expect(product.cart_item({})[:rental]).to eq(false)
     end
+
+    it "is a rental whatever the link says when the product can only be rented" do
+      product.update!(purchase_type: "rent_only")
+
+      [{}, { rent: "false" }, { rent: "true" }].each do |params|
+        expect(product.cart_item(params)).to include(rental: true, price: 99)
+      end
+    end
+
+    it "is not a rental when the product has no rental price" do
+      product.prices.alive.is_rental.each(&:mark_deleted!)
+
+      expect(product.reload.cart_item(rent: "true")).to include(rental: false, price: product.price_cents)
+    end
+
+    it "is not a rental when the product can only be bought" do
+      product.update_column(:purchase_type, "buy_only")
+
+      expect(product.prices.alive.is_rental).to be_present
+      expect(product.reload.cart_item(rent: "true")).to include(rental: false, price: product.price_cents)
+    end
   end
 
   describe "membership length choice" do

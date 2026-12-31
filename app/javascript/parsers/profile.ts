@@ -37,4 +37,5 @@ export type ProfileSettings = {
   banner_blob_id: string | null;
   product_page_storefront_enabled: boolean;
   hide_follow_form: boolean;
+  hide_wishlist_button: boolean | null;
 };

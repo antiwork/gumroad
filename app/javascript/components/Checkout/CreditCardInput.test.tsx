@@ -95,8 +95,8 @@ describe("CreditCardInput", () => {
     expect(stripeRender.cardOptions?.style?.base).toEqual({
       fontFamily: theme.font_family,
       color: "rgb(0,0,0)",
-      iconColor: "rgb(0,0,0, 0.5)",
-      "::placeholder": { color: "rgb(0,0,0, 0.5)" },
+      iconColor: "rgb(0,0,0, 0.6)",
+      "::placeholder": { color: "rgb(0,0,0, 0.6)" },
     });
 
     const appearance = parseAppearance({ variables: { fontSizeBase: "17px", colorTextPlaceholder: "#62626a" } });

@@ -188,6 +188,8 @@ export type Product = {
   is_multiseat_license: boolean;
   is_licensed: boolean;
   hide_sold_out_variants?: boolean;
+  // Sent only when the seller hides it.
+  hide_wishlist_button?: boolean;
   // Sent only when the seller can choose a layout.
   product_layout?: ProductLayoutName;
   native_type: ProductNativeType;

@@ -12,6 +12,12 @@ class UrlRedirectPresenter
     email_confirmation_required: "email_confirmation_required",
   }.freeze
 
+  BUNDLE_PRODUCT_THUMBNAIL_ASSOCIATIONS = {
+    display_asset_previews: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } },
+    thumbnail_alive: { file_attachment: { blob: { variant_records: { image_attachment: :blob } } } },
+  }.freeze
+  private_constant :BUNDLE_PRODUCT_THUMBNAIL_ASSOCIATIONS
+
   attr_reader :url_redirect, :logged_in_user, :product, :purchase
 
   # `buyer_verified:` says whether the request has cleared the email gate. The confirm page never
@@ -209,6 +215,7 @@ class UrlRedirectPresenter
         content_items: download_attributes[:content_items],
         **commission_deliverables_props,
         bundle_products: bundle_product_props,
+        is_bundle_page: bundle_page?,
         rich_content_pages:,
         last_content_page_id: purchase&.last_content_page_id,
         posts: posts(rich_content_pages),
@@ -218,27 +225,52 @@ class UrlRedirectPresenter
           connected: DiscordIntegration.discord_user_id_for(purchase).present?
         } : nil,
         community_chat_url:,
+        hide_gumroad_app_links: url_redirect.with_product_files&.user&.hide_gumroad_app_links? || false,
         ios_app_url: IOS_APP_STORE_URL,
         android_app_url: ANDROID_APP_STORE_URL,
-        download_all_button: product_files.any? && url_redirect.with_product_files.is_a?(Installment) && url_redirect.with_product_files.post_archive_buildable? ? {
-          name: url_redirect.with_product_files.name,
-        } : nil,
+        download_all_button: download_all_button_props(product_files),
       }
     end
 
-    # A bundle link has no files of its own. Members already in a library are reached
-    # through /library. Once this purchase is claimed, only a same-email unclaimed member
-    # stays listed: the member URL is the access token.
+    # A post's ZIP holds the post's files. A bundle page's ZIP is the one the Library offers: the
+    # files of the bundle and of its products.
+    def download_all_button_props(product_files)
+      owner = url_redirect.with_product_files
+      if owner.is_a?(Installment)
+        { name: owner.name } if product_files.any? && owner.post_archive_buildable?
+      elsif bundle_page?
+        { name: product.name } if url_redirect.bundle_archive_offered?
+      end
+    end
+
+    # Whether this is the page of a bundle that has content of its own: it shows that content, then
+    # the products in the bundle. The page of a post to the bundle's buyers is not one.
+    def bundle_page?
+      return @bundle_page if defined?(@bundle_page)
+
+      @bundle_page = purchase.present? && purchase.is_bundle_purchase? && purchase.link.has_bundle_page? &&
+        !url_redirect.with_product_files.is_a?(Installment)
+    end
+
+    # Each product's URL is its access token. Once an account holds this purchase, the page lists only
+    # the products in that account's Library (and only on a bundle page: every other bundle opens in
+    # the Library) and the ones that the same email bought and no account has claimed yet.
     def bundle_product_props
       return [] unless purchase&.is_bundle_purchase?
 
-      purchase.product_purchases.filter_map do |member|
-        next unless member.has_content?
-        # The Library leaves out a seller's test purchase, so its products are listed here.
-        if purchase.purchaser_id.present? && !purchase.test_successful?
-          next if member.purchaser_id.present?
-          next unless purchase.email.present? && member.email.to_s.casecmp?(purchase.email)
+      members = purchase.product_purchases.includes(:url_redirect, link: BUNDLE_PRODUCT_THUMBNAIL_ASSOCIATIONS).to_a
+      # The Library leaves out a seller's test purchase, so its products are all listed here.
+      if purchase.purchaser_id.present? && !purchase.test_successful?
+        in_library_ids = bundle_page? ? purchase.product_purchases.visible_in_library.where(purchaser_id: purchase.purchaser_id).ids : []
+        members.select! do |member|
+          next in_library_ids.include?(member.id) if member.purchaser_id.present?
+
+          purchase.email.present? && member.email.to_s.casecmp?(purchase.email)
         end
+      end
+
+      members.filter_map do |member|
+        next unless member.has_download_page?
 
         {
           id: member.link.external_id,

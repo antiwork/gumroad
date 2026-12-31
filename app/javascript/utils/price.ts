@@ -7,13 +7,11 @@ export function formatPrice(
   { noCentsIfWhole }: { noCentsIfWhole: boolean },
 ): string {
   precision = noCentsIfWhole && price % 1 === 0 ? 0 : precision;
-  return (
-    currencySymbol +
-    price.toLocaleString(undefined, {
-      minimumFractionDigits: precision,
-      maximumFractionDigits: precision,
-    })
-  );
+  const amount = Math.abs(price).toLocaleString(undefined, {
+    minimumFractionDigits: precision,
+    maximumFractionDigits: precision,
+  });
+  return `${price < 0 ? "-" : ""}${currencySymbol}${amount}`;
 }
 
 export function priceCentsToUnit(cents: number, isSingleUnit: boolean): number {

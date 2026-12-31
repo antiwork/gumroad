@@ -61,6 +61,21 @@ describe("Download Page", type: :system, js: true) do
         expect(page).to(have_link("Play Store"))
       end
     end
+
+    it "shows the product's name in place of the button on a phone when the seller hides links to the app", :mobile_view do
+      # The headless mobile driver has no device emulation, only an 800px window.
+      page.current_window.resize_to(375, 812)
+      url_redirect = create(:purchase_with_balance, link: @product, email: "user@testing.com").url_redirect
+
+      visit("/d/#{url_redirect.token}")
+      expect(page).to have_disclosure_button("Get Gumroad")
+      expect(page).to_not have_selector("h1", text: @product.name)
+
+      @product.user.update!(hide_gumroad_app_links: true)
+      visit("/d/#{url_redirect.token}")
+      expect(page).to have_selector("h1", text: @product.name)
+      expect(page).to_not have_disclosure_button("Get Gumroad")
+    end
   end
 
   describe "discord integration" do

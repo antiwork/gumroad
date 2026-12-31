@@ -13,7 +13,11 @@ import { cast } from "$app/utils/cast";
 
 import { type CartItem, type CartState } from "$app/components/Checkout/cartState";
 import { type CartSaveCallbacks } from "$app/components/Checkout/checkoutPaymentRefresh";
-import { useCheckoutAppearance, useCheckoutTheme } from "$app/components/Checkout/checkoutTheme";
+import {
+  useCheckoutAppearance,
+  useCheckoutStripeFonts,
+  useCheckoutTheme,
+} from "$app/components/Checkout/checkoutTheme";
 import { type CheckoutPaymentConfig, useState } from "$app/components/Checkout/payment";
 import { showAlert } from "$app/components/server-components/Alert";
 
@@ -53,7 +57,11 @@ vi.mock("$app/data/user_action_event", () => ({
 vi.mock("$app/utils/user_analytics", () => ({ startTrackingForSeller: vi.fn(), trackProductEvent: vi.fn() }));
 vi.mock("$app/components/LoggedInUser", () => ({ useLoggedInUser: () => mocks.loggedIn.user }));
 vi.mock("$app/components/useAddThirdPartyAnalytics", () => ({ useAddThirdPartyAnalytics: () => vi.fn() }));
-vi.mock("$app/components/useIsAboveBreakpoint", () => ({ useIsAboveBreakpoint: () => true }));
+// Before the window is measured the real hook goes by the user agent, here that of a computer.
+vi.mock("$app/components/useIsAboveBreakpoint", async () => {
+  const { useWindowDimensions } = await import("$app/components/useWindowDimensions");
+  return { useIsAboveBreakpoint: () => (useWindowDimensions()?.width ?? 1280) >= 640 };
+});
 vi.mock("$app/components/Checkout/Receipt", () => ({
   Receipt: ({
     discoverUrl,
@@ -194,6 +202,11 @@ vi.mock("$app/components/Checkout", () => ({
         <p aria-label="buyer currency">{state.buyerCurrency}</p>
         <p aria-label="accent color">{useCheckoutTheme()?.accent_color}</p>
         <p aria-label="compact">{String(useCheckoutAppearance()?.compact)}</p>
+        <p aria-label="fonts of the card fields">
+          {useCheckoutStripeFonts({ name: "Ours", url: "ours.woff2" })
+            .map((font) => ("cssSrc" in font ? font.cssSrc : font.family))
+            .join(", ")}
+        </p>
         <button
           onClick={() =>
             dispatch({
@@ -343,6 +356,21 @@ afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
   document.cookie = "gumroad_buyer_currency=; path=/; max-age=0";
+});
+
+it.each([
+  ["a phone", 390, 2],
+  ["a computer", 1280, 6],
+])("asks once for the recommendations that fit on %s", async (_, width, limit) => {
+  vi.spyOn(window, "innerWidth", "get").mockReturnValue(width);
+  mocks.props.checkout_payment = config(false);
+  mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+  render(<CheckoutPage />);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+
+  expect(vi.mocked(router.reload).mock.calls.map(([visit]) => visit?.data)).toEqual([
+    { cart_product_ids: ["product"], limit },
+  ]);
 });
 
 it("starts a new hour only when the buyer chooses a new membership again", async () => {
@@ -1583,10 +1611,12 @@ describe("checkout in a frame on the seller's site", () => {
         border_radius: "4px",
       },
     };
+    mocks.props.stripe_fonts_css_source = "profile-fonts.css";
     vi.stubGlobal("parent", { postMessage: messages });
     render(<CheckoutPage />);
     expect(screen.getByLabelText("accent color").textContent).toBe("#0000ff");
     expect(screen.getByLabelText("compact").textContent).toBe("undefined");
+    expect(screen.getByLabelText("fonts of the card fields").textContent).toBe("Ours, profile-fonts.css");
     expect(styles()).toEqual([]);
     cleanup();
 
@@ -1599,6 +1629,7 @@ describe("checkout in a frame on the seller's site", () => {
     render(<CheckoutPage />);
     expect(screen.getByLabelText("accent color").textContent).toBe("#ff0000");
     expect(screen.getByLabelText("compact").textContent).toBe("true");
+    expect(screen.getByLabelText("fonts of the card fields").textContent).toBe("Ours");
     expect(styles()).toEqual([expect.stringContaining("--colorPrimary:#ff0000")]);
 
     await act(() => vi.advanceTimersByTimeAsync(400));
@@ -1643,6 +1674,44 @@ describe("checkout in a frame on the seller's site", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(showAlert).not.toHaveBeenCalled();
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("a guest who bought one bundle", () => {
+  const buyBundle = async (hasBundlePage: boolean) => {
+    const goTo = vi.spyOn(window.location, "href", "set").mockImplementation(() => {});
+    mocks.props.checkout_payment = config(false);
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.order.mockResolvedValue({
+      lineItems: {
+        "test-product ": {
+          success: true,
+          id: "sale",
+          permalink: "test-product",
+          name: "Test product",
+          currency_type: "usd",
+          content_url: "https://gumroad.com/d/bundle",
+          bundle_products: [{ id: "loops", content_url: "https://gumroad.com/d/loops" }],
+          has_bundle_page: hasBundlePage,
+        },
+      },
+      canBuyerSignUp: true,
+      offerCodes: [],
+    });
+    render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    return goTo;
+  };
+
+  it("goes to the page of a bundle with files of its own", async () => {
+    expect(await buyBundle(true)).toHaveBeenCalledExactlyOnceWith("https://gumroad.com/d/bundle?receipt=true");
+  });
+
+  it("stays and sees the products of any other bundle", async () => {
+    expect(await buyBundle(false)).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Temporary library" })).toBeTruthy();
   });
 });
 

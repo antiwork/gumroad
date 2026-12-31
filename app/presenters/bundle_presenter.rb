@@ -24,6 +24,7 @@ class BundlePresenter
         .select("refund_policies.*", "links.name")
         .as_json,
       seller_refund_policy_enabled: bundle.user.account_level_refund_policy_enabled?,
+      **(bundle.user.hides_wishlist_button? ? { hide_wishlist_button: true } : {}),
       seller_refund_policy: {
         title: bundle.user.refund_policy.title,
         fine_print: bundle.user.refund_policy.fine_print,
@@ -64,6 +65,7 @@ class BundlePresenter
       sales_count_for_inventory: bundle.sales_count_for_inventory,
       ratings: bundle.rating_stats,
       seller_refund_policy_enabled: bundle.user.account_level_refund_policy_enabled?,
+      **(bundle.user.hides_wishlist_button? ? { hide_wishlist_button: true } : {}),
       seller_refund_policy: {
         title: bundle.user.refund_policy.title,
         fine_print: bundle.user.refund_policy.fine_print,

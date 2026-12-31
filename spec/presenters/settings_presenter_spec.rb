@@ -98,6 +98,7 @@ describe SettingsPresenter do
           disable_review_reminders: false,
           review_reminder_message: "",
           disable_buyer_refund_requests: false,
+          hide_gumroad_app_links: false,
           show_nsfw_products: false,
           disable_affiliate_requests: false,
           product_level_support_emails: [],

@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { getContrastColor, hexToRgb } from "$app/utils/color";
+import { getContrastColor, getMutedOpacity, hexToRgb } from "$app/utils/color";
 import { hasType, isNumber, isRecord, isString } from "$app/utils/guards";
 
 import { type CheckoutTheme } from "$app/components/Checkout/checkoutTheme";
@@ -56,14 +56,14 @@ const PARTS: Declarations = {
   ".AccordionItem": "[data-slot=payment-method]",
   ".Alert": "[data-slot=alert]",
   ".Block": BLOCK,
-  ".Button": "[data-slot=button][data-color=primary]",
+  ".Button": "[data-slot=button]:is([data-color=primary],[data-color=accent])",
   ".CheckboxInput": "[data-slot=checkbox]",
   ".CheckboxLabel": "[data-slot=label]:has([data-slot=checkbox])",
   ".Error": ".danger [data-slot=fieldset-description]",
   ".Input": INPUT,
   ".Label": TITLE,
   ".Page": "[data-slot=checkout-page]",
-  ".SecondaryButton": "[data-slot=button]:not([data-color=primary])",
+  ".SecondaryButton": "[data-slot=button]:not([data-color=primary],[data-color=accent])",
   ".TermsLink": "[data-slot=terms] a",
   ".TermsText": "[data-slot=terms]",
 };
@@ -123,6 +123,8 @@ const COMPACT_RULES: Rules = {
   // What a bundle contains: a list in the list, with small pictures.
   "[data-slot=cart-item-list] [data-slot=cart-item-list]": { gap: "0.5rem" },
   "[data-slot=cart-item-list] figure": { borderRadius: "calc(var(--radius) / 2)" },
+  // As heavy as the names and totals on the page below.
+  "[data-slot=dialog-title]": { fontWeight: "var(--font-weight-semibold)" },
   // Room for the name of a country in half a phone.
   "select[data-slot=select]": { paddingRight: "1.75rem" },
   "[data-slot=select]+svg": { right: "0.5rem" },
@@ -341,10 +343,14 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     ["warning", variables.colorWarning],
     ["contrast-warning", getContrastColor(variables.colorWarning)],
   ];
+  const pageColor = rules[".Page"]?.backgroundColor ?? given.colorBackground ?? (dark ? "#242423" : "#f4f4f0");
+  const muted = (...backgrounds: string[]) =>
+    `rgb(${hexToRgb(text)} / ${Math.max(...backgrounds.map((background) => getMutedOpacity(text, background)))})`;
   const root: [string, string][] = [
     ["color-scheme", dark ? "dark" : "light"],
-    ["--body-bg", rules[".Page"]?.backgroundColor ?? given.colorBackground ?? (dark ? "#242423" : "#f4f4f0")],
+    ["--body-bg", pageColor],
     ["--border-alpha", borderAlpha],
+    ["--color-muted", muted(pageColor, variables.colorBackground)],
     ["--button-hover-offset", "0rem"],
     ...channels.map(([name, color]): [string, string] => [`--${name}`, hexToRgb(color)]),
     ...Object.entries(variables).map(([name, text]): [string, string] => [`--${name}`, text]),
@@ -355,10 +361,16 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     ...(floating ? measureLabels(given, rules) : []),
   ];
   const baseRules: Rules = compact ? { ...BASE_RULES, ...COMPACT_RULES } : BASE_RULES;
-  const { focusOutline, focusBoxShadow, colorTextPlaceholder = "rgb(var(--color) / var(--gray-3))" } = given;
+  // Off, a checkbox or a switch is only its outline, and the border of a look can be too faint to show it.
+  const faintBorder = dark || given.colorBorder !== undefined;
+  const { focusOutline, focusBoxShadow, colorTextPlaceholder = muted(variables.colorBackground) } = given;
   const css = [
     `:root{${root.map(([name, text]) => `${name}:${text}`).join(";")}}`,
     ...Object.entries(baseRules).map(([selector, declarations]) => cssRule(selector, declarations)),
+    cssRule(
+      ":where([data-slot=checkbox],[role=switch]):not(:checked)",
+      faintBorder ? { borderColor: "var(--color-muted)" } : {},
+    ),
     cssRule(`:is(${INPUT},[data-slot=input-group-control])::placeholder`, {
       color: colorTextPlaceholder,
       opacity: "1",

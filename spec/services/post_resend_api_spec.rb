@@ -85,7 +85,8 @@ describe PostResendApi, :freeze_time do
 
         expect(color_scheme_meta).to eq("light dark")
         expect(sent_email_content).to include("@media (prefers-color-scheme: dark)")
-        expect(sent_email_content).to include("background-color: transparent !important")
+        # Light text needs its own dark background: the page behind the email can be white.
+        expect(sent_email_content).to include("body, .email.post { background-color: #121211 !important; color: #ffffff !important; }")
         expect(html_doc(sent_email_content).at_css("a.wordmark img")["src"]).to include("wordmark_logo_on_white.png")
       end
 

@@ -5,6 +5,11 @@ require "spec_helper"
 describe "help center article about URL parameters", type: :view do
   let(:partial) { "help_center/articles/contents/270-url-parameters" }
 
+  it "points to the API that builds checkout links" do
+    render(partial:)
+    expect(rendered).to have_link("checkout links API", href: "https://gumroad.com/api#checkout-links")
+  end
+
   it "explains clear_cart only once the feature is on for everyone" do
     render(partial:)
     expect(rendered).not_to include("clear_cart")

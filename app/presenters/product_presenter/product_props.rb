@@ -64,6 +64,7 @@ class ProductPresenter::ProductProps
         is_multiseat_license: product.multiseat_license_enabled?,
         is_licensed: product.is_licensed?,
         hide_sold_out_variants: product.hide_sold_out_variants?,
+        **(product.user.hides_wishlist_button? ? { hide_wishlist_button: true } : {}),
         **(product.layouts_enabled? ? { product_layout: product.product_layout } : {}),
         native_type: product.native_type,
         preorder: product.is_in_preorder_state ? { release_date: product.preorder_link.release_at } : nil,

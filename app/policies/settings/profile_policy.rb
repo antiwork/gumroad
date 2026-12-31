@@ -26,6 +26,7 @@ class Settings::ProfilePolicy < ApplicationPolicy
     # (the agent + `gumroad user page` CLI author it via the v2 API), it only sends "" to reset.
     # The User#custom_html= setter treats blank as "remove the page".
     user_attributes = [:name, :bio, :custom_html, :product_page_storefront_enabled, :hide_follow_form]
+    user_attributes << :hide_wishlist_button if Feature.active?(:wishlist_button_setting, seller)
     [
       :profile_picture_blob_id,
       :banner_blob_id,

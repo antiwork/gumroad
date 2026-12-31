@@ -50,6 +50,34 @@ describe UrlRedirectsController, inertia: true do
       expect(inertia.props[:product_has_third_party_analytics]).to be_nil
     end
 
+    describe "iPhone app banner" do
+      let(:app_banner) { Nokogiri::HTML(response.body).at_css("meta[name='apple-itunes-app']") }
+
+      it "is offered by default" do
+        get :download_page, params: { id: @token }
+
+        expect(app_banner["content"]).to eq("app-id=#{IOS_APP_ID}, app-argument=#{@url_redirect.download_page_url}")
+      end
+
+      it "is left off when the seller hides links to the Gumroad app" do
+        @product.user.update!(hide_gumroad_app_links: true)
+
+        get :download_page, params: { id: @token }
+
+        expect(response).to be_successful
+        expect(app_banner).to be_nil
+      end
+
+      it "is left off a post sent to followers when the seller hides links to the Gumroad app" do
+        post = create(:follower_installment, seller: create(:user, hide_gumroad_app_links: true))
+
+        get :download_page, params: { id: create(:installment_url_redirect, installment: post).token }
+
+        expect(response).to be_successful
+        expect(app_banner).to be_nil
+      end
+    end
+
     it "sends the seller's store theme only when the flag is on for the seller" do
       create(:seller_profile, seller: @product.user, highlight_color: "#009a49")
 
@@ -351,6 +379,26 @@ describe UrlRedirectsController, inertia: true do
           expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL }))
         end
 
+        it "opens the files of a post sent to the bundle's buyers" do
+          post = create(:published_installment, link: purchase.link)
+          file = create(:product_file, link: nil, installment: post)
+          sign_in purchase.purchaser
+
+          get :download_page, params: { id: create(:url_redirect, installment: post, purchase:, link: purchase.link).token }
+
+          expect(response).to be_successful
+          expect(inertia.props.dig(:content, :content_items).map { _1[:id] }).to eq([file.external_id])
+          expect(inertia.props.dig(:content, :bundle_products)).to be_empty
+        end
+
+        it "redirects a post without files to the library page" do
+          post = create(:published_installment, link: purchase.link)
+
+          get :download_page, params: { id: create(:url_redirect, installment: post, purchase:, link: purchase.link).token }
+
+          expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL }))
+        end
+
         it "returns 401 for a rejected mobile app token instead of redirecting over it" do
           get :download_page, params: {
             id: purchase.url_redirect.token,
@@ -398,6 +446,50 @@ describe UrlRedirectsController, inertia: true do
           it "includes the purchase_id parameter when redirecting" do
             get :download_page, params: { id: purchase.url_redirect.token, receipt: true }
             expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, purchase_id: purchase.external_id, host: DOMAIN, protocol: PROTOCOL }))
+          end
+        end
+
+        context "when the bundle has a page with its own files" do
+          let!(:own_file) { create(:product_file, link: purchase.link) }
+
+          before do
+            Feature.activate_user(:bundle_pages, purchase.seller)
+            sign_in purchase.purchaser
+          end
+
+          def bundle_product_urls
+            inertia.props.dig(:content, :bundle_products).map { _1[:url] }
+          end
+
+          it "opens the page, with the bundle's own files and its products" do
+            get :download_page, params: { id: purchase.url_redirect.token }
+
+            expect(response).to be_successful
+            expect(inertia.props.dig(:content, :is_bundle_page)).to be(true)
+            expect(inertia.props.dig(:content, :content_items).map { _1[:id] }).to eq([own_file.external_id])
+            expect(bundle_product_urls).to match_array(purchase.product_purchases.map { _1.url_redirect.download_page_url })
+          end
+
+          it "lists only the products that are in the buyer's Library" do
+            kept, moved = purchase.product_purchases.to_a
+            moved.update!(purchaser: create(:user))
+
+            get :download_page, params: { id: purchase.url_redirect.token }
+            expect(bundle_product_urls).to eq([kept.url_redirect.download_page_url])
+
+            kept.update!(is_deleted_by_buyer: true)
+
+            get :download_page, params: { id: purchase.url_redirect.token }
+            expect(response).to be_successful
+            expect(bundle_product_urls).to be_empty
+          end
+
+          it "redirects to the library page when the seller does not have the feature" do
+            Feature.deactivate_user(:bundle_pages, purchase.seller)
+
+            get :download_page, params: { id: purchase.url_redirect.token }
+
+            expect(response).to redirect_to(library_url({ bundles: purchase.link.external_id, host: DOMAIN, protocol: PROTOCOL }))
           end
         end
 

@@ -541,12 +541,14 @@ class UrlRedirectsController < ApplicationController
     def redirect_bundle_purchase_to_library_if_needed
       purchase = @url_redirect.purchase
       return unless purchase&.is_bundle_purchase?
+      # The Library shows the products in the bundle, not the files of a post sent to its buyers.
+      return if @url_redirect.with_product_files.is_a?(Installment)
       # A guest checkout mints no account, so /library — which requires one — offers a login for an
       # account that never existed. Every other guest purchase renders `/d/<token>` directly; the
       # bundle's own download page lists the members instead (gumroad-private#1720).
       return if purchase.purchaser_id.nil?
-      # This buyer paid for the original content, which is on this page and not on a member purchase.
-      return if purchase.made_before_bundle?
+      # This page has content that no member purchase carries, so it has to open.
+      return if purchase.opens_bundle_page?
       # The library filters by `bundle_id`, which only the member purchases carry, so a bundle
       # whose members can't render there would land the buyer on an empty filtered library. Let
       # the download page render the bundle's own content instead — LibraryPresenter shows the
@@ -808,8 +810,11 @@ class UrlRedirectsController < ApplicationController
     end
 
     def set_download_page_meta_tags
-      set_favicon_meta_tags(@url_redirect.seller)
+      seller = @url_redirect.seller
+      set_favicon_meta_tags(seller)
       set_meta_tag(title: @url_redirect.with_product_files.name == "Untitled" ? @url_redirect.referenced_link.name : @url_redirect.with_product_files.name)
+      return if seller&.hide_gumroad_app_links?
+
       set_meta_tag(name: "apple-itunes-app", content: "app-id=#{IOS_APP_ID}, app-argument=#{@url_redirect.download_page_url}")
     end
 

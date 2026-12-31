@@ -157,7 +157,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         visit current_path
 
         expect(page).to have_cart_item("Offered product")
-        expect(page).to have_text("Discounts US$-9", normalize_ws: true)
+        expect(page).to have_text("Discounts -US$9", normalize_ws: true)
         check_out(selected_product)
 
         purchase = Purchase.successful.find_by!(link: product)
@@ -291,7 +291,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         # Cart retains the original discount code and applies it to both products
         expect(page).to have_selector("[aria-label='Discount code']", text: better_discount_code.code)
         # $1 off each product
-        expect(page).to have_text("US$-2")
+        expect(page).to have_text("-US$2")
 
         expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
 
@@ -372,7 +372,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
       expect(page).to_not have_section("Selected product 1")
       expect(page).to_not have_section("Selected product 2")
       expect(page).to_not have_selector("[aria-label='Discount code']")
-      expect(page).to have_text("US$-0.50")
+      expect(page).to have_text("-US$0.50")
 
       expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
 
@@ -412,7 +412,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         # Cart retains the original discount code after accepting the replacement
         # cross-sell.
         expect(page).to have_selector("[aria-label='Discount code']", text: better_discount_code.code)
-        expect(page).to have_text("US$-1")
+        expect(page).to have_text("-US$1")
 
         expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com.")
 
@@ -804,7 +804,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
       wait_until_true(sleep_interval: CheckoutPresenter::CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS) { Cart.alive.last.cart_products.alive.count == 2 }
 
       visit checkout_path
-      expect(page).to have_text("Discounts US$-1", normalize_ws: true)
+      expect(page).to have_text("Discounts -US$1", normalize_ws: true)
       within_cart_item "Product" do
         click_on "Remove"
       end

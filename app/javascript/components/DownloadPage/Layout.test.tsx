@@ -78,3 +78,21 @@ it.each([
   expect(send).toHaveBeenCalledOnce();
   expect(showAlert).toHaveBeenCalledWith(message, severity);
 });
+it("leaves out the header bar only when it would be blank", () => {
+  const props = {
+    content_unavailability_reason_code: null,
+    terms_page_url: "",
+    token: "token",
+    redirect_id: "redirect",
+    purchase: null,
+    add_to_library_option: "none",
+    is_mobile_app_web_view: false,
+    children: null,
+  } as const;
+  const { container, rerender } = render(<Layout {...props} />);
+  expect(container.querySelector("header")).toBeNull();
+  rerender(<Layout {...props} headerActions={<button>Download all</button>} />);
+  expect(container.querySelector("header")?.textContent).toBe("Download all");
+  rerender(<Layout {...props} purchase={purchaseProps()} />);
+  expect(container.querySelector("header")?.textContent).toBe("Course");
+});

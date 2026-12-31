@@ -16,11 +16,6 @@
  *                                                                                                  *
  *  version 0.0.2                                                                                  *
  *                                                                                                  *
- *  TODO:                                                                                           *
- *       calculate MD5s and send with PUTs                                                          *
- *       post eTags to application server to allow resumabilit after client-side crash/restart      *
- *                                                                                                  *
- *                                                                                                  *
  ***************************************************************************************************/
 
 
@@ -328,7 +323,6 @@ var Evaporate = function(config){
         attempts: part.attempts,
         contentType: me.mimeType
       };
-// TODO: add md5
 
       upload.onErr = function (xhr, isOnError){
 
@@ -357,7 +351,6 @@ var Evaporate = function(config){
           processPartsList();
         }
         xhr.abort();
-// TODO: does AWS have other error codes that we can handle?
       };
 
       upload.on200 = function (xhr){

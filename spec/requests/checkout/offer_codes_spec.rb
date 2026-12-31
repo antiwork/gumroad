@@ -49,11 +49,11 @@ describe "Checkout offer codes", :js, type: :system do
     code2 = create(:percentage_offer_code, user: seller, products: [product2], amount_percentage: 50, code: "second50")
 
     visit "/checkout?product=#{product1.unique_permalink}&product=#{product2.unique_permalink}&code=first10&code=second50"
-    expect(page).to have_text("Discounts first10 second50 US$-11", normalize_ws: true)
+    expect(page).to have_text("Discounts first10 second50 -US$11", normalize_ws: true)
     wait_until_true { Cart.last&.discount_codes&.map { _1["code"] }&.sort == %w[first10 second50] }
 
     visit checkout_path
-    expect(page).to have_text("Discounts first10 second50 US$-11", normalize_ws: true)
+    expect(page).to have_text("Discounts first10 second50 -US$11", normalize_ws: true)
 
     check_out(product2)
 
@@ -74,12 +74,12 @@ describe "Checkout offer codes", :js, type: :system do
       add_to_cart(product1)
       fill_in "Discount code", with: "everything"
       click_on "Apply"
-      expect(page).to have_text("Discounts everything US$-5", normalize_ws: true)
+      expect(page).to have_text("Discounts everything -US$5", normalize_ws: true)
       wait_until_true { Cart.last&.discount_codes&.any? { _1["code"] == offer_code.code } }
 
       visit product2.long_url
       add_to_cart(product2)
-      expect(page).to have_text("Discounts everything US$-15", normalize_ws: true)
+      expect(page).to have_text("Discounts everything -US$15", normalize_ws: true)
 
       check_out(product2)
 
@@ -110,7 +110,7 @@ describe "Checkout offer codes", :js, type: :system do
     expect(page).to have_selector("[role=listitem] h4", text: product.name, count: 2)
     fill_in "Discount code", with: offer_code.code
     click_on "Apply"
-    expect(page).to have_text("Discounts BUY2 US$-6", normalize_ws: true)
+    expect(page).to have_text("Discounts BUY2 -US$6", normalize_ws: true)
     wait_until_true { Cart.last&.discount_codes&.any? { _1["code"] == offer_code.code } && Cart.last.alive_cart_products.count == 2 }
 
     visit checkout_path
@@ -118,7 +118,7 @@ describe "Checkout offer codes", :js, type: :system do
     expect(page).to have_selector("[role=listitem] h4", text: product.name, count: 2)
     expect(page).to have_text("Version: Basic")
     expect(page).to have_text("Version: Team")
-    expect(page).to have_text("Discounts BUY2 US$-6", normalize_ws: true)
+    expect(page).to have_text("Discounts BUY2 -US$6", normalize_ws: true)
   end
 
   describe "when product is removed from cart" do
@@ -136,23 +136,23 @@ describe "Checkout offer codes", :js, type: :system do
         add_to_cart(product1)
         fill_in "Discount code", with: "everything"
         click_on "Apply"
-        expect(page).to have_text("Discounts everything US$-5", normalize_ws: true)
+        expect(page).to have_text("Discounts everything -US$5", normalize_ws: true)
         wait_until_true { Cart.last&.discount_codes&.any? { _1["code"] == offer_code.code } }
 
         visit product2.long_url
         add_to_cart(product2)
-        expect(page).to have_text("Discounts everything US$-15", normalize_ws: true)
+        expect(page).to have_text("Discounts everything -US$15", normalize_ws: true)
 
         visit product3.long_url
         add_to_cart(product3)
-        expect(page).to have_text("Discounts everything US$-30", normalize_ws: true)
+        expect(page).to have_text("Discounts everything -US$30", normalize_ws: true)
 
         within_cart_item "Product 3" do
           click_on "Remove"
         end
         wait_for_ajax
 
-        expect(page).to have_text("Discounts everything US$-15", normalize_ws: true)
+        expect(page).to have_text("Discounts everything -US$15", normalize_ws: true)
         check_out(product1)
 
         purchase1 = Purchase.last
@@ -177,16 +177,16 @@ describe "Checkout offer codes", :js, type: :system do
         add_to_cart(product1)
         fill_in "Discount code", with: "product1_and_2_offer_code"
         click_on "Apply"
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-5", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$5", normalize_ws: true)
         wait_until_true { Cart.last&.discount_codes&.any? { _1["code"] == product1_and_2_offer_code.code } }
 
         visit product2.long_url
         add_to_cart(product2)
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-15", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$15", normalize_ws: true)
 
         visit product3.long_url
         add_to_cart(product3)
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-15", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$15", normalize_ws: true)
 
         within_cart_item "Product 2" do
           click_on "Remove"
@@ -198,7 +198,7 @@ describe "Checkout offer codes", :js, type: :system do
         end
         wait_for_ajax
 
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-5", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$5", normalize_ws: true)
         check_out(product1)
 
         purchase1 = Purchase.last
@@ -218,16 +218,16 @@ describe "Checkout offer codes", :js, type: :system do
         add_to_cart(product1)
         fill_in "Discount code", with: "product1_and_2_offer_code"
         click_on "Apply"
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-5", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$5", normalize_ws: true)
         wait_until_true { Cart.last&.discount_codes&.any? { _1["code"] == product1_and_2_offer_code.code } }
 
         visit product2.long_url
         add_to_cart(product2)
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-15", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$15", normalize_ws: true)
 
         visit product3.long_url
         add_to_cart(product3)
-        expect(page).to have_text("Discounts product1_and_2_offer_code US$-15", normalize_ws: true)
+        expect(page).to have_text("Discounts product1_and_2_offer_code -US$15", normalize_ws: true)
 
         within_cart_item "Product 1" do
           click_on "Remove"

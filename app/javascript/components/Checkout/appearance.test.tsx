@@ -8,6 +8,7 @@ import { hexToRgb } from "$app/utils/color";
 import { Button } from "$app/components/Button";
 import { CartItemList } from "$app/components/CartItemList";
 import { mergeStripeAppearance, parseAppearance, useFrameAppearance } from "$app/components/Checkout/appearance";
+import { getCheckoutThemeColors } from "$app/components/Checkout/checkoutTheme";
 import { Alert } from "$app/components/ui/Alert";
 import { Card } from "$app/components/ui/Card";
 import { Checkbox } from "$app/components/ui/Checkbox";
@@ -16,6 +17,7 @@ import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
 import { Label } from "$app/components/ui/Label";
 import { Select } from "$app/components/ui/Select";
+import { Switch } from "$app/components/ui/Switch";
 import { Textarea } from "$app/components/ui/Textarea";
 import { RecaptchaDisclosure } from "$app/components/useRecaptcha";
 
@@ -59,6 +61,7 @@ const Page = () => (
       <Label title="other label">City</Label>
     </Fieldset>
     <Button color="primary" title="pay" />
+    <Button color="accent" title="view content" />
     <Button title="apply" />
     <button data-slot="payment-method" role="radio" aria-checked title="paypal" />
     <Alert title="alert">Your card was declined.</Alert>
@@ -89,7 +92,7 @@ describe("the parts of the checkout that a rule can name", () => {
     [".CheckboxInput", ["checkbox"]],
     [".CheckboxInput--checked", ["checkbox"]],
     [".CheckboxLabel", ["checkbox label"]],
-    [".Button", ["pay"]],
+    [".Button", ["pay", "view content"]],
     [".SecondaryButton", ["apply"]],
     [".AccordionItem", ["paypal"]],
     [".AccordionItem--selected", ["paypal"]],
@@ -236,6 +239,32 @@ describe("the look that a page around the checkout gives", () => {
     ]);
   });
 
+  it("outlines a checkbox and a switch that are off in the muted color where the border is faint", () => {
+    const muted = "#62626a";
+    const borders = (given: { theme?: string; variables?: object; rules?: object }) => {
+      const variables = { colorTextSecondary: "#62626a", ...given.variables };
+      render(
+        <>
+          <style>{`input{border-color:black}${parsed({ ...given, variables }).css}`}</style>
+          <Checkbox title="box" />
+          <Checkbox title="ticked box" defaultChecked />
+          <Switch title="switch" />
+          <Switch title="switch that is on" defaultChecked />
+        </>,
+      );
+      const colors = ["box", "ticked box", "switch", "switch that is on"].map(
+        (title) => getComputedStyle(screen.getByTitle(title)).borderColor,
+      );
+      cleanup();
+      return colors;
+    };
+
+    expect(borders({})).toEqual(["black", "black", "black", "black"]);
+    expect(borders({ variables: { colorBorder: "#e4e4e9" } })).toEqual([muted, "black", muted, "black"]);
+    expect(borders({ theme: "night" })).toEqual([muted, "black", muted, "black"]);
+    expect(borders({ theme: "night", rules: { ".CheckboxInput": { borderColor: "#ff0000" } } })[0]).toBe("#ff0000");
+  });
+
   it("takes the boxes away only in the compact layout", () => {
     const background = (given: object) => {
       render(
@@ -305,8 +334,21 @@ describe("the look that a page around the checkout gives", () => {
     ]);
     expect(lines({})).toEqual([
       `:is(:is(${fields}),[data-slot=input-group-control])::placeholder` +
-        "{color:rgb(var(--color) / var(--gray-3))!important;opacity:1!important}",
+        "{color:rgb(0 0 0 / 0.6)!important;opacity:1!important}",
     ]);
+  });
+
+  it.each([
+    [{}, "0 0 0", 0.6, 0.6],
+    [{ theme: "night" }, "221 221 221", 0.6, 0.6],
+    [{ variables: { colorText: "#30313d" } }, "48 49 61", 0.7, 0.7],
+    [{ rules: { ".Page": { backgroundColor: "#ff90e8" } } }, "0 0 0", 0.65, 0.6],
+  ])("keeps secondary text readable on the page and in a field: %j", (value, color, text, placeholder) => {
+    const { css, theme } = parsed(value);
+
+    expect(css).toContain(`--color-muted:rgb(${color} / ${text});`);
+    expect(css).toContain(`::placeholder{color:rgb(${color} / ${placeholder})!important`);
+    expect(getCheckoutThemeColors(theme).placeholder).toBe(`rgb(${color.replaceAll(" ", ",")}, ${placeholder})`);
   });
 
   it("styles a state of a part", () => {
@@ -322,7 +364,7 @@ describe("the look that a page around the checkout gives", () => {
     const input = ":is([data-slot=input],[data-slot=input-group],[data-slot=select],[data-slot=textarea])";
     expect(css.split("\n")).toEqual(
       expect.arrayContaining([
-        "[data-slot=button][data-color=primary]:hover{opacity:0.9!important}",
+        "[data-slot=button]:is([data-color=primary],[data-color=accent]):hover{opacity:0.9!important}",
         `${input}:focus-within{box-shadow:0 0 0 2px #111113!important}`,
         `${input}:is([aria-invalid=true],:has([aria-invalid=true]),.danger *):focus-within{border-color:#d22b2b!important}`,
         `${input}::placeholder{color:#62626a!important}`,

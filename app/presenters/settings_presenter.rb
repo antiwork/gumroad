@@ -85,6 +85,7 @@ class SettingsPresenter
         disable_review_reminders: seller.disable_review_reminders?,
         review_reminder_message: seller.review_reminder_message.to_s,
         disable_buyer_refund_requests: seller.disable_buyer_refund_requests?,
+        hide_gumroad_app_links: seller.hide_gumroad_app_links?,
         show_nsfw_products: seller.show_nsfw_products?,
         disable_affiliate_requests: seller.disable_affiliate_requests?,
         seller_refund_policy:,

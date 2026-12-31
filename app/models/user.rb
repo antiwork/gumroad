@@ -284,6 +284,9 @@ class User < ApplicationRecord
   # Seller opt-in (checkout settings page): the seller's own free products rank alongside paid ones in
   # the checkout recommendation row. Read it through `ranks_free_products_at_checkout?`.
   attr_json_data_reader :recommend_free_products, default: false
+  # Seller setting (profile settings page): takes "Add to wishlist" off the seller's product pages.
+  # Read it through `hides_wishlist_button?`.
+  attr_json_data_reader :hide_wishlist_button, default: false
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
@@ -305,6 +308,16 @@ class User < ApplicationRecord
 
   def disable_buyer_refund_requests=(value)
     set_json_data_for_attr("disable_buyer_refund_requests", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
+  # Seller setting: takes the app button and the iPhone app banner off the seller's download pages.
+  def hide_gumroad_app_links
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("hide_gumroad_app_links", default: false))
+  end
+  alias_method :hide_gumroad_app_links?, :hide_gumroad_app_links
+
+  def hide_gumroad_app_links=(value)
+    set_json_data_for_attr("hide_gumroad_app_links", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
   def disable_buyer_local_currency
@@ -1793,6 +1806,14 @@ class User < ApplicationRecord
 
   def ranks_free_products_at_checkout?
     recommend_free_products && Feature.active?(:checkout_free_product_ranking, self)
+  end
+
+  def hide_wishlist_button=(value)
+    set_json_data_for_attr("hide_wishlist_button", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
+  def hides_wishlist_button?
+    hide_wishlist_button && Feature.active?(:wishlist_button_setting, self)
   end
 
   def account_level_refund_policy_enabled?

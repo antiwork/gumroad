@@ -879,6 +879,12 @@ class Link < ApplicationRecord
     !!combined_receipt_enabled && Feature.active?(:bundle_combined_receipt, user)
   end
 
+  # Whether buyers of this bundle get a page of its own, with the bundle's files and then its products.
+  # Without one, the bundle opens in the buyer's Library, which shows only the products.
+  def has_bundle_page?
+    is_bundle? && Feature.active?(:bundle_pages, user) && has_files?
+  end
+
   # Whether buyers should be offered a per-seat quantity for this product's license.
   # Calls are excluded even when the is_multiseat_license flag is set (which can happen
   # via the API or data that predates the editor hiding the toggle for calls): a call
@@ -1900,7 +1906,7 @@ class Link < ApplicationRecord
   # positional because callers pass params as bare keywords.
   def cart_item(params, prebuilt_options = nil)
     attrs = {}
-    attrs[:rental] = ActiveModel::Type::Boolean.new.cast(params[:rent]) == true && purchase_type != "buy_only"
+    attrs[:rental] = rental.present? && (rent_only? || ActiveModel::Type::Boolean.new.cast(params[:rent]) == true)
     attrs[:options] = prebuilt_options || options
     requested = attrs[:options].find { |o| o[:id] == params[:option] }
     # A closed tier reports quantity 0. Selecting it here makes checkout add a zero-quantity item.

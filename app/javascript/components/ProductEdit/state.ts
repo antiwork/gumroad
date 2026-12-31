@@ -405,6 +405,7 @@ export const ProductEditContext = React.createContext<{
   priceCheckerEnabled: boolean;
   pdfReaderControlsEnabled?: boolean;
   membershipLengthChoiceAvailable?: boolean;
+  hideWishlistButton?: boolean;
   descriptionImageGalleryEnabled?: boolean;
   mediaEmbedDisplaySettingsEnabled?: boolean;
   webBuildPlayerEnabled: boolean;

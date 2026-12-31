@@ -72,6 +72,20 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
       expect(seller.reload.hide_follow_form?).to be(true)
     end
 
+    it "hides the wishlist button when asked" do
+      Feature.activate_user(:wishlist_button_setting, seller)
+
+      put :update, params: { user: { hide_wishlist_button: true } }
+
+      expect(seller.reload.hide_wishlist_button).to be(true)
+    end
+
+    it "ignores the wishlist button setting while the feature is off" do
+      put :update, params: { user: { name: "New name", hide_wishlist_button: true } }
+
+      expect(seller.reload).to have_attributes(name: "New name", hide_wishlist_button: false)
+    end
+
     it "updates the profile design fields" do
       seller.seller_profile.update!(background_color: "#ffffff", highlight_color: "#ff90e8", font: "ABC Favorit")
 

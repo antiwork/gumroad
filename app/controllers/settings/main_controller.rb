@@ -94,6 +94,7 @@ class Settings::MainController < Settings::BaseController
         :disable_review_reminders,
         :review_reminder_message,
         :disable_buyer_refund_requests,
+        :hide_gumroad_app_links,
         :support_email,
         :locale,
         :timezone,

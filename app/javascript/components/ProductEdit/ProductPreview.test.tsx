@@ -22,6 +22,7 @@ type PreviewedProduct = {
   duration_in_months: unknown;
   membership_length_choice: unknown;
   product_layout?: string;
+  hide_wishlist_button?: boolean;
 };
 type PreviewedSelection = { renewsAfterDuration: unknown };
 const captured = vi.hoisted<{ product: PreviewedProduct | undefined; selection: PreviewedSelection | undefined }>(
@@ -131,11 +132,13 @@ const renderPreview = ({
   sellerRefundPolicyEnabled = false,
   sellerRefundPolicy = { title: "", fine_print: null },
   membershipLengthChoiceAvailable = false,
+  hideWishlistButton = false,
 }: {
   product: Product;
   sellerRefundPolicyEnabled?: boolean;
   sellerRefundPolicy?: { title: string; fine_print: string | null };
   membershipLengthChoiceAvailable?: boolean;
+  hideWishlistButton?: boolean;
 }) =>
   render(
     <ProductEditContext.Provider
@@ -183,6 +186,7 @@ const renderPreview = ({
         receiptEmailFrom: "seller@example.com",
         priceCheckerEnabled: false,
         membershipLengthChoiceAvailable,
+        hideWishlistButton,
         webBuildPlayerEnabled: false,
         hasWebBuilds: false,
         customHtmlPagesEnabled: false,
@@ -274,5 +278,13 @@ describe("ProductPreview membership length choice", () => {
 
     expect(captured.product?.membership_length_choice).toBeNull();
     expect(captured.selection?.renewsAfterDuration).toBe(false);
+  });
+});
+
+describe("ProductPreview wishlist button", () => {
+  it.each([true, false])("follows the seller's setting when it is %s", (hideWishlistButton) => {
+    renderPreview({ product: baseProduct, hideWishlistButton });
+
+    expect(captured.product?.hide_wishlist_button).toBe(hideWishlistButton);
   });
 });
