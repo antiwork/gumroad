@@ -32,7 +32,7 @@
 &lt;/gumroad-checkout&gt;</pre>
   <p>Your page shows the link until the form is ready. If the form can’t open, the link stays, so customers can still buy on Gumroad.</p>
   <p>Each form sells one product. To choose what is in it, add <a href="270-url-parameters">URL parameters</a> to the link in <code class="inline-code">product</code>, like <code class="inline-code">?variant=Pro&amp;quantity=3</code>. A product with <a href="133-pay-what-you-want-pricing">pay what you want pricing</a> needs a price in the link, like <code class="inline-code">?price=10</code>.</p>
-  <p>If customers of a membership can buy it more than once with the same email address, add <code class="inline-code">force_new_subscription=true</code>. Without it, we <a href="203-why-did-my-payment-fail#Email-already-has-an-active-subscription-tR7vN">block the second purchase</a>. Someone who is still in a free trial can’t buy a second membership.</p>
+  <p>To let customers buy a membership more than once with the same email address, add <code class="inline-code">force_new_subscription=true</code> to the link in <code class="inline-code">product</code>. Without it, we <a href="203-why-did-my-payment-fail#Email-already-has-an-active-subscription-tR7vN">block the second purchase</a>. Someone who is still in a free trial can’t buy a second membership.</p>
   <h3 id="checkout-look">Matching the look of your website</h3>
   <p>Add <code class="inline-code">appearance</code> to choose colors, fonts, and spacing. It has the same format as <a href="https://docs.stripe.com/elements/appearance-api" target="_blank">Stripe’s Appearance API</a>, and it replaces your store’s theme in this form:</p>
   <pre>&lt;gumroad-checkout
