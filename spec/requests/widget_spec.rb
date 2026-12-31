@@ -165,7 +165,7 @@ describe "Widget Page scenario", js: true, type: :system do
       @creator.update!(embedded_checkout_sites: ["https://example.com"])
       visit("/widgets")
       select_tab("Checkout")
-      expect(page).to have_text("The checkout opens on the websites that you added in Settings.")
+      expect(page).to have_text("The checkout opens only on websites you added. Edit your websites in Settings.")
     end
 
     it "allows creator to configure the overlay settings" do

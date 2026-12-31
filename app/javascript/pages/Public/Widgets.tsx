@@ -339,8 +339,8 @@ const CheckoutPanel = ({
   <>
     {hasWebsite ? (
       <p>
-        The checkout opens on the websites that you added in{" "}
-        <a href={Routes.settings_advanced_path()} className="underline">Settings</a>.
+        The checkout opens only on websites you added.{" "}
+        <a href={Routes.settings_advanced_path()} className="underline">Edit your websites in Settings</a>.
       </p>
     ) : (
       <Alert variant="warning">
@@ -350,10 +350,11 @@ const CheckoutPanel = ({
     )}
     <CodeContainer codeToCopy={buildCheckoutCodeToCopy({ scriptBaseUrl, checkoutUrl })} />
     <p>
-      You can choose the version and quantity, and match the look of your website.{" "}
+      To set the version, quantity, or colors,{" "}
       <a href="/help/article/44-build-gumroad-into-your-website#checkout-on-your-website" className="underline" target="_blank" rel="noreferrer">
-        Learn more
+        edit the code with our guide
       </a>
+      .
     </p>
   </>
 );
