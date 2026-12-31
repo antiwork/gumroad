@@ -135,6 +135,25 @@ export const getContrastColor = (background: string) => {
 };
 
 /**
+ * The opacity for secondary text and placeholders, which are the text colour with some of the
+ * background showing through: 60%, or more in steps of 5% where that would fall below 4.5:1.
+ *
+ * Black on white has contrast to spare. A dark grey on white, or black on a mid-tone, has less to
+ * give away. A pair that is below the floor at full strength stays at full strength.
+ */
+export const getMutedOpacity = (text: string, background: string) => {
+  const textRgb = parseHex(text);
+  const backgroundRgb = parseHex(background);
+  if (textRgb === null || backgroundRgb === null) return 0.6;
+
+  const mixed = (percent: number) =>
+    backgroundRgb.map((channel, i) => Math.round(channel + (((textRgb[i] ?? 0) - channel) * percent) / 100));
+  let percent = 60;
+  while (percent < 100 && ratioBetween(mixed(percent), backgroundRgb) < WCAG_AA_NORMAL_TEXT) percent += 5;
+  return percent / 100;
+};
+
+/**
  * Mixes a hex colour `step`/255 of the way toward black (for white text) or toward white (for black
  * text). Exported only so a test can show the chosen step is minimal by checking the step below it
  * fails; production code should call getAccessibleAccent.
