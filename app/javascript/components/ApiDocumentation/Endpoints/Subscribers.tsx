@@ -158,3 +158,63 @@ export const GetSubscriber = () => (
     </CodeSnippet>
   </ApiEndpoint>
 );
+
+export const CreateManageSession = () => (
+  <ApiEndpoint
+    method="post"
+    path="/subscribers/:id/manage_session"
+    description={
+      <>
+        <p>
+          Creates a link that opens the manage page of a membership, for a member who is signed in to your own app.
+          There they can change seats, plan, or card, and cancel. Available with the 'manage_memberships' scope. An
+          application created before December 31, 2026 doesn't have this scope: create a new one.
+        </p>
+        <p>
+          The link works for one hour. Only give it to the person who pays. When a change makes the membership cost
+          more, or starts an ended one again, we email the member and nothing changes until they confirm.
+        </p>
+        <p>
+          To show the page in an iframe, see{" "}
+          <a href="/help/article/44-build-gumroad-into-your-website#membership-on-your-website">
+            memberships in your own app
+          </a>
+          .
+        </p>
+      </>
+    }
+  >
+    <ApiResponseFields>
+      {renderFields([
+        {
+          name: "success",
+          type: "boolean",
+          description: "Whether the request succeeded. It is false when the membership has ended",
+        },
+        {
+          name: "manage_session",
+          type: "object",
+          description: "The link",
+          children: [
+            { name: "url", type: "string", description: "Address of the manage page" },
+            { name: "expires_at", type: "string", description: "ISO 8601 timestamp of when the link stops working" },
+          ],
+        },
+      ])}
+    </ApiResponseFields>
+    <CodeSnippet caption="cURL example">
+      {`curl https://api.gumroad.com/v2/subscribers/P5ppE6H8XIjy2JSCgUhbAw==/manage_session \\
+  -d "access_token=ACCESS_TOKEN" \\
+  -X POST`}
+    </CodeSnippet>
+    <CodeSnippet caption="Example response:">
+      {`{
+  "success": true,
+  "manage_session": {
+    "url": "https://gumroad.com/subscriptions/P5ppE6H8XIjy2JSCgUhbAw==/manage?manage_session=MANAGE_SESSION",
+    "expires_at": "2027-01-04T17:38:04Z"
+  }
+}`}
+    </CodeSnippet>
+  </ApiEndpoint>
+);

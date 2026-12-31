@@ -8,6 +8,7 @@
         <li><a href="#checkout-limits">What to know before you use it</a></li>
       </ul>
     </li>
+    <li><a href="#membership-on-your-website">For developers: memberships in your own app</a></li>
     <li><a href="#overlay">Overlay</a>
       <ul>
         <li><a href="#custom-button">Using custom buttons</a></li>
@@ -90,6 +91,39 @@ checkout.addEventListener("purchase", (event) =&gt; {
     <li>the link has a price if the product uses pay what you want pricing.</li>
     <li>your browser is up to date and doesn’t block Stripe.</li>
   </ul>
+  <h3 id="membership-on-your-website">For developers: memberships in your own app</h3>
+  <p>If you sell a membership to an app with its own sign-in, your members can change seats, plan, or card, and cancel, without leaving your app. You need a server that can call the <a href="https://gumroad.com/api#subscribers">Gumroad API</a>.</p>
+  <ol>
+    <li>Go to <a href="https://gumroad.com/settings/advanced">Settings &gt; Advanced</a>. Under “Checkout on your website”, enter the address of your app and save. We only show the page on the addresses in this list.</li>
+    <li><a href="280-create-application-api">Create an application</a> and get an access token with the <code class="inline-code">manage_memberships</code> scope. An application you made before December 31, 2026 doesn’t have this scope, so create a new one.</li>
+    <li>When a member opens your billing page, have your server call <code class="inline-code">POST /v2/subscribers/:id/manage_session</code>. The answer has a <code class="inline-code">url</code> that works for one hour.</li>
+    <li>Show that address in an iframe, with <code class="inline-code">&amp;embed=true</code> at the end.</li>
+  </ol>
+  <pre>&lt;iframe
+  src="MANAGE_SESSION_URL&amp;amp;embed=true"
+  allow="payment"
+&gt;&lt;/iframe&gt;</pre>
+  <p><strong>Only give the address to the person who pays.</strong> Whoever has it can change the card or cancel the membership.</p>
+  <p>You can add these to the address:</p>
+  <ul>
+    <li><code class="inline-code">quantity=5</code>: opens the page with 5 seats chosen, for a product with <a href="76-license-keys#multi-seat">multi-seat licenses</a>.</li>
+    <li><code class="inline-code">step=cancel</code>: opens the page at the question whether to cancel, for a cancel button in your app. Nothing is canceled until the member confirms. Move the keyboard focus into the iframe yourself.</li>
+    <li><code class="inline-code">noun=subscription</code>: the page says “subscription” instead of “membership”.</li>
+    <li><code class="inline-code">#appearance=</code>: colors, fonts, and spacing, in the <a href="#checkout-look">same format as the checkout</a>. Put it last.</li>
+  </ul>
+  <p>To open the page in a new tab instead, leave out <code class="inline-code">embed=true</code>. <code class="inline-code">step</code>, <code class="inline-code">noun</code>, and <code class="inline-code">#appearance=</code> only work in the iframe.</p>
+  <h4 id="membership-confirmation">Members confirm before they pay more</h4>
+  <p>When a change makes a membership cost more, now or later, or starts an ended one again, we email the member a link. The membership and the card stay as they are until the member opens the link and confirms on Gumroad. A new card, a cheaper plan, fewer seats, and canceling need no email.</p>
+  <h4 id="membership-events">Messages from the iframe</h4>
+  <p>The iframe sends <code class="inline-code">loaded</code>, <code class="inline-code">height</code>, <code class="inline-code">ready</code>, and <code class="inline-code">scroll-into-view</code>, like the <a href="#checkout-events">checkout iframe</a>. It also sends:</p>
+  <ul>
+    <li><code class="inline-code">updated</code>: a change is saved.</li>
+    <li><code class="inline-code">confirmation_sent</code>: we emailed the member a link to confirm. Nothing has changed yet.</li>
+    <li><code class="inline-code">cancelled</code>: the member canceled.</li>
+    <li><code class="inline-code">expired</code>: the address no longer works. Ask for a new one.</li>
+    <li><code class="inline-code">ended</code>: the membership is over, and a new address won’t help.</li>
+  </ul>
+  <p>A message alone doesn’t prove a change. After each one, have your server ask <code class="inline-code">GET /v2/subscribers/:id</code> for the current <code class="inline-code">quantity</code>, <code class="inline-code">status</code>, and <code class="inline-code">scheduled_change</code>. A member can confirm hours later, when your page is closed, so also listen for the <code class="inline-code">subscription_updated</code> and <code class="inline-code">subscription_restarted</code> <a href="https://gumroad.com/api#resource-subscriptions">webhooks</a>.</p>
   <h3 id="overlay">Overlay</h3>
   <p>Go to your account’s <a href="https://gumroad.com/widgets" target="_blank">Widgets page</a>, select “Modal Overlay”, change the button text if you wish to, and click “Copy embed code”.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63535eed927a2c1634dfcde0/file-qio7Gsctoh.gif" %></figure>
