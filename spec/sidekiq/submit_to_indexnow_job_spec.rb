@@ -4,7 +4,8 @@ require "spec_helper"
 
 describe SubmitToIndexnowJob do
   let(:key) { "a" * 32 }
-  let(:product) { create(:product) }
+  let(:seller) { create(:compliant_user) }
+  let(:product) { create(:product, user: seller) }
 
   before do
     allow(GlobalConfig).to receive(:get).and_call_original
@@ -90,5 +91,57 @@ describe SubmitToIndexnowJob do
 
       expect { described_class.new.perform([product.id]) }.to raise_error(/IndexNow submission failed: 503/)
     end
+  end
+
+  context "when the IndexNow API responds with 429" do
+    before { stub_request(:post, described_class::ENDPOINT).to_return(status: 429) }
+
+    it "stops submitting until midnight UTC instead of raising for a retry" do
+      travel_to(Time.utc(2026, 12, 31, 5)) do
+        expect { described_class.new.perform([product.id]) }.not_to raise_error
+        described_class.new.perform([product.id])
+      end
+
+      expect(WebMock).to have_requested(:post, described_class::ENDPOINT).once
+      expect($redis.ttl(RedisKey.indexnow_quota_exhausted)).to be_within(5).of(19.hours.to_i)
+    end
+  end
+
+  context "when the seller is not proven yet" do
+    let(:seller) { create(:user) }
+
+    it "does not submit their products" do
+      described_class.new.perform([product.id])
+
+      expect(WebMock).not_to have_requested(:post, described_class::ENDPOINT)
+    end
+
+    it "submits their products once they have a non-free sale" do
+      create(:purchase, link: product, price_cents: 100)
+      stub = stub_request(:post, described_class::ENDPOINT).to_return(status: 200)
+
+      described_class.new.perform([product.id])
+
+      expect(stub).to have_been_requested
+    end
+  end
+
+  it "does not submit a live product that is excluded from search" do
+    product.update!(exclude_from_search: true)
+
+    described_class.new.perform([product.id])
+
+    expect(WebMock).not_to have_requested(:post, described_class::ENDPOINT)
+  end
+
+  it "submits a removed product so search engines drop it" do
+    product.update!(deleted_at: Time.current)
+    stub = stub_request(:post, described_class::ENDPOINT)
+      .with(body: hash_including("urlList" => [product.long_url]))
+      .to_return(status: 200)
+
+    described_class.new.perform([product.id])
+
+    expect(stub).to have_been_requested
   end
 end

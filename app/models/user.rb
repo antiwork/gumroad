@@ -1054,6 +1054,12 @@ class User < ApplicationRecord
     alive? && !suspended?
   end
 
+  # Spam accounts create pages in bulk and Google flags the whole domain for them, so a seller's
+  # pages stay out of search results until a human marks them compliant or they make a non-free sale.
+  def search_indexable?
+    compliant? || sales.successful.non_free.exists?
+  end
+
   def is_name_invalid_for_email_delivery?
     name.present? && name.match?(INVALID_NAME_FOR_EMAIL_DELIVERY_REGEX)
   end

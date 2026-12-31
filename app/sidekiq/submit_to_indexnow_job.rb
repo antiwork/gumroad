@@ -9,9 +9,9 @@ class SubmitToIndexnowJob
 
   def perform(product_ids)
     key = GlobalConfig.get("INDEXNOW_KEY")
-    return if key.blank?
+    return if key.blank? || $redis.exists?(RedisKey.indexnow_quota_exhausted)
 
-    urls = Link.where(id: Array.wrap(product_ids)).includes(:user).map(&:long_url).uniq
+    urls = Link.where(id: Array.wrap(product_ids)).includes(:user).select { submittable?(_1) }.map(&:long_url).uniq
     return if urls.empty?
 
     # IndexNow requires every URL in a submission to share the `host` param — seller
@@ -28,10 +28,28 @@ class SubmitToIndexnowJob
           timeout: 10
         )
         Rails.logger.info("SubmitToIndexnowJob response=#{response.code} urls=#{url_list.size}")
-        # Non-success responses (rate limits, upstream errors) must raise so Sidekiq retries;
-        # swallowing them here silently drops the indexing signal.
+        if response.code == 429
+          # The quota is daily and resets at midnight UTC, so retrying before then only spends requests.
+          $redis.set(RedisKey.indexnow_quota_exhausted, "1", ex: seconds_until_utc_midnight)
+          return
+        end
+        # Other failures (upstream errors) raise so Sidekiq retries.
         raise "IndexNow submission failed: #{response.code}" unless response.success?
       end
     end
   end
+
+  private
+    # Skips unproven sellers (the rule that noindexes their storefronts) and opted-out products, so the
+    # daily quota goes to pages we want indexed. Proven sellers' removals still go out so engines drop them.
+    def submittable?(product)
+      return false if product.alive? && product.exclude_from_search?
+
+      product.user.search_indexable?
+    end
+
+    def seconds_until_utc_midnight
+      now = Time.current.utc
+      (now.tomorrow.beginning_of_day - now).ceil
+    end
 end
