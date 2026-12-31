@@ -845,7 +845,9 @@ export default function SubscriptionsManage() {
       <StateContext.Provider value={reducer}>
         {asksMember ? (
           <CardContent>
-            {`We'll email you a link. ${totalPrice ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} if you confirm today.` : "Nothing changes until you confirm."}`}
+            {totalPrice
+              ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} if you confirm today.`
+              : "Nothing changes until you confirm."}
           </CardContent>
         ) : totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
           <CardContent>

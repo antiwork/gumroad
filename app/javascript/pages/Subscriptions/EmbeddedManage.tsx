@@ -116,10 +116,7 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
   ];
   let note: string | null = null;
   // The button only sends the email. The rest of the words are about a change that the button makes.
-  if (managed.asksMember)
-    note = managed.restartable
-      ? "You pay this only if you restart. We'll email you a link to confirm."
-      : "We'll email you a link. Nothing changes until you confirm there.";
+  if (managed.asksMember) note = "Nothing changes until you confirm.";
   else if (managed.discountNotice) note = managed.discountNotice.trim();
   else if (amountDueToday > 0)
     note = `A new ${period ?? "billing period"} starts today.${

@@ -1115,7 +1115,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     renderManage({ ...waiting({ product: { options: [tier("crew", "Crew", 1200)] } }), manage_session: "signed" });
     expect(chosenTier()).toBe("Crew");
     expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
-    expect(screen.queryByText(/We'll email you a link/u)).toBeNull();
+    expect(screen.queryByText(/if you confirm today|Nothing changes until you confirm/u)).toBeNull();
     expect(screen.getByLabelText("Saved credit card")).toBeTruthy();
   });
 
@@ -1130,7 +1130,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
     expect(
       await screen.findByText(
-        /^We'll email you a link\. (You'll be charged US\$[\d.]+ if you confirm today|Nothing changes until you confirm)\.$/u,
+        /^(You'll be charged US\$[\d.]+ if you confirm today|Nothing changes until you confirm)\.$/u,
       ),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Saved credit card")).toBeNull();

@@ -267,7 +267,7 @@ describe("EmbeddedManage", () => {
     await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5");
 
     expect(words()).toMatch(
-      /Due if you confirm todayUS\$8\.08After thatUS\$20 a monthWe'll email you a link\. Nothing changes until you confirm there\./u,
+      /Due if you confirm todayUS\$8\.08After thatUS\$20 a monthNothing changes until you confirm\./u,
     );
     // The member pays on Gumroad's own page.
     expect(words()).not.toContain("4242");
@@ -286,7 +286,7 @@ describe("EmbeddedManage", () => {
     );
     expect(sent("updated")).toHaveLength(0);
     await waitFor(() => expect(note("Email the link again")).toBe("We emailed a link to h*l."));
-    expect(words()).not.toContain("We'll email you a link");
+    expect(words()).not.toContain("Nothing changes until you confirm.");
     expect(refusals()).toEqual([]);
     // The page needs its session and `embed` to open again, but not the number that it opened with.
     expect(window.location.search).toBe("?manage_session=signed&embed=true");
@@ -587,7 +587,7 @@ describe("EmbeddedManage", () => {
     expect(screen.queryByRole("button", { name: "Cancel membership" })).toBeNull();
     // It starts again with the seats that are paid, not with the number that the app asked for.
     await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
-    expect(words()).toContain("You pay this only if you restart. We'll email you a link to confirm.");
+    expect(words()).toContain("Nothing changes until you confirm.");
     expect(screen.getByLabelText("Seats")).toHaveProperty("value", "3");
     // A restart waits for the member too, also with fewer seats.
     fireEvent.click(button("Fewer seats"));
