@@ -557,7 +557,7 @@ describe CheckoutPresenter do
         expect(added_permalinks(params)).to be_empty
         expect(@instance.checkout_payment_props(params:)[:fallback_reason]).to eq("empty_cart")
         expect(@instance.sold_out_arrival_notice(params:)).to eq(
-          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy Photo course, then add it at checkout.",
+          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy Photo course, then add Workbook at checkout.",
           url: main_product.long_url,
           link_text: "View Photo course",
           variant: "warning",
@@ -568,9 +568,9 @@ describe CheckoutPresenter do
         offer.selected_products << create(:product, user: seller)
 
         expect(@instance.sold_out_arrival_notice(params:)).to include(
-          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy one of the products it is sold with, then add it at checkout.",
+          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Choose a product to buy it with.",
           url: add_on.long_url,
-          link_text: "See the products it is sold with",
+          link_text: "See your choices",
         )
       end
 
@@ -579,14 +579,14 @@ describe CheckoutPresenter do
         offer.update!(universal: true, selected_products: [])
 
         expect(@instance.sold_out_arrival_notice(params:)).to include(
-          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy any other product from #{seller.name}, then add it at checkout.",
+          message: "Workbook isn't sold on its own, so we didn't add it to your cart. Buy any other product from #{seller.name}, then add Workbook at checkout.",
           url: seller.profile_url,
           link_text: "View products from #{seller.name}",
         )
       end
 
       it "names no product to buy when checkout can't offer it" do
-        nothing_to_buy = { message: "Workbook isn't sold on its own, and it can't be bought right now.", url: nil, link_text: nil, variant: "warning" }
+        nothing_to_buy = { message: "You can't buy Workbook right now.", url: nil, link_text: nil, variant: "warning" }
 
         add_on.update!(max_purchase_count: 0)
         expect(@instance.sold_out_arrival_notice(params:)).to eq(nothing_to_buy)

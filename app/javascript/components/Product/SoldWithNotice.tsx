@@ -51,7 +51,7 @@ export const SoldWithNotice = ({
   if (!main)
     return (
       <Alert role="status" variant="warning">
-        This product isn't sold on its own, and it can't be bought right now.
+        You can't buy this product right now.
       </Alert>
     );
 

@@ -579,7 +579,7 @@ class Purchase::CreateService < Purchase::BaseService
       return if product.available_as_add_on?(permalinks: params.fetch(:placed_permalinks, []), buyer:, browser_guid: purchase.browser_guid, accepted_offer:)
 
       purchase.error_code = PurchaseErrorCode::NOT_FOR_SALE
-      raise Purchase::PurchaseInvalid, "This product isn't sold on its own. Add a product it is sold with to your cart, or remove this one."
+      raise Purchase::PurchaseInvalid, "This product isn't sold on its own. Open its page to see what to buy it with."
     end
 
     def validate_bundle_products

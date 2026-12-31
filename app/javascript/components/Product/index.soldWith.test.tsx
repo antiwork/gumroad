@@ -145,12 +145,7 @@ describe("Product sold only with other products", () => {
       "This product isn't sold on its own. Buy any other product from Ada, then add this one at checkout.",
       "https://ada.example.com",
     ],
-    [
-      "nowhere when no product offers it",
-      { any: false, products: [] },
-      "This product isn't sold on its own, and it can't be bought right now.",
-      null,
-    ],
+    ["nowhere when no product offers it", { any: false, products: [] }, "You can't buy this product right now.", null],
   ])("points %s", (_, sold_with, message, href) => {
     renderPage(product({ sold_with }));
 

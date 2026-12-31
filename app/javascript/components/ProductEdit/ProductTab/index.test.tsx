@@ -410,8 +410,8 @@ describe("ProductTab sold only with other products", () => {
   it("warns that nobody can buy it while no upsell offers it", () => {
     renderProductTab(product, seller, vi.fn(), soldWith());
 
-    expect(screen.getByText(/No active upsell offers this product/u)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to Upsells" }).getAttribute("href")).toBe("/checkout/upsells");
+    expect(screen.getByText(/Nobody can buy this product until an active upsell offers it/u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Manage upsells" }).getAttribute("href")).toBe("/checkout/upsells");
   });
 
   it("offers no switch when the seller cannot limit how the product is sold", () => {

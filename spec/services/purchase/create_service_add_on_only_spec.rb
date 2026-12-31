@@ -8,7 +8,7 @@ describe Purchase::CreateService, "product sold only with other products" do
   let(:add_on) { create(:product, user: seller, price_cents: 0, customizable_price: true, add_on_only: true) }
   let(:buyer) { create(:user) }
   let(:browser_guid) { SecureRandom.uuid }
-  let(:refusal) { "This product isn't sold on its own. Add a product it is sold with to your cart, or remove this one." }
+  let(:refusal) { "This product isn't sold on its own. Open its page to see what to buy it with." }
 
   before do
     Feature.activate_user(:add_on_only_products, seller)

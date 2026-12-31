@@ -2684,10 +2684,10 @@ describe("Checkout with a product that isn't sold on its own", () => {
 
   it("shows no link when there is no product to buy first", () => {
     const { view } = renderCart([], {
-      soldOutArrival: { message: "Workbook can't be bought right now.", url: null, variant: "warning" },
+      soldOutArrival: { message: "You can't buy Workbook right now.", url: null, variant: "warning" },
     });
 
-    expect(view.getByRole("status").textContent).toBe("Workbook can't be bought right now.");
+    expect(view.getByRole("status").textContent).toBe("You can't buy Workbook right now.");
     expect(view.queryByRole("link", { name: "View the product" })).toBeNull();
   });
 });

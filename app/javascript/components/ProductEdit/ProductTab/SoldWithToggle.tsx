@@ -15,9 +15,9 @@ const mainProducts = ({ any, products }: SoldWith) => {
 };
 
 // A new tab keeps the unsaved edits.
-const UpsellsLink = ({ children }: { children: string }) => (
+const UpsellsLink = () => (
   <a href={Routes.checkout_upsells_path()} target="_blank" rel="noreferrer">
-    {children}
+    Manage upsells
   </a>
 );
 
@@ -42,19 +42,18 @@ export const SoldWithToggle = ({
         aria-describedby={`${uid}-description`}
       />
       <FieldsetDescription id={`${uid}-description`}>
-        Buyers can't buy this product on its own. They can only add it at checkout when they buy a product whose upsell
-        offers it.
+        Buyers can only add this product at checkout, when they buy a product you offer it with. Use upsells to choose
+        those products.
       </FieldsetDescription>
       {/* Always mounted, so a screen reader announces what turning the switch on means. */}
       <div role="status" className="wrap-break-word empty:hidden">
         {!enabled ? null : isOffered ? (
           <FieldsetDescription>
-            Offered at checkout with {mainProducts(soldWith)}. <UpsellsLink>Manage upsells</UpsellsLink>
+            Offered at checkout with {mainProducts(soldWith)}. <UpsellsLink />
           </FieldsetDescription>
         ) : (
           <Alert role="none" variant="warning">
-            No active upsell offers this product, so nobody can add it at checkout. Create one, or resume a paused one.{" "}
-            <UpsellsLink>Go to Upsells</UpsellsLink>
+            Nobody can buy this product until an active upsell offers it. <UpsellsLink />
           </Alert>
         )}
       </div>

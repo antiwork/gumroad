@@ -498,23 +498,22 @@ class CheckoutPresenter
       product, = lines.find { |product, _| product.sold_only_as_add_on? && arrived.exclude?(product.unique_permalink) }
       return if product.nil?
 
-      message = "#{product.name} isn't sold on its own"
       # Checkout doesn't offer it either, so don't send the buyer to buy another product for it.
       sold_with = product.sold_with_props if product.alive? && product.remaining_for_sale_count != 0
       if sold_with.nil? || (!sold_with[:any] && sold_with[:products].empty?)
-        return { message: "#{message}, and it can't be bought right now.", url: nil, link_text: nil, variant: "warning" }
+        return { message: "You can't buy #{product.name} right now.", url: nil, link_text: nil, variant: "warning" }
       end
 
       next_step, url, link_text = if sold_with[:any]
         seller = product.user.name_or_username
-        ["any other product from #{seller}", product.user.profile_url, "View products from #{seller}"]
+        ["Buy any other product from #{seller}, then add #{product.name} at checkout.", product.user.profile_url, "View products from #{seller}"]
       elsif sold_with[:products].one?
         name, url = sold_with[:products].first.values_at(:name, :url)
-        [name, url, "View #{name}"]
+        ["Buy #{name}, then add #{product.name} at checkout.", url, "View #{name}"]
       else
-        ["one of the products it is sold with", product.long_url, "See the products it is sold with"]
+        ["Choose a product to buy it with.", product.long_url, "See your choices"]
       end
-      { message: "#{message}, so we didn't add it to your cart. Buy #{next_step}, then add it at checkout.", url:, link_text:, variant: "warning" }
+      { message: "#{product.name} isn't sold on its own, so we didn't add it to your cart. #{next_step}", url:, link_text:, variant: "warning" }
     end
 
     # No other product in the cart, so only an offer that sells it alone or an earlier purchase does.

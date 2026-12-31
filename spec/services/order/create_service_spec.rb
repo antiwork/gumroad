@@ -250,7 +250,7 @@ describe Order::CreateService, :vcr do
         expect(purchase_responses["unique-id-0"]).to include(
           success: false,
           error_code: PurchaseErrorCode::NOT_FOR_SALE,
-          error_message: "This product isn't sold on its own. Add a product it is sold with to your cart, or remove this one."
+          error_message: "This product isn't sold on its own. Open its page to see what to buy it with."
         )
         expect(order.purchases.in_progress.map(&:link)).to eq([product_3])
       end
