@@ -491,6 +491,18 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "A subscription has been downgraded."
   end
 
+  def subscription_downgrade_taken_back(subscription_id)
+    @subscription = Subscription.find(subscription_id)
+    @seller = @subscription.seller
+    @current_price = formatted_price_in_currency_with_recurrence(
+      @subscription.current_subscription_price_cents,
+      @subscription.link.price_currency_type,
+      @subscription.recurrence,
+      @subscription.charge_occurrence_count
+    )
+    @subject = "A subscription will not be downgraded."
+  end
+
   def subscription_restarted(subscription_id)
     @subscription = Subscription.find(subscription_id)
     @seller = @subscription.seller

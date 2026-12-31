@@ -2284,6 +2284,47 @@ describe ContactingCreatorMailer do
       expect(mail.body.encoded).to include new_tier.name
       expect(mail.body.encoded).to include downgrade_date
     end
+
+    it "names no tier for a membership without tiers" do
+      subscription = create(:membership_purchase, link: create(:subscription_product)).subscription
+      plan_change = subscription.subscription_plan_changes.create!(perceived_price_cents: 1599, recurrence: "yearly")
+
+      mail = ContactingCreatorMailer.subscription_downgraded(subscription.id, plan_change.id)
+
+      expect(mail.body.encoded.squish).to include "they will be charged $15.99 a year going forward."
+    end
+  end
+
+  describe "subscription_downgrade_taken_back" do
+    it "says which tier the customer keeps and what it costs" do
+      product = create(:membership_product_with_preset_tiered_pricing)
+      subscription = create(:membership_purchase, link: product, variant_attributes: [product.tiers.first], price_cents: 300).subscription
+
+      mail = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id)
+      body = mail.body.encoded.squish
+
+      expect(mail.to).to eq [subscription.seller.email]
+      expect(mail.subject).to eq "A subscription will not be downgraded."
+      expect(body).to include "has decided not to downgrade their #{product.name} subscription."
+      expect(body).to include "They will stay on tier First Tier at $3 a month."
+    end
+
+    it "says how many seats the customer keeps" do
+      product = create(:membership_product_with_preset_tiered_pricing, is_licensed: true, is_multiseat_license: true)
+      subscription = create(:membership_purchase, link: product, variant_attributes: [product.tiers.first], price_cents: 900, quantity: 3).subscription
+
+      body = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).body.encoded.squish
+
+      expect(body).to include "They will keep 3 seats on tier First Tier at $9 a month."
+    end
+
+    it "names no tier for a membership without tiers" do
+      subscription = create(:membership_purchase, link: create(:subscription_product)).subscription
+
+      body = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).body.encoded.squish
+
+      expect(body).to include "They will stay on their current plan at $1 a month."
+    end
   end
 
   describe "subscription_restarted" do
