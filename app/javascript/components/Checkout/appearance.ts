@@ -94,6 +94,8 @@ const BASE_RULES: Rules = {
   "fieldset:has(>[data-slot=fieldset-description])": { gap: "0" },
   "[data-slot=fieldset-description]": { marginTop: "calc(var(--spacing)*2)" },
   ".danger [data-slot=fieldset-description]": { color: "var(--colorDanger)" },
+  // A look can inset the words of an error to meet the text in a field. A row has no box, so there they start with it.
+  ".danger [data-slot=manage-row]+[data-slot=fieldset-description]": { paddingLeft: "0", paddingRight: "0" },
   ".danger [data-slot=checkbox]": { borderColor: "var(--colorDanger)" },
   "[data-slot=input-group]": { minHeight: "0", paddingBlock: "0.75rem" },
   "[data-slot=input-group-control]": { color: "inherit", font: "inherit", paddingBlock: "0" },
