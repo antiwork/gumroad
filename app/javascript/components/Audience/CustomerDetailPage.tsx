@@ -53,7 +53,7 @@ import { isValidEmail } from "$app/utils/email";
 import FileUtils from "$app/utils/file";
 import { priceCentsToUnit } from "$app/utils/price";
 import { asyncVoid } from "$app/utils/promise";
-import { RecurrenceId, recurrenceLabels } from "$app/utils/recurringPricing";
+import { formatRecurrence, RecurrenceId } from "$app/utils/recurringPricing";
 import { assertResponseError, ResponseError } from "$app/utils/request";
 
 import { SaleStatusPills } from "$app/components/Audience/SaleStatusPills";
@@ -103,9 +103,14 @@ export type CustomerDetailPageProps = {
 
 const year = new Date().getFullYear();
 
-const formatPrice = (priceCents: number, currencyType: CurrencyCode, recurrence?: RecurrenceId | null) =>
+const formatPrice = (
+  priceCents: number,
+  currencyType: CurrencyCode,
+  recurrence?: RecurrenceId | null,
+  isSingleCharge = false,
+) =>
   `${formatPriceCentsWithCurrencySymbol(currencyType, priceCents, { symbolFormat: "long" })}${
-    recurrence ? ` ${recurrenceLabels[recurrence]}` : ""
+    recurrence ? ` ${formatRecurrence(recurrence, isSingleCharge)}` : ""
   }`;
 
 const formatDiscount = (discount: Discount, currencyType: CurrencyCode) =>
@@ -420,6 +425,7 @@ const CustomerDetailPage = ({
                         customer.price.cents_before_offer_code,
                         customer.price.currency_type,
                         customer.price.recurrence,
+                        customer.price.is_single_charge,
                       )}
                     </s>{" "}
                   </>
@@ -428,13 +434,19 @@ const CustomerDetailPage = ({
                   customer.price.cents - (customer.price.tip_cents ?? 0),
                   customer.price.currency_type,
                   customer.price.recurrence,
+                  customer.price.is_single_charge,
                 )}
               </div>
             </CardContent>
             {customer.price.tip_cents ? (
               <CardContent>
                 <h5 className="grow font-bold">Tip</h5>
-                {formatPrice(customer.price.tip_cents, customer.price.currency_type, customer.price.recurrence)}
+                {formatPrice(
+                  customer.price.tip_cents,
+                  customer.price.currency_type,
+                  customer.price.recurrence,
+                  customer.price.is_single_charge,
+                )}
               </CardContent>
             ) : null}
             {customer.discount && !customer.upsell ? (
@@ -825,7 +837,12 @@ const CustomerDetailPage = ({
                         )}
                       </h5>
                       <div className="max-w-1/2 text-right">
-                        {formatPrice(purchase.price.cents, purchase.price.currency_type, purchase.price.recurrence)}
+                        {formatPrice(
+                          purchase.price.cents,
+                          purchase.price.currency_type,
+                          purchase.price.recurrence,
+                          purchase.price.is_single_charge,
+                        )}
                       </div>
                       <small className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="text-muted">{formatDateWithoutTime(new Date(purchase.created_at))}</span>

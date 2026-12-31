@@ -106,6 +106,7 @@ describe CustomerPresenter do
             cents_refundable: 100,
             currency_type: "usd",
             recurrence: nil,
+            is_single_charge: false,
             tip_cents: 100,
           },
           discount: nil,
@@ -175,6 +176,7 @@ describe CustomerPresenter do
             cents_refundable: 0,
             currency_type: "usd",
             recurrence: "monthly",
+            is_single_charge: false,
             tip_cents: nil,
           },
           discount: { type: "percent", percents: 100, code: "code" },
@@ -222,6 +224,17 @@ describe CustomerPresenter do
           download_count: 0,
         }
       )
+    end
+
+    it "marks the price of a membership that charges only once, on the sale and in the buyer's history" do
+      presenter = described_class.new(purchase: purchase2)
+      expect(presenter.customer(pundit_user:)[:price]).to include(recurrence: "monthly", is_single_charge: false)
+      expect(presenter.purchase_history_item[:price]).to include(recurrence: "monthly", is_single_charge: false)
+
+      purchase2.subscription.update!(charge_occurrence_count: 1)
+
+      expect(presenter.customer(pundit_user:)[:price]).to include(recurrence: "monthly", is_single_charge: true)
+      expect(presenter.purchase_history_item[:price]).to include(recurrence: "monthly", is_single_charge: true)
     end
 
     it "leaves out the upsell of the affiliate who made the sale" do
