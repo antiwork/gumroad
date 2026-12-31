@@ -2,23 +2,22 @@
 
 # How many of a seller's customers come back. A customer is one email address, and coming back means
 # paying for another order on a later day (in the seller's time zone), so several products bought in
-# one sitting are one visit. Membership renewals, installments, free orders and fully refunded
-# orders are not purchases here.
+# one sitting are one visit. A membership or an installment plan is one order, on the day of its
+# first payment. Free orders and fully refunded orders are not orders here.
 class CreatorAnalytics::ReturningCustomers
   FEATURE_FLAG = :returning_customer_analytics
   RETURN_WINDOWS_IN_DAYS = [30, 60, 90].freeze
-  SEARCH_OPTIONS = Purchase::CHARGED_SALES_SEARCH_OPTIONS.merge(
-    exclude_non_original_subscription_purchases: true,
-    price_greater_than: 0,
-  )
+  SEARCH_OPTIONS = Purchase::CHARGED_SALES_SEARCH_OPTIONS.merge(price_greater_than: 0)
   # Every row is held in memory at once, so this stops well before CreatorAnalytics::Pagination would.
   MAX_ORDER_PAGES = 5
-  EMAILS_PER_QUERY = 10_000
+  VALUES_PER_QUERY = 10_000
   # Grouping by the plain field uses global ordinals: Elasticsearch numbers every email address in
   # the index again after each refresh, which takes 5-10 seconds for any seller. A script skips that.
   EMAIL_SOURCE = { email: { terms: { field: "email.raw", script: { source: "_value", lang: "painless" } } } }.freeze
 
-  Order = Struct.new(:day, :product_id, :cents)
+  SUBSCRIPTION_SOURCE = { subscription_id: { terms: { field: "subscription_id" } } }.freeze
+
+  Order = Struct.new(:day, :first_at, :product_id, :referrer, :cents)
 
   def initialize(seller:, start_date:, end_date:)
     @seller = seller
@@ -28,7 +27,7 @@ class CreatorAnalytics::ReturningCustomers
 
   # Raises CreatorAnalytics::Pagination::BudgetExceeded when the range holds too many orders.
   def as_json(*)
-    { summary:, products: }
+    { summary:, products:, referrers: }
   end
 
   private
@@ -46,34 +45,49 @@ class CreatorAnalytics::ReturningCustomers
       result
     end
 
+    # For each product: who bought it in the range, and who of them bought anything from the seller again.
     def products
-      totals = Hash.new { |hash, product_id| hash[product_id] = { customers: 0, returned: RETURN_WINDOWS_IN_DAYS.map { 0 } } }
-
+      counts = empty_counts
       orders_in_range.each do |email, orders|
-        order_days = orders_by_email.fetch(email).map(&:day)
         orders.group_by(&:product_id).each do |product_id, product_orders|
-          bought_on = product_orders.map(&:day).min
-          came_back_on = order_days.select { _1 > bought_on }.min
-          total = totals[product_id]
-          total[:customers] += 1
-          RETURN_WINDOWS_IN_DAYS.each_with_index do |days, index|
-            total[:returned][index] += 1 if came_back_on && came_back_on <= bought_on + days
-          end
+          count_customer(counts[product_id], email, bought_on: product_orders.map(&:day).min)
         end
       end
 
       seller.products_for_creator_analytics.filter_map do |product|
-        next unless totals.key?(product.id)
+        next unless counts.key?(product.id)
 
-        customers, returned = totals[product.id].values_at(:customers, :returned)
-        {
-          product_permalink: product.unique_permalink,
-          product_name: product.name,
-          customers:,
-          returned_within_30_days: returned[0],
-          returned_within_60_days: returned[1],
-          returned_within_90_days: returned[2],
-        }
+        { product_permalink: product.unique_permalink, product_name: product.name, **counts[product.id] }
+      end
+    end
+
+    # Each new customer counts once, under the referrer of their very first order. Later orders often
+    # come from an email or a bookmark, which did not bring that customer.
+    def referrers
+      counts = empty_counts
+      orders_in_range.each do |email, orders|
+        next if customers_from_before.include?(email)
+
+        first_order = orders.min_by(&:first_at)
+        count_customer(counts[first_order.referrer], email, bought_on: first_order.day)
+      end
+
+      counts.map { |referrer, count| { referrer:, **count } }.sort_by { [-_1[:customers], _1[:referrer]] }
+    end
+
+    def empty_counts
+      Hash.new do |hash, key|
+        hash[key] = { customers: 0, returned_within_30_days: 0, returned_within_60_days: 0, returned_within_90_days: 0 }
+      end
+    end
+
+    def count_customer(count, email, bought_on:)
+      count[:customers] += 1
+      came_back_on = orders_by_email.fetch(email).map(&:day).select { _1 > bought_on }.min
+      return if came_back_on.nil?
+
+      RETURN_WINDOWS_IN_DAYS.each do |days|
+        count[:"returned_within_#{days}_days"] += 1 if came_back_on <= bought_on + days
       end
     end
 
@@ -93,16 +107,18 @@ class CreatorAnalytics::ReturningCustomers
           EMAIL_SOURCE,
           { day: { date_histogram: { field: "created_at", calendar_interval: "day", time_zone: seller.timezone_id, format: "yyyy-MM-dd" } } },
           { product_id: { terms: { field: "product_id" } } },
+          { referrer_domain: { terms: { field: "referrer_domain" } } },
         ]
         aggs = {
+          first_at: { min: { field: "created_at" } },
           price_cents_total: { sum: { field: "price_cents" } },
           amount_refunded_cents_total: { sum: { field: "amount_refunded_cents" } },
         }
         result = Hash.new { |hash, email| hash[email] = [] }
-        each_bucket(filters: [range], sources:, aggs:, max_pages: MAX_ORDER_PAGES) do |bucket|
-          email, day, product_id = bucket["key"].values_at("email", "day", "product_id")
+        each_bucket(filters: [range, first_payments_filter], sources:, aggs:, max_pages: MAX_ORDER_PAGES) do |bucket|
+          email, day, product_id, referrer_domain = bucket["key"].values_at("email", "day", "product_id", "referrer_domain")
           cents = bucket["price_cents_total"]["value"].to_i - bucket["amount_refunded_cents_total"]["value"].to_i
-          result[email] << Order.new(Date.iso8601(day), product_id, cents)
+          result[email] << Order.new(Date.iso8601(day), bucket["first_at"]["value"], product_id, Referrer.name_for(referrer_domain), cents)
         end
         result
       end
@@ -111,15 +127,38 @@ class CreatorAnalytics::ReturningCustomers
     def customers_from_before
       @_customers_from_before ||= begin
         before = CreatorAnalytics::DateQuery.before_day(field: :created_at, date: start_date, timezone: seller.timezone)
-        orders_in_range.keys.each_slice(EMAILS_PER_QUERY).with_object(Set.new) do |emails, result|
+        orders_in_range.keys.each_slice(VALUES_PER_QUERY).with_object(Set.new) do |emails, result|
           filters = [before, { terms: { "email.raw" => emails } }]
           each_bucket(filters:, sources: [EMAIL_SOURCE]) { result << _1["key"]["email"] }
         end
       end
     end
 
-    def each_bucket(filters:, sources:, aggs: {}, max_pages: nil, &)
-      query = PurchaseSearchService.new(SEARCH_OPTIONS.merge(seller:)).body[:query]
+    # Leaves out renewals and later installments. The first payment is the original purchase, unless
+    # that one was never charged: at the start of a free trial, and after a change of plan, which puts
+    # an uncharged original in the place of the paid one.
+    def first_payments_filter
+      { bool: { should: [
+        { term: { not_subscription_or_original_subscription_purchase: true } },
+        { terms: { id: first_payment_ids_without_paid_original } },
+      ] } }
+    end
+
+    def first_payment_ids_without_paid_original
+      subscription_ids = []
+      never_charged = { state: "not_charged", exclude_non_original_subscription_purchases: true }
+      each_bucket(options: never_charged, sources: [SUBSCRIPTION_SOURCE]) { subscription_ids << _1["key"]["subscription_id"] }
+
+      subscription_ids.each_slice(VALUES_PER_QUERY).with_object([]) do |ids, result|
+        # Refunded payments too, or the next renewal would pass for the first payment.
+        paid = SEARCH_OPTIONS.slice(:state, :price_greater_than).merge(subscription_ids: ids)
+        aggs = { first_payment_id: { min: { field: "id" } } }
+        each_bucket(options: paid, sources: [SUBSCRIPTION_SOURCE], aggs:) { result << _1["first_payment_id"]["value"].to_i }
+      end
+    end
+
+    def each_bucket(sources:, options: SEARCH_OPTIONS, filters: [], aggs: {}, max_pages: nil, &)
+      query = PurchaseSearchService.new(options.merge(seller:)).body[:query]
       query[:bool][:filter].concat(filters)
       composite = { size: ES_MAX_BUCKET_SIZE, sources: }
       pages = 0

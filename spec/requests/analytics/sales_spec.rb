@@ -434,7 +434,7 @@ describe "Sales analytics", :js, :sidekiq_inline, :elasticsearch_wait_for_refres
       visit sales_dashboard_path(from: "2023-12-01", to: "2023-12-31")
 
       select_disclosure "Export analytics" do
-        expect(page).to have_text("Views, sales and revenue for the products and dates you've selected.")
+        expect(page).to have_text("For the products and dates you've selected.")
         expect(page).to have_button("Products by day", disabled: false)
         expect(page).to have_button("Referrers by day", disabled: false)
         expect(page).to have_button("Locations", disabled: false)
