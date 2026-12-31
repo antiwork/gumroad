@@ -11,6 +11,8 @@ class SubmitSellerToIndexnowJob
       if purchase_id
         # Approval skips its own notification if the first sale has already committed.
         return unless seller.sales.successful.non_free.order(:id).pick(:id) == purchase_id
+      elsif !seller.search_indexable?
+        return
       end
 
       # Purchases can commit out of ID order. Only the first job or its retry may queue the batch.

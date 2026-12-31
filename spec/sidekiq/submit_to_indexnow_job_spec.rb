@@ -180,6 +180,24 @@ describe SubmitToIndexnowJob do
       expect { purchase.submit_products_after_first_sale }.not_to raise_error
     end
 
+    it "keeps a paid order successful even when reporting an enqueue failure fails" do
+      purchase = build(:purchase, link: product, seller:)
+      allow(SubmitSellerToIndexnowJob).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+      allow(ErrorNotifier).to receive(:notify).and_raise("Unavailable")
+      expect { purchase.submit_products_after_first_sale }.not_to raise_error
+    end
+
+    it "does not let a stale approval suppress the first paid sale" do
+      product
+      described_class.jobs.clear
+      SubmitSellerToIndexnowJob.new.perform(seller.id)
+      expect(described_class.jobs).to be_empty
+
+      create(:purchase, link: product, price_cents: 100)
+      SubmitSellerToIndexnowJob.drain
+      expect(described_class.jobs.pluck("args")).to eq([[[product.id]]])
+    end
+
     it "skips removals for sellers who were never eligible" do
       product.update!(deleted_at: Time.current)
       described_class.new.perform([product.id])

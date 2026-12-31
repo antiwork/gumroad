@@ -4474,7 +4474,11 @@ class Purchase < ApplicationRecord
     SubmitSellerToIndexnowJob.perform_async(seller_id, id) if seller_id
   rescue => e
     # An indexing failure after commit must not turn a paid checkout into a failed request.
-    ErrorNotifier.notify(e, seller_id:)
+    begin
+      ErrorNotifier.notify(e, seller_id:)
+    rescue => notify_error
+      Rails.logger.error("Could not report IndexNow enqueue failure for purchase #{id}: #{notify_error.class}")
+    end
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)
