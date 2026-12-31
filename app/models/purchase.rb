@@ -462,9 +462,10 @@ class Purchase < ApplicationRecord
   after_save :fence_lifted_buyer_opt_out, if: :lifted_buyer_opt_out?
   after_save :mirror_buyer_opt_out, if: :new_buyer_opt_out?
 
-  after_commit :submit_products_after_first_sale, if: -> {
-    purchase_state_previously_changed? && successful? && price_cents.to_i.positive?
-  }
+  # A bundle creates its artifacts with another save before commit.
+  after_save if: -> { saved_change_to_purchase_state?(to: "successful") && price_cents.to_i.positive? } do
+    AfterCommitEverywhere.after_commit { submit_products_after_first_sale }
+  end
 
   after_commit :enqueue_update_sales_related_products_infos_job, if: -> (purchase) {
     purchase.purchase_state_previously_changed? && purchase.purchase_state == "successful"
@@ -4470,10 +4471,7 @@ class Purchase < ApplicationRecord
   end
 
   def submit_products_after_first_sale
-    return if seller.nil? || seller.compliant?
-    return if seller.sales.successful.non_free.where("purchases.id < ?", id).exists?
-
-    SubmitSellerToIndexnowJob.perform_async(seller_id)
+    SubmitSellerToIndexnowJob.perform_async(seller_id, id) if seller_id
   rescue => e
     # An indexing failure after commit must not turn a paid checkout into a failed request.
     ErrorNotifier.notify(e, seller_id:)

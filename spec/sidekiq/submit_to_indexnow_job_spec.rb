@@ -173,10 +173,10 @@ describe SubmitToIndexnowJob do
       expect(stub).to have_been_requested
     end
 
-    it "does not interrupt checkout if the eligibility lookup fails" do
+    it "does not interrupt checkout if the enqueue fails" do
       purchase = build(:purchase, link: product, seller:)
-      allow(seller).to receive(:compliant?).and_raise(ActiveRecord::StatementInvalid)
-      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(ActiveRecord::StatementInvalid), seller_id: seller.id)
+      allow(SubmitSellerToIndexnowJob).to receive(:perform_async).and_raise(Redis::CannotConnectError)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError), seller_id: seller.id)
       expect { purchase.submit_products_after_first_sale }.not_to raise_error
     end
 
@@ -192,12 +192,21 @@ describe SubmitToIndexnowJob do
       product
       described_class.jobs.clear
       SubmitSellerToIndexnowJob.jobs.clear
-      create(:purchase, link: product, price_cents: 100)
-      create(:purchase, link: other, price_cents: 100)
-      expect(SubmitSellerToIndexnowJob.jobs.pluck("args")).to eq([[seller.id]])
+      first = create(:purchase, link: product, price_cents: 100)
+      second = create(:purchase, link: other, price_cents: 100)
+      expect(SubmitSellerToIndexnowJob.jobs.pluck("args")).to eq([[seller.id, first.id], [seller.id, second.id]])
       expect(described_class.jobs).to be_empty
       SubmitSellerToIndexnowJob.drain
       expect(described_class.jobs.flat_map { _1["args"].first }).to match_array([product.id, other.id])
+    end
+
+    it "keeps the sale notification when the purchase saves again before commit" do
+      purchase = create(:purchase_in_progress, link: product, seller:, price_cents: 100)
+      Purchase.transaction do
+        purchase.update!(purchase_state: "successful")
+        purchase.update!(is_bundle_purchase: true)
+      end
+      expect(SubmitSellerToIndexnowJob).to have_enqueued_sidekiq_job(seller.id, purchase.id)
     end
 
     it "queues the products when the seller becomes compliant without a sale" do
