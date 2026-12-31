@@ -92,8 +92,10 @@ export type PaymentElementClientConfirmConfig = {
   presentment_amount_cents: number | null;
   listed_currency_display: ListedCurrencyDisplayConfig | null;
   // Marks the GeoIP/listed-price card lane. Unlike the method-forced lane, shipping moves
-  // this Element back to canonical USD because charge-time eligibility excludes it.
+  // this Element back to canonical USD unless `direct_listed_shipping` is set.
   direct_listed_card?: boolean;
+  // True when charge-time eligibility also takes carts that ship on the listed-price card lane.
+  direct_listed_shipping?: boolean;
   // Raw page-issued FX rate signed into payment_method_list_token. Matches
   // CurrencyHelper#usd_cents_to_currency, not the display-scaled product.exchange_rate.
   direct_listed_currency_rate?: number | null;
@@ -1075,8 +1077,18 @@ function getDesiredStripePaymentElementMountCurrency(state: State): string | nul
     : "usd";
 }
 
+// The membership element never ships, so only the client-confirm card lane can allow it.
+const directListedCardAllowsShipping = (checkoutPayment: CheckoutPaymentConfig) =>
+  checkoutPayment.integration === "payment_element_client_confirm" &&
+  !!checkoutPayment.elements_options.direct_listed_card &&
+  !!checkoutPayment.elements_options.direct_listed_shipping;
+
 function directListedCardActive(state: State, usingSavedCard = state.usingSavedCard) {
-  return state.paymentMethod === "card" && !usingSavedCard && !hasShipping(state);
+  return (
+    state.paymentMethod === "card" &&
+    !usingSavedCard &&
+    (!hasShipping(state) || directListedCardAllowsShipping(state.checkoutPayment))
+  );
 }
 
 // The listed currency a method-forced element mounts in (iDEAL/Bancontact EUR, one-time UPI, Pix).

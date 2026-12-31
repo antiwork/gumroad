@@ -1938,6 +1938,61 @@ describe("direct-listed card element", () => {
     expect(getStripePaymentElementAmount(s)).toBe(1_200);
     expect(getStripePaymentElementMountCurrency(s)).toBe("usd");
   });
+
+  describe("when the server charges shipping in the listed currency", () => {
+    const shippingConfig: CheckoutPaymentConfig = {
+      ...directListedCardConfig,
+      elements_options: { ...directListedCardConfig.elements_options, direct_listed_shipping: true },
+    };
+    const shippedCart = (
+      allocations?: {
+        permalink: string;
+        price_cents: number;
+        tip_cents: number;
+        tax_cents: number;
+        shipping_cents: number;
+        total_cents: number;
+      }[],
+    ) =>
+      state({
+        checkoutPayment: shippingConfig,
+        products: [product({ requireShipping: true, listedChargePriceCents: 1_500 })],
+        buyerCurrency: "cad",
+        surcharges: {
+          type: "loaded",
+          result: {
+            vat_id_valid: false,
+            has_vat_id_input: false,
+            shipping_rate_cents: 200,
+            tax_cents: 0,
+            tax_included_cents: 0,
+            subtotal: 1_000,
+            ...(allocations ? { direct_listed_line_allocations: allocations } : {}),
+            buyer_currency_quote: null,
+          },
+        },
+      });
+
+    it("mounts the listed currency with shipping in the amount", () => {
+      const s = shippedCart([
+        {
+          permalink: "product-a",
+          price_cents: 1_500,
+          tip_cents: 0,
+          tax_cents: 0,
+          shipping_cents: 300,
+          total_cents: 1_800,
+        },
+      ]);
+
+      expect(getStripePaymentElementMountCurrency(s)).toBe("cad");
+      expect(getStripePaymentElementAmount(s)).toBe(1_800);
+    });
+
+    it("does not mount a listed amount that leaves shipping out", () => {
+      expect(getStripePaymentElementAmount(shippedCart())).toBeNull();
+    });
+  });
 });
 
 describe("server-confirm same-currency membership element", () => {

@@ -24,6 +24,10 @@ class Checkout::BuyerCurrencyEligibility
   # with the purchase's stored rate.
   LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME = :checkout_listed_currency_direct_charge
 
+  # Lets the listed-currency card lane above take one-time carts that ship. Works only for a
+  # seller who also has that lane on.
+  LISTED_CURRENCY_SHIPPING_FEATURE_NAME = :checkout_listed_currency_shipping
+
   # USD-priced one-time products on the shared platform account, card only. Mints a EUR
   # PaymentIntent with no Stripe FX quote and converts at the cached product-page rate.
   # Default off; actor-gated.
@@ -101,6 +105,10 @@ class Checkout::BuyerCurrencyEligibility
 
   def self.listed_currency_direct_charge_enabled?(seller)
     seller.present? && Feature.active?(LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+  end
+
+  def self.listed_currency_shipping_enabled?(seller)
+    listed_currency_direct_charge_enabled?(seller) && Feature.active?(LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
   end
 
   def self.eur_native_charging_enabled?(seller)
@@ -256,7 +264,11 @@ class Checkout::BuyerCurrencyEligibility
     return false if line_items.any? { !allowed_later_kinds.include?(_1.later_charge_kind) }
     # Method-forced allocations convert per-line shipping at the signed page rate, so a physical
     # line must stay eligible there or the Element mounts without the shipping prepare includes.
-    return false if require_listed_direct_charge && line_items.any? { _1.shipping_cents.to_i.positive? }
+    # The listed-card lane does the same behind its shipping flag, for one-time products only.
+    if require_listed_direct_charge && line_items.any? { _1.shipping_cents.to_i.positive? }
+      return false unless listed_currency_shipping_enabled?(seller)
+      return false if line_items.any? { _1.product.is_recurring_billing? }
+    end
 
     rates = line_items.map { _1.listed_currency_rate.presence }
     rates.all? && rates.map(&:to_s).uniq.one? && rates.first.to_d.positive?
@@ -542,14 +554,14 @@ class Checkout::BuyerCurrencyEligibility
         StripeChargeProcessor.listed_amount_matches_charge_units?(buyer_currency) &&
         listed_currency_displayed?(buyer_currency) &&
         purchases.none? { Purchase::FixLaterChargePresentmentService.kind_for(_1).in?(%w[preorder commission installment]) } &&
-        purchases.none? { _1.shipping_cents.to_i.positive? } &&
+        listed_lane_shipping_allowed?(purchases) &&
         listed_lane_rates_uniform?(purchases)
 
       if listed_lane
         return eligible(currency: buyer_currency, direct_listed_amount: true)
       end
 
-      # All-listed but not listed-lane (flag off, tip, shipping, later-charge). Mixed
+      # All-listed but not listed-lane (flag off, shipping without its flag, later-charge). Mixed
       # listing falls through to the quote-lane gates below so it cannot skip them.
       return fallback(:listed_currency_is_buyer_currency) if listed_in_buyer_currency.all?
     end
@@ -673,6 +685,13 @@ class Checkout::BuyerCurrencyEligibility
     def listed_currency_displayed?(currency)
       params[:payment_details_source] == PurchasePaymentFlow::PAYMENT_ELEMENT &&
         params[:payment_element_mount_currency].to_s.downcase == currency
+    end
+
+    # Mirrors the shipping gate in .direct_listed_line_items_eligible?.
+    def listed_lane_shipping_allowed?(purchases)
+      return true if purchases.none? { _1.shipping_cents.to_i.positive? }
+
+      self.class.listed_currency_shipping_enabled?(seller) && purchases.none? { _1.link.is_recurring_billing? }
     end
 
     # Charge::DirectListedPresentment allocates the charge-level Gumroad amount per purchase

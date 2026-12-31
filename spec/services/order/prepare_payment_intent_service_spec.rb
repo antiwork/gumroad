@@ -3019,6 +3019,79 @@ describe Order::PreparePaymentIntentService, :vcr do
           .to have_attributes(presentment_currency: Currency::CAD, presentment_total_cents: 15_00, stripe_fx_quote_id: nil)
       end
 
+      describe "a product that ships" do
+        let(:product) { create(:physical_product, user: seller, price_currency_type: Currency::CAD, price_cents: 15_00) }
+
+        before do
+          product.shipping_destinations.destroy_all
+          product.shipping_destinations << create(:shipping_destination, country_code: "US", one_item_rate_cents: 4_00, multiple_items_rate_cents: 4_00)
+          Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+        end
+
+        after { Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller) }
+
+        def shipped_order
+          params = {
+            line_items: [line_item.merge(perceived_price_cents: 15_00, price_cents: 15_00)],
+            payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+            payment_element_mount_currency: Currency::CAD,
+            payment_method_list_token: Checkout::PaymentMethodListToken.issue(
+              payment_method_types: %w[card link],
+              sellers: [seller],
+              direct_listed_currency: Currency::CAD,
+              direct_listed_currency_rate: "0.8"
+            ),
+          }.merge(common_params)
+          order, = Order::CreateService.new(params:).perform
+          params[:direct_listed_amount_token] = Checkout::DirectListedAmountToken.issue(
+            allocations: [{
+              permalink: product.unique_permalink,
+              price_cents: 15_00,
+              tip_cents: 0,
+              tax_cents: 0,
+              shipping_cents: 4_00,
+              total_cents: 19_00,
+            }],
+            sellers: [seller],
+            currency: Currency::CAD
+          )
+          [order, params]
+        end
+
+        it "charges the listed price plus shipping in the listed currency" do
+          order, params = shipped_order
+          expect(order.purchases.sole.shipping_cents).to eq(5_00)
+
+          create_args, responses = perform_with_direct_listed_card(order, params)
+
+          expect(responses["unique-id-0"][:success]).to eq(true)
+          expect(create_args[:currency]).to eq(Currency::CAD)
+          expect(create_args[:amount_cents]).to eq(19_00)
+          expect(order.charges.last.charge_presentment)
+            .to have_attributes(presentment_currency: Currency::CAD, presentment_total_cents: 19_00)
+        end
+
+        it "never charges more than the total the buyer saw when the shipping price rose after the page loaded" do
+          product.shipping_destinations.sole.update!(one_item_rate_cents: 6_00)
+          order, params = shipped_order
+
+          create_args, responses = perform_with_direct_listed_card(order, params)
+
+          expect(create_args).to be_nil
+          expect(responses["unique-id-0"][:error_code]).to eq(PurchaseErrorCode::BUYER_CURRENCY_QUOTE_INVALID)
+        end
+
+        it "refuses the charge, rather than switching currency, when the flag is turned off mid-checkout" do
+          order, params = shipped_order
+          Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, seller)
+
+          create_args, responses = perform_with_direct_listed_card(order, params)
+
+          expect(create_args).to be_nil
+          expect(responses["unique-id-0"][:success]).to eq(false)
+        end
+      end
+
       it "rejects a stale displayed allocation before creating an intent" do
         order, params = build_order
         purchase = order.purchases.first
