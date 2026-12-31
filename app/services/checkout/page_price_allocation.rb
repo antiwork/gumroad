@@ -127,12 +127,17 @@ class Checkout::PagePriceAllocation
       end
 
       quantity = [line_item.quantity.to_i, 1].max
-      # Only the browser says what the price was before a discount. It can move the charge by no
-      # more than a price ending can.
       undiscounted_cents = [line_item.undiscounted_line_price_cents.to_i, listed_cents].max
-      return page_price.amount_cents(listed_cents, undiscounted_cents:, units: quantity, exchange_rate:) unless (listed_cents % quantity).zero?
+      price_cents =
+        if (listed_cents % quantity).zero?
+          quantity * page_price.amount_cents(listed_cents / quantity, undiscounted_cents: undiscounted_cents / quantity, exchange_rate:)
+        else
+          page_price.amount_cents(listed_cents, undiscounted_cents:, units: quantity, exchange_rate:)
+        end
 
-      quantity * page_price.amount_cents(listed_cents / quantity, undiscounted_cents: undiscounted_cents / quantity, exchange_rate:)
+      # Only the browser says how many units there are and what they cost before a discount. Made-up
+      # numbers can lower the charge by about as much as a price ending can, and no more.
+      [price_cents, page_price.lowest_line_cents(listed_cents, exchange_rate:)].max
     end
 
     def gives_usd_cents?(listed_cents, exchange_rate, usd_cents)

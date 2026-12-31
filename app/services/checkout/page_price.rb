@@ -29,6 +29,10 @@ class Checkout::PagePrice
   # highest VAT there is, 27% in Hungary.
   HIGHEST_INCLUDED_TAX_RATE = BigDecimal("0.27")
 
+  # Each unit of a cart line is rounded on its own, so the line can end a little further below its
+  # exact price than one unit may.
+  UNIT_ROUNDING_PER_THOUSAND = 10
+
   Ending = Struct.new(:max_down_per_thousand, keyword_init: true)
 
   class << self
@@ -138,7 +142,7 @@ class Checkout::PagePrice
   # `undiscounted_cents` is the listed price before a discount. `units` is for a discount that
   # does not divide into equal unit prices: both amounts are then for that many units together.
   def amount_cents(listed_cents, undiscounted_cents: listed_cents, units: 1, exchange_rate: self.exchange_rate)
-    exact_cents = StripeChargeProcessor.align_charge_amount_cents(((listed_cents / exchange_rate).round * rate).round, currency)
+    exact_cents = exact_cents_for(listed_cents, exchange_rate)
     return exact_cents if ending.nil?
 
     if undiscounted_cents > listed_cents
@@ -147,6 +151,11 @@ class Checkout::PagePrice
     end
 
     Checkout::CleanPrice.call(exact_cents:, listed_cents:, unit: charge_unit, whole_units: whole_units?, rules: ending_rules)
+  end
+
+  # The least a whole cart line may cost, whatever its units and discount are said to be.
+  def lowest_line_cents(listed_cents, exchange_rate: self.exchange_rate)
+    lowest_cents(exact_cents_for(listed_cents, exchange_rate), max_down_per_thousand: ending&.max_down_per_thousand.to_i + UNIT_ROUNDING_PER_THOUSAND)
   end
 
   # The same amount in the units Gumroad stores and formats (they differ for the won).
@@ -170,16 +179,26 @@ class Checkout::PagePrice
   end
 
   private
+    def exact_cents_for(listed_cents, exchange_rate)
+      StripeChargeProcessor.align_charge_amount_cents(((listed_cents / exchange_rate).round * rate).round, currency)
+    end
+
     # A discount is taken from the clean price, as the buyer would work it out: 10% off €9 is
     # €8.10. Made clean on its own, the discounted price could end where the full price does.
     # Rounded down, so that a percentage is never less than it says, but not below what
     # Gumroad's fee can pay for.
     def round_discounted(cents, exact_cents:)
-      smallest_step = whole_units? ? charge_unit : 1
       step = cents < ending_rules[:whole_price_from_units] * charge_unit ? smallest_step : charge_unit
-      lowest_cents = exact_cents - exact_cents * ending_rules[:max_down_per_thousand] / 1000
 
-      [(cents / step).floor * step, lowest_cents.fdiv(smallest_step).ceil * smallest_step].max
+      [(cents / step).floor * step, lowest_cents(exact_cents, max_down_per_thousand: ending.max_down_per_thousand)].max
+    end
+
+    def lowest_cents(exact_cents, max_down_per_thousand:)
+      (exact_cents - exact_cents * max_down_per_thousand / 1000).fdiv(smallest_step).ceil * smallest_step
+    end
+
+    def smallest_step
+      whole_units? ? charge_unit : 1
     end
 
     def charge_unit

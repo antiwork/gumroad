@@ -281,6 +281,37 @@ describe "the product page price and the charged amount" do
     end
   end
 
+  # Units of a made-up quantity cost less than a cent each, or lose a part of one to rounding.
+  # The expensive product beside them pays a fee that could cover the whole difference.
+  context "with a quantity that is made up" do
+    def expect_line_price_near_exact(lowest_share)
+      [["usd", 9_99, 20_00, 2000], ["usd", 10_00, 10_00, 250], ["krw", 15_000_00, 15_000_00, 3000]].each do |listed_currency, price_cents, listed_line_price_cents, quantity|
+        line = cart_line(product_at(price_cents, currency: listed_currency))
+        line.quantity = quantity
+        line.listed_line_price_cents = listed_line_price_cents
+        lines = [line, cart_line(product_at(200_00))]
+
+        %w[eur twd].each do |currency|
+          exact_cents = StripeChargeProcessor.presentment_cents_for(line.price_cents, BigDecimal(stripe_rates[currency]), currency)
+          line_price_cents = quote_for(lines, currency).line_allocations.first.presentment_price_cents
+
+          expect(line_price_cents).to be_between(exact_cents * lowest_share, exact_cents * 1.1), "#{quantity} x #{listed_currency} in #{currency}: #{line_price_cents}"
+          expect(line_price_cents).to eq(StripeChargeProcessor.align_charge_amount_cents(line_price_cents, currency))
+        end
+      end
+    end
+
+    it "lowers a price by little more than a price ending" do
+      expect_line_price_near_exact(0.92)
+    end
+
+    it "lowers a price by one percent at most when the seller turned price endings off" do
+      seller.update!(disable_buyer_currency_rounding: true)
+
+      expect_line_price_near_exact(0.99)
+    end
+  end
+
   context "with a product in the buyer's own currency beside a converted one" do
     let(:product) { product_at(10_00, currency: "eur") }
     let(:lines) { [cart_line(product), cart_line(product_at(9_99))] }
