@@ -60,8 +60,8 @@ export const CreateCheckoutLink = () => (
       opens the link.
     </p>
     <p>
-      Calls aren't supported, so link to their product pages instead. The same product can be listed again only with a
-      different <code>variant_id</code>, and a membership can be listed only once.
+      You can't list products that are calls. Link to their product pages instead. The same product can be listed again
+      only with a different <code>variant_id</code>, and a membership can be listed only once.
     </p>
     <ApiResponseFields>
       {renderFields([

@@ -756,6 +756,13 @@ describe Link do
 
       expect(product.reload.cart_item(rent: "true")).to include(rental: false, price: product.price_cents)
     end
+
+    it "is not a rental when the product can only be bought" do
+      product.update_column(:purchase_type, "buy_only")
+
+      expect(product.prices.alive.is_rental).to be_present
+      expect(product.reload.cart_item(rent: "true")).to include(rental: false, price: product.price_cents)
+    end
   end
 
   describe "membership length choice" do
