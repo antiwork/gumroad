@@ -2644,7 +2644,10 @@ describe("Checkout with a product that isn't sold on its own", () => {
       [addOn("Workbook"), { ...addOn("Workbook"), option_id: "print" }],
       "We also removed Workbook. It's only sold with Course.",
     ],
-    [[addOn("Workbook"), addOn("Map")], "We also removed Workbook and Map. They're only sold with Course."],
+    [
+      ["Workbook", "Map", "Kit"].map((name) => addOn(name)),
+      "We also removed Workbook, Map, and Kit. They're only sold with Course.",
+    ],
     [
       ["Workbook", "Map", "Kit", "Log"].map((name) => addOn(name)),
       "We also removed 4 products. They're only sold with Course.",
