@@ -20,13 +20,15 @@
       div.email.post .button { border-color: <%= text_color %>; color: <%= text_color %>; }
     </style>
     <% if follows_reader_color_scheme %>
-      <%# For a dark-mode reader: no background, so the mail client's own dark page shows, and
-          light text. A filled button keeps its colours, and a code block keeps its light box.
+      <%# For a dark-mode reader: a dark background and light text. The two always go together: a
+          webmail can show a white page while the reader's device is in dark mode, so light text
+          cannot rely on the page behind the email. The background is the one in mailers/_head.
+          A filled button keeps its colours, and a code block keeps its light box.
           Only a client that reads prefers-color-scheme uses this (Apple Mail, Outlook.com);
           Gmail inverts an email itself. Premailer cannot inline a media query, hence the ignore. %>
       <style data-premailer="ignore">
         @media (prefers-color-scheme: dark) {
-          body, .email.post { background-color: transparent !important; color: #ffffff !important; }
+          body, .email.post { background-color: #121211 !important; color: #ffffff !important; }
           .email.post a:not(.button), .email.post .button:not(.primary):not(.accent) { color: #ffffff !important; }
           .email.post .button:not(.primary):not(.accent) { border-color: #ffffff !important; }
         }
