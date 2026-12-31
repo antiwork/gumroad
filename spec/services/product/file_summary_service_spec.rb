@@ -46,6 +46,18 @@ describe Product::FileSummaryService do
     end
   end
 
+  it "summarizes a bundle's own files, not those of its products, once the bundle has a page" do
+    bundle = create(:product, :bundle)
+    create(:product_file, link: bundle.bundle_products.first.product)
+    Feature.activate_user(:bundle_pages, bundle.user)
+    expect(described_class.new(bundle.reload).perform).to eq(product: nil, options: {})
+
+    create(:product_file, link: bundle).update_columns(filetype: "zip", size: 900)
+    expect(described_class.new(bundle.reload).perform).to eq(
+      product: { formats: %w[ZIP], total_size: 900, count: 1, has_video: false }, options: {},
+    )
+  end
+
   it "gives every option the product's files when versions share content" do
     category = create(:variant_category, link: product)
     versions = create_list(:variant, 2, variant_category: category)
