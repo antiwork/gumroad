@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import EmbeddedManage from "$app/pages/Subscriptions/EmbeddedManage";
 import { cast } from "$app/utils/cast";
+import { ResponseError } from "$app/utils/request";
 
 import { LoggedInUserProvider } from "$app/components/LoggedInUser";
 
@@ -38,21 +39,25 @@ const mocks = vi.hoisted(() => ({
   updateSubscription: vi.fn(),
   showAlert: vi.fn(),
   tax: 0,
+  totalFails: false,
   newCard: { type: "new", cardParamsResult: { type: "cc", cardParams: { status: "success", reusable: true } } },
 }));
 vi.mock("$app/data/subscription", () => ({ updateSubscription: mocks.updateSubscription }));
 vi.mock("$app/data/purchase", () => ({ confirmLineItem: vi.fn() }));
-vi.mock("$app/data/customer_surcharge", () => ({
+vi.mock("$app/data/customer_surcharge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/data/customer_surcharge")>()),
   getSurcharges: vi.fn(({ products }: { products: { price: number }[] }) =>
-    Promise.resolve({
-      vat_id_valid: false,
-      has_vat_id_input: false,
-      shipping_rate_cents: 0,
-      tax_cents: products[0]?.price ? mocks.tax : 0,
-      tax_included_cents: 0,
-      subtotal: products[0]?.price ?? 0,
-      buyer_currency_quote: null,
-    }),
+    mocks.totalFails
+      ? Promise.reject(new ResponseError())
+      : Promise.resolve({
+          vat_id_valid: false,
+          has_vat_id_input: false,
+          shipping_rate_cents: 0,
+          tax_cents: products[0]?.price ? mocks.tax : 0,
+          tax_included_cents: 0,
+          subtotal: products[0]?.price ?? 0,
+          buyer_currency_quote: null,
+        }),
   ),
 }));
 vi.mock("$app/data/payment_method_result", () => ({
@@ -204,6 +209,9 @@ const open = async (props: Record<string, unknown>, address = "/manage?manage_se
 };
 const words = () => document.body.textContent;
 const button = (name: string) => cast<HTMLButtonElement>(screen.getByRole("button", { name }));
+// The line above the main button, which a screen reader says with it.
+const note = (name: string) =>
+  document.getElementById(button(name).getAttribute("aria-describedby") ?? "")?.textContent;
 const press = async (name: string) => {
   await waitFor(() => expect(button(name).disabled).toBe(false));
   await act(() => fireEvent.click(button(name)));
@@ -217,6 +225,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.updateSubscription.mockReset();
   mocks.tax = 0;
+  mocks.totalFails = false;
   vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
 });
 afterEach(cleanup);
@@ -226,7 +235,7 @@ describe("EmbeddedManage", () => {
     await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5");
 
     expect(words()).toMatch(
-      /TodayUS\$8\.08From .*US\$20 a monthA new month starts today\. US\$11\.92 off for unused time\./u,
+      /Due todayUS\$8\.08From .*US\$20 a monthA new month starts today\. US\$11\.92 off for unused time\./u,
     );
     expect(screen.queryByLabelText("Email address")).toBeNull();
     updated(pageProps({ subscription: { quantity: 5, price: 2000, original_price: 2000 } }));
@@ -252,15 +261,102 @@ describe("EmbeddedManage", () => {
   it("starts fewer seats with the next renewal, and shows the tax of a payment today", async () => {
     mocks.tax = 71;
     await open(pageProps());
-    expect(words()).toContain("Renews every month until you cancel.");
 
     fireEvent.click(button("Fewer seats"));
     await waitFor(() => expect(button("Change to 2 seats").disabled).toBe(false));
-    expect(words()).toMatch(/TodayUS\$0From Jan 30, 2099US\$8 a monthYou keep 3 seats until then\./u);
+    expect(words()).toMatch(/Due todayUS\$0From Jan 30, 2099US\$8 a monthYou keep 3 seats until then\./u);
 
     fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
     await waitFor(() => expect(button("Pay US$8.79").disabled).toBe(false));
-    expect(words()).toMatch(/Today with US\$0\.71 taxUS\$8\.79From .*US\$20 a month plus tax/u);
+    expect(words()).toMatch(/Due today with US\$0\.71 taxUS\$8\.79From .*US\$20 a month plus tax/u);
+  });
+
+  const single = { is_multiseat_license: false };
+  const seat = tier("seat", "Seat on our server", 400);
+  const tiers = { options: [seat, tier("pro", "Pro", 900)] };
+  const periods = {
+    recurrences: [
+      { id: "price-monthly", recurrence: "monthly", price_cents: 400 },
+      { id: "price-yearly", recurrence: "yearly", price_cents: 4000 },
+    ],
+  };
+  const nothingYet = "No changes to save yet.";
+  it.each([
+    ["seats", {}, "Change membership", nothingYet],
+    ["tiers", { product: { ...tiers, ...single } }, "Change membership", nothingYet],
+    ["periods", { product: { ...periods, ...single } }, "Change membership", nothingYet],
+    [
+      "a price of their own",
+      { product: { options: [{ ...seat, is_pwyw: true }], ...single } },
+      "Change membership",
+      nothingYet,
+    ],
+    ["only another card", { product: single }, "Save card", nothingYet],
+    [
+      "a card in place of PayPal",
+      { product: single, used_card: null, used_paypal: { visual: "hal@example.com", usable: true } },
+      "Save card",
+      nothingYet,
+    ],
+    [
+      "a card that brings the renewals back",
+      { product: tiers, subscription: { payment_method_update_required: true } },
+      "Save card",
+      nothingYet,
+    ],
+    [
+      "seats in a free trial",
+      { subscription: { is_in_free_trial: true } },
+      "Change membership",
+      `Your free trial ends then. ${nothingYet}`,
+    ],
+    [
+      "seats that wait already",
+      { scheduled_change: twoSeatsLater },
+      "Change membership",
+      "You keep 3 seats until then. This change is already saved.",
+    ],
+    [
+      "seats that wait and renewals that are paused",
+      { scheduled_change: twoSeatsLater, subscription: { payment_method_update_required: true } },
+      "Save card",
+      `You keep 3 seats until then. ${nothingYet}`,
+    ],
+  ])("says why the main button is off, where the buyer can choose %s", async (_, props, label, reason) => {
+    await open(pageProps(props));
+    expect(button(label).disabled).toBe(true);
+    expect(note(label)).toBe(reason);
+  });
+
+  it("turns the main button on with a new card, and says how the membership renews", async () => {
+    await open(pageProps({ product: single }));
+    fireEvent.click(button("Change card"));
+    await waitFor(() => expect(button("Save card").disabled).toBe(false));
+    expect(note("Save card")).toBe("Renews every month until you cancel.");
+  });
+
+  it("has no main button where there is nothing to pay and nothing to choose", async () => {
+    await open(
+      pageProps({
+        product: { options: [tier("seat", "Free", 0)], ...single },
+        subscription: { price: 0, original_price: 0, pre_discount_price: 0, prorated_discount_price_cents: 0 },
+        used_card: null,
+      }),
+    );
+    expect(words()).toMatch(/Due todayUS\$0Cancel membership$/u);
+  });
+
+  it("asks for the total again after a failure, also when nothing is changed", async () => {
+    mocks.totalFails = true;
+    window.history.replaceState(null, "", "/manage");
+    inertia.props = pageProps();
+    render(<Page />);
+    await waitFor(() => expect(button("Try again").disabled).toBe(false));
+
+    mocks.totalFails = false;
+    await press("Try again");
+    await waitFor(() => expect(button("Change membership").disabled).toBe(true));
+    expect(mocks.updateSubscription).not.toHaveBeenCalled();
   });
 
   it("opens at the seats that are scheduled, and takes the change back when the buyer chooses the old number", async () => {
@@ -287,6 +383,7 @@ describe("EmbeddedManage", () => {
     fireEvent.click(button("Change card"));
     expect(words()).toContain("New cardReplaces Visa •••• 4242");
     await screen.findByLabelText("Email address");
+    await waitFor(() => expect(note("Save card")).toBe("You keep 3 seats until then."));
     updated(pageProps({ scheduled_change: twoSeatsLater }));
     await press("Save card");
 
@@ -354,6 +451,14 @@ describe("EmbeddedManage", () => {
     await press("Restart and pay US$8.08");
     await waitFor(() => expect(sent("updated")).toHaveLength(1));
     expect(sent("cancelled")).toHaveLength(1);
+    await waitFor(() => expect(words()).toContain("You paid US$8.08. You have 5 seats now."));
+
+    // The next cancellation takes the place of what was said about the payment.
+    inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
+    act(() => inertia.respond());
+    expect(document.querySelector("[role=status] p")?.textContent).toBe(
+      "Cancelled. You keep 3 seats until Jan 30, 2099.",
+    );
   });
 
   it("says that the page has expired, once the server says so", async () => {
@@ -428,7 +533,7 @@ describe("EmbeddedManage", () => {
       "paused renewals",
       { subscription: { payment_method_update_required: true } },
       "Renewals are paused. You keep access. Change your card to resume.",
-      "Change membership",
+      "Save card",
     ],
     [
       "a bank that has not confirmed the card",
@@ -451,7 +556,7 @@ describe("EmbeddedManage", () => {
     [
       "an older price",
       { subscription: { price: 900, original_price: 900, pre_discount_price: 900 } },
-      "Your current plan is $3 a month, based on previous pricing.",
+      "Your current plan is US$3 a month, based on previous pricing.",
       "Change membership",
     ],
   ])("says it about %s", async (_, props, notice, label) => {
@@ -467,7 +572,7 @@ describe("EmbeddedManage", () => {
         subscription: { is_installment_plan: true, quantity: 1, remaining_charges_count: 2 },
       }),
     );
-    expect(words()).toContain("2 payments left.");
+    expect(note("Save card")).toBe("2 payments left. No changes to save yet.");
     expect(screen.queryByLabelText("Seats")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Cancel/u })).toBeNull();
     expect(button("Save card").disabled).toBe(true);
@@ -486,10 +591,13 @@ describe("EmbeddedManage", () => {
       }),
     );
     expect(screen.getAllByLabelText("Seats")).toHaveLength(1);
+    // One form of the dollar sign on the whole page.
+    expect(words()).toContain("ProUS$9 a month");
+    expect(words().replaceAll("US$", "")).not.toContain("$");
 
     fireEvent.click(screen.getByRole("radio", { name: /Pro/u }));
     await waitFor(() => expect(button("Pay US$15.08").disabled).toBe(false));
-    fireEvent.change(screen.getByLabelText("Recurrence"), { target: { value: "yearly" } });
+    fireEvent.change(screen.getByLabelText("Billing period"), { target: { value: "yearly" } });
     await waitFor(() => expect(button("Pay US$258.08").disabled).toBe(false));
     expect(words()).toContain("US$270 a yearA new year starts today. US$11.92 off for unused time.");
   });
@@ -518,7 +626,7 @@ describe("EmbeddedManage", () => {
       });
     const choose = {
       tier: () => fireEvent.click(screen.getByRole("radio", { name: /Basic/u })),
-      period: () => fireEvent.change(screen.getByLabelText("Recurrence"), { target: { value: "monthly" } }),
+      period: () => fireEvent.change(screen.getByLabelText("Billing period"), { target: { value: "monthly" } }),
       seats: () => fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "1" } }),
     };
     const own = { option_id: "pro", name: "Pro", recurrence: "yearly", quantity: 3, price: 27000 };
@@ -568,7 +676,7 @@ describe("EmbeddedManage", () => {
       expect(document.querySelector("[role=status] p")?.textContent).toBe(notice);
       expect(words()).toContain(`You keep ${kept} until then.`);
       fireEvent.click(screen.getByRole("radio", { name: /Pro/u }));
-      fireEvent.change(screen.getByLabelText("Recurrence"), { target: { value: "yearly" } });
+      fireEvent.change(screen.getByLabelText("Billing period"), { target: { value: "yearly" } });
       fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "3" } });
       await waitFor(() => expect(button(`Keep ${kept}`).disabled).toBe(false));
     });

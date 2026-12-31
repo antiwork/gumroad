@@ -72,9 +72,17 @@ const getPlans = ({ product, subscription, recurrence, configuration: { selectio
   return { current, chosen };
 };
 
+/** Whether the buyer can choose more than seats and card. Installments keep the plan they were sold with. */
+const hasPlanChoices = ({ product, subscription }: Managed) =>
+  !subscription.is_installment_plan &&
+  (product.options.length > 1 ||
+    product.recurrences.length > 1 ||
+    !!product.pwyw ||
+    !!product.options.find(({ id }) => id === subscription.option_id)?.is_pwyw);
+
 /** The words for the buyer's choice. The sums come from `useManagedSubscription`, and today's total from the server. */
-const describeChange = (managed: Managed, addsCard: boolean) => {
-  const { subscription, subscriptionEntity, restartable, recurrence, amountDueToday, totalPrice } = managed;
+const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) => {
+  const { product, subscription, subscriptionEntity, restartable, recurrence, amountDueToday, totalPrice } = managed;
   const { current, chosen } = getPlans(managed);
   const paid = totalPrice === null ? "" : formatUSDCentsWithExpandedCurrencySymbol(totalPrice);
   const takesBack = managed.takesBackChange;
@@ -82,6 +90,10 @@ const describeChange = (managed: Managed, addsCard: boolean) => {
   const change = getOnlyDifference(chosen, current);
   const kept = getOnlyDifference(current, (takesBack && managed.scheduledChange) || chosen)?.kept ?? "what you have";
   const changesSeats = chosen.quantity !== current.quantity;
+  const addsCard = method === "new card";
+  const unchanged = samePlan && !takesBack && !restartable && !addsCard && amountDueToday === 0;
+  const onlyCardChanges =
+    (!hasPlanChoices(managed) && !product.is_multiseat_license) || subscription.payment_method_update_required;
 
   const nextPayment =
     amountDueToday > 0
@@ -109,9 +121,9 @@ const describeChange = (managed: Managed, addsCard: boolean) => {
   else if (restartable) note = "You pay this only if you restart.";
   else if (managed.deferredToRenewal) note = `You keep ${kept} until then.`;
   else if (chargesLeft !== null) note = `${chargesLeft || "No"} ${chargesLeft === 1 ? "payment" : "payments"} left.`;
-  else if (managed.renewalPrice > 0) note = `Renews ${every(recurrence)} until you cancel.`;
+  else if (managed.renewalPrice > 0 && !unchanged) note = `Renews ${every(recurrence)} until you cancel.`;
 
-  let label = `Change ${subscriptionEntity}`;
+  let label: string | null = `Change ${subscriptionEntity}`;
   let done = "Your new card is saved.";
   if (amountDueToday > 0) {
     label = `${restartable ? "Restart and pay" : "Pay"} ${paid}`.trim();
@@ -125,16 +137,16 @@ const describeChange = (managed: Managed, addsCard: boolean) => {
   } else if (!samePlan) {
     if (change) label = `Change to ${change.name}`;
     done = "Saved.";
-  } else if (addsCard || subscription.is_installment_plan) label = "Save card";
+  } else if (addsCard || onlyCardChanges) label = method === "none" ? null : "Save card";
 
-  return {
-    label,
-    done,
-    note,
-    nextPayment,
-    showsRenewal: chargesLeft !== 0 && managed.renewalPrice > 0,
-    unchanged: samePlan && !takesBack && !restartable && !addsCard && amountDueToday === 0,
-  };
+  if (unchanged && label) {
+    // Why the button is off. Above "Save card", "This change is already saved." would read as the card.
+    const reason =
+      managed.isScheduledPlan && label !== "Save card" ? "This change is already saved." : "No changes to save yet.";
+    note = note ? `${note} ${reason}` : reason;
+  }
+
+  return { label, done, note, nextPayment, showsRenewal: chargesLeft !== 0 && managed.renewalPrice > 0, unchanged };
 };
 
 /** One card whose parts are divided by its own lines. Where the app around is the card, a line between the parts is enough. */
@@ -286,7 +298,15 @@ const Notice = ({
   );
 };
 
-const Bill = ({ managed, words }: { managed: Managed; words: ReturnType<typeof describeChange> }) => {
+const Bill = ({
+  managed,
+  words,
+  noteId,
+}: {
+  managed: Managed;
+  words: ReturnType<typeof describeChange>;
+  noteId: string;
+}) => {
   const { totalPrice, vat, renewalPrice, recurrence } = managed;
   const loading = totalPrice === null;
 
@@ -294,9 +314,9 @@ const Bill = ({ managed, words }: { managed: Managed; words: ReturnType<typeof d
     <div role="status" aria-busy={loading} className="grid gap-1 leading-snug">
       <div className="flex items-baseline justify-between gap-4">
         <span>
-          <span className="font-semibold">Today</span>
+          <span className="align-baseline font-semibold">Due today</span>
           {vat > 0 ? (
-            <span className="text-sm text-muted">{` with ${formatUSDCentsWithExpandedCurrencySymbol(vat)} tax`}</span>
+            <span className="align-baseline text-sm text-muted">{` with ${formatUSDCentsWithExpandedCurrencySymbol(vat)} tax`}</span>
           ) : null}
         </span>
         {loading ? (
@@ -316,7 +336,9 @@ const Bill = ({ managed, words }: { managed: Managed; words: ReturnType<typeof d
         </div>
       ) : null}
       {/* Room for the longest note, so that the page keeps its height while the buyer steps through the numbers. */}
-      <p className="min-h-[2lh] text-sm text-pretty text-muted @[25rem]:min-h-[1lh]">{loading ? null : words.note}</p>
+      <p id={noteId} className="min-h-[2lh] text-sm text-pretty text-muted @[25rem]:min-h-[1lh]">
+        {loading ? null : words.note}
+      </p>
     </div>
   );
 };
@@ -368,6 +390,7 @@ const ManageFields = ({
   const [state, dispatch] = useState();
   const formRef = React.useRef<HTMLDivElement>(null);
   const cancelRef = React.useRef<HTMLButtonElement>(null);
+  const noteId = React.useId();
   const [cancelling, setCancelling] = React.useState(false);
   // The seller's app knows its buyer, so the contact fields come only with a new card or when one is missing.
   const [asksContact, setAsksContact] = React.useState(false);
@@ -377,7 +400,8 @@ const ManageFields = ({
   useStartPayment();
   useFocusOnInvalidField(formRef);
   const securityCheck = useSecurityCheck(method === "none", (message) => onError({ message, html: false }));
-  useHoldsBackReady(managed.totalPrice === null && state.surcharges.type !== "error");
+  const totalFailed = state.surcharges.type === "error";
+  useHoldsBackReady(managed.totalPrice === null && !totalFailed);
 
   const option = configuration.product.options.find(({ id }) => id === subscription.option_id);
   const planName = option?.name ?? (subscription.is_installment_plan ? "Installment plan" : "Membership");
@@ -386,9 +410,7 @@ const ManageFields = ({
     configuration.product,
     product.options.find(({ id }) => id === selection.optionId) ?? null,
   );
-  const hasChoices =
-    !subscription.is_installment_plan &&
-    (product.options.length > 1 || product.recurrences.length > 1 || !!product.pwyw || !!option?.is_pwyw);
+  const choosesPlan = hasPlanChoices(managed);
 
   return (
     <div ref={formRef}>
@@ -414,12 +436,14 @@ const ManageFields = ({
             managed={managed}
             done={done}
             // Where the buyer has a choice, the price that they still pay stands with their tier.
-            price={managed.warning ?? (hasChoices ? null : option?.status)}
+            price={managed.warning ?? (choosesPlan ? null : option?.status)}
           />
-          {hasChoices ? (
+          {choosesPlan ? (
             <ConfigurationSelector
               {...configuration}
               product={{ ...configuration.product, is_multiseat_license: false }}
+              layout="rows"
+              formatPrice={managed.formatPlanPrice}
             />
           ) : null}
           {product.is_multiseat_license ? (
@@ -445,26 +469,26 @@ const ManageFields = ({
           {method === "new card" || asksContact ? <SharedInputs /> : null}
         </Part>
         <Part hidden={cancelling}>
-          <Bill managed={managed} words={words} />
+          <Bill managed={managed} words={words} noteId={noteId} />
           {error ? (
             <Alert variant="danger">
               {error.html ? <div dangerouslySetInnerHTML={{ __html: error.message }} /> : error.message}
             </Alert>
           ) : null}
-          <Button
-            color="primary"
-            disabled={words.unchanged || finished || isSubmitDisabled(state)}
-            onClick={() => {
-              onError(null);
-              dispatch({ type: "offer" });
-            }}
-          >
-            {finished || isProcessing(state)
-              ? "Processing..."
-              : state.surcharges.type === "error"
-                ? "Try again"
-                : words.label}
-          </Button>
+          {words.label ? (
+            <Button
+              color="primary"
+              aria-describedby={noteId}
+              // A press after a failed total asks for it again, and saves nothing.
+              disabled={(words.unchanged && !totalFailed) || finished || isSubmitDisabled(state)}
+              onClick={() => {
+                onError(null);
+                dispatch({ type: "offer" });
+              }}
+            >
+              {finished || isProcessing(state) ? "Processing..." : totalFailed ? "Try again" : words.label}
+            </Button>
+          ) : null}
           {managed.restartable || subscription.is_installment_plan ? null : (
             <Button ref={cancelRef} disabled={finished || isProcessing(state)} onClick={() => setCancelling(true)}>
               {`Cancel ${subscriptionEntity}`}
@@ -509,7 +533,7 @@ const ManageForm = ({
     onError: (message, { html = false, expired = false } = {}) =>
       expired ? router.reload() : setError({ message, html }),
   });
-  const words = describeChange(managed, getMethod(managed.reducer[0]) === "new card");
+  const words = describeChange(managed, getMethod(managed.reducer[0]));
   // What was refused is not what the buyer chooses now.
   React.useEffect(() => setError(null), [managed.configuration.selection]);
 
@@ -556,7 +580,8 @@ export default function EmbeddedManage() {
             <ManageForm
               key={form}
               quantity={asked > 0 ? asked : null}
-              done={changed.done}
+              // What was saved before says nothing about a membership that ends.
+              done={ends ? null : changed.done}
               onDone={(done) => {
                 tellParentOfMembership("updated");
                 router.reload({ onFinish: () => setChanged(({ times }) => ({ times: times + 1, done })) });
