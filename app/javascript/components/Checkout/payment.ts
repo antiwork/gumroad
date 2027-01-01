@@ -1379,9 +1379,9 @@ export function getTotalPrice(state: State) {
   return getTotalPriceFromSurcharges(state.surcharges.type === "loaded" ? state.surcharges.result : null);
 }
 
-// The pre-tax sum of all future installment payments. Besides the summary row, this is the
-// rolling-deploy fallback for the charge-now mount amount and its Stripe floor check. Tips are
-// charged upfront; taxes remain in the checkout table's "Payment today" display.
+// The pre-tax sum of all future installment payments. The charge-now mount amount, its Stripe floor
+// check and the summary rows fall back on it when the server sends no charge-now total. Tips are
+// charged upfront.
 //
 // Items with remainingInstallments set (subscription manage page) are skipped: there `price` is
 // today's charge alone — future installments were never part of it, so nothing needs deducting.
@@ -1417,8 +1417,9 @@ export function getChargeTodayPrice(state: State) {
   return total - getFutureInstallmentsTotal(state);
 }
 
-// Both rows come from the server: today's charge already carries only the tax on today, and the
-// commission balance carries the tax its own charge will collect.
+// The server sends today's charge and the commission balance, each with the tax of its own charge. What they
+// leave of the total is the later installments with their tax. A pre-order's price is part of the total but has
+// no row here, so that cart keeps the untaxed split.
 export function getPaymentSplit({
   total,
   serverChargeTotal,
@@ -1434,15 +1435,18 @@ export function getPaymentSplit({
   futureInstallmentsTotal: number;
   hasPreorder: boolean;
 }) {
-  if (
-    serverChargeTotal != null &&
-    serverCommissionCompletionTotal != null &&
-    commissionCompletionTotal > 0 &&
-    futureInstallmentsTotal === 0 &&
-    !hasPreorder
-  )
-    return { today: serverChargeTotal, completion: serverCommissionCompletionTotal };
-  return { today: total - commissionCompletionTotal - futureInstallmentsTotal, completion: commissionCompletionTotal };
+  const completion = commissionCompletionTotal > 0 ? serverCommissionCompletionTotal : 0;
+  if (serverChargeTotal == null || completion == null || hasPreorder)
+    return {
+      today: total - commissionCompletionTotal - futureInstallmentsTotal,
+      completion: commissionCompletionTotal,
+      futureInstallments: futureInstallmentsTotal,
+    };
+  return {
+    today: serverChargeTotal,
+    completion,
+    futureInstallments: futureInstallmentsTotal > 0 ? total - serverChargeTotal - completion : 0,
+  };
 }
 
 export function getCustomFieldKey(
@@ -1755,7 +1759,6 @@ function getPriceKey(state: State) {
     buyerCurrency?.currencyCode,
     buyerCurrency?.presentmentTotalCents,
     buyerCurrency?.chargePresentmentTotalCents,
-    buyerCurrency?.futureInstallmentsPresentmentTotalCents,
   ]);
 }
 
