@@ -257,6 +257,7 @@ describe Charge::CreateService, :vcr do
           {
             permalink: product_1.unique_permalink,
             total_cents: purchase.total_transaction_cents,
+            purchase:,
           },
         ],
         later_charge_canonical_line_items: []

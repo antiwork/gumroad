@@ -44,6 +44,8 @@ export const updateSubscription = async (
       client_secret: string;
       purchase: { id: string; stripe_connect_account_id: string | null };
     }
+  // The member has to agree to a higher price in the email that Gumroad sent. Nothing changed yet.
+  | { type: "confirmation_sent"; message: string }
 > => {
   const { subscription_id, cardParams, recaptchaResponse, recaptchaPass, ...rest } = data;
 
@@ -73,6 +75,8 @@ export const updateSubscription = async (
       };
     }
     if ("recaptcha_required" in responseData && responseData.recaptcha_required) return { type: "recaptcha-required" };
+    if ("requires_member_confirmation" in responseData && responseData.requires_member_confirmation)
+      return { type: "confirmation_sent", message: responseData.error_message };
     return {
       type: "error",
       message: responseData.error_message,
@@ -93,6 +97,7 @@ type UpdateSubscriptionResponse =
       restart_at_checkout_url?: string;
       recaptcha_required?: boolean;
       card_refused?: boolean;
+      requires_member_confirmation?: boolean;
     }
   | { success: true; success_message: string; next?: string | null }
   | {

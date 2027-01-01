@@ -178,12 +178,19 @@ export const formatBuyerLocalOrSetPrice = (
     symbolFormat = "long",
     fallbackLocalCents,
     exact = false,
-  }: { symbolFormat?: "long" | "short"; fallbackLocalCents?: number | null | undefined; exact?: boolean } = {},
+    undiscountedCents,
+  }: {
+    symbolFormat?: "long" | "short";
+    fallbackLocalCents?: number | null | undefined;
+    exact?: boolean;
+    // The price before a discount, when `amountCents` holds one.
+    undiscountedCents?: number | null | undefined;
+  } = {},
 ): string => {
   if (buyerCurrency != null && buyerLocalPricing) {
     return formatMinorUnitPriceWithIntl(
       buyerCurrency,
-      buyerLocalPriceCents(amountCents, buyerLocalPricing, { exact }),
+      buyerLocalPriceCents(amountCents, buyerLocalPricing, { exact, undiscountedCents }),
       buyerLocalPricing.subunit_to_unit,
     );
   }

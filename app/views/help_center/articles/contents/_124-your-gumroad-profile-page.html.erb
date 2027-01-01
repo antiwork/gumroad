@@ -8,6 +8,7 @@
         <li><a href="#live-prices-Vz7mQ" target="_self">Show live prices on a custom page</a></li>
         <li><a href="#catalogue-data-Pq8nT" target="_self">Your catalogue data on a custom page</a></li>
         <li><a href="#paginate-catalogue-Jr4vD" target="_self">Show more than 100 products on a custom page</a></li>
+        <li><a href="#remember-visitor-Hs5kW" target="_self">Remember something about a visitor</a></li>
         <li><a href="#reset-custom-page" target="_self">Reset or update your custom page</a></li>
       </ul>
     </li>
@@ -47,6 +48,10 @@
   <p>How it works, if your agent needs the detail: the page can't call out to other servers on its own, so it asks Gumroad's page wrapper instead. Calling <code>window.gumroadProducts.request({ offset: 100, limit: 100 })</code> returns a promise that resolves with <code>{ success, products, productsTotal, prices, offset, limit, requestId }</code> — the same product shape as <code>gumroad-data</code> and the same price shape as <code>gumroad-prices</code>, so page 2 can be appended to page 1 without reshaping anything. A page that manages its own message flow can listen for the <code>gumroad:products:result</code> event on <code>window</code> instead; each reply carries the <code>requestId</code> it answers, so several requests in flight can't be mixed up.</p>
   <p>Practical limits: <code>limit</code> can't exceed 100 (a bigger number is treated as 100), <code>offset</code> must be a whole number, and requests are rate-limited to 30 a minute, which is enough to page through the largest catalogue on Gumroad in one go. Fetch pages as the visitor needs them rather than all at once on load — each page is real work on our side, and a page that requests thirty slices before showing anything is slower than one that shows the first 100 immediately. The same requests work in the page editor's preview, so you can check a "Load more" before publishing.</p>
   <p>Posts aren't paginated yet: a page still gets your newest 100 and <code>posts_total</code> tells it how many exist. If losing your older posts from your page is a problem, email <a href="mailto:support@gumroad.com">support@gumroad.com</a>.</p>
+  <h3 id="remember-visitor-Hs5kW">Remember something about a visitor</h3>
+  <p>A custom page can remember small things in each visitor's browser, such as a popup they closed or the language they picked. Ask your agent for it, for example: "Show the newsletter popup once per visitor."</p>
+  <p>How it works, if your agent needs the detail: cookies and the browser's own storage don't last on a custom page, so the page calls <code>window.gumroadStorage</code> instead. <a href="https://gumroad.com/api#profile-custom-html" target="_blank">See the example and limits</a> in the developer documentation.</p>
+  <p>This works on your published profile page. The preview saves nothing, so a popup shows there every time. Visitors can erase what the page remembers by clearing their browser data.</p>
   <h3 id="reset-custom-page">Reset or update your custom page</h3>
   <p>To change the page, ask your agent for the update — it edits and republishes the live page. To start over, open Pages → Home and click Remove custom page; this restores the default template so you can publish a fresh one.</p>
   <h3 id="Standalone-pages-Kw3xR">Add standalone pages to your store</h3>

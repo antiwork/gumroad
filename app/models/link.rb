@@ -2004,6 +2004,24 @@ class Link < ApplicationRecord
     product_refund_policy || build_product_refund_policy(seller: user)
   end
 
+  # The unique index on refund_policies.product_id is the only arbiter under REPEATABLE READ:
+  # the read above can miss a policy another writer committed after this transaction's snapshot,
+  # and the insert then raises RecordNotUnique (the fine-print moderation call between the two
+  # widens that window). When the index that failed is this one, update the row that won instead.
+  # The re-read is a locking read because a plain one keeps the old snapshot and would not see it.
+  def update_product_refund_policy!(attributes)
+    find_or_initialize_product_refund_policy.update!(attributes)
+  rescue ActiveRecord::RecordNotUnique => e
+    raise unless e.message.include?(ProductRefundPolicy::UNIQUE_PRODUCT_INDEX)
+
+    policy = ProductRefundPolicy.lock("LOCK IN SHARE MODE").find_by(product_id: id)
+    raise if policy.nil?
+
+    policy.update!(attributes)
+    association(:product_refund_policy).target = policy
+    policy
+  end
+
   PermalinkChangedDuringLock = Class.new(StandardError)
 
   # Takes the seller lock before the product lock when claiming a permalink. If the stored permalink moved

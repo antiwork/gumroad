@@ -471,7 +471,12 @@ export const SharedInputs = () => {
                 aria-describedby={emailError.describedBy}
                 value={state.email}
                 onChange={(evt) => dispatch({ type: "set-value", email: evt.target.value.toLowerCase() })}
-                disabled={(loggedInUser && loggedInUser.email !== null) || isProcessing(state)}
+                disabled={
+                  (loggedInUser && loggedInUser.email !== null) ||
+                  // Gumroad asks this address before the price goes up, so the seller's own page cannot change it.
+                  state.products.some((product) => product.manage_session) ||
+                  isProcessing(state)
+                }
                 onBlur={checkForEmailTypos}
               />
             </PopoverAnchor>

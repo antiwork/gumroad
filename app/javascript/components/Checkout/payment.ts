@@ -219,6 +219,7 @@ export type Product = {
   listedPriceCents?: number;
   // The post-discount amount the listed-currency charge will collect for this line today.
   listedChargePriceCents?: number;
+  pageRateToken?: string | undefined;
   // The code whose discount this line got, as the order submits it.
   discountCode?: string | null;
   // What one renewal of a membership will charge, when it differs from `price` (e.g. a discount
@@ -256,6 +257,8 @@ export type Product = {
   recurrence: RecurrenceId | null;
   subscription_id?: string;
   manage_session?: string | null;
+  // The buyer agrees to this change later, in an email from Gumroad, and gives the card there.
+  confirmedByEmail?: boolean;
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
@@ -674,6 +677,7 @@ export function usePayLabel() {
 }
 
 export function requiresPayment(state: State) {
+  if (state.products.some((item) => item.confirmedByEmail)) return false;
   const total = getTotalPrice(state);
   if (total === null) return !quoteWillBeFree(state);
   return total !== 0 || state.products.some((item) => item.requirePayment);
@@ -1584,7 +1588,13 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
           price: item.hasFreeTrial && !isGift ? 0 : Math.round(item.price + tipCents),
           tip_cents: tipCents,
           ...(item.listedChargePriceCents && !(item.hasFreeTrial && !isGift)
-            ? { listed_line_price_cents: Math.round(item.listedChargePriceCents) }
+            ? {
+                listed_line_price_cents: Math.round(item.listedChargePriceCents),
+                ...(item.pageRateToken ? { page_rate_token: item.pageRateToken } : {}),
+                ...(item.listedPriceCents && item.listedPriceCents > item.listedChargePriceCents
+                  ? { undiscounted_line_price_cents: Math.round(item.listedPriceCents) }
+                  : {}),
+              }
             : {}),
           ...(paymentElementDirectListedCurrency && listedPriceCents != null
             ? { listed_price_cents: listedPriceCents }

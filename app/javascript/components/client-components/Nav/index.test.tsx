@@ -58,7 +58,8 @@ beforeAll(() => {
     Routes: {
       root_url: url("/"),
       dashboard_url: url("/dashboard"),
-      discover_url: url("/discover"),
+      discover_url: ({ query }: { query?: string }) =>
+        query ? `/discover?query=${encodeURIComponent(query)}` : "/discover",
       profile_url: url("/profile"),
       pages_url: url("/pages"),
       products_url: url("/products"),
@@ -173,7 +174,13 @@ const renderNav = ({
   promoted = [],
   path = "/dashboard",
   withUser,
-}: { promoted?: string[]; path?: string; withUser?: (user: LoggedInUser) => void } = {}) => {
+  currentSeller = seller,
+}: {
+  promoted?: string[];
+  path?: string;
+  withUser?: (user: LoggedInUser) => void;
+  currentSeller?: CurrentSeller;
+} = {}) => {
   window.history.replaceState({}, "", path);
   const user = buildUser(promoted);
   withUser?.(user);
@@ -190,7 +197,7 @@ const renderNav = ({
       }}
     >
       <LoggedInUserProvider value={user}>
-        <CurrentSellerProvider value={seller}>
+        <CurrentSellerProvider value={currentSeller}>
           <Nav title="Dashboard" />
         </CurrentSellerProvider>
       </LoggedInUserProvider>
@@ -533,5 +540,102 @@ describe("dashboard nav search", () => {
     } finally {
       Reflect.deleteProperty(window, "webkitSpeechRecognition");
     }
+  });
+});
+
+describe("dashboard nav of an account that only buys", () => {
+  const renderBuyerNav = ({
+    flag = true,
+    isBuyer = true,
+    currentSellerId = "1",
+    promoted = [],
+    path = "/library",
+    headerNav = false,
+  }: {
+    flag?: boolean;
+    isBuyer?: boolean;
+    currentSellerId?: string;
+    promoted?: string[];
+    path?: string;
+    headerNav?: boolean;
+  } = {}) =>
+    renderNav({
+      promoted,
+      path,
+      currentSeller: { ...seller, id: currentSellerId, isBuyer },
+      withUser: (user) => {
+        user.buyerNav = flag;
+        user.headerNav = headerNav;
+      },
+    });
+  const openSearch = () => {
+    const [trigger] = screen.getAllByRole("button", { name: "Search" });
+    if (!trigger) throw new Error("Expected a search trigger in the nav");
+    fireEvent.click(trigger);
+  };
+  const optionNames = () => screen.getAllByRole("option").map((option) => option.textContent);
+
+  it("starts with Library and Discover, whatever seller pages were opened before", () => {
+    renderBuyerNav({ promoted: ["workflows", "analytics"] });
+
+    expect(navLinkNames()).toEqual(["Library", "Discover"]);
+    expect(screen.getByRole("link", { name: "Start selling" })).toBeTruthy();
+  });
+
+  it("keeps every seller page one click away", () => {
+    renderBuyerNav();
+
+    fireEvent.click(screen.getByRole("button", { name: "Everything else" }));
+
+    for (const name of ["Home", "Products", "Sales", "Affiliates", "Payouts"]) {
+      expect(within(navScrollRegion()).getByRole("link", { name })).toBeTruthy();
+    }
+  });
+
+  it("shows the seller page being viewed below the buyer's own rows", () => {
+    renderBuyerNav({ path: "/dashboard" });
+
+    expect(navLinkNames()).toEqual(["Library", "Discover", "Home"]);
+  });
+
+  it("leads the header nav with the same rows", () => {
+    renderBuyerNav({ headerNav: true });
+
+    const header = screen.getAllByRole("navigation", { name: "Main" }).find((nav) => nav.className.includes("lg:flex"));
+    if (!header) throw new Error("Expected the header nav");
+    const names = within(header)
+      .getAllByRole("link")
+      .map((link) => link.textContent);
+    expect(names.indexOf("Library")).toBeGreaterThan(-1);
+    expect(names.indexOf("Discover")).toBe(names.indexOf("Library") + 1);
+    expect(names).not.toContain("Sales");
+  });
+
+  it.each([
+    ["the flag is off", { flag: false }],
+    ["the account has a product", { isBuyer: false }],
+    ["a team member works in another account", { currentSellerId: "2" }],
+  ])("keeps the seller nav when %s", (_case, options) => {
+    renderBuyerNav({ ...options, path: "/dashboard" });
+
+    expect(navLinkNames()).toEqual(["Home", "Products", "Sales", "Payouts", "Discover"]);
+    openSearch();
+    expect(screen.getByRole("combobox", { name: "Search products, sales and pages" })).toBeTruthy();
+  });
+
+  it("searches Discover, and offers the buyer's pages first", () => {
+    renderBuyerNav();
+    openSearch();
+
+    expect(optionNames().slice(0, 2)).toEqual(["Library", "Discover"]);
+    expect(optionNames()).not.toContain("New email");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Search products to buy" }), {
+      target: { value: "brush pack" },
+    });
+
+    const [first] = screen.getAllByRole("option");
+    expect(first?.textContent).toBe("Search Discover for “brush pack”");
+    expect(first?.getAttribute("href")).toBe("/discover?query=brush%20pack");
   });
 });

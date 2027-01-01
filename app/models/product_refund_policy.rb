@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class ProductRefundPolicy < RefundPolicy
+  UNIQUE_PRODUCT_INDEX = "index_refund_policies_on_product_id"
+
   belongs_to :product, class_name: "Link"
 
   validates :product, presence: true, uniqueness: true

@@ -156,6 +156,7 @@ const CardPriceTag = ({ product }: { product: CardProduct }) => (
     currencyCode={product.currency_code}
     price={product.price_cents}
     oldPrice={product.original_price_cents ?? undefined}
+    undiscountedPrice={product.original_price_cents ?? undefined}
     isPayWhatYouWant={product.is_pay_what_you_want}
     isSalesLimited={product.is_sales_limited}
     recurrence={
