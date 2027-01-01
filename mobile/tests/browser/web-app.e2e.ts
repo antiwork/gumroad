@@ -24,12 +24,30 @@ test("a signed-out buyer goes to the login page, which knows the way back", asyn
   await expect(page.getByText("A page of gumroad.com")).toBeVisible();
 });
 
+test("Log out ends the session", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/settings");
+  await page.getByText("Log out").click();
+  await expect(page).toHaveURL("/login?next=%2Fsettings");
+  await expect(page.getByText("A page of gumroad.com")).toBeVisible();
+});
+
 test("a post shows its text, and a script in it cannot act for the buyer", async ({ context, page }) => {
   await context.addCookies([signedIn]);
   await page.goto("/post/1");
   const post = page.frameLocator("iframe");
   await expect(post.getByText("It stays green under the snow.")).toBeVisible();
   await expect(post.getByText("My origin is null")).toBeVisible();
+});
+
+test("a link in a post opens in a tab that has its own sign-in and storage", async ({ baseURL, context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/post/1");
+  const opened = context.waitForEvent("page");
+  await page.frameLocator("iframe").getByText("More about moss").click();
+  const tab = await opened;
+  await tab.waitForURL("/terms");
+  expect(await tab.evaluate(() => window.origin)).toBe(baseURL);
 });
 
 test("the Library stays under its limit of JavaScript", async ({ context, page }) => {

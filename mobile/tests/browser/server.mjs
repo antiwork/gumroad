@@ -29,6 +29,7 @@ const answers = {
     installment: {
       name: "Moss in winter",
       message: `<p>It stays green under the snow.</p>
+        <p><a href="/terms">More about moss</a></p>
         <p id="origin"></p>
         <script>document.getElementById("origin").textContent = "My origin is " + window.origin;</script>`,
       creator_name: purchase.creator_name,
@@ -43,6 +44,8 @@ const answers = {
   },
   "/mobile/url_redirects/get_url_redirect_attributes/1": { product: purchase },
 };
+
+const csrfToken = "token-of-this-page";
 
 const isSignedIn = (request) => request.headers.cookie === "signed_in=yes";
 
@@ -61,10 +64,20 @@ const answerSite = (request, response, pathname) => {
   const isPageOfGumroad =
     request.headers["sec-fetch-dest"] === "iframe" || (pathname === "/login" && !isSignedIn(request));
   if (isPageOfGumroad) return response.end("A page of gumroad.com");
+  if (pathname === "/logout") {
+    if (request.method === "DELETE" && request.headers["x-csrf-token"] === csrfToken)
+      response.setHeader("Set-Cookie", "signed_in=no; Domain=gumroad.localhost; Path=/");
+    return response.writeHead(302, { Location: "/" }).end();
+  }
   const asked = path.join(build, pathname);
-  const file = fs.statSync(asked, { throwIfNoEntry: false })?.isFile() ? asked : path.join(build, "index.html");
-  response.setHeader("Content-Type", contentTypes[path.extname(file)] ?? "application/octet-stream");
-  fs.createReadStream(file).pipe(response);
+  const isFile = fs.statSync(asked, { throwIfNoEntry: false })?.isFile();
+  response.setHeader(
+    "Content-Type",
+    contentTypes[isFile ? path.extname(asked) : ".html"] ?? "application/octet-stream",
+  );
+  if (isFile) return fs.createReadStream(asked).pipe(response);
+  const page = fs.readFileSync(path.join(build, "index.html"), "utf8");
+  response.end(page.replace("</head>", `<meta name="csrf-token" content="${csrfToken}"></head>`));
 };
 
 http

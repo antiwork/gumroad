@@ -14,12 +14,22 @@ const openSignIn = async () => {
   window.location.assign(`${env.EXPO_PUBLIC_GUMROAD_URL}/login?next=${encodeURIComponent(pathname + search)}`);
 };
 
+const logout = async () => {
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") ?? "";
+  await fetch(`${env.EXPO_PUBLIC_GUMROAD_URL}/logout`, {
+    method: "DELETE",
+    headers: { "X-CSRF-Token": csrfToken },
+    redirect: "manual",
+  });
+  await openSignIn();
+};
+
 const browserSignIn: Omit<AuthContextType, "isCreator" | "refreshCreatorStatus"> = {
   isAuthenticated: true,
   isLoading: false,
   accessToken: COOKIE_SIGN_IN,
   login: openSignIn,
-  logout: openSignIn,
+  logout,
   refreshToken: async () => {
     throw new SessionExpiredError("The browser is not signed in");
   },
