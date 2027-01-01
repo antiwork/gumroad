@@ -161,6 +161,8 @@ class Subscription::UpdaterService
         # Update card if necessary
         unless use_existing_card?
           had_saved_card = subscription.credit_card.present?
+          former_card = subscription.slice(*Subscription::RENEWAL_CARD_ATTRIBUTES)
+          former_account_card_id = subscription.user&.credit_card_id
 
           # (a) Get chargeable. Return if error
           error_message = get_chargeable
@@ -314,6 +316,7 @@ class Subscription::UpdaterService
               if result[:requires_card_action]
                 upgrade_purchase.membership_card_action = true
                 upgrade_purchase.reauthorize_mandate_on_restart = true if is_resubscribing && saved_card_mandate_terms_changed
+                hold_replacement_card!(former_card, former_account_card_id) if former_card && upgrade_purchase.ask_buyer_when_bank_requires
               else
                 # The plan is already active, but a reversal before settlement can still undo it.
                 upgrade_purchase.approved_membership_purchase_id = subscription.original_purchase.id
@@ -628,7 +631,25 @@ class Subscription::UpdaterService
       update_subscription_credit_card!(credit_card, **mandate_validation)
 
       if !had_saved_card && subscription.gift? && !is_resubscribing
-        CustomerLowPriorityMailer.subscription_giftee_added_card(subscription.id).deliver_later
+        AfterCommitEverywhere.after_commit do
+          CustomerLowPriorityMailer.subscription_giftee_added_card(subscription.id).deliver_later unless upgrade_purchase&.membership_card_awaiting_approval
+        end
+      end
+    end
+
+    # The new card replaces the former one in Subscription#complete_pending_plan_change!, once the bank approves.
+    def hold_replacement_card!(former_card, former_account_card_id)
+      subscription.update!(former_card)
+      upgrade_purchase.membership_card_awaiting_approval = true
+      member = subscription.user
+      return unless member && upgrade_purchase.credit_card_id && upgrade_purchase.credit_card_id != former_account_card_id
+
+      # Only undo this payment's account change. Another checkout can save a card during the bank request.
+      member.with_lock do
+        if member.credit_card_id == upgrade_purchase.credit_card_id
+          member.update_column(:credit_card_id, former_account_card_id)
+          upgrade_purchase.account_card_awaiting_approval = { "user_id" => member.id, "credit_card_id" => former_account_card_id }
+        end
       end
     end
 
@@ -820,10 +841,12 @@ class Subscription::UpdaterService
 
       # A saved UPI authorization is renewal-only. Buyer-present updates must not reuse its
       # full-period INR fixing in place of the prorated amount currently shown.
-      off_session = setup_intent_authenticated || (!saved_payment_method&.requires_mandate? && !saved_payment_method&.recurring_upi?)
+      mandate_payment_method = saved_payment_method&.requires_mandate? || saved_payment_method&.recurring_upi?
+      off_session = setup_intent_authenticated || !mandate_payment_method
 
       # The first try stays off-session, so a card whose bank asks nothing pays in one step.
-      if off_session && !setup_intent_authenticated && card_action_enabled?
+      # Some banks ask again at the payment, also for a card they have just approved in a SetupIntent.
+      if !mandate_payment_method && card_action_enabled?
         purchase_params[:ask_buyer_when_bank_requires] = true
       end
 

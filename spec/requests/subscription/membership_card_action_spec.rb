@@ -48,6 +48,38 @@ describe "Membership change with a card whose bank asks at every payment", :js, 
     end
   end
 
+  context "with a new card" do
+    before do
+      @former_card = @subscription.credit_card
+      setup_subscription_token
+      visit "/subscriptions/#{@subscription.external_id}/manage?token=#{@subscription.token}"
+      choose "Second Tier"
+      click_on "Use a different card?"
+      fill_in_credit_card(number: "4000002760003184")
+      expect(page).to have_text "You'll be charged"
+      click_on "Update membership"
+      # The bank asks when the card is saved, and again at the payment.
+      within_sca_frame { click_on "Complete" }
+      expect(page).to have_no_selector(SCA_CHALLENGE_IFRAME)
+    end
+
+    it "moves to the new tier and the new card after the buyer approves the payment" do
+      within_sca_frame { click_on "Complete" }
+
+      expect(page).to have_alert(text: "Your membership has been updated.")
+      expect(@subscription.reload.original_purchase.variant_attributes).to eq([@new_tier])
+      expect(@subscription.credit_card.visual).to eq("**** **** **** 3184")
+    end
+
+    it "keeps the old tier and the old card when the buyer does not approve the payment" do
+      within_sca_frame { click_on "Fail" }
+
+      expect(page).to have_alert(text: PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE)
+      expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+      expect(@subscription.credit_card).to eq(@former_card)
+    end
+  end
+
   context "in a frame on the seller's site" do
     before do
       session = @subscription.manage_session(expires_at: 1.hour.from_now)

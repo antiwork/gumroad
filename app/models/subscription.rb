@@ -37,6 +37,8 @@ class Subscription < ApplicationRecord
   ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
+  # The card that renewals use, and the state of its Indian mandate.
+  RENEWAL_CARD_ATTRIBUTES = %i[credit_card_id stripe_mandate_id renewal_disabled_due_to_indian_card_mandate indian_card_mandate_hold_pending indian_card_mandate_requires_reauthorization].freeze
 
   AutoRenewalDiscount = Struct.new(:offer_code, :offer_code_amount, :offer_code_is_percent, keyword_init: true) do
     def resolved_percent
@@ -559,6 +561,7 @@ class Subscription < ApplicationRecord
           charge.update!(membership_change_canceled_before_approval: true, is_access_revoked: true, pending_membership_purchase_id: nil)
           next
         end
+        replace_card_after_approval!(charge) if charge.membership_card_awaiting_approval
       end
 
       unless charge.pending_membership_purchase_id
@@ -2301,6 +2304,22 @@ class Subscription < ApplicationRecord
       from.license&.update!(purchase_id: to.id)
       from.email_infos.each { |email_info| email_info.update!(purchase_id: to.id) }
       Comment.where(purchase: from).update_all(purchase_id: to.id)
+    end
+
+    # The new card never needs a mandate, so clear what a former Indian card left.
+    def replace_card_after_approval!(charge)
+      giftee_added_card = credit_card_id.nil? && gift? && !is_resubscription_pending_confirmation?
+      update!(credit_card: charge.credit_card)
+      clear_indian_card_mandate_state!(expected_credit_card_id: credit_card_id)
+      pending = charge.account_card_awaiting_approval
+      if pending && user && pending["user_id"] == user.id
+        user.with_lock do
+          charge.credit_card.users << user if user.credit_card_id == pending["credit_card_id"]
+        end
+      end
+      charge.membership_card_awaiting_approval = nil
+      charge.account_card_awaiting_approval = nil
+      after_commit { CustomerLowPriorityMailer.subscription_giftee_added_card(id).deliver_later } if giftee_added_card
     end
 
     # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
