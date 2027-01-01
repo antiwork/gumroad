@@ -43,7 +43,7 @@ describe CheckoutPresenter do
         add_products: [],
         clear_cart: false,
         gift: nil,
-        saved_credit_card: { expiration_date: "12/23", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
+        saved_credit_card: { id: ObfuscateIds.encrypt(@user.credit_card_id), expiration_date: "12/23", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
         recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
         recaptcha_before_card_setup: false,
         recaptcha_score_based: false,
@@ -750,7 +750,7 @@ describe CheckoutPresenter do
         country: "US",
         state: "CA",
         address: { city: nil, street: nil, zip: nil },
-        saved_credit_card: { expiration_date: "12/23", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
+        saved_credit_card: { id: ObfuscateIds.encrypt(@user.credit_card_id), expiration_date: "12/23", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
         recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
         recaptcha_before_card_setup: false,
         recaptcha_score_based: false,
@@ -1956,6 +1956,7 @@ describe CheckoutPresenter do
                                used_paypal: nil,
                                recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
                                recaptcha_before_card_setup: false,
+                               card_setup_recaptcha_score_key: nil,
                                paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
                                request_apple_pay_merchant_tokens: false,
                              })
@@ -1971,6 +1972,24 @@ describe CheckoutPresenter do
         Feature.activate_user(Subscription::CancellationOffer::FEATURE, @product.user)
 
         expect(offer.call).to eq(price: @original_price_cents - 1_00, regular_price: @original_price_cents, payments: 3)
+      end
+
+      it "returns the score key for saving a card only to a buyer in both CAPTCHA rollouts",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        buyer = @subscription.user || create(:user)
+        allow(GlobalConfig).to receive(:get).and_call_original
+        allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SITE_KEY").and_return("challenge_key")
+        allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SCORE_SITE_KEY").and_return("score_key")
+        props = -> { described_class.new(logged_in_user: buyer, ip: "127.0.0.1").subscription_manager_props(subscription: @subscription) }
+
+        Feature.activate_user(:recaptcha_score_checkout, buyer)
+        expect(props.call).to include(recaptcha_key: "challenge_key", card_setup_recaptcha_score_key: nil)
+
+        Feature.activate_user(:checkout_recaptcha_pass, buyer)
+        expect(props.call).to include(recaptcha_key: "challenge_key", card_setup_recaptcha_score_key: "score_key")
+
+        Feature.deactivate_user(:recaptcha_score_checkout, buyer)
+        expect(props.call).to include(recaptcha_key: "challenge_key", card_setup_recaptcha_score_key: nil)
       end
 
       it "shows when the buyer must update the payment method" do

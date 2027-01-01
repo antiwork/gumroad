@@ -134,6 +134,7 @@ type Props = {
   used_paypal: { visual: string; usable: boolean } | null;
   recaptcha_key: string | null;
   recaptcha_before_card_setup: boolean;
+  card_setup_recaptcha_score_key: string | null;
   paypal_client_id: string;
   request_apple_pay_merchant_tokens: boolean;
   // Set when the page was opened from the seller's own site. Each request proves itself with it.
@@ -178,6 +179,7 @@ export const useManagedSubscription = ({
     subscription,
     recaptcha_key,
     recaptcha_before_card_setup,
+    card_setup_recaptcha_score_key,
     paypal_client_id,
     contact_info,
     countries,
@@ -520,7 +522,10 @@ export const useManagedSubscription = ({
     state: contact_info.state,
     products: [paymentProduct],
     payLabel,
-    recaptchaKey: recaptcha_key,
+    recaptchaKey: card_setup_recaptcha_score_key ?? recaptcha_key,
+    recaptchaScoreBased: card_setup_recaptcha_score_key !== null,
+    recaptchaChallengeKey: recaptcha_key,
+    recaptchaScoreAtCardSetupOnly: true,
     recaptchaBeforeCardSetup: recaptcha_before_card_setup,
     paypalClientId: paypal_client_id,
     gift: null,

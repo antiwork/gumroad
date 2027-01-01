@@ -65,8 +65,10 @@ class ProductFilesArchive < ApplicationRecord
     false
   end
 
+  # Skips a bundle's ZIPs with the files of its products: UrlRedirect#bundle_archive serves those.
   def self.latest_ready_entity_archive
-    entity_archives.alive.ready.last
+    with_files_of_products = bundle_archives.joins(:product_files).where("product_files.link_id <> product_files_archives.link_id")
+    entity_archives.alive.ready.where.not(id: with_files_of_products.select(:id)).last
   end
 
   def self.latest_ready_folder_archive(folder_id)

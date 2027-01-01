@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   ProfileSettingsForm,
   changedProfileSettings,
-  profileThemeColors,
   rebaseProfileSettings,
 } from "$app/pages/Settings/Profile/profileSettingsForm";
+import { themeColors } from "$app/utils/themePreview";
 
 const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettingsForm => ({
   name: "Seller",
@@ -118,7 +118,7 @@ describe("profile settings synchronization", () => {
   });
 
   it("matches the live primary-button foreground for saturated backgrounds", () => {
-    expect(profileThemeColors("#ff0000", "#ff90e8")).toMatchObject({
+    expect(themeColors("#ff0000", "#ff90e8")).toMatchObject({
       "--color": "0 0 0",
       "--contrast-primary": "255 255 255",
     });

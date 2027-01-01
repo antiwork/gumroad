@@ -18,6 +18,7 @@ import {
   useCheckoutStripeFonts,
   useCheckoutTheme,
 } from "$app/components/Checkout/checkoutTheme";
+import { type CompletedPurchase } from "$app/components/Checkout/completedPurchaseStore";
 import { type CheckoutPaymentConfig, useState } from "$app/components/Checkout/payment";
 import { showAlert } from "$app/components/server-components/Alert";
 
@@ -141,12 +142,14 @@ vi.mock("$app/components/Checkout", () => ({
     embedded,
     refusal,
     recommendationsAbovePaymentForm,
+    completedPurchase,
   }: {
     cart: CartState;
     updateCart: (updated: Partial<CartState>) => void;
     embedded: boolean;
     refusal: string | null;
     recommendationsAbovePaymentForm: boolean;
+    completedPurchase: CompletedPurchase | null;
   }) => {
     const [state, dispatch] = useState();
     mocks.checkout({ embedded, recommendationsAbovePaymentForm });
@@ -199,6 +202,7 @@ vi.mock("$app/components/Checkout", () => ({
         </output>
         <p>{state.warning}</p>
         <p aria-label="refusal">{refusal}</p>
+        <p aria-label="completed purchase">{completedPurchase?.items.map(({ name }) => name).join(", ")}</p>
         <p aria-label="buyer currency">{state.buyerCurrency}</p>
         <p aria-label="accent color">{useCheckoutTheme()?.accent_color}</p>
         <p aria-label="compact">{String(useCheckoutAppearance()?.compact)}</p>
@@ -1921,9 +1925,83 @@ describe("a guest who bought one bundle", () => {
     expect(await buyBundle(true)).toHaveBeenCalledExactlyOnceWith("https://gumroad.com/d/bundle?receipt=true");
   });
 
+  it("gets a fresh checkout when going back restores the blank page they left", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    await buyBundle(true);
+
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+    expect(reload).not.toHaveBeenCalled();
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it("stays and sees the products of any other bundle", async () => {
     expect(await buyBundle(false)).not.toHaveBeenCalled();
     expect(screen.getByRole("region", { name: "Temporary library" })).toBeTruthy();
+  });
+});
+
+describe("a buyer who goes back to the checkout after paying", () => {
+  const sale = { success: true, id: "sale", permalink: "test-product", name: "Test product", currency_type: "usd" };
+  const buy = async (lineItem: object = { ...sale, content_url: null }) => {
+    mocks.props.checkout_payment = config(false);
+    mocks.surcharges.mockResolvedValue(quote("2999-01-01T00:00:00Z"));
+    mocks.order.mockResolvedValue({
+      lineItems: { "test-product ": lineItem },
+      canBuyerSignUp: true,
+      offerCodes: [],
+    });
+    const view = render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole("region", { name: "Receipt" })).toBeTruthy();
+    view.unmount();
+  };
+  const openCheckout = async (items: CartItem[] = []) => {
+    mocks.props.cart = { ...cast<CartState>(mocks.props.cart), items };
+    const view = render(<CheckoutPage />);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    const shown = screen.getByLabelText("completed purchase").textContent;
+    view.unmount();
+    return shown;
+  };
+  const boughtItem = () => cast<CartItem>(cast<CartState>(mocks.props.cart).items[0]);
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    mocks.props.completed_purchase_notice = true;
+  });
+  afterEach(() => window.sessionStorage.clear());
+
+  it("sees what they bought on the empty checkout", async () => {
+    const { name } = boughtItem().product;
+    expect(name).not.toBe("");
+    await buy();
+    expect(await openCheckout()).toBe(name);
+  });
+
+  it("sees the general empty checkout when they never paid", async () => {
+    expect(await openCheckout()).toBe("");
+  });
+
+  it("no longer sees the purchase after they put something else in the cart", async () => {
+    const item = boughtItem();
+    await buy();
+    expect(await openCheckout([item])).toBe("");
+    expect(await openCheckout()).toBe("");
+  });
+
+  it("does not see a refused payment as a purchase", async () => {
+    await buy({ success: false, permalink: "test-product", error_message: "Declined", name: "Test product" });
+    expect(await openCheckout()).toBe("");
+  });
+
+  it("sees the general empty checkout while the feature is off", async () => {
+    mocks.props.completed_purchase_notice = false;
+    await buy();
+    mocks.props.completed_purchase_notice = true;
+    expect(await openCheckout()).toBe("");
   });
 });
 

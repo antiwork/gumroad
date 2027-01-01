@@ -473,6 +473,14 @@ describe Payment do
         expect(payment.humanized_failure_reason).to eq("PAYPAL 9302: Transaction was declined")
       end
 
+      it "says that Gumroad's own PayPal balance was too low" do
+        payment = create(:payment_failed, processor: "PAYPAL",
+                                          failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
+
+        expect(payment.humanized_failure_reason)
+          .to eq("gumroad_paypal_balance_short: Gumroad's own PayPal balance was too low. The seller has nothing to fix")
+      end
+
       it "returns `nil` when the failure_reason value is absent" do
         payment = create(:payment_failed, processor: "PAYPAL", failure_reason: "")
 
@@ -1339,6 +1347,20 @@ describe Payment do
 
       expect(user.reload.payouts_paused?).to be(false)
       expect(user.comments.with_type_on_probation).to be_empty
+    end
+
+    [Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT, Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS].each do |reason|
+      it "does not count a PayPal payout that failed with #{reason}, because our own balance was short" do
+        (Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS - 1).times { failed_paypal_payout }
+
+        payment = create(:payment, user:, processor: PayoutProcessorType::PAYPAL, payment_address: "seller@example.com",
+                                   state: "processing", correlation_id: "abc")
+        payment.mark_failed!(reason)
+        expect(user.reload.payouts_paused?).to be(false)
+
+        failed_paypal_payout
+        expect(user.reload.payouts_paused?).to be(true)
+      end
     end
 
     it "does not pause on our own failure when older failures already reach the limit" do

@@ -76,6 +76,10 @@ class Api::Mobile::SalesController < Api::Mobile::BaseController
     end
     @purchase.quantity = params[:quantity] if @purchase.is_multiseat_license? && params[:quantity].to_i > 0
 
+    if @purchase.shipped_by_lulu? && @purchase.changed.intersect?(%w[full_name street_address city state zip_code country])
+      return fetch_error("Lulu already has this address, so it can't be changed.", status: :unprocessable_entity)
+    end
+
     if params[:giftee_email].present?
       gift = @purchase.gift
       return fetch_error("This sale is not a gift", status: :unprocessable_entity) if gift.nil?
@@ -185,6 +189,7 @@ class Api::Mobile::SalesController < Api::Mobile::BaseController
 
   def variant
     return fetch_error("Could not find product") if @purchase.link.nil?
+    return fetch_error("Lulu prints this version, so it can't be changed.", status: :unprocessable_entity) if @purchase.version_printed_by_lulu?
 
     success = Purchase::VariantUpdaterService.new(
       purchase: @purchase,

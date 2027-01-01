@@ -21,7 +21,8 @@ class RetryFailedPaypalPayoutsWorker
                                            payout_period_end_date:
                                          }
                                        })
-                                .where("payments.failure_reason IS NULL OR payments.failure_reason = ?", Payment::FailureReason::PROCESSOR_UNAVAILABLE)
+                                .where("payments.failure_reason IS NULL OR payments.failure_reason IN (?)",
+                                       [Payment::FailureReason::PROCESSOR_UNAVAILABLE, Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT])
                                 .uniq
     return if failed_payments_users.empty?
 

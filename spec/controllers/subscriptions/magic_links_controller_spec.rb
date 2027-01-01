@@ -114,6 +114,7 @@ describe Subscriptions::MagicLinksController, inertia: true do
 
       context "when the email source is `subscription`" do
         it "sends the magic link email to the email associated to the subscription and redirects" do
+          subscriber.confirm
           mail_double = double
           allow(mail_double).to receive(:deliver_later)
           expect(CustomerMailer).to receive(:subscription_magic_link).with(@subscription.id, "subscriber@email.com").and_return(mail_double)

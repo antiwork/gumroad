@@ -202,6 +202,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
   used_card: null,
   used_paypal: { visual: "paypal-buyer@example.com", usable: true },
   recaptcha_key: null,
+  card_setup_recaptcha_score_key: null,
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
   manage_session: null,
