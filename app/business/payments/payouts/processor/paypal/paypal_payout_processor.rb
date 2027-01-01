@@ -497,10 +497,16 @@ class PaypalPayoutProcessor
 
   # Runs after PayPal answered, so an error here must not reach the caller: the payouts may be sent.
   def self.record_balance_short(parsed_paypal_response, transaction_succeeded:)
-    if transaction_succeeded
-      $redis.del(RedisKey.paypal_payout_balance_short)
-    elsif insufficient_funds_response?(parsed_paypal_response)
+    return unless transaction_succeeded || insufficient_funds_response?(parsed_paypal_response)
+
+    update_balance_short(!transaction_succeeded)
+  end
+
+  def self.update_balance_short(short)
+    if short
       $redis.set(RedisKey.paypal_payout_balance_short, "1", ex: BALANCE_SHORT_TTL.to_i)
+    else
+      $redis.del(RedisKey.paypal_payout_balance_short)
     end
   rescue => e
     ErrorNotifier.notify(e)
@@ -549,6 +555,7 @@ class PaypalPayoutProcessor
         if new_payment_state == "failed"
           failure_reason = paypal_event["reason_code"].present? ? "PAYPAL #{paypal_event["reason_code"]}" : Payment::FailureReason::PAYPAL_PAYOUT_FAILED
           payment.mark_failed!(failure_reason)
+          update_balance_short(true) if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
         else
           payment.mark!(new_payment_state)
         end
@@ -578,6 +585,9 @@ class PaypalPayoutProcessor
       # rejection from a retryable one, so a doomed split payout would be re-attempted every week
       # forever (gumroad-private#1478).
       split_payment_info["reason_code"] = paypal_event["reason_code"] if paypal_event["reason_code"].present?
+      if split_payment_info["state"] == "failed" && "PAYPAL #{paypal_event["reason_code"]}" == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
+        update_balance_short(true)
+      end
       payment.processor_fee_cents += 100 * paypal_event["mc_fee"].to_f if paypal_event["mc_fee"]
       payment.save!
 

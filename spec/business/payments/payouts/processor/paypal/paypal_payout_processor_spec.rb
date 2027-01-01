@@ -1071,6 +1071,17 @@ describe PaypalPayoutProcessor do
 
     after { $redis.del(RedisKey.paypal_payout_balance_short) }
 
+    it "remembers a shortage reported after PayPal accepted the request" do
+      stub_paypal(accepted)
+      payment = payout
+      described_class.perform_payments([payment])
+      expect(described_class.balance_short?).to be(false)
+
+      described_class.handle_paypal_event("unique_id_0" => payment.id, "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "txn")
+
+      expect(described_class.balance_short?).to be(true)
+    end
+
     it "records that our own balance was short for every payout in the request" do
       stub_paypal(short_balance)
       payments = [payout, payout]
@@ -1130,6 +1141,18 @@ describe PaypalPayoutProcessor do
       @balance1_2 = create(:balance, user: @creator, amount_cents: 1_000_00, date: Date.today - 10)
       WebMock.stub_request(:post, PAYPAL_ENDPOINT)
              .to_return(body: "TIMESTAMP=2012%2d10%2d26T20%3a29%3a14Z&CORRELATIONID=c51c5e0cecbce&ACK=Success&VERSION=90%2e0&BUILD=4072860")
+    end
+
+    it "remembers a shortage reported for one part of a payout" do
+      Payouts.create_payments_for_balances_up_to_date_for_users(Date.today - 1, PayoutProcessorType::PAYPAL, [@creator])
+      payment = @creator.payments.last
+
+      described_class.handle_paypal_event("unique_id_0" => "#{described_class::SPLIT_PAYMENT_UNIQUE_ID_PREFIX}#{payment.id}-1",
+                                          "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "txn")
+
+      expect(described_class.balance_short?).to be(true)
+    ensure
+      $redis.del(RedisKey.paypal_payout_balance_short)
     end
 
     it "creates the correct payment objects and update them once the IPN comes in" do
