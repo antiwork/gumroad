@@ -51,5 +51,25 @@ describe LuluPrintJob do
 
       expect(balance_cents).to eq(11_13)
     end
+
+    it "gives back only what an earlier refund kept while a dispute stands" do
+      create(:refund, purchase:, amount_cents: 25)
+      create(:refund, purchase:, amount_cents: 25, is_for_fraud: true)
+      purchase.update!(chargeback_date: Time.current)
+
+      job.update!(status: "canceled")
+
+      expect(balance_cents).to eq(3_71)
+    end
+
+    it "leaves the cost of a refunded sale with the seller when the buyer's bank opens a dispute later" do
+      create(:refund, purchase:, amount_cents: 100)
+      job.update!(status: "canceled")
+      expect(balance_cents).to eq(14_84)
+
+      purchase.update!(chargeback_date: Time.current)
+      expect { job.settle_cost! }.not_to change(Credit, :count)
+      expect(balance_cents).to eq(14_84)
+    end
   end
 end

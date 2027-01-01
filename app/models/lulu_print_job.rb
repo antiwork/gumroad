@@ -64,11 +64,11 @@ class LuluPrintJob < ApplicationRecord
     def cost_to_return_cents
       return 0 if !status.in?(NOT_PRINTED) || self.class.exists?(purchase:, base_variant:, attempt: (attempt + 1)..)
 
-      # A lost dispute and a refund for fraud give all of our fee back, and the cost is part of it.
+      # The seller pays the cost as part of our fee. A refund for fraud gives the fee back and any other refund keeps
+      # it. A dispute that stands gives it back for the part of the sale that was not refunded before.
       sale = purchase.reload
-      return 0 if sale.chargedback_not_reversed?
-
-      kept_cents = sale.price_cents - sale.refunds.effective.is_for_fraud.sum(:amount_cents)
-      (quoted_cost_cents * kept_cents / sale.price_cents.to_f).round
+      refunds = sale.refunds.effective
+      paid_cents = sale.chargedback_not_reversed? ? refunds.not_is_for_fraud.sum(:amount_cents) : sale.price_cents - refunds.is_for_fraud.sum(:amount_cents)
+      (quoted_cost_cents * paid_cents / sale.price_cents.to_f).round
     end
 end

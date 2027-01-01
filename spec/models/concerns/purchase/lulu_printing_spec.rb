@@ -149,6 +149,19 @@ describe Purchase::LuluPrinting do
       purchase.lulu_print_jobs.sole.update!(status: "canceled")
       expect(balance_cents).to eq(-1_35)
     end
+
+    it "goes back to the seller once when a dispute follows a partial refund" do
+      purchase = pay(buy)
+      refund(purchase, 10_00)
+      purchase.decrement_balance_for_refund_or_chargeback!(flow_of_funds(-26_29), dispute: create(:dispute_formalized, purchase:))
+      # The dispute gives back our fee for the rest of the sale. The refund kept its part of the card fee and of Lulu's cost.
+      # Our fee went back in two parts, each rounded down, which is a cent less.
+      expect(balance_cents).to eq(-37 - 4_09 - 1)
+
+      purchase.update!(chargeback_date: Time.current)
+      purchase.lulu_print_jobs.sole.update!(status: "canceled")
+      expect(balance_cents).to eq(-37 - 1)
+    end
   end
 
   describe "a sale that does not pay for its copy" do

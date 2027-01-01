@@ -127,7 +127,7 @@ One account of Gumroad pays Lulu for every job, and the seller pays us with the 
 
 - **The seller pays the quote, not the bill.** The quotes are for places with a high tax, so the bill is mostly a little lower. We keep what is left, and we pay when the bill is higher. We get a notice when the jobs of two days cost more than their sellers paid.
 - **After a refund** the seller still pays for the copy, because Lulu does not take a book back. When Lulu did not print it, the cost goes back into the seller's balance: after a cancel, a refusal or a second rejection.
-- **A dispute and a refund for fraud** give our whole fee back to the seller, and the cost is in it. So we pay for a book that Lulu printed before.
+- **A dispute and a refund for fraud** give our fee back to the seller, and the cost is in it. So we pay for a book that Lulu printed before. A dispute after a partial refund gives back only the fee for the rest of the sale.
 - **Affiliates and collaborators** share the cost like the rest of our fee. They get no share of the shipping, so they pay no share of what Lulu charges for it.
 - **Our own numbers.** Every report that adds up `fee_cents` has the cost in it. `lulu_cost_cents` tells how much. Only the daily total of our fees and the order of products in Discover leave it out.
 
