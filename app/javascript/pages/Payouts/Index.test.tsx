@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -7,10 +7,10 @@ import PayoutsIndex from "$app/pages/Payouts/Index";
 
 import { UserAgentProvider } from "$app/components/UserAgent";
 
-const mocks = vi.hoisted(() => ({ usePage: vi.fn(), canOpenSettings: true }));
+const mocks = vi.hoisted(() => ({ usePage: vi.fn(), post: vi.fn(), canOpenSettings: true }));
 
 vi.mock("@inertiajs/react", () => ({
-  router: { post: vi.fn(), reload: vi.fn() },
+  router: { post: mocks.post, reload: vi.fn() },
   usePage: mocks.usePage,
   Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a>,
 }));
@@ -26,7 +26,10 @@ beforeAll(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mocks.post.mockReset();
+});
 
 const props = (overrides: Record<string, unknown> = {}) => ({
   next_payout_period_data: null,
@@ -36,6 +39,7 @@ const props = (overrides: Record<string, unknown> = {}) => ({
   automatic_payout_hold: null,
   payouts_paused_by_user: false,
   instant_payout: null,
+  early_payout: null,
   show_instant_payouts_notice: false,
   tax_center_enabled: false,
   past_payout_period_data: [],
@@ -336,5 +340,138 @@ describe("chargeback reserve progress", () => {
     expect(screen.getByText("Next payout: paused")).toBeTruthy();
     expect(screen.queryByText(/Will be sent/u)).toBeNull();
     expect(screen.queryByText(/June 12/u)).toBeNull();
+  });
+});
+
+describe("early payout", () => {
+  const earlyPayout = {
+    amount_cents: 3140,
+    fee_cents: 225,
+    received_cents: 2915,
+    fee_percent: 3,
+    minimum_fee_cents: 225,
+    payout_currency: "php",
+  };
+  const belowMinimum = {
+    status: "not_payable",
+    balance_cents: 3140,
+    minimum_payout_amount_cents: 4600,
+    stripe_connect_routing_active: false,
+  };
+  const renderOffer = (overrides: Record<string, unknown> = {}) =>
+    renderPage({
+      payouts_status: "payable",
+      payouts_paused_by: null,
+      next_payout_period_data: belowMinimum,
+      early_payout: earlyPayout,
+      ...overrides,
+    });
+  const openModal = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Get paid early" }));
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("shows nothing when there is no early payout", () => {
+    renderOffer({ early_payout: null });
+
+    expect(screen.getByRole("status").textContent).toContain("below the $46 minimum");
+    expect(screen.queryByText(/early/iu)).toBeNull();
+    expect(screen.queryByRole("region", { name: "Early payout" })).toBeNull();
+  });
+
+  it.each([
+    ["below the minimum", belowMinimum],
+    ["part of the balance has settled", { ...belowMinimum, balance_cents: 5000, settled_balance_cents: 3140 }],
+    ["a payout note replaces the message", { ...belowMinimum, settled_balance_cents: 3140, payout_note: "A note." }],
+    ["there is no payout period", null],
+  ])("shows the offer with the fee when %s", (_state, period) => {
+    renderOffer({ next_payout_period_data: period });
+
+    expect(screen.getByRole("region", { name: "Early payout" }).textContent).toContain(
+      "You can get $29.15 without reaching the minimum. The fee is $2.25. If you wait, you don't pay this fee.",
+    );
+  });
+
+  it("shows the amount, the fee and what the seller receives before they confirm", () => {
+    renderOffer();
+    const modal = openModal();
+
+    const row = (title: string) => modal.getByRole("heading", { name: title }).parentElement?.textContent;
+    expect(row("Amount")).toBe("Amount$31.40");
+    expect(row("Early payout fee (3%, at least $2.25)")).toBe("Early payout fee (3%, at least $2.25)-$2.25");
+    expect(row("You'll receive")).toBe("You'll receive$29.15");
+    expect(modal.queryByText(/has not settled yet/u)).toBeNull();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("says what stays in the balance when only part of it has settled", () => {
+    renderOffer({ next_payout_period_data: { ...belowMinimum, balance_cents: 4000 } });
+
+    expect(openModal().getByText("The other $8.60 has not settled yet. It stays in your balance.")).toBeTruthy();
+  });
+
+  it("explains the conversion on a bank payout in another currency", () => {
+    renderOffer();
+
+    expect(openModal().getByText("In USD, before conversion to PHP.")).toBeTruthy();
+  });
+
+  it("does not mention conversion when the bank account is in USD", () => {
+    renderOffer({ early_payout: { ...earlyPayout, payout_currency: "usd" } });
+
+    expect(openModal().queryByText(/In USD/u)).toBeNull();
+  });
+
+  it("does not mention a minimum fee, a bank or conversion for PayPal", () => {
+    renderOffer({
+      early_payout: {
+        ...earlyPayout,
+        fee_cents: 95,
+        received_cents: 3045,
+        minimum_fee_cents: null,
+        payout_currency: "usd",
+      },
+    });
+    const modal = openModal();
+
+    expect(modal.getByText("Early payout fee (3%)")).toBeTruthy();
+    expect(modal.getByText(/PayPal account in 1 to 3 business days/u)).toBeTruthy();
+    expect(modal.queryByText(/bank|In USD/u)).toBeNull();
+  });
+
+  it("posts the amount the seller saw", () => {
+    renderOffer();
+    fireEvent.click(openModal().getByRole("button", { name: "Confirm early payout" }));
+
+    expect(mocks.post).toHaveBeenCalledOnce();
+    expect(mocks.post).toHaveBeenCalledWith("/early_payouts", { amount_cents: 3140 }, expect.anything());
+  });
+
+  it("closes without a request when the seller cancels", () => {
+    renderOffer();
+    fireEvent.click(openModal().getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["early", "Early"],
+    ["instant", "Instant"],
+  ])("labels a past %s payout", (type, label) => {
+    renderPage({
+      past_payout_period_data: [
+        {
+          status: "completed",
+          type,
+          payout_date_formatted: "June 12",
+          payout_method_type: "paypal",
+          paypal_address: "payout@example.com",
+        },
+      ],
+    });
+
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText(label === "Early" ? "Instant" : "Early")).toBeNull();
   });
 });

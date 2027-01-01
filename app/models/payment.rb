@@ -158,6 +158,12 @@ class Payment < ApplicationRecord
     send("mark_#{state}!")
   end
 
+  # The fee in USD, or nil when it was taken in another currency. An early payout's fee is kept back
+  # before conversion, so it is USD whatever the seller is paid in.
+  def gumroad_fee_usd_cents
+    gumroad_fee_cents if currency == Currency::USD || payout_type == Payouts::PAYOUT_TYPE_EARLY
+  end
+
   def displayed_amount(no_cents_if_whole: true)
     amount_money.format(no_cents_if_whole:, symbol: true, with_currency: currency != Currency::USD)
   end

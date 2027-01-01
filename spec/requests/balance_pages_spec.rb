@@ -942,6 +942,32 @@ describe "Balance Pages Scenario", js: true, type: :system do
       end
     end
 
+    describe "early payout" do
+      before do
+        Feature.activate_user(:early_payouts, seller)
+        create(:user_compliance_info, user: seller)
+        seller.update!(payment_address: "seller@example.com", user_risk_state: "compliant")
+        create(:balance, user: seller, amount_cents: 40_00, holding_amount_cents: 40_00, date: 10.days.ago.to_date)
+        allow(PaypalPayoutProcessor).to receive(:process_payments) { |payments| payments.each(&:mark_processing!) }
+      end
+
+      it "allows the user to get a balance under the minimum for a fee" do
+        visit balance_path
+
+        expect(page).to have_text("You can get $38.80 without reaching the minimum. The fee is $1.20.")
+        click_on "Get paid early"
+        within_modal "Early payout" do
+          expect(page).to have_text("Early payout fee (3%) -$1.20", normalize_ws: true)
+          expect(page).to have_text("You'll receive $38.80", normalize_ws: true)
+          click_on "Confirm early payout"
+        end
+
+        expect(page).to have_alert(text: "Your early payout is on its way.")
+        expect(page).to have_no_button("Get paid early")
+        expect(seller.payments.last).to have_attributes(payout_type: "early", state: "processing", amount_cents: 38_80, gumroad_fee_cents: 1_20)
+      end
+    end
+
     describe "instant payout" do
       context "when user has a balance and is eligible for instant payouts" do
         before do

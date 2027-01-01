@@ -15,6 +15,7 @@ import { Modal } from "$app/components/Modal";
 import {
   type BankAccount,
   type CurrentPayoutsDataAndPaymentMethodWithUserPayable,
+  type EarlyPayout,
   type PastPayoutsDataAndPaymentMethod,
   type PayoutsProps,
   type PaypalAccount,
@@ -122,6 +123,7 @@ const Period = ({
         <div className="flex grow basis-36 flex-wrap items-center gap-x-4 gap-y-1 sm:contents mobile-app:gap-y-0.5">
           {payoutPeriodData.status === "completed" ? <span>{heading}</span> : <h2>{heading}</h2>}
           {"type" in payoutPeriodData && payoutPeriodData.type === "instant" ? <Pill size="small">Instant</Pill> : null}
+          {"type" in payoutPeriodData && payoutPeriodData.type === "early" ? <Pill size="small">Early</Pill> : null}
         </div>
         <span className="ml-auto max-sm:order-last max-sm:ml-0 max-sm:basis-full">
           {payoutPeriodData.displayable_payout_period_range}
@@ -530,6 +532,99 @@ function PayoutLineItem({
   );
 }
 
+const formatUsd = (cents: number) =>
+  formatPriceCentsWithCurrencySymbol("usd", cents, { symbolFormat: "short", noCentsIfWhole: false });
+
+const EarlyPayoutOffer = ({ earlyPayout, balanceCents }: { earlyPayout: EarlyPayout; balanceCents: number | null }) => {
+  const isNavigating = useRouteLoading();
+  const [isModalOpen, setIsModalOpen] = React.useState(false);
+
+  const isBankPayout = earlyPayout.minimum_fee_cents != null;
+  const currency = earlyPayout.payout_currency.toUpperCase();
+
+  const onConfirm = () => {
+    router.post(
+      Routes.early_payouts_path(),
+      { amount_cents: earlyPayout.amount_cents },
+      {
+        onStart: () => setIsModalOpen(false),
+        onError: () => {
+          showAlert("We couldn't request your early payout. Please try again.", "error");
+        },
+      },
+    );
+  };
+
+  return (
+    <Card asChild>
+      <section aria-label="Early payout">
+        <CardContent>
+          <div className="flex-1 basis-64">
+            <h4 className="font-bold">Need the money sooner?</h4>
+            <p>
+              You can get {formatUsd(earlyPayout.received_cents)} without reaching the minimum. The fee is{" "}
+              {formatUsd(earlyPayout.fee_cents)}. If you wait, you don't pay this fee.
+            </p>
+          </div>
+          <Button className="max-sm:w-full" disabled={isNavigating} onClick={() => setIsModalOpen(true)}>
+            Get paid early
+          </Button>
+        </CardContent>
+        <Modal
+          open={isModalOpen}
+          onClose={() => setIsModalOpen(false)}
+          className="sm:max-w-lg"
+          footer={
+            <>
+              <Button onClick={() => setIsModalOpen(false)}>Cancel</Button>
+              <Button color="primary" disabled={isNavigating} onClick={onConfirm}>
+                Confirm early payout
+              </Button>
+            </>
+          }
+          title="Early payout"
+        >
+          <p>
+            {isBankPayout
+              ? "The money usually reaches your bank account in 2 to 7 business days."
+              : "The money usually reaches your PayPal account in 1 to 3 business days."}{" "}
+            You can request an early payout once every 7 days.
+          </p>
+          <div className="rounded-sm border border-border bg-background mobile-app:rounded-3xl mobile-app:border-transparent">
+            <div className="grid gap-4 p-4">
+              <PayoutLineItem title="Amount" price={formatUsd(earlyPayout.amount_cents)} />
+              <PayoutLineItem
+                title={
+                  earlyPayout.minimum_fee_cents != null
+                    ? `Early payout fee (${earlyPayout.fee_percent}%, at least ${formatUsd(earlyPayout.minimum_fee_cents)})`
+                    : `Early payout fee (${earlyPayout.fee_percent}%)`
+                }
+                price={`-${formatUsd(earlyPayout.fee_cents)}`}
+              />
+            </div>
+            <footer className="grid gap-2 border-t border-border p-4">
+              <PayoutLineItem
+                title="You'll receive"
+                price={formatUsd(earlyPayout.received_cents)}
+                className="text-lg"
+              />
+              {currency !== "USD" ? (
+                <small className="text-muted">In USD, before conversion to {currency}.</small>
+              ) : null}
+            </footer>
+          </div>
+          {balanceCents != null && balanceCents > earlyPayout.amount_cents ? (
+            <p>
+              The other {formatUsd(balanceCents - earlyPayout.amount_cents)} has not settled yet. It stays in your
+              balance.
+            </p>
+          ) : null}
+        </Modal>
+      </section>
+    </Card>
+  );
+};
+
 export default function PayoutsIndex() {
   const {
     next_payout_period_data,
@@ -539,6 +634,7 @@ export default function PayoutsIndex() {
     automatic_payout_hold,
     payouts_paused_by_user,
     instant_payout,
+    early_payout,
     show_instant_payouts_notice,
     tax_center_enabled,
     past_payout_period_data,
@@ -609,6 +705,15 @@ export default function PayoutsIndex() {
       <Cog pack="filled" className="size-5" />
       Settings
     </NavigationButton>
+  ) : null;
+
+  const earlyPayoutOffer = early_payout ? (
+    <EarlyPayoutOffer
+      earlyPayout={early_payout}
+      balanceCents={
+        next_payout_period_data?.status === "not_payable" ? (next_payout_period_data.balance_cents ?? null) : null
+      }
+    />
   ) : null;
 
   const bulkExportAction = loggedInUser.policies.balance.export ? <ExportPayoutsPopover /> : null;
@@ -962,9 +1067,12 @@ export default function PayoutsIndex() {
               ) : (
                 <Period payoutPeriodData={next_payout_period_data} currentHold={currentHold} />
               )}
+              {earlyPayoutOffer}
             </section>
           )
-        ) : null}
+        ) : (
+          earlyPayoutOffer
+        )}
         {processing_payout_periods_data.length > 0 ? (
           <section>
             <section className="flex flex-col gap-4">

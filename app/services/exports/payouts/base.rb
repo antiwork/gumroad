@@ -133,8 +133,7 @@ class Exports::Payouts::Base
       data = merge_paypal_sales_data(data)
       data = merge_stripe_connect_sales_data(data)
 
-      # The fee is in the payout's currency, so it only belongs in the USD columns for USD payouts.
-      if payout.currency == Currency::USD && payout.gumroad_fee_cents.present?
+      if payout.gumroad_fee_usd_cents.present?
         data << [
           "Payout Fee",
           payout.payout_period_end_date.to_s,
@@ -145,10 +144,10 @@ class Exports::Payouts::Base
           "",
           "",
           "",
-          (payout.gumroad_fee_cents / 100.0).round(2),
-          -(payout.gumroad_fee_cents / 100.0).round(2),
+          (payout.gumroad_fee_usd_cents / 100.0).round(2),
+          -(payout.gumroad_fee_usd_cents / 100.0).round(2),
         ]
-        @running_total -= payout.gumroad_fee_cents
+        @running_total -= payout.gumroad_fee_usd_cents
       end
 
       # Sort by date, keeping the original insertion order for rows that share a date.
@@ -162,7 +161,7 @@ class Exports::Payouts::Base
       # the payout currency. A mismatch is shown as an adjustment so the "net total" column adds up,
       # and it marks the payout for review.
       expected_cents = payout.balances.sum(:amount_cents)
-      expected_cents -= payout.gumroad_fee_cents.to_i if payout.currency == Currency::USD
+      expected_cents -= payout.gumroad_fee_usd_cents.to_i
 
       if expected_cents != @running_total
         adjustment_cents = expected_cents - @running_total

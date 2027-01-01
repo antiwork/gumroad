@@ -1310,6 +1310,7 @@ Rails.application.routes.draw do
     # balances
     get "/payouts", to: "balance#index", as: :balance
     resources :instant_payouts, only: [:create]
+    resources :early_payouts, only: [:create]
     namespace :payouts do
       resources :exportables, only: [:index]
       resources :exports, only: [:create]
