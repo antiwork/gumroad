@@ -25,6 +25,7 @@ class PaypalPayoutBalance
       Sidekiq.redis { |redis| redis.call("EVAL", RECORD_RESULT, 1, key, payment_id, blocked_until) }
     rescue => fallback_error
       ErrorNotifier.notify(fallback_error)
+      PaypalPayoutFallback.record(payment_id, blocked_until)
     end
   end
 
@@ -32,9 +33,10 @@ class PaypalPayoutBalance
     key = RedisKey.paypal_payout_balance_short
     primary = $redis.hmget(key, *RESULT_FIELDS)
     fallback = Sidekiq.redis { |redis| redis.call("HMGET", key, *RESULT_FIELDS) }
-    _, blocked_until = [primary, fallback].max_by { |id, _| id.to_i }
+    results = [primary, fallback, PaypalPayoutFallback.latest].compact
+    _, blocked_until = results.max_by { |id, _| id.to_i }
     blocked_until.to_i > Time.current.to_i
-  rescue *REDIS_TRANSPORT_ERRORS, ConnectionPool::TimeoutError => e
+  rescue *REDIS_TRANSPORT_ERRORS, ConnectionPool::TimeoutError, ActiveRecord::ActiveRecordError => e
     ErrorNotifier.notify(e)
     true
   end
