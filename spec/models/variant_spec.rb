@@ -748,14 +748,13 @@ describe Variant do
       @recurrence_price_values = {
         BasePrice::Recurrence::MONTHLY => {
           enabled: true,
-          price: "20",
-          suggested_price: "25",
-          suggested_price_cents: 2500,
+          price_cents: 20_00,
+          suggested_price_cents: 25_00,
         },
         BasePrice::Recurrence::YEARLY => {
           enabled: true,
           price_cents: 9999,
-          suggested_price: ""
+          suggested_price_cents: nil
         },
         BasePrice::Recurrence::BIANNUALLY => { enabled: false }
       }
@@ -830,13 +829,13 @@ describe Variant do
         updated_recurrence_prices = @recurrence_price_values.merge(
           BasePrice::Recurrence::MONTHLY => {
             enabled: true,
-            price: "25",
-            suggested_price: "30"
+            price_cents: 25_00,
+            suggested_price_cents: 30_00
           },
           BasePrice::Recurrence::QUARTERLY => {
             enabled: true,
-            price: "70",
-            suggested_price: "75"
+            price_cents: 70_00,
+            suggested_price_cents: 75_00
           }
         )
 

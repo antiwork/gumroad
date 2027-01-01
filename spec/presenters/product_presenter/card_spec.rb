@@ -310,8 +310,8 @@ describe ProductPresenter::Card do
 
       it "does not issue per-row tier-price queries for tiered memberships" do
         recurrence_price_values = [
-          { "monthly" => { enabled: true, price: 5 }, "yearly" => { enabled: true, price: 50 } },
-          { "monthly" => { enabled: true, price: 10 }, "yearly" => { enabled: true, price: 100 } },
+          { "monthly" => { enabled: true, price_cents: 5_00 }, "yearly" => { enabled: true, price_cents: 50_00 } },
+          { "monthly" => { enabled: true, price_cents: 10_00 }, "yearly" => { enabled: true, price_cents: 100_00 } },
         ]
         products = Array.new(2) do
           create(:membership_product_with_preset_tiered_pricing,
@@ -416,12 +416,12 @@ describe ProductPresenter::Card do
       let(:product) do
         recurrence_price_values = [
           {
-            "monthly" => { enabled: true, price: 10 },
-            "yearly" => { enabled: true, price: 100 }
+            "monthly" => { enabled: true, price_cents: 10_00 },
+            "yearly" => { enabled: true, price_cents: 100_00 }
           },
           {
-            "monthly" => { enabled: true, price: 2.99 },
-            "yearly" => { enabled: true, price: 19.99 }
+            "monthly" => { enabled: true, price_cents: 2_99 },
+            "yearly" => { enabled: true, price_cents: 19_99 }
           }
         ]
         create(:membership_product_with_preset_tiered_pricing, user: creator, recurrence_price_values:, subscription_duration: "yearly")

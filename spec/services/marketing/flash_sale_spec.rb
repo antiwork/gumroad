@@ -123,7 +123,7 @@ RSpec.describe Marketing::FlashSale do
 
     it "launches a sale on a store whose membership has an already-free tier" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller)
-      membership.tiers.last.save_recurring_prices!({ "monthly": { enabled: true, price: "0" } })
+      membership.tiers.last.save_recurring_prices!({ "monthly": { enabled: true, price_cents: 0 } })
 
       expect { described_class.launch!(seller, tier: "light", starts_at:) }.to change(OfferCode, :count).by(1)
     end

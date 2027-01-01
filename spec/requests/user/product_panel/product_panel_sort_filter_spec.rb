@@ -24,8 +24,8 @@ describe("Product panel on creator profile - Sort/Filter", type: :system, js: tr
     create(:product_review, purchase: purchase_c2, rating: 3)
 
     recurrence_price_values_d = [
-      { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 1 } },
-      { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 1.5 } }
+      { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 1_00 } },
+      { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 1_50 } }
     ]
     @d = create(:membership_product_with_preset_tiered_pricing, recurrence_price_values: recurrence_price_values_d, name: "Physical Subscription D", user: @creator, created_at: 17.minutes.ago)
     @d.tag!("Audio")
