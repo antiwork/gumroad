@@ -56,15 +56,24 @@ Tried on the sandbox on 2026-12-31:
 - A webhook message is a POST with `{"topic": "PRINT_JOB_STATUS_CHANGED", "data": <the print job>}`. `Lulu-HMAC-SHA256` is the HMAC-SHA256 of the raw body in lower case hex, and its key is the client secret. The message for `UNPAID` came 3 seconds after the create, and the one for `REJECTED` after one second.
 - The status of a rejected job only says that a line item was rejected. The reason is in the line item, next to our signed URL.
 
+Tried on the sandbox on 2027-01-01, with a test card on the account:
+
+- About 10 seconds after `UNPAID`, a job is `PRODUCTION_DELAYED`. Lulu only authorizes the card then. Without a card, the job stays `UNPAID`.
+- When `production_delay` ends, the job becomes `PRODUCTION_READY`, Lulu charges the card, and a minute later the job is `IN_PRODUCTION`. Cancelling it then answers 400.
+- Cancelling a job during the delay takes the authorization back, so nothing is charged. The cancelled job still shows its costs.
+- Lulu can read a file from our own storage through our signed URL.
+- The check of an interior of 1 GB took between 28 seconds and 3 minutes, four times out of five. One check never ended. The editor then tells the seller after 20 minutes to upload the file again.
+- 160 quotes, 16 at a time, took 7 seconds, and none was refused.
+
 From Lulu's docs, not tried:
 
 - An answer to a quote can list a handling fee. The total in Lulu's own example leaves it out. Lulu's help center names only the fulfillment fee, which is $0.75 for each order, and the sandbox never sent a handling fee. The quote raises on an answer like that example, so no copy is sold at a price that leaves a fee out.
-- With a card on the Lulu account, production starts and the card is charged on its own after `production_delay` (60 to 2,880 minutes). Without a card the job waits as `UNPAID`.
-- A job can be cancelled while it is `CREATED`, `UNPAID` or `PRODUCTION_DELAYED`, and not after that.
+- `production_delay` can be 60 to 2,880 minutes.
+- A job can also be cancelled while it is `CREATED`.
 - Lulu sends a message again up to 5 times when we do not answer with a 2xx, and turns a webhook off after 5 failed messages in a row.
 - A job can go from `IN_PRODUCTION` to `ERROR`, and Lulu looks at it then. `REJECTED`, `CANCELED` and `SHIPPED` are final, except that some carriers tell Lulu about the arrival (`DELIVERED`).
 - A parcel sent with `MAIL` can have no tracking link.
-- Requests are limited per IP address: 3 a minute to check an interior, 6 to check a cover, and 1,200 for everything else together.
+- Requests are limited per IP address: 3 a minute to check an interior, 6 to check a cover, and 1,200 for everything else together. Each check of an interior and each weekly refresh asks for up to 40 quotes for one edition. After a 429, a check starts its quotes again from the first one.
 
 ## One row for each job
 
@@ -206,6 +215,5 @@ Production needs its own account at Lulu, because the sandbox has separate accou
 
 ## To try in production, with the flag on for our test account only
 
-- A file near 1 GB, and Lulu reading a file from our own storage. Only the sandbox with small files was tried.
 - The shipping rates that Lulu quotes there. Only the ones of the sandbox were read.
-- Lulu's limit for quotes. Each check of the inside pages and each weekly refresh asks for up to 40 quotes for one edition, and after a 429 a check starts its quotes again from the first one. The limit is 1,200 requests a minute for all of our servers that share one IP address.
+- One printed copy of our own test product: its quality, the packing slip and the mail with the tracking link.
