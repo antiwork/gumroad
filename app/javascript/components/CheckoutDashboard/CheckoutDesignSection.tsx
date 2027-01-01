@@ -77,8 +77,8 @@ export const CheckoutDesignSection = ({
             "Used when a cart has only your products. A cart with other sellers' products keeps Gumroad's look."
           ) : (
             <>
-              Checkout follows your store design. Change it under Design in your{" "}
-              <a href={Routes.settings_profile_path()}>profile settings</a>.
+              Checkout follows your store design.{" "}
+              <a href={Routes.settings_profile_path()}>Change your store's look in profile settings</a>.
             </>
           )}
         </p>

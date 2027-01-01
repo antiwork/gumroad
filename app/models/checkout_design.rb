@@ -20,11 +20,11 @@ class CheckoutDesign
   attribute :border_radius, :string
   attribute :spacing, :string, default: "standard"
 
-  validates :font, inclusion: { in: SellerProfile::FONT_CHOICES }
-  validates :background_color, hex_color: true
-  validates :highlight_color, hex_color: true
-  validates :border_radius, inclusion: { in: SellerProfile::BORDER_RADIUS_CHOICES.keys }
-  validates :spacing, inclusion: { in: SPACING_CHOICES.keys }
+  validates :font, inclusion: { in: SellerProfile::FONT_CHOICES, message: "Choose another font for your checkout design." }
+  validates :background_color, hex_color: { message: "Choose another background color for your checkout design." }
+  validates :highlight_color, hex_color: { message: "Choose another highlight color for your checkout design." }
+  validates :border_radius, inclusion: { in: SellerProfile::BORDER_RADIUS_CHOICES.keys, message: "Choose another corner style for your checkout design." }
+  validates :spacing, inclusion: { in: SPACING_CHOICES.keys, message: "Choose another spacing for your checkout design." }
 
   def self.released_to?(seller)
     Feature.active?(FEATURE, seller)

@@ -117,15 +117,15 @@ describe Checkout::FormController do
         seller.update!(checkout_design: design)
 
         {
-          font: "Comic Sans",
-          background_color: "#ffffff; } body { display: none",
-          highlight_color: "red",
-          border_radius: "9999px",
-          spacing: "0",
-        }.each do |attribute, value|
+          font: ["Comic Sans", "Choose another font for your checkout design."],
+          background_color: ["#ffffff; } body { display: none", "Choose another background color for your checkout design."],
+          highlight_color: ["red", "Choose another highlight color for your checkout design."],
+          border_radius: ["9999px", "Choose another corner style for your checkout design."],
+          spacing: ["0", "Choose another spacing for your checkout design."],
+        }.each do |attribute, (value, message)|
           put :update, params: { user: { checkout_design: design.merge(attribute => value) } }
 
-          expect(flash[:alert]).to start_with("Checkout design: ")
+          expect(flash[:alert]).to eq(message)
           expect(seller.reload.checkout_design[attribute.to_s]).to eq(CheckoutDesign.new(design).attributes[attribute.to_s])
         end
       end

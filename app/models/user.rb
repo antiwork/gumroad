@@ -2078,7 +2078,7 @@ class User < ApplicationRecord
       return if checkout_design.blank? || checkout_design == json_data_was&.dig("checkout_design")
 
       design = CheckoutDesign.new(checkout_design)
-      design.errors.full_messages.each { errors.add(:base, "Checkout design: #{_1}") } if design.invalid?
+      design.errors.each { errors.add(:base, _1.message) } if design.invalid?
     end
 
     def name_does_not_impersonate_gumroad
