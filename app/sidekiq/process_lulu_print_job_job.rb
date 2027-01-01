@@ -20,6 +20,8 @@ class ProcessLuluPrintJobJob
         LuluPrintJob.where(status: LuluPrintJob::PENDING),
         LuluPrintJob.where(status: LuluPrintJob::SUBMITTING, submitted_at: ..Lulu::PrintJobService::SEARCH_AFTER.ago),
         LuluPrintJob.cancelable.joins(:purchase).merge(undone_sales),
+        # Lulu tells us about each change, but it can turn that off, so ask once a day too.
+        LuluPrintJob.underway.where(updated_at: ..1.day.ago),
       ].each do |print_jobs|
         print_jobs.in_batches { self.class.perform_bulk(_1.ids.zip) }
       end

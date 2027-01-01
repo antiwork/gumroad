@@ -23,6 +23,6 @@ describe CreateLuluPrintJobs do
 
     names = connection.indexes(:lulu_print_jobs).map { _1.name.to_s }
     expect(names).to include("index_lulu_print_jobs_on_external_id")
-    expect(names).to include("index_lulu_print_jobs_on_purchase_id_and_base_variant_id")
+    expect(names).to include("index_lulu_print_jobs_on_status")
   end
 end

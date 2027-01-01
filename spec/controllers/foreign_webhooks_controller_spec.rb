@@ -714,6 +714,57 @@ describe ForeignWebhooksController do
     end
   end
 
+  describe "#lulu" do
+    let(:print_job) { create(:lulu_print_job, :sent) }
+    let(:body) { { topic: "PRINT_JOB_STATUS_CHANGED", data: { id: 4711, external_id: print_job.external_id, status: { name: "SHIPPED" } } }.to_json }
+
+    before do
+      allow(GlobalConfig).to receive(:get).and_call_original
+      allow(GlobalConfig).to receive(:get).with("LULU_CLIENT_SECRET").and_return("secret")
+      print_job
+      ProcessLuluPrintJobJob.clear
+    end
+
+    def deliver(payload, secret: "secret", signed: payload)
+      request.headers["Lulu-HMAC-SHA256"] = OpenSSL::HMAC.hexdigest("SHA256", secret, signed)
+      post :lulu, body: payload, as: :json
+    end
+
+    it "asks Lulu about the print job a minute later, and saves nothing from the message" do
+      deliver(body)
+
+      expect(response).to have_http_status(:ok)
+      expect(ProcessLuluPrintJobJob).to have_enqueued_sidekiq_job(print_job.id).in(1.minute)
+      expect(print_job.reload.status).to eq("unpaid")
+    end
+
+    it "accepts a message about a print job that is not ours" do
+      deliver({ data: { external_id: nil } }.to_json)
+      deliver({ topic: "PRINT_JOB_STATUS_CHANGED" }.to_json)
+
+      expect(response).to have_http_status(:ok)
+      expect(ProcessLuluPrintJobJob.jobs).to be_empty
+    end
+
+    it "rejects a message that Lulu did not sign" do
+      deliver(body, signed: "{}")
+      expect(response).to have_http_status(:bad_request)
+
+      post :lulu, body:, as: :json
+      expect(response).to have_http_status(:bad_request)
+      expect(ProcessLuluPrintJobJob.jobs).to be_empty
+    end
+
+    it "rejects every message when we have no secret" do
+      allow(GlobalConfig).to receive(:get).with("LULU_CLIENT_SECRET").and_return("")
+
+      deliver(body, secret: "")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(ProcessLuluPrintJobJob.jobs).to be_empty
+    end
+  end
+
   describe "#github_secret_scanning" do
     let(:key) { OpenSSL::PKey::EC.generate("prime256v1") }
     let(:seller) { create(:user) }

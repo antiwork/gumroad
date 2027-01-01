@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
-# Takes one print job a step further: sends it to Lulu once, or cancels it when its sale was refunded.
+# Takes one print job a step further: sends it to Lulu once, reads its status, or cancels it when its sale was refunded.
 # Lulu makes a second book for a second request, so a request without a clear answer is never sent again before a search.
 class Lulu::PrintJobService
   include SignedUrlHelper
 
   # Lulu's list can miss a job for a while after Lulu made it.
   SEARCH_AFTER = 30.minutes
+  # Lulu charges our card after the production delay, so a job that is unpaid for longer means that it could not.
+  UNPAID_LIMIT = LuluPrintJob::PRODUCTION_DELAY * 3
   MAX_TITLE_LENGTH = 255
   ADDRESS_CHANGED = "The buyer's address does not fit Lulu's limits."
 
@@ -15,6 +17,7 @@ class Lulu::PrintJobService
   end
 
   def perform
+    save_answer(api.print_job(job.lulu_id)) if job.underway?
     find_lost_job if job.submitting? && job.submitted_at < SEARCH_AFTER.ago
     submit if job.pending?
     cancel_at_lulu if job.cancelable_at_lulu? && sale_undone?
@@ -88,24 +91,93 @@ class Lulu::PrintJobService
       change(status: LuluPrintJob::PENDING)
     end
 
-    # After a refusal the next run tries again, as long as Lulu can still cancel the job.
     def cancel_at_lulu
       answer = api.cancel_print_job(job.lulu_id)
       job.update!(status: answer.fetch("name").downcase, status_message: answer["message"])
     rescue Lulu::Api::InvalidRequest
-      save_answer(api.print_job(job.lulu_id))
-      return if job.cancelable_at_lulu? || job.status == LuluPrintJob::CANCELED
-
-      ErrorNotifier.notify("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, status: job.status)
+      # The next run reads the status, and tries again as long as Lulu can still cancel the job.
     end
 
     def refuse(reason)
-      ErrorNotifier.notify("A sold copy was not sent to Lulu", lulu_print_job_id: job.id, reason:) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      # A refused job leaves the scheduled sweep, so keep it eligible until the email is queued.
+      LuluPrintJob.transaction(requires_new: true) do
+        report_missing_copy(reason) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      end
       nil
     end
 
+    # The status is saved last and every step before it can run twice, so the next run finishes one that stopped halfway.
     def save_answer(answer)
-      job.update!(lulu_id: answer.fetch("id"), status: answer.fetch("status").fetch("name").downcase, status_message: answer["status"]["message"])
+      seen = job.values_at(:status, :submitted_at)
+      status = answer.fetch("status").fetch("name").downcase
+      case status
+      when *LuluPrintJob::SHIPPED
+        report_refunded_copy(status) if sale_undone?
+        announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
+      when LuluPrintJob::REJECTED, LuluPrintJob::CANCELED then replace_missing_copy(status) unless sale_undone?
+      when *LuluPrintJob::PRINTING then report_refunded_copy(status) if sale_undone?
+      when LuluPrintJob::ERROR then report_stuck_job(status)
+      when LuluPrintJob::UNPAID then report_stuck_job(status) if job.submitted_at < UNPAID_LIMIT.ago
+      end
+
+      job.with_lock do
+        # Another worker can have a newer answer.
+        next if job.status.in?(LuluPrintJob::ENDED) || job.values_at(:status, :submitted_at) != seen
+
+        job.update!(lulu_id: answer.fetch("id"), status:, status_message: answer["status"]["message"], updated_at: Time.current)
+      end
+    end
+
+    # A bundle can have more parcels, so the buyer gets a mail for each one.
+    def announce_parcel(tracking_url)
+      job.update!(tracking_url:) if Shipment.display_safe_tracking_link(tracking_url)
+      mark_sale_as_shipped unless seller_has_copies_to_send?
+      deliver_once(CustomerLowPriorityMailer, :printed_copy_shipped, queue: "low")
+    end
+
+    def mark_sale_as_shipped
+      purchase = job.purchase
+      purchase.with_lock do
+        shipment = purchase.shipment || purchase.build_shipment
+        shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      end
+    end
+
+    # The seller sends the books of a bundle that do not come from Lulu, and then marks the sale as shipped.
+    def seller_has_copies_to_send?
+      from_lulu = job.purchase.lulu_print_jobs.where.not(status: LuluPrintJob::NOT_PRINTED).pluck(:base_variant_id)
+      (job.purchase.printed_bundle_variant_ids.to_a - from_lulu).any?
+    end
+
+    # Lulu rejects a job before it charges for it, for example when it could not get a file. A new job has new links to the files.
+    def replace_missing_copy(status)
+      return job.try_again! if status == LuluPrintJob::REJECTED && job.attempt < LuluPrintJob::MAX_ATTEMPTS
+
+      report_missing_copy("Lulu answered with #{status}.")
+    end
+
+    def report_missing_copy(reason)
+      ErrorNotifier.notify("A sold copy will not be printed", lulu_print_job_id: job.id, reason:)
+      deliver_once(ContactingCreatorMailer, :printed_copy_missing, queue: "default")
+    end
+
+    # Roll back the claim when the queue refuses the message so that the next run can send it.
+    def deliver_once(mailer, action, queue:)
+      SentEmailInfo.transaction(requires_new: true) do
+        SentEmailInfo.ensure_mailer_uniqueness(mailer.name, action.to_s, job.id) do
+          raise ActiveJob::EnqueueError unless mailer.public_send(action, job.id).deliver_later(queue:)
+        end
+      end
+    end
+
+    def report_refunded_copy(status)
+      SentEmailInfo.ensure_mailer_uniqueness("ErrorNotifier", "lulu_prints_refunded_copy", job.id) do
+        ErrorNotifier.notify("Lulu prints a refunded copy", lulu_print_job_id: job.id, status:)
+      end
+    end
+
+    def report_stuck_job(status)
+      ErrorNotifier.notify("A sold copy is stuck at Lulu", lulu_print_job_id: job.id, status:)
     end
 
     # Read again each time, because a refund can come during a request.
