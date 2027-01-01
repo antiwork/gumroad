@@ -226,6 +226,9 @@ class PagesController < Sellers::BaseController
         # a page whose cards come from a catalogue slice has to render in the
         # preview too, or the seller can only test it by publishing.
         products_bridge: PRODUCTS_BRIDGE_SCRIPT,
+        # Nothing answers this one in the editor: each call says at once that nothing
+        # is stored. Without it the seller's script would stop on a missing function.
+        storage_bridge: custom_html_uses_storage?(current_seller) ? STORAGE_BRIDGE_SCRIPT : "",
       ).html_safe, layout: false
     else
       interpolated = Pages::Interpolator.interpolate_profile(custom_html, profile: current_seller)

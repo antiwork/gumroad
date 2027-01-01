@@ -69,7 +69,7 @@ class UsersController < ApplicationController
       navigation_bridge: custom_html_navigation_bridge_script(allowed_hostnames: profile_store_hostnames(@user)),
       follow_bridge: FOLLOW_BRIDGE_SCRIPT,
       products_bridge: PRODUCTS_BRIDGE_SCRIPT,
-      storage_bridge: Feature.active?(:custom_page_storage_bridge, @user) ? STORAGE_BRIDGE_SCRIPT : "",
+      storage_bridge: custom_html_uses_storage?(@user) ? STORAGE_BRIDGE_SCRIPT : "",
     ).html_safe, layout: false
   end
 
@@ -370,7 +370,7 @@ class UsersController < ApplicationController
     # validates against the seller's store hostnames. Without the bridge, a
     # product link navigates the iframe onto the opaque origin and checkout breaks.
     def profile_custom_html_wrapper_document(user)
-      storage_token = SecureRandom.hex(16) if Feature.active?(:custom_page_storage_bridge, user)
+      storage_token = SecureRandom.hex(16) if custom_html_uses_storage?(user)
       iframe_src = profile_landing_src(user, "embed")
       iframe_src += "#gumroad-storage=#{storage_token}" if storage_token
       title = ERB::Util.h(user.name_or_username.to_s)
@@ -435,7 +435,6 @@ class UsersController < ApplicationController
               src="#{ERB::Util.h(storage_token ? 'about:blank' : iframe_src)}"
               title="#{title}"
               sandbox="#{CUSTOM_HTML_SANDBOX}"
-              #{'referrerpolicy="no-referrer"' if storage_token}
             ></iframe>
             #{custom_html_storage_frame_navigation_script(iframe_src:, nonce:) if storage_token}
             #{custom_html_wrapper_flash_banner(nonce:)}
