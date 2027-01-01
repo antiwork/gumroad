@@ -1,4 +1,4 @@
-import { Editor, findChildren } from "@tiptap/core";
+import { type Editor } from "@tiptap/core";
 import { type Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { EditorState, Transaction } from "@tiptap/pm/state";
 
@@ -8,10 +8,8 @@ import { CurrencyCode } from "$app/utils/currency";
 import { isBoolean, isRecord as isPlainObject, isRecordOf, isString } from "$app/utils/guards";
 import { ResponseError, request } from "$app/utils/request";
 
-import { extensions } from "$app/components/ProductEdit/ContentTab";
 import { FileEmbed } from "$app/components/ProductEdit/ContentTab/FileEmbed";
 import { Product, Variant, hasPaidVariantPricing } from "$app/components/ProductEdit/state";
-import { baseEditorOptions } from "$app/components/RichTextEditor";
 
 export type SaveProductResponse = {
   warning_message?: string;
@@ -822,7 +820,6 @@ export const filesSentBySave = (product: Product) =>
 
 export const saveProduct = async (
   permalink: string,
-  id: string,
   product: Product,
   currencyType: CurrencyCode,
   // The "keep version content" conflict resolution submits NO rich content
@@ -847,19 +844,8 @@ export const saveProduct = async (
     lastSavedRefundPolicy?: RefundPolicyForSave | null;
   } = {},
 ): Promise<SaveProductResponse> => {
-  // TODO remove this once we have a better content uploader
-  const editor = new Editor(baseEditorOptions(extensions(id)));
   const failedFileIds = failedUploadFileIds(product.files);
-  const richContents = withoutFailedFileEmbeds(submittedRichContent(product), failedFileIds);
-  const fileIds = new Set(
-    richContents.flatMap((content) =>
-      findChildren(
-        editor.schema.nodeFromJSON(content.description),
-        (node) => node.type.name === FileEmbed.name,
-      ).map<unknown>((child) => child.node.attrs.id),
-    ),
-  );
-  editor.destroy();
+  const fileIds = embeddedFileIds(withoutFailedFileEmbeds(submittedRichContent(product), failedFileIds));
   // Do not mutate the editor state here. If this request returns a hidden
   // content conflict, the seller's choice retries the save with the same
   // in-memory product. Removing files from it on the failed first attempt
