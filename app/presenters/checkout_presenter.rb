@@ -39,6 +39,7 @@ class CheckoutPresenter
     detected_state = geo.try(:region_name) if [Compliance::Countries::USA, Compliance::Countries::CAN].any? { |country| country.common_name == detected_country }
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
+    saved_credit_card[:id] = ObfuscateIds.encrypt(credit_card.id) if saved_credit_card
     user = checkout_user(params)
     arrival_props ||= checkout_arrival_props(params:, user:)
 

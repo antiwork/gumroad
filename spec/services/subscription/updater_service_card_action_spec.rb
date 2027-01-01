@@ -915,6 +915,33 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
         expect(@subscription.reload.credit_card).to eq(account_card)
       end
 
+      context "when the saved card needs a mandate and the bank asks for confirmation" do
+        before do
+          account_card.update_column(:card_country, "IN")
+          Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
+          mandate = Stripe::Mandate.construct_from(id: "mandate_selected", status: "active", payment_method: account_card.processor_payment_method_id)
+          allow_any_instance_of(Subscription).to receive(:indian_card_mandate_for).with(account_card.id).and_return([mandate, "active", nil])
+          intent = Stripe::PaymentIntent.construct_from(id: "pi_restart", status: "requires_action", client_secret: "pi_restart_secret",
+                                                        next_action: { type: "use_stripe_sdk" }, payment_method: account_card.processor_payment_method_id)
+          allow(Stripe::PaymentIntent).to receive(:create).and_return(intent)
+        end
+
+        it "keeps the selected card's verified mandate when the bank approves" do
+          restart_on_account_card
+          approve_in_browser
+
+          expect(@subscription.reload).to have_attributes(credit_card: account_card, stripe_mandate_id: "mandate_selected", alive?: true)
+        end
+
+        it "keeps the former card and mandate when the bank refuses" do
+          @subscription.update!(stripe_mandate_id: "mandate_previous")
+          restart_on_account_card
+          refuse_in_browser
+
+          expect(@subscription.reload).to have_attributes(credit_card: former_card, stripe_mandate_id: "mandate_previous", alive?: false)
+        end
+      end
+
       it "keeps the former card when the bank refuses" do
         restart_on_account_card
 

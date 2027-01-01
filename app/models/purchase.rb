@@ -139,6 +139,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :membership_card_action
   # The new card of this payment replaces the card of the membership (and of the account) only when the bank approves.
   attr_json_data_accessor :membership_card_awaiting_approval
+  attr_json_data_accessor :membership_mandate_awaiting_approval
   attr_json_data_accessor :account_card_awaiting_approval
   attr_json_data_accessor :reauthorize_mandate_on_restart
   attr_json_data_accessor :pending_membership_purchase_id

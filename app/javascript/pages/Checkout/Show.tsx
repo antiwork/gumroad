@@ -670,6 +670,7 @@ const CheckoutIndexPage = () => {
         zipCode: state.zipCode,
         state: state.state,
         paymentMethod: state.status.paymentMethod,
+        savedCardId: state.savedCreditCard?.id,
         usedStripePaymentElement: canUseStripePaymentElement(state),
         shippingInfo: cartForm.data.cart.items.some(itemRequiresShipping)
           ? {

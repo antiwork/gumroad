@@ -231,6 +231,20 @@ describe "Subscription restart at checkout", :js, type: :system do
     end
   end
 
+  it "asks for a refresh if the buyer changes the saved card in another tab" do
+    @subscription.original_purchase.update!(succeeded_at: 2.months.ago)
+    login_as @buyer
+    visit "/checkout?product=#{@product.unique_permalink}&option=#{@tier.external_id}&quantity=1"
+    fill_checkout_form(@product, logged_in_user: @buyer, email: @buyer.email)
+    @buyer.update!(credit_card: create(:credit_card))
+
+    expect do
+      click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+      expect(page).to have_text("Please refresh checkout and select your payment method again.")
+    end.not_to change { @subscription.purchases.count }
+    expect(@subscription.reload).to have_attributes(credit_card: @credit_card, alive?: false)
+  end
+
   it "charges the saved card that checkout shows, and not the refused card of the membership" do
     refused_card = create(:credit_card, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_charge_decline))
     @subscription.update!(credit_card: refused_card)

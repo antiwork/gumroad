@@ -22,9 +22,17 @@ class Subscription::RestartAtCheckoutService
       return { success: false, error_message: "You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership." }
     end
 
+    if !checkout_without_payment? && reusing_saved_card?
+      selected_card = buyer&.credit_card
+      unless selected_card && params[:payment_details_source] == PurchasePaymentFlow::SAVED_PAYMENT_METHOD &&
+             params[:saved_card_id] == ObfuscateIds.encrypt(selected_card.id)
+        return { success: false, error_message: "We couldn't confirm your saved card. Please refresh checkout and select your payment method again." }
+      end
+    end
+
     result = Subscription::UpdaterService.new(
       subscription: subscription,
-      params: updater_service_params,
+      params: updater_service_params(selected_card),
       logged_in_user: buyer,
       gumroad_guid: params.dig(:purchase, :browser_guid),
       remote_ip: params[:remote_ip],
@@ -47,7 +55,7 @@ class Subscription::RestartAtCheckoutService
                                   subscription.current_subscription_price_cents(authenticated_offer_code_buyer: buyer)
     end
 
-    def updater_service_params
+    def updater_service_params(selected_card = nil)
       original_discount = subscription.original_purchase.purchase_offer_code_discount
       new_discount_code = params.dig(:purchase, :discount_code)
       allocation_offer_code_id = params.dig(:once_per_cart_discount_allocation, :offer_code_id)
@@ -65,7 +73,9 @@ class Subscription::RestartAtCheckoutService
         perceived_upgrade_price_cents: perceived_price_cents,
         quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,
-        account_card:,
+        checkout_without_payment: checkout_without_payment?,
+        # A matching fingerprint can still refer to a different payment method and mandate.
+        account_card: (selected_card if selected_card != subscription.credit_card),
         card_data_handling_mode: params[:card_data_handling_mode],
         stripe_payment_method_id: params[:stripe_payment_method_id],
         paypal_order_id: params[:paypal_order_id],
@@ -185,12 +195,14 @@ class Subscription::RestartAtCheckoutService
       NEW_PAYMENT_METHOD_PARAMS.any? { !params[_1].nil? }
     end
 
-    # Checkout shows the card of the buyer's account. The membership can still have another one.
-    def account_card
-      return unless use_existing_card? && params[:payment_details_source] == PurchasePaymentFlow::SAVED_PAYMENT_METHOD
+    def checkout_without_payment?
+      use_existing_card? && params[:payment_details_source].blank? && params[:saved_card_id].blank? && perceived_price_cents.zero?
+    end
 
-      card = buyer&.credit_card
-      card unless card.nil? || card.same_card?(subscription.credit_card_to_charge)
+    def reusing_saved_card?
+      # Without new payment details, a restart can use either saved card even if the request omitted its source.
+      use_existing_card? && (params[:payment_details_source].present? || params[:saved_card_id].present? ||
+        buyer&.credit_card_id.present? || subscription.credit_card_to_charge.present?)
     end
 
     def adapt_result(result)

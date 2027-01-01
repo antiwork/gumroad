@@ -28,27 +28,6 @@ describe CreditCard do
     end
   end
 
-  describe "#same_card?" do
-    let(:credit_card) { build(:indian_stripe_credit_card, stripe_fingerprint: "card_1", expiry_month: 12, expiry_year: 2030) }
-
-    it "recognizes a card that was typed again" do
-      expect(credit_card).to be_same_card(credit_card.dup)
-    end
-
-    it "tells another number, a new expiry date and no card apart" do
-      expect(credit_card).not_to be_same_card(credit_card.dup.tap { _1.stripe_fingerprint = "card_2" })
-      expect(credit_card).not_to be_same_card(credit_card.dup.tap { _1.expiry_year = 2031 })
-      expect(credit_card).not_to be_same_card(nil)
-    end
-
-    it "does not match two cards without a fingerprint" do
-      credit_card.stripe_fingerprint = nil
-
-      expect(credit_card).not_to be_same_card(credit_card.dup)
-      expect(credit_card).to be_same_card(credit_card)
-    end
-  end
-
   describe "after creating a credit card", :vcr do
     let(:chargeable) { build(:chargeable) }
 

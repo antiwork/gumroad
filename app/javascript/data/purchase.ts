@@ -105,6 +105,7 @@ export type PurchaseLineItemPayload = {
 };
 export type StartCartPurchaseRequestPayload = {
   paymentMethod: PurchasePaymentMethod;
+  savedCardId?: string | undefined;
   email: string;
   fullName: string;
   zipCode: string | null;
@@ -376,6 +377,7 @@ export const createPurchasesRequestData = (
 
   const paymentDetailsSource = getPaymentDetailsSource(payload.paymentMethod, payload.usedStripePaymentElement);
   if (paymentDetailsSource) data.payment_details_source = paymentDetailsSource;
+  if (payload.paymentMethod.type === "saved" && payload.savedCardId) data.saved_card_id = payload.savedCardId;
   if (payload.paymentMethod.type === "payment-element-client-confirm") {
     data.payment_element_mount_currency = payload.paymentMethod.mountCurrency;
     if (payload.paymentMethod.methodListToken !== null)
