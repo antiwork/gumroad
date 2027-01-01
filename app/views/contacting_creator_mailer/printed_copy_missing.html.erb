@@ -1,0 +1,10 @@
+<%= header_section("#{@copies} will not be sent.") %>
+<div>
+  <p>
+    Lulu could not complete the order for <%= pluralize(@print_job.quantity, "printed copy") %> of <%= @product.name %>,
+    bought by <%= @purchase.email %>. <%= @print_job.quantity == 1 ? "This copy" : "These copies" %> will not arrive.
+    We have not told or refunded the buyer.
+  </p>
+  <p>You can refund the buyer, or print and send the <%= "copy".pluralize(@print_job.quantity) %> yourself.</p>
+  <p><%= link_to "View this sale", customer_sale_url(@purchase.external_id), class: "button primary" %></p>
+</div>

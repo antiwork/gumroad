@@ -48,6 +48,7 @@ class ForeignWebhooksController < ApplicationController
   end
 
   before_action :validate_github_secret_scanning_webhook, only: [:github_secret_scanning]
+  before_action :validate_lulu_webhook, only: [:lulu]
 
   # Rails' JSON parser turns a number out of Float range (1e400) into Float::INFINITY,
   # and Sidekiq's payload encoder refuses it (JSON::GeneratorError), so the enqueue
@@ -63,6 +64,12 @@ class ForeignWebhooksController < ApplicationController
     head :ok
   rescue JSON::ParserError
     head :bad_request
+  end
+
+  # Says that a print job changed. The job reads its own state from Lulu, so a late or repeated message does no harm.
+  def lulu
+    LuluPrintJob.find_by(external_id: params.dig(:data, :external_id))&.process_later
+    head :ok
   end
 
   def stripe
@@ -259,6 +266,15 @@ class ForeignWebhooksController < ApplicationController
       head :bad_request unless valid
     rescue GithubSecretScanningSignature::KeysUnavailable
       head :service_unavailable
+    end
+
+    def validate_lulu_webhook
+      secret = GlobalConfig.get("LULU_CLIENT_SECRET")
+      # Anyone can sign with an empty secret.
+      return head :bad_request if secret.blank?
+
+      signature = OpenSSL::HMAC.hexdigest("SHA256", secret, request.raw_post)
+      head :bad_request unless ActiveSupport::SecurityUtils.secure_compare(signature, request.headers["Lulu-HMAC-SHA256"].to_s)
     end
 
     def validate_resend_webhook(secret)

@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
-# Takes one print job a step further: sends it to Lulu once, or cancels it when its sale was refunded.
+# Takes one print job a step further: sends it to Lulu once, reads its status, or cancels it when its sale was refunded.
 # Lulu makes a second book for a second request, so a request without a clear answer is never sent again before a search.
 class Lulu::PrintJobService
   include SignedUrlHelper
 
   # Lulu's list can miss a job for a while after Lulu made it.
   SEARCH_AFTER = 30.minutes
+  # Lulu charges our card after the production delay, so a job that is unpaid for longer means that it could not.
+  UNPAID_LIMIT = LuluPrintJob::PRODUCTION_DELAY * 3
   MAX_TITLE_LENGTH = 255
   ADDRESS_CHANGED = "The buyer's address does not fit Lulu's limits."
 
@@ -15,6 +17,7 @@ class Lulu::PrintJobService
   end
 
   def perform
+    save_answer(api.print_job(job.lulu_id)) if job.underway?
     find_lost_job if job.submitting? && job.submitted_at < SEARCH_AFTER.ago
     submit if job.pending?
     cancel_at_lulu if job.cancelable_at_lulu? && sale_undone?
@@ -88,21 +91,63 @@ class Lulu::PrintJobService
       change(status: LuluPrintJob::PENDING)
     end
 
+    # Lulu refuses when it began to print in the meantime. The next run reads that, or tries again.
     def cancel_at_lulu
       answer = api.cancel_print_job(job.lulu_id)
       job.update!(status: answer.fetch("name").downcase, status_message: answer["message"])
-    rescue Lulu::Api::InvalidRequest
-      save_answer(api.print_job(job.lulu_id))
-      ErrorNotifier.notify("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, status: job.status) if job.status != LuluPrintJob::CANCELED
+    rescue Lulu::Api::InvalidRequest => e
+      ErrorNotifier.notify("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, reason: e.message)
     end
 
     def refuse(reason)
-      ErrorNotifier.notify("A sold copy was not sent to Lulu", lulu_print_job_id: job.id, reason:) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      report_missing_copy(reason) if change(status: LuluPrintJob::REFUSED, status_message: reason)
       nil
     end
 
+    # The status is saved last and every step before it can run twice, so the next run finishes one that stopped halfway.
     def save_answer(answer)
-      job.update!(lulu_id: answer.fetch("id"), status: answer.fetch("status").fetch("name").downcase, status_message: answer["status"]["message"])
+      status = answer.fetch("status").fetch("name").downcase
+      case status
+      when *LuluPrintJob::SHIPPED then announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
+      when LuluPrintJob::REJECTED, LuluPrintJob::CANCELED then replace_missing_copy(status) unless sale_undone?
+      when LuluPrintJob::ERROR then report_stuck_job(status)
+      when LuluPrintJob::UNPAID then report_stuck_job(status) if job.submitted_at < UNPAID_LIMIT.ago
+      end
+
+      job.with_lock do
+        # Another worker can have a newer answer.
+        next if job.status.in?(LuluPrintJob::ENDED)
+
+        job.update!(lulu_id: answer.fetch("id"), status:, status_message: answer["status"]["message"], updated_at: Time.current)
+      end
+    end
+
+    # The first parcel marks the sale as shipped. A bundle can have more parcels, so the buyer gets a mail for each one.
+    def announce_parcel(tracking_url)
+      job.update!(tracking_url:) if Shipment.display_safe_tracking_link(tracking_url)
+      shipment = job.purchase.shipment || Shipment.new(purchase: job.purchase)
+      shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      SentEmailInfo.ensure_mailer_uniqueness("CustomerLowPriorityMailer", "printed_copy_shipped", job.id) do
+        CustomerLowPriorityMailer.printed_copy_shipped(job.id).deliver_later(queue: "low")
+      end
+    end
+
+    # Lulu rejects a job before it charges for it, for example when it could not get a file. A new job has new links to the files.
+    def replace_missing_copy(status)
+      return job.try_again! if status == LuluPrintJob::REJECTED && job.attempt < LuluPrintJob::MAX_ATTEMPTS
+
+      report_missing_copy("Lulu answered with #{status}.")
+    end
+
+    def report_missing_copy(reason)
+      SentEmailInfo.ensure_mailer_uniqueness("ContactingCreatorMailer", "printed_copy_missing", job.id) do
+        ErrorNotifier.notify("A sold copy will not be printed", lulu_print_job_id: job.id, reason:)
+        ContactingCreatorMailer.printed_copy_missing(job.id).deliver_later(queue: "default")
+      end
+    end
+
+    def report_stuck_job(status)
+      ErrorNotifier.notify("A sold copy is stuck at Lulu", lulu_print_job_id: job.id, status:)
     end
 
     # Read again each time, because a refund can come during a request.

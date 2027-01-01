@@ -785,6 +785,15 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Refund requested for #{@purchase.link.name} (#{@purchase.formatted_display_price})"
   end
 
+  def printed_copy_missing(lulu_print_job_id)
+    @print_job = LuluPrintJob.find(lulu_print_job_id)
+    @purchase = @print_job.purchase
+    @product = @print_job.base_variant.owning_product
+    @seller = @product.user
+    @copies = @print_job.quantity == 1 ? "A printed copy" : "#{@print_job.quantity} printed copies"
+    @subject = "#{@copies} of #{@product.name} will not be sent"
+  end
+
   def payment_returned(payment_id)
     @payment = Payment.find(payment_id)
     @seller = @payment.user

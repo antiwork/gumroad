@@ -6,8 +6,8 @@ FactoryBot.define do
 
     base_variant { edition.base_variant }
     purchase do
-      create(:purchase, link: base_variant.owning_product, full_name: "Ada Reader", street_address: "1 Main St", city: "Austin", state: "TX",
-                        zip_code: "78701", country: "United States")
+      create(:purchase, link: base_variant.owning_product, is_printed_edition_purchase: true, full_name: "Ada Reader", street_address: "1 Main St",
+                        city: "Austin", state: "TX", zip_code: "78701", country: "United States")
     end
     quantity { 1 }
     shipping_level { "MAIL" }

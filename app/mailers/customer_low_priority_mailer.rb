@@ -317,17 +317,17 @@ class CustomerLowPriorityMailer < ApplicationMailer
 
   def order_shipped(shipment_id)
     @shipment = Shipment.find(shipment_id)
-    purchase = @shipment.purchase
-    return unless EmailFormatValidator.valid?(purchase.email)
-
-    @product = purchase.link
+    @product = @shipment.purchase.link
     @tracking_link = @shipment.tracking_link_for_display
-    mail(
-      to: purchase.email,
-      reply_to: @product.user.support_or_form_email,
-      subject: "Your order has shipped!",
-      delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: purchase.email)
-    )
+    mail_order_shipped(@shipment.purchase)
+  end
+
+  def printed_copy_shipped(lulu_print_job_id)
+    # The link was saved right before this, and a replica may not have it yet.
+    print_job = ApplicationRecord.connected_to(role: :writing) { LuluPrintJob.find(lulu_print_job_id) }
+    @product = print_job.base_variant.owning_product
+    @tracking_link = { label: "Track your package", url: print_job.tracking_url } if print_job.tracking_url
+    mail_order_shipped(print_job.purchase)
   end
 
   # Sent after Risk::StrandedBuyerRecoveryService clears the blocks that were failing this buyer's
@@ -511,6 +511,18 @@ class CustomerLowPriorityMailer < ApplicationMailer
   end
 
   private
+    def mail_order_shipped(purchase)
+      return unless EmailFormatValidator.valid?(purchase.email)
+
+      mail(
+        to: purchase.email,
+        reply_to: @product.user.support_or_form_email,
+        subject: "Your order has shipped!",
+        template_name: "order_shipped",
+        delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: purchase.email)
+      )
+    end
+
     # Skips the send when the purchase was refunded or disputed before this delivered.
     def load_refund_request(refund_request_id, status:)
       # Queued right after the row changes, before a replica may have it.

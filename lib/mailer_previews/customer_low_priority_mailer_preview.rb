@@ -93,6 +93,10 @@ class CustomerLowPriorityMailerPreview < ActionMailer::Preview
     CustomerLowPriorityMailer.order_shipped(shipment.id)
   end
 
+  def printed_copy_shipped
+    CustomerLowPriorityMailer.printed_copy_shipped(LuluPrintJob.where(status: LuluPrintJob::SHIPPED).last&.id)
+  end
+
   def chargeback_notice_to_customer
     CustomerLowPriorityMailer.chargeback_notice_to_customer(Purchase.last&.id)
   end

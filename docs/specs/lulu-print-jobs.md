@@ -1,6 +1,6 @@
 # Lulu print jobs
 
-Status: the seller's setup, the buyer's shipping rate, the print jobs and their cancelling are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only. Nothing reads the state of a print job after it is sent yet, and nothing takes Lulu's cost from the seller.
+Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling and their tracking are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only. Nothing takes Lulu's cost from the seller yet.
 
 ## Problem
 
@@ -17,7 +17,8 @@ A seller can offer a printed edition of an ebook, and checkout then asks for the
 - `Lulu::LowestPrice` works out the lowest price. The editor shows it and warns.
 - `Lulu::ShippingRates` asks Lulu what it costs to print and mail 1 to 10 copies to each of four places, and the edition saves the answers. Checkout and the charge read them, so no buyer waits for Lulu. `RefreshLuluShippingRatesJob` asks again once a week.
 - `Purchase::LuluPrinting` refuses a sale that Lulu can't print or that does not pay for its copies, and makes the print jobs when the sale is paid.
-- `Lulu::PrintJobService` sends a job once and cancels it after a refund. `ProcessLuluPrintJobJob` runs it, and every 10 minutes looks for jobs that have something left to do.
+- `Lulu::PrintJobService` sends a job once, reads its status and cancels it after a refund. `ProcessLuluPrintJobJob` runs it, and every 10 minutes looks for jobs that have something left to do.
+- `ForeignWebhooksController#lulu` takes Lulu's message that a job changed, and starts a run for that job.
 - `FindUnknownLuluPrintJobsJob` compares Lulu's list with ours once a day.
 
 ## What we know about Lulu
@@ -50,13 +51,18 @@ Tried on the sandbox on 2026-12-31:
 - A state or province that does not fit the postal code answers 400 in the US and Canada. The city holds 30 characters and the title 255.
 - The message of a line item can show the signed URL of a file. The message of the job's status does not, so we save only that one.
 
+- A webhook message is a POST with `{"topic": "PRINT_JOB_STATUS_CHANGED", "data": <the print job>}`. `Lulu-HMAC-SHA256` is the HMAC-SHA256 of the raw body in lower case hex, and its key is the client secret. The message for `UNPAID` came 3 seconds after the create, and the one for `REJECTED` after one second.
+- The status of a rejected job only says that a line item was rejected. The reason is in the line item, next to our signed URL.
+
 From Lulu's docs, not tried:
 
 - An answer to a quote can list a handling fee. The total in Lulu's own example leaves it out, Lulu's page about its charges does not name it, and the sandbox never sent one. The quote raises on an answer like that, so ask Lulu about this fee before production.
 - With a card on the Lulu account, production starts and the card is charged on its own after `production_delay` (60 to 2,880 minutes). Without a card the job waits as `UNPAID`.
 - A job can be cancelled while it is `CREATED`, `UNPAID` or `PRODUCTION_DELAYED`, and not after that.
-- Webhooks send `PRINT_JOB_STATUS_CHANGED`, signed with HMAC-SHA256 over the raw body in `Lulu-HMAC-SHA256`. Lulu turns a webhook off after 5 failed deliveries in a row.
-- File checks are limited per IP address: 3 a minute for an interior, 6 for a cover.
+- Lulu sends a message again up to 5 times when we do not answer with a 2xx, and turns a webhook off after 5 failed messages in a row.
+- A job can go from `IN_PRODUCTION` to `ERROR`, and Lulu looks at it then. `REJECTED`, `CANCELED` and `SHIPPED` are final, except that some carriers tell Lulu about the arrival (`DELIVERED`).
+- A parcel sent with `MAIL` can have no tracking link.
+- Requests are limited per IP address: 3 a minute to check an interior, 6 to check a cover, and 1,200 for everything else together.
 
 ## One row for each job
 
@@ -64,19 +70,20 @@ From Lulu's docs, not tried:
 
 | Column                                                                        | Why                                                                                                         |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `purchase_id`, `base_variant_id`                                              | Unique together, so two workers cannot make the same job. A bundle can hold several printed books.          |
+| `purchase_id`, `base_variant_id`, `attempt`                                   | Unique together, so two workers cannot make the same job. A bundle can hold several printed books.          |
 | `external_id`                                                                 | Unique. We send it to Lulu, and it is how we find a job again after a lost answer.                          |
 | `lulu_id`                                                                     | Unique, empty until Lulu answers.                                                                           |
 | `status`, `status_message`                                                    | `pending`, `submitting` and `refused` are ours. The others are Lulu's own names, in lower case.             |
 | `submitted_at`                                                                | When we sent it, so that a lost answer is searched for only after some time.                                |
 | `quantity`, `pod_package_id`, `interior_url`, `cover_url` and the MD5 of each | What the buyer bought. A seller who changes the edition a minute later does not change a copy that is sold. |
 | `shipping_level`, `quoted_cost_cents`                                         | What the buyer paid for, and what we expected to pay Lulu for it.                                           |
+| `tracking_url`                                                                | Lulu's link for this parcel. A bundle can have one parcel for each book.                                    |
 
 The row has no name, address or phone number. They stay on the purchase, where the erasure of a buyer's data already finds them. Lulu has its own copy, so an erasure must also reach Lulu. That is not built.
 
 One job holds every copy of its purchase (`quantity`). Two different books in one cart are two purchases, so they are two jobs and two parcels, and the buyer pays shipping for both.
 
-There is no second attempt yet. It is needed only when the first one ended without a book (`REJECTED`, `CANCELED` or `ERROR`), and we learn that with the webhooks. It can then be a column `attempt` in the unique index.
+A second attempt is a new row with the next `attempt`, for the same files and the same copies. See "Status and tracking".
 
 ## Which sales get a job
 
@@ -96,7 +103,7 @@ A row is made in the same transaction that makes the purchase `successful`. What
 1. Get a token and build the request first, so that a problem with either changes nothing.
 2. Change the row from `pending` to `submitting` under a lock. Only the worker that made the change goes on.
 3. Send the job. A 201 saves `lulu_id` and Lulu's status.
-4. A 400 means that Lulu made no job. The row becomes `refused`, keeps the reason, and we get a notice. After the cause is fixed, a person sets the row back to `pending`. A 401 also made no job, and the row goes back to `pending`.
+4. A 400 means that Lulu made no job. The row becomes `refused` and keeps the reason, and we and the seller are told. A person can fix the cause and set the row back to `pending`, but has to ask the seller first, because the seller may have refunded the sale or sent a book already. A 401 also made no job, and the row goes back to `pending`.
 5. After any other answer, a timeout or a crash we do not know. The row stays `submitting`, and **nothing is sent again** until 30 minutes later, when a run searches Lulu for our `external_id` and compares it in each result. Found: save its ID. Not found: back to `pending`.
 6. Once a day `FindUnknownLuluPrintJobsJob` reads Lulu's jobs of the last two days, and we get a notice of each one that has no row.
 
@@ -106,7 +113,7 @@ Turning the flag off stops all sending, and the rows wait. Cancelling goes on.
 
 `production_delay` is the only time in which a refund costs us nothing, so Lulu waits one day before it prints. A full refund or a dispute cancels at once: a `pending` row is never sent, and a job that Lulu still holds is cancelled there. There is no column for the wish to cancel. The service reads the purchase again after each answer of Lulu, so a refund that came while the job was being sent cancels it too.
 
-When Lulu answers that it is too late, the buyer still gets the refund, the cost of the copy is lost, and we get a notice.
+When Lulu answers that it is too late, the buyer still gets the refund, the cost of the copy is lost, and we get a notice. The same happens when Lulu refuses for another reason, so the next run reads the status and tries again while Lulu still holds the job.
 
 - A partial refund cancels nothing, because we cannot tell a price cut from a returned book.
 - A dispute that the seller wins after the cancel does not print the book again.
@@ -160,18 +167,22 @@ A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on 
 
 ## Status and tracking
 
-A webhook tells us which job changed. We check its signature, then read that job from the API, so the order of deliveries does not matter. A scheduled run reads the open jobs too, because Lulu can turn a webhook off.
+A webhook tells us which job changed. We check its signature, then read that job from the API. So nothing is saved from the message, and a message that comes late or twice does no harm. Each job that did not change for a day is read too, because Lulu can turn a webhook off.
 
-- `SHIPPED`: save Lulu's tracking URL on the `Shipment` that checkout already creates and call `mark_shipped!`, which mails the buyer.
-- `REJECTED`, `ERROR`, or a job that was cancelled at Lulu: no book is coming. Tell the seller and the team, so that the copy is printed again or refunded.
+- **`SHIPPED` or `DELIVERED`.** The row saves Lulu's tracking link and the buyer gets a mail, one for each parcel. The first parcel also marks the sale as shipped, and a tracking link that the seller typed stays.
+- **`REJECTED`.** Lulu rejects a job before it charges for it, for example when it could not get a file. We make a second attempt on our own. After a second rejection no book is coming.
+- **`CANCELED` at Lulu while the sale stands.** No book is coming. We did not ask for it, so there is no second attempt.
+- **No book is coming.** The seller gets a mail, and can refund the sale or send a book. We get a notice with the reason.
+- **`ERROR`, or `UNPAID` for more than 3 days.** Something at Lulu or our card is stuck. Lulu may still print the book, so the seller is not told. We get a notice each day until it moves.
+
+The address of the webhook is `/lulu-webhook` on the main domain, beside the other webhook addresses. It is registered once for each Lulu account with `POST /webhooks/`.
 
 ## Next pull requests, in this order
 
-1. Webhooks and tracking, with a second attempt for a job that ended without a book.
-2. Lulu's cost taken from the seller's balance, once it is decided who pays Lulu. The production host needs this first.
-3. The production host and credentials, last.
+1. Lulu's cost taken from the seller's sale, once it is decided who pays Lulu. The production host needs this first.
+2. The production host and credentials, last.
 
 ## To try in production, with the flag on for our test account only
 
 - A file near 1 GB, and Lulu reading a file from our own storage. Only the sandbox with small files was tried.
-- Lulu's limit for quotes. Each check of the inside pages and each weekly refresh asks for up to 40 quotes for one edition, and after a 429 a check starts its quotes again from the first one.
+- Lulu's limit for quotes. Each check of the inside pages and each weekly refresh asks for up to 40 quotes for one edition, and after a 429 a check starts its quotes again from the first one. The limit is 1,200 requests a minute for all of our servers that share one IP address.
