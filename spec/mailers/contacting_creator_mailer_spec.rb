@@ -1666,6 +1666,18 @@ describe ContactingCreatorMailer do
         expect(ContactingCreatorMailer.notify(purchase.id).subject).to eq("New sale of #{product.name} for $10")
       end
 
+      context "when the price is not in USD" do
+        let(:product) { create(:product, price_cents: 10_00, price_currency_type: "eur") }
+
+        it "shows the tax to the cent as on the buyer's receipt" do
+          purchase.update!(displayed_price_currency_type: "eur", rate_converted_to_usd: 0.948,
+                           price_cents: 8_87, gumroad_tax_cents: 1_68, total_transaction_cents: 10_55,
+                           zip_tax_rate: create(:zip_tax_rate, country: "DE", combined_rate: 0.19))
+
+          expect(details).to include("Product price" => "€10", "VAT (19%, included)" => "€1.60", "Order total" => "€10")
+        end
+      end
+
       it "shows the tax that was taken off for a business" do
         purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2", total_transaction_cents: 8_33, was_purchase_taxable: false, zip_tax_rate: nil)
 
