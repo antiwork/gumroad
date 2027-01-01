@@ -666,7 +666,7 @@ describe("Product Edit Memberships", type: :system, js: true) do
           save_change(expect_message: "The suggested price you entered was too low.")
         end
 
-        it "automatically enables PWYW and disables toggle when tier prices are 0" do
+        it "turns PWYW on and locks the toggle while tier prices are 0, then puts it back" do
           visit edit_link_path(@product.unique_permalink)
 
           within tier_rows[0] do
@@ -681,7 +681,7 @@ describe("Product Edit Memberships", type: :system, js: true) do
 
             expect(page).not_to have_content("Free tiers require a pay what they want price.")
             pwyw_toggle = find_field("Allow customers to pay what they want")
-            expect(pwyw_toggle).to be_checked
+            expect(pwyw_toggle).not_to be_checked
             expect(pwyw_toggle).not_to be_disabled
 
             fill_in "Amount monthly", with: 0
@@ -696,7 +696,7 @@ describe("Product Edit Memberships", type: :system, js: true) do
 
             expect(page).not_to have_content("Free tiers require a pay what they want price.")
             pwyw_toggle = find_field("Allow customers to pay what they want")
-            expect(pwyw_toggle).to be_checked
+            expect(pwyw_toggle).not_to be_checked
             expect(pwyw_toggle).not_to be_disabled
           end
         end

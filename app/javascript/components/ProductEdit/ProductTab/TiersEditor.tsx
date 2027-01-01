@@ -43,9 +43,10 @@ import { WithTooltip } from "$app/components/WithTooltip";
 
 let newTierId = 0;
 
+// An empty amount isn't free: the seller has yet to set a price, and the tier can't be saved without one.
 const areAllEnabledPricesZero = (recurrencePriceValues: Record<string, RecurrencePriceValue>): boolean => {
   const enabledPrices = Object.values(recurrencePriceValues).filter((value) => value.enabled);
-  return enabledPrices.length > 0 && enabledPrices.every((value) => !value.price_cents || value.price_cents === 0);
+  return enabledPrices.length > 0 && enabledPrices.every((value) => value.price_cents === 0);
 };
 
 export const TiersEditor = ({ tiers, onChange }: { tiers: Tier[]; onChange: (tiers: Tier[]) => void }) => {
@@ -179,32 +180,24 @@ const TierEditor = ({
 
   const url = useProductUrl({ option: tier.id });
 
-  // A free tier needs a pay what they want price, so the switch turns on by itself while no amount is
-  // set. An empty amount counts as free too, so once there is an amount the seller's own choice comes
-  // back. Typing a suggested amount is also a choice: that keeps the switch on.
   const allEnabledPricesAreZero = areAllEnabledPricesZero(tier.recurrence_price_values);
-  const chosenCustomizablePriceRef = React.useRef(allEnabledPricesAreZero ? false : tier.customizable_price);
-  React.useEffect(() => {
-    if (!allEnabledPricesAreZero) chosenCustomizablePriceRef.current = tier.customizable_price;
-  }, [allEnabledPricesAreZero, tier.customizable_price]);
 
+  // A free tier needs a pay what they want price, so its switch turns on by itself. Once the tier
+  // has a price again, the switch goes back to how the seller had it.
+  const customizablePriceBeforeFreeRef = React.useRef(tier.customizable_price);
   const updateRecurrencePriceValue = (recurrence: RecurrenceId, update: Partial<RecurrencePriceValue>) => {
     const updatedRecurrencePriceValues = {
       ...tier.recurrence_price_values,
       [recurrence]: { ...tier.recurrence_price_values[recurrence], ...update },
     };
+    const willBeFree = areAllEnabledPricesZero(updatedRecurrencePriceValues);
+    if (willBeFree && !allEnabledPricesAreZero) customizablePriceBeforeFreeRef.current = tier.customizable_price;
 
     updateTier({
       recurrence_price_values: updatedRecurrencePriceValues,
-      ...(areAllEnabledPricesZero(updatedRecurrencePriceValues)
+      ...(willBeFree
         ? { customizable_price: true }
-        : allEnabledPricesAreZero && {
-            customizable_price:
-              chosenCustomizablePriceRef.current ||
-              Object.values(updatedRecurrencePriceValues).some(
-                (value) => value.enabled && !!value.suggested_price_cents,
-              ),
-          }),
+        : allEnabledPricesAreZero && { customizable_price: customizablePriceBeforeFreeRef.current }),
     });
   };
 
