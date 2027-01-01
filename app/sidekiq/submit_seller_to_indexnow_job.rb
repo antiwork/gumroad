@@ -17,7 +17,7 @@ class SubmitSellerToIndexnowJob
       return unless seller
       if purchase_id
         # Approval skips its own notification if the first sale has already committed.
-        return unless seller.sales.successful.non_free.order(:id).pick(:id) == purchase_id
+        return if earlier_paid_sale?(seller, purchase_id)
       elsif !seller.search_indexable?
         return
       end
@@ -32,4 +32,16 @@ class SubmitSellerToIndexnowJob
       end
     end
   end
+
+  private
+    # This runs on every paid sale. Without the index hint, MySQL can walk the primary key across
+    # all sellers' purchases to find one row. Reading newest first usually stops at the previous sale.
+    def earlier_paid_sale?(seller, purchase_id)
+      seller.sales.successful.non_free
+        .force_index(:index_purchases_on_seller_id_and_purchase_state_and_created_at)
+        .where("purchases.id < ?", purchase_id)
+        .order(created_at: :desc)
+        .pick(:id)
+        .present?
+    end
 end

@@ -473,6 +473,14 @@ describe Payment do
         expect(payment.humanized_failure_reason).to eq("PAYPAL 9302: Transaction was declined")
       end
 
+      it "says that Gumroad's own PayPal balance was too low" do
+        payment = create(:payment_failed, processor: "PAYPAL",
+                                          failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
+
+        expect(payment.humanized_failure_reason)
+          .to eq("gumroad_paypal_balance_short: Gumroad's own PayPal balance was too low. The seller has nothing to fix")
+      end
+
       it "returns `nil` when the failure_reason value is absent" do
         payment = create(:payment_failed, processor: "PAYPAL", failure_reason: "")
 
@@ -606,7 +614,7 @@ describe Payment do
                                    created_at: 3.days.ago)
 
         arrival_timestamp = 1.day.ago.to_i
-        stripe_payout = { "status" => "paid", "arrival_date" => arrival_timestamp }
+        stripe_payout = { "currency" => payment.currency, "status" => "paid", "arrival_date" => arrival_timestamp }
         allow(Stripe::Payout).to receive(:retrieve).with("po_creating", { stripe_account: "acct_creating" }).and_return(stripe_payout)
 
         payment.send(:sync_with_stripe)
@@ -623,7 +631,7 @@ describe Payment do
                                    created_at: 3.days.ago)
 
         arrival_timestamp = 2.days.ago.to_i
-        stripe_payout = { "status" => "paid", "arrival_date" => arrival_timestamp }
+        stripe_payout = { "currency" => payment.currency, "status" => "paid", "arrival_date" => arrival_timestamp }
         allow(Stripe::Payout).to receive(:retrieve).with("po_123", { stripe_account: "acct_123" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
 
@@ -641,7 +649,7 @@ describe Payment do
                                    stripe_transfer_id: "po_456", stripe_connect_account_id: "acct_456",
                                    created_at: 3.days.ago)
 
-        stripe_payout = { "status" => "failed", "failure_code" => "account_closed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed", "failure_code" => "account_closed" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_456", { stripe_account: "acct_456" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
         allow(payment).to receive(:send_payout_failure_email)
@@ -659,7 +667,7 @@ describe Payment do
                                    stripe_transfer_id: "po_rev_fail", stripe_connect_account_id: "acct_rev_fail",
                                    stripe_internal_transfer_id: "tr_rev_fail", created_at: 3.days.ago)
 
-        stripe_payout = { "status" => "failed", "failure_code" => "account_closed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed", "failure_code" => "account_closed" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_rev_fail", { stripe_account: "acct_rev_fail" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!).and_raise(Stripe::APIConnectionError.new("Connection refused"))
         allow(payment).to receive(:send_payout_failure_email)
@@ -694,7 +702,7 @@ describe Payment do
           original.call(*args)
         end
 
-        stripe_payout = { "status" => "failed", "failure_code" => "account_closed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed", "failure_code" => "account_closed" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_save_fail", { stripe_account: "acct_save_fail" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!).and_raise(Stripe::APIConnectionError.new("Connection refused"))
         allow(ErrorNotifier).to receive(:notify)
@@ -715,7 +723,7 @@ describe Payment do
                                    stripe_transfer_id: "po_no_code", stripe_connect_account_id: "acct_no_code",
                                    created_at: 3.days.ago)
 
-        stripe_payout = { "status" => "failed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_no_code", { stripe_account: "acct_no_code" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
         allow(payment).to receive(:send_payout_failure_email)
@@ -735,7 +743,7 @@ describe Payment do
                                    stripe_transfer_id: "po_789", stripe_connect_account_id: "acct_789",
                                    created_at: 3.days.ago)
 
-        stripe_payout = { "status" => "canceled" }
+        stripe_payout = { "currency" => payment.currency, "status" => "canceled" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_789", { stripe_account: "acct_789" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
         allow(payment).to receive(:send_payout_failure_email)
@@ -754,7 +762,7 @@ describe Payment do
                                    stripe_transfer_id: "po_transit", stripe_connect_account_id: "acct_transit",
                                    created_at: 3.days.ago)
 
-        stripe_payout = { "status" => "in_transit" }
+        stripe_payout = { "currency" => payment.currency, "status" => "in_transit" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_transit", { stripe_account: "acct_transit" }).and_return(stripe_payout)
 
         payment.send(:sync_with_stripe)
@@ -1339,6 +1347,20 @@ describe Payment do
 
       expect(user.reload.payouts_paused?).to be(false)
       expect(user.comments.with_type_on_probation).to be_empty
+    end
+
+    [Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT, Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS].each do |reason|
+      it "does not count a PayPal payout that failed with #{reason}, because our own balance was short" do
+        (Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS - 1).times { failed_paypal_payout }
+
+        payment = create(:payment, user:, processor: PayoutProcessorType::PAYPAL, payment_address: "seller@example.com",
+                                   state: "processing", correlation_id: "abc")
+        payment.mark_failed!(reason)
+        expect(user.reload.payouts_paused?).to be(false)
+
+        failed_paypal_payout
+        expect(user.reload.payouts_paused?).to be(true)
+      end
     end
 
     it "does not pause on our own failure when older failures already reach the limit" do

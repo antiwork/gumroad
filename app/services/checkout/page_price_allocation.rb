@@ -60,7 +60,21 @@ class Checkout::PagePriceAllocation
 
     def page_prices
       @page_prices ||= line_items.map do |line_item|
-        Checkout::PagePrice.for(product: line_item.product, merchant_account:, buyer_currency:, native_eur:)
+        product = line_item.product
+        price = Checkout::PagePrice.for(product:, merchant_account:, buyer_currency:, native_eur:)
+        next price if price.nil? || product.price_currency_type.to_s.downcase.in?([Currency::USD.downcase, buyer_currency.downcase])
+
+        # The hourly rate can change after the page loads. Return the same rate we charge at.
+        usd = line_item.listed_price_usd_cents
+        listed = line_item.listed_line_price_cents.to_i
+        next price unless usd.positive? && listed.positive?
+
+        # A small discount can still give the same USD cent after a refresh, even when the full price changes.
+        original = Checkout::PagePrice.verified_exchange_rate(product.price_currency_type, line_item.page_rate_token)
+        next price.with_exchange_rate(original) if original&.positive? && gives_usd_cents?(listed, original, usd)
+        next price if gives_usd_cents?(listed, price.exchange_rate, usd)
+
+        price.with_exchange_rate(listed.fdiv(usd))
       end
     end
 
@@ -68,7 +82,7 @@ class Checkout::PagePriceAllocation
 
     # In the order Charge::PresentmentAllocator uses: price, tip, seller tax, Gumroad tax, shipping.
     def components_for(line_item, page_price, fx_rate)
-      price_cents = line_price_cents(line_item, page_price)
+      price_cents = line_price_cents(line_item, page_price, fx_rate)
       tip_cents = line_tip_cents(line_item, fx_rate)
       shipping_cents = presentment_cents_at(fx_rate, line_item.shipping_cents)
       tax_rate = line_item.included_tax_rate || line_item.removed_tax_rate
@@ -109,34 +123,41 @@ class Checkout::PagePriceAllocation
       Components.new(charged:, listed:, listed_tip_share: (tip_cents.to_r / total_cents if total_cents.positive?))
     end
 
-    def line_price_cents(line_item, page_price)
+    # The browser sends the listed price and the US dollar figure it made from it. The purchase is
+    # checked against the second, so that one always decides how much is charged.
+    def line_price_cents(line_item, page_price, fx_rate)
       usd_cents = line_item.listed_price_usd_cents
       return 0 unless usd_cents.positive?
 
-      quantity = [line_item.quantity.to_i, 1].max
-      listed_cents = listed_cents_for(line_item, page_price)
-      if listed_cents
-        return page_price.amount_cents(listed_cents) unless (listed_cents % quantity).zero?
-
-        return quantity * page_price.amount_cents(listed_cents / quantity)
+      listed_cents = line_item.listed_line_price_cents.to_i
+      listed_currency = line_item.product.price_currency_type.to_s
+      if listed_currency.casecmp?(buyer_currency)
+        return presentment_cents_at(fx_rate, usd_cents) unless listed_cents.positive? && gives_usd_cents?(listed_cents, listed_exchange_rate, usd_cents)
+      elsif listed_currency.casecmp?(Currency::USD)
+        listed_cents = usd_cents
+      elsif !listed_cents.positive?
+        listed_cents = (usd_cents * page_price.exchange_rate).round
       end
-      # No listed price to work from, so start from the US dollar figure the charge is made of.
-      return page_price.amount_for_usd_cents(usd_cents) unless (usd_cents % quantity).zero?
 
-      quantity * page_price.amount_for_usd_cents(usd_cents / quantity)
+      quantity = [line_item.quantity.to_i, 1].max
+      undiscounted_cents = [line_item.undiscounted_line_price_cents.to_i, listed_cents].max
+      price_cents =
+        if (listed_cents % quantity).zero?
+          quantity * page_price.amount_cents(listed_cents / quantity, undiscounted_cents: undiscounted_cents / quantity)
+        else
+          page_price.amount_cents(listed_cents, undiscounted_cents:, units: quantity)
+        end
+
+      # With no price ending, each unit can still round to a whole currency unit. Keep that unit total.
+      return price_cents if page_price.ending.nil? && price_cents.positive? && (listed_cents % quantity).zero? &&
+                            undiscounted_cents >= line_item.product.price_cents * quantity
+
+      # Bound the preview too. The signed quote checks both inputs against the purchase before payment.
+      [price_cents, page_price.lowest_line_cents(listed_cents)].max
     end
 
-    # The browser sends the listed price, and the US dollar figure it made from it is what the
-    # purchase is checked against. Trust the first only while it gives the second.
-    def listed_cents_for(line_item, page_price)
-      listed_cents = line_item.listed_line_price_cents
-      return unless listed_cents.to_i.positive?
-
-      listed_in_buyer_currency = line_item.product.price_currency_type.to_s.casecmp?(buyer_currency)
-      exchange_rate = listed_in_buyer_currency ? listed_exchange_rate : page_price.exchange_rate
-      return if exchange_rate.nil?
-
-      listed_cents if ((listed_cents / exchange_rate).round - line_item.listed_price_usd_cents).abs <= 1
+    def gives_usd_cents?(listed_cents, exchange_rate, usd_cents)
+      exchange_rate.present? && ((listed_cents / exchange_rate).round - usd_cents).abs <= 1
     end
 
     def listed_exchange_rate

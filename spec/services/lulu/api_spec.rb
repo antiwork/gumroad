@@ -20,6 +20,15 @@ describe Lulu::Api do
 
   before { stub_request(:post, token_url).to_return(json({ access_token: "lulu-token", expires_in: 3600 })) }
 
+  it "talks to Lulu's sandbox everywhere but in production" do
+    expect(described_class::BASE_URL).to eq("https://api.sandbox.lulu.com")
+
+    allow(Rails.env).to receive(:production?).and_return(true)
+    stub_const("Lulu::Api", Class.new)
+    load Rails.root.join("app/services/lulu/api.rb")
+    expect(Lulu::Api::BASE_URL).to eq("https://api.lulu.com")
+  end
+
   it "gets one token with the client credentials and uses it for each calculation" do
     calculation = stub_request(:post, calculation_url)
       .with(headers: { "Authorization" => "Bearer lulu-token", "Content-Type" => "application/json", "User-Agent" => "Gumroad" }, body: arguments.to_json)
@@ -50,6 +59,22 @@ describe Lulu::Api do
     expect(api.cover_dimensions(**cover.except(:source_url))).to eq("unit" => "pt")
     expect(api.interior_validation(1)).to eq("status" => "NORMALIZED")
     expect(api.cover_validation(2)).to eq("status" => "ERROR")
+  end
+
+  it "creates, reads, finds and cancels a print job" do
+    headers = { "Authorization" => "Bearer lulu-token" }
+    jobs_url = "#{described_class::BASE_URL}/print-jobs/"
+    stub_request(:post, jobs_url).with(headers:, body: { external_id: "a" }.to_json).to_return(json({ id: 1 }, status: 201))
+    stub_request(:get, "#{jobs_url}1/").with(headers:).to_return(json({ id: 1 }))
+    stub_request(:get, jobs_url).with(headers:, query: { search: "a", page: 1 }).to_return(json({ results: [] }))
+    stub_request(:put, "#{jobs_url}1/status/").with(headers:, body: { name: "CANCELED" }.to_json).to_return(json({ name: "CANCELED" }))
+
+    api.authenticate
+    expect(api.create_print_job(external_id: "a")).to eq("id" => 1)
+    expect(api.print_job(1)).to eq("id" => 1)
+    expect(api.print_jobs(search: "a", page: 1)).to eq("results" => [])
+    expect(api.cancel_print_job(1)).to eq("name" => "CANCELED")
+    expect(a_request(:post, token_url)).to have_been_made.once
   end
 
   it "raises without a request when a credential is not set" do

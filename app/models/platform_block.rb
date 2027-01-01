@@ -38,12 +38,20 @@ class PlatformBlock < ApplicationRecord
     end
 
     now = Time.current
-    create_or_find_by!(object_type:, object_value:).tap do |record|
-      record.update!(
-        blocked_at: now,
-        blocked_by: by,
-        expires_at: expires_in.present? ? now + expires_in : nil,
-      )
+    # Several jobs can block the same buyer at once, so take the row's exclusive lock before the
+    # update. create_or_find_by! leaves each job with a shared lock on a row that is there already,
+    # and two jobs that hold one deadlock on the update. insert_all is only for a value without a
+    # row: on a duplicate it also locks the end of the table, where other buyers' rows are added.
+    transaction do
+      insert_all([{ object_type:, object_value:, created_at: now, updated_at: now }]) unless exists?(object_type:, object_value:)
+
+      lock.find_by!(object_type:, object_value:).tap do |record|
+        record.update!(
+          blocked_at: now,
+          blocked_by: by,
+          expires_at: expires_in.present? ? now + expires_in : nil,
+        )
+      end
     end
   end
 

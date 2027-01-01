@@ -77,6 +77,21 @@ class PayoutsPresenter
     }
   end
 
+  def early_payout_data
+    quote = EarlyPayoutsService.new(seller).quote
+    return nil if quote.nil?
+
+    paid_to_bank = quote.processor_type == PayoutProcessorType::STRIPE
+    {
+      amount_cents: quote.amount_cents,
+      fee_cents: quote.fee_cents,
+      received_cents: quote.received_cents,
+      fee_percent: EarlyPayoutsService::FEE_PERCENT,
+      minimum_fee_cents: paid_to_bank ? EarlyPayoutsService::MINIMUM_BANK_FEE_CENTS : nil,
+      payout_currency: paid_to_bank ? seller.active_bank_account.currency : Currency::USD,
+    }
+  end
+
   def pagination_data
     PagyPresenter.new(pagination).props
   end
@@ -144,13 +159,11 @@ class PayoutsPresenter
       total_pages = (payouts_count / PAST_PAYMENTS_PER_PAGE.to_f).ceil
       page_num = scalar_page_number(params[:page])
 
-      if page_num <= 0
-        1
-      elsif page_num > total_pages && total_pages != 0
-        total_pages
-      else
-        page_num
-      end
+      # No payouts at all means Pagy has one empty page, so any page above 1
+      # overflows it. The remaining branches only run when total_pages >= 1.
+      return 1 if total_pages.zero?
+
+      page_num.clamp(1, total_pages)
     end
 
     # The page arrives from the query string; a nested or repeated param

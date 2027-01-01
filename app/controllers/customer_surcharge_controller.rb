@@ -96,7 +96,9 @@ class CustomerSurchargeController < ApplicationController
         uid: item[:uid],
         line_index:,
         quantity: item[:quantity],
-        listed_line_price_cents: item[:listed_line_price_cents]
+        page_rate_token: item[:page_rate_token],
+        listed_line_price_cents: item[:listed_line_price_cents],
+        undiscounted_line_price_cents: item[:undiscounted_line_price_cents]
       )
     end
 
@@ -245,8 +247,8 @@ class CustomerSurchargeController < ApplicationController
               tax_included_cents: allocation.presentment_included_tax_cents,
               tax_removed_cents: allocation.presentment_removed_tax_cents
             ),
-            # Lets the cart show the price before a discount the way the page did.
-            pricing: allocation.page_price&.as_json,
+            # Older carts can display the quoted totals but cannot calculate discounts with these rules.
+            pricing: (allocation.page_price&.as_json if params[:page_pricing_version].to_s == "2"),
           }.compact
         end,
       }
@@ -526,6 +528,9 @@ class CustomerSurchargeController < ApplicationController
       rate = nil if product.price_currency_type.to_s.downcase == Currency::USD
       shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:, versions:, zip_code: params[:postal_code])
       if shipping_rate.nil? && printed_edition && !subscription && params[:country].present?
+        files_error = product.lulu_files_error(versions:)
+        return { shipping_error: files_error.last } if files_error
+
         unless product.ships_to?(params[:country], printed_edition:, versions:)
           return { shipping_error: "#{product.name} can't ship to this country. Try a different shipping address." }
         end

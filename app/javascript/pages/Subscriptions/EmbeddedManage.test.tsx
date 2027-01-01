@@ -3,11 +3,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { type CardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
+import { getReusablePaymentMethodResult } from "$app/data/payment_method_result";
 import EmbeddedManage from "$app/pages/Subscriptions/EmbeddedManage";
 import { cast } from "$app/utils/cast";
 import { ResponseError } from "$app/utils/request";
 
 import { LoggedInUserProvider } from "$app/components/LoggedInUser";
+import { RecaptchaCancelledError } from "$app/components/useRecaptcha";
 
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
 vi.stubGlobal("SSR", false);
@@ -53,6 +56,7 @@ const mocks = vi.hoisted(() => ({
   updateSubscription: vi.fn(),
   confirmLineItem: vi.fn(),
   showAlert: vi.fn(),
+  executeRecaptcha: vi.fn(),
   tax: 0,
   taxIsInPrice: false,
   totalFails: false,
@@ -101,15 +105,19 @@ vi.mock("@stripe/react-stripe-js", () => ({
 vi.mock("$app/utils/stripe_loader", () => ({ getCheckoutStripeInstance: vi.fn(), getStripeInstance: vi.fn() }));
 vi.mock("$app/components/DesignSettings", () => ({ useFont: () => ({ name: "Inter", url: "inter.woff2" }) }));
 vi.mock("$app/components/useRecaptcha", () => ({
-  useRecaptcha: () => ({ execute: vi.fn(), container: null }),
+  useRecaptcha: ({ siteKey }: { siteKey: string | null }) => ({
+    execute: (): unknown => mocks.executeRecaptcha(siteKey),
+    container: null,
+  }),
   RecaptchaDisclosure: () => null,
   RECAPTCHA_UNAVAILABLE_MESSAGE: "unavailable",
+  RECAPTCHA_CANCELLED_MESSAGE: "The security check was closed.",
   RecaptchaUnavailableError: class extends Error {},
   RecaptchaCancelledError: class extends Error {},
 }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: mocks.showAlert, dismissAlert: vi.fn() }));
 
-const tier = (id: string, name: string, cents: number) => ({
+const tier = (id: string, name: string, cents: number, yearlyCents = cents * 10) => ({
   id,
   name,
   quantity_left: null,
@@ -117,7 +125,7 @@ const tier = (id: string, name: string, cents: number) => ({
   price_difference_cents: null,
   recurrence_price_values: {
     monthly: { price_cents: cents, suggested_price_cents: null },
-    yearly: { price_cents: cents * 10, suggested_price_cents: null },
+    yearly: { price_cents: yearlyCents, suggested_price_cents: null },
   },
   is_pwyw: false,
   duration_in_minutes: null,
@@ -199,6 +207,7 @@ const pageProps = ({
   used_card: { type: "visa", number: "**** **** **** 4242", expiration_date: "12/30", requires_mandate: false },
   used_paypal: null,
   recaptcha_key: null,
+  card_setup_recaptcha_score_key: null,
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
   manage_session: "signed",
@@ -206,6 +215,17 @@ const pageProps = ({
   ...overrides,
 });
 const twoSeatsLater = { option_id: "seat", name: "Seat on our server", recurrence: "monthly", quantity: 2, price: 800 };
+
+// The payment that the buyer owes already is the one that this page still takes.
+const overdue = { subscription: { is_overdue_for_charge: true, prorated_discount_price_cents: 0 } };
+// Why the last press failed. The line about the payment that is due stays.
+const refusals = () =>
+  screen
+    .queryAllByRole("alert")
+    .map(({ textContent }) => textContent)
+    .filter((text) => !text.startsWith("A payment is due."));
+const askLabel = "Email me a link to confirm";
+const restartLabel = "Email me a link to restart";
 
 const messages = vi.fn();
 const sent = (type: string) => messages.mock.calls.filter(([message]) => cast<{ type: string }>(message).type === type);
@@ -254,17 +274,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("EmbeddedManage", () => {
-  it("opens with the seats that the seller's app asks for, says what is paid and when, and tells the app when it is done", async () => {
+  it("opens with the seats that the seller's app asks for, and asks the member by email before they pay more", async () => {
     await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5");
 
-    expect(words()).toMatch(
-      /Due todayUS\$8\.08From .*US\$20 a monthA new month starts today\. US\$11\.92 off for unused time\./u,
-    );
-    expect(screen.queryByLabelText("Email address")).toBeNull();
-    updated(pageProps({ subscription: { quantity: 5, price: 2000, original_price: 2000 } }));
-    await press("Pay US$8.08");
+    expect(words()).toMatch(/Due if you confirm todayUS\$8\.08After thatUS\$20 a monthEmail me a link/u);
+    // The member pays on Gumroad's own page.
+    expect(words()).not.toContain("4242");
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link to h*l." });
+    await press(askLabel);
 
-    await waitFor(() => expect(sent("updated")).toHaveLength(1));
+    await waitFor(() => expect(sent("confirmation_sent")).toHaveLength(1));
     expect(mocks.updateSubscription).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         cardParams: null,
@@ -274,11 +293,87 @@ describe("EmbeddedManage", () => {
         perceived_upgrade_price_cents: 808,
       }),
     );
-    await waitFor(() => expect(words()).toContain("You paid US$8.08. You have 5 seats now."));
-    expect(screen.getByLabelText("Seats")).toHaveProperty("value", "5");
-    expect(button("Change membership").disabled).toBe(true);
+    expect(sent("updated")).toHaveLength(0);
+    await waitFor(() => expect(note("Email the link again")).toBe("We emailed a link to h*l."));
+    expect(refusals()).toEqual([]);
     // The page needs its session and `embed` to open again, but not the number that it opened with.
     expect(window.location.search).toBe("?manage_session=signed&embed=true");
+
+    await press("Email the link again");
+    await waitFor(() => expect(sent("confirmation_sent")).toHaveLength(2));
+    // The email is about another number.
+    await waitFor(() => expect(button("More seats").disabled).toBe(false));
+    fireEvent.click(button("More seats"));
+    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    expect(words()).not.toContain("We emailed a link");
+  });
+
+  // $1 off each seat, for two more payments.
+  const discount = {
+    type: "fixed",
+    cents: 100,
+    product_ids: null,
+    expires_at: null,
+    minimum_quantity: null,
+    duration_in_billing_cycles: null,
+    minimum_amount_cents: null,
+  };
+  const discounted = {
+    price: 900,
+    original_price: 900,
+    prorated_discount_price_cents: 894,
+    discount,
+    option_discounts: { seat: discount },
+    remaining_discount: { payments: 2, regular_price: 1200 },
+  };
+
+  it("says what the member pays once their discount has ended when it asks them by email", async () => {
+    mocks.tax = 31;
+    await open(pageProps({ subscription: discounted }));
+    expect(words()).not.toContain("your discount ends");
+
+    fireEvent.click(button("More seats"));
+    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    expect(words()).toMatch(
+      /Due if you confirm today, including US\$0\.31 taxUS\$3\.37After thatUS\$12 a month plus tax/u,
+    );
+    expect(note(askLabel)).toBe("When your discount ends, you pay US$16 a month plus tax.");
+  });
+
+  it("says that the server asked where only the server knows that a discount gets smaller", async () => {
+    const free = { ...discount, type: "percent", percents: 100, tiered: true };
+    await open(
+      pageProps({
+        subscription: {
+          ...discounted,
+          price: 0,
+          original_price: 0,
+          prorated_discount_price_cents: 0,
+          discount: free,
+          option_discounts: { seat: free },
+          remaining_discount: null,
+        },
+      }),
+    );
+    fireEvent.click(button("More seats"));
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    await press("Change to 4 seats");
+
+    await waitFor(() => expect(note("Email the link again")).toBe("We emailed a link."));
+    expect(sent("confirmation_sent")).toHaveLength(1);
+    expect(sent("updated")).toHaveLength(0);
+  });
+
+  it("takes a payment that is due, and tells the app when it is done", async () => {
+    await open(pageProps(overdue));
+    expect(note("Pay US$12")).toBe("A new month starts today.");
+    updated(pageProps());
+    await press("Pay US$12");
+
+    await waitFor(() => expect(sent("updated")).toHaveLength(1));
+    expect(sent("confirmation_sent")).toHaveLength(0);
+    await waitFor(() => expect(words()).toContain("You paid US$12."));
+    expect(button("Change membership").disabled).toBe(true);
   });
 
   it("says once for the payment after a free trial when the membership charges a single time", async () => {
@@ -300,8 +395,10 @@ describe("EmbeddedManage", () => {
     expect(words()).toMatch(/Due todayUS\$0From Jan 30, 2099US\$8 a monthYou keep 3 seats until then\./u);
 
     fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
-    await waitFor(() => expect(button("Pay US$8.79").disabled).toBe(false));
-    expect(words()).toMatch(/Due today with US\$0\.71 taxUS\$8\.79From .*US\$20 a month plus tax/u);
+    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    expect(words()).toMatch(
+      /Due if you confirm today, including US\$0\.71 taxUS\$8\.79After thatUS\$20 a month plus tax/u,
+    );
   });
 
   it("does not add tax to the price of the next payments when the price has the tax in it", async () => {
@@ -310,8 +407,8 @@ describe("EmbeddedManage", () => {
     await open(pageProps());
 
     fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
-    await waitFor(() => expect(button("Pay US$8.08").disabled).toBe(false));
-    expect(words()).toMatch(/Due today with US\$1\.35 taxUS\$8\.08From .*US\$20 a month/u);
+    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    expect(words()).toMatch(/Due if you confirm today, including US\$1\.35 taxUS\$8\.08After thatUS\$20 a month/u);
     expect(words()).not.toContain("plus tax");
   });
 
@@ -403,7 +500,7 @@ describe("EmbeddedManage", () => {
     expect(mocks.updateSubscription).not.toHaveBeenCalled();
   });
 
-  it("opens at the seats that are scheduled, and takes the change back when the buyer chooses the old number", async () => {
+  it("asks the member before it takes back a change to fewer seats", async () => {
     await open(pageProps({ scheduled_change: twoSeatsLater }));
 
     expect(words()).toContain("Your membership changes to 2 seats on Jan 30, 2099. To keep 3 seats, choose 3.");
@@ -411,12 +508,22 @@ describe("EmbeddedManage", () => {
     expect(button("Change membership").disabled).toBe(true);
 
     fireEvent.click(button("More seats"));
-    updated(pageProps());
-    await press("Keep 3 seats");
-    await waitFor(() => expect(words()).toContain("Saved. You keep 3 seats."));
+    await waitFor(() => expect(words()).toContain("You keep 3 seats only if you confirm."));
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    await press(askLabel);
+    await waitFor(() => expect(words()).toContain("We emailed a link."));
     expect(mocks.updateSubscription).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ quantity: 3, keep_current_plan: true, perceived_upgrade_price_cents: 0 }),
     );
+  });
+
+  it("takes back a dearer change at once", async () => {
+    await open(pageProps({ scheduled_change: { ...twoSeatsLater, quantity: 4, price: 1600 } }));
+    fireEvent.click(button("Fewer seats"));
+    updated(pageProps());
+    await press("Keep 3 seats");
+    await waitFor(() => expect(words()).toContain("Saved. You keep 3 seats."));
+    expect(sent("updated")).toHaveLength(1);
   });
 
   it("saves a new card without scheduling the same change twice", async () => {
@@ -439,27 +546,86 @@ describe("EmbeddedManage", () => {
     expect(payload).not.toHaveProperty("keep_current_plan");
   });
 
+  it("runs one CAPTCHA before it saves a new card, and says above the button when the buyer closes it", async () => {
+    const send = vi.fn(() =>
+      Promise.resolve(new Response(JSON.stringify({ checkout_recaptcha_pass: "pass", card_attempts_left: 2 }))),
+    );
+    const saveCard: typeof getReusablePaymentMethodResult = async (_method, options) => {
+      await cast<{ recaptcha: CardSetupRecaptcha }>(options).recaptcha.submit(send);
+      return cast(mocks.newCard);
+    };
+    vi.mocked(getReusablePaymentMethodResult).mockImplementationOnce(saveCard).mockImplementationOnce(saveCard);
+    mocks.executeRecaptcha.mockRejectedValueOnce(new RecaptchaCancelledError()).mockResolvedValueOnce("token");
+    await open(pageProps({ recaptcha_key: "key", recaptcha_before_card_setup: true }));
+    fireEvent.click(button("Change card"));
+    await screen.findByLabelText("Email address");
+    updated(pageProps());
+
+    await press("Save card");
+    expect((await screen.findByRole("alert")).textContent).toBe("The security check was closed.");
+    expect(mocks.showAlert).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+
+    await press("Save card");
+    await waitFor(() =>
+      expect(mocks.updateSubscription).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ recaptchaPass: "pass", recaptchaResponse: null }),
+      ),
+    );
+    expect(send).toHaveBeenCalledExactlyOnceWith({ "g-recaptcha-response": "token" });
+    expect(mocks.executeRecaptcha).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves a new card on the score key, and updates with the card on file on the challenge key", async () => {
+    const props = {
+      recaptcha_key: "challenge-key",
+      recaptcha_before_card_setup: true,
+      card_setup_recaptcha_score_key: "score-key",
+    };
+    vi.mocked(getReusablePaymentMethodResult).mockImplementationOnce(async (_method, options) => {
+      await cast<{ recaptcha: CardSetupRecaptcha }>(options).recaptcha.submit(() =>
+        Promise.resolve(new Response(JSON.stringify({ checkout_recaptcha_pass: "pass", card_attempts_left: 2 }))),
+      );
+      return cast(mocks.newCard);
+    });
+    mocks.executeRecaptcha.mockReset().mockResolvedValue("token");
+    mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Your card was declined." });
+    await open(pageProps(props));
+    fireEvent.click(button("Change card"));
+    await screen.findByLabelText("Email address");
+    await press("Save card");
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledOnce());
+    expect(mocks.executeRecaptcha.mock.calls).toEqual([["score-key"]]);
+
+    cleanup();
+    mocks.executeRecaptcha.mockClear();
+    await open(pageProps({ ...overdue, ...props }));
+    await press("Pay US$12");
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(2));
+    expect(mocks.executeRecaptcha.mock.calls).toEqual([["challenge-key"]]);
+  });
+
   it("asks for a contact field only when one is missing", async () => {
-    await open(pageProps({ contact_info: { ...pageProps().contact_info, zip: "" } }), "/manage?quantity=5");
+    await open(pageProps({ ...overdue, contact_info: { ...pageProps().contact_info, zip: "" } }));
     expect(screen.queryByLabelText("ZIP code")).toBeNull();
 
-    await press("Pay US$8.08");
+    await press("Pay US$12");
     expect((await screen.findByLabelText("ZIP code")).getAttribute("aria-invalid")).toBe("true");
     expect(mocks.updateSubscription).not.toHaveBeenCalled();
   });
 
   it("says above the button why a payment failed, and not in a toast that covers the page", async () => {
     mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Your card was <b>declined</b>." });
-    await open(pageProps(), "/manage?quantity=5");
-    await press("Pay US$8.08");
+    await open(pageProps(overdue));
+    await press("Pay US$12");
 
-    expect((await screen.findByRole("alert")).textContent).toBe("Your card was declined.");
-    await waitFor(() => expect(button("Pay US$8.08").disabled).toBe(false));
+    await waitFor(() => expect(refusals()).toEqual(["Your card was declined."]));
+    await waitFor(() => expect(button("Pay US$12").disabled).toBe(false));
     expect(mocks.showAlert).not.toHaveBeenCalled();
     expect(sent("updated")).toHaveLength(0);
 
     fireEvent.click(button("Fewer seats"));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(refusals()).toEqual([]);
   });
 
   describe("when the card is refused", () => {
@@ -469,16 +635,16 @@ describe("EmbeddedManage", () => {
 
     it("marks the saved card and says why there, and nowhere else", async () => {
       mocks.updateSubscription.mockResolvedValue(refused);
-      await open(pageProps(), "/manage?quantity=5");
-      await press("Pay US$8.08");
+      await open(pageProps(overdue));
+      await press("Pay US$12");
 
-      expect((await screen.findByRole("alert")).textContent).toBe("Your card was declined.");
+      await waitFor(() => expect(refusals()).toEqual(["Your card was declined."]));
       expect(marked()).toBe("Visa •••• 4242Expires 12/30Change cardYour card was declined.");
-      await waitFor(() => expect(button("Pay US$8.08").disabled).toBe(false));
+      await waitFor(() => expect(button("Pay US$12").disabled).toBe(false));
       expect(mocks.showAlert).not.toHaveBeenCalled();
 
       await press("Change card");
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(refusals()).toEqual([]);
       expect(marked()).toBeUndefined();
     });
 
@@ -488,31 +654,31 @@ describe("EmbeddedManage", () => {
       await press("Change card");
       await press("Save card");
 
-      expect((await screen.findByRole("alert")).textContent).toBe("Your card was declined.");
+      await waitFor(() => expect(refusals()).toEqual(["Your card was declined."]));
       expect(marked()).toContain("Card number, date and code");
       expect(screen.getByLabelText("Card information").getAttribute("aria-invalid")).toBe("true");
 
       act(() => mocks.typeCard({}));
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(refusals()).toEqual([]);
       expect(screen.getByLabelText("Card information").getAttribute("aria-invalid")).toBe("false");
     });
 
     it("drops the words with the next try and with another choice", async () => {
       mocks.updateSubscription.mockResolvedValue(refused);
-      await open(pageProps(), "/manage?quantity=5");
-      await press("Pay US$8.08");
-      await screen.findByRole("alert");
+      await open(pageProps(overdue));
+      await press("Pay US$12");
+      await waitFor(() => expect(refusals()).toHaveLength(1));
 
       mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Sorry, something went wrong." });
-      await press("Pay US$8.08");
-      await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Sorry, something went wrong."));
+      await press("Pay US$12");
+      await waitFor(() => expect(refusals()).toEqual(["Sorry, something went wrong."]));
       expect(marked()).toBeUndefined();
 
       mocks.updateSubscription.mockResolvedValue(refused);
-      await press("Pay US$8.08");
-      await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Your card was declined."));
+      await press("Pay US$12");
+      await waitFor(() => expect(refusals()).toEqual(["Your card was declined."]));
       fireEvent.click(button("Fewer seats"));
-      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      await waitFor(() => expect(refusals()).toEqual([]));
     });
 
     it("marks the card also when the bank refuses it in its own check", async () => {
@@ -523,10 +689,10 @@ describe("EmbeddedManage", () => {
         error_message: "Your bank did not approve this payment.",
         card_refused: true,
       });
-      await open(pageProps(), "/manage?quantity=5");
-      await press("Pay US$8.08");
+      await open(pageProps(overdue));
+      await press("Pay US$12");
 
-      expect((await screen.findByRole("alert")).textContent).toBe("Your bank did not approve this payment.");
+      await waitFor(() => expect(refusals()).toEqual(["Your bank did not approve this payment."]));
       expect(marked()).toContain("Visa •••• 4242");
     });
   });
@@ -555,18 +721,20 @@ describe("EmbeddedManage", () => {
     expect(words()).toContain("Cancelled. You keep 3 seats until Jan 30, 2099.");
     expect(screen.queryByRole("button", { name: "Cancel membership" })).toBeNull();
     // It starts again with the seats that are paid, not with the number that the app asked for.
-    await waitFor(() => expect(button("Restart membership").disabled).toBe(false));
-
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
+    expect(words()).toContain("Due if you restart today");
+    expect(screen.getByLabelText("Seats")).toHaveProperty("value", "3");
+    // A restart waits for the member too, also with fewer seats.
     fireEvent.click(button("Fewer seats"));
-    await waitFor(() => expect(button("Restart with 2 seats").disabled).toBe(false));
-    fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
-    updated(pageProps({ subscription: { quantity: 5, price: 2000, original_price: 2000 } }));
-    await press("Restart and pay US$8.08");
-    await waitFor(() => expect(sent("updated")).toHaveLength(1));
-    expect(sent("cancelled")).toHaveLength(1);
-    await waitFor(() => expect(words()).toContain("You paid US$8.08. You have 5 seats now."));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
+  });
 
-    // The next cancellation takes the place of what was said about the payment.
+  it("says about a cancellation only that, after a payment", async () => {
+    await open(pageProps(overdue));
+    updated(pageProps());
+    await press("Pay US$12");
+    await waitFor(() => expect(words()).toContain("You paid US$12."));
+
     inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
     act(() => inertia.respond());
     expect(document.querySelector("[role=status] p")?.textContent).toBe(
@@ -588,9 +756,11 @@ describe("EmbeddedManage", () => {
     await press("Keep membership");
     expect(words()).not.toContain("Cancel your membership?");
     expect(document.activeElement?.textContent).toBe("Cancel membership");
-    updated(pageProps({ subscription: { quantity: 5, price: 2000, original_price: 2000 } }));
-    await press("Pay US$8.08");
-    await waitFor(() => expect(words()).toContain("You paid US$8.08. You have 5 seats now."));
+    expect(screen.getByLabelText("Seats")).toHaveProperty("value", "5");
+    fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "2" } });
+    updated(pageProps({ scheduled_change: twoSeatsLater }));
+    await press("Change to 2 seats");
+    await waitFor(() => expect(words()).toContain("Saved. Your membership changes to 2 seats on Jan 30, 2099."));
     expect(words()).not.toContain("Cancel your membership?");
   });
 
@@ -615,7 +785,7 @@ describe("EmbeddedManage", () => {
       fireEvent.click(cast<HTMLElement>(screen.getAllByRole("button", { name: "Cancel subscription" })[1])),
     );
 
-    await waitFor(() => expect(button("Restart subscription").disabled).toBe(false));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
     expect(window.location.href).toBe(new URL(address, window.location.origin).href);
     expect(window.history.length).toBe(steps);
   });
@@ -628,19 +798,15 @@ describe("EmbeddedManage", () => {
       type: "error",
       message: "Your membership has changed. Refresh the page and try again.",
     });
-    await press("Pay US$8.08");
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe(
-        "Your subscription has changed. Refresh the page and try again.",
-      ),
-    );
+    await press(askLabel);
+    await waitFor(() => expect(refusals()).toEqual(["Your subscription has changed. Refresh the page and try again."]));
 
     await press("Cancel subscription");
     expect(words()).toContain("Cancel your subscription?");
     expect(button("Keep subscription").disabled).toBe(false);
     inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
     act(() => inertia.respond());
-    await waitFor(() => expect(button("Restart subscription").disabled).toBe(false));
+    await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
     expect(words()).not.toMatch(/membership/iu);
     // A reload of the frame keeps the word.
     expect(window.location.search).toBe("?manage_session=signed&embed=true&noun=subscription");
@@ -663,7 +829,7 @@ describe("EmbeddedManage", () => {
     mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Expired", expired: true });
     await open(pageProps(), "/manage?quantity=5");
     inertia.serverProps = { expired: true };
-    await press("Pay US$8.08");
+    await press(askLabel);
 
     await waitFor(() => expect(words()).toBe("This page has expired. Open it again to make changes."));
     expect(sent("expired")).toHaveLength(1);
@@ -684,10 +850,7 @@ describe("EmbeddedManage", () => {
   });
 
   it("keeps the saved PayPal account until the buyer wants a card, and offers no other account", async () => {
-    await open(
-      pageProps({ used_card: null, used_paypal: { visual: "hal@example.com", usable: true } }),
-      "/manage?quantity=5",
-    );
+    await open(pageProps({ ...overdue, used_card: null, used_paypal: { visual: "hal@example.com", usable: true } }));
     expect(words()).toContain("PayPalhal@example.comUse a card");
 
     fireEvent.click(button("Use a card"));
@@ -695,9 +858,9 @@ describe("EmbeddedManage", () => {
     expect(words()).toContain("Card number, date and code");
     fireEvent.click(button("Keep PayPal"));
     updated(pageProps());
-    await press("Pay US$8.08");
+    await press("Pay US$12");
     await waitFor(() =>
-      expect(mocks.updateSubscription).toHaveBeenCalledWith(expect.objectContaining({ cardParams: null, quantity: 5 })),
+      expect(mocks.updateSubscription).toHaveBeenCalledWith(expect.objectContaining({ cardParams: null, quantity: 3 })),
     );
   });
 
@@ -738,7 +901,7 @@ describe("EmbeddedManage", () => {
       "an ended membership",
       { subscription: { alive: false, is_overdue_for_charge: true, end_time_of_subscription: "2020-01-30T12:00:00Z" } },
       "Your membership has ended.",
-      "Restart and pay US$12",
+      restartLabel,
     ],
     [
       "paused renewals",
@@ -807,18 +970,17 @@ describe("EmbeddedManage", () => {
     expect(words().replaceAll("US$", "")).not.toContain("$");
 
     fireEvent.click(screen.getByRole("radio", { name: /Pro/u }));
-    await waitFor(() => expect(button("Pay US$15.08").disabled).toBe(false));
+    await waitFor(() => expect(words()).toContain("Due if you confirm todayUS$15.08"));
     fireEvent.change(screen.getByLabelText("Billing period"), { target: { value: "yearly" } });
-    await waitFor(() => expect(button("Pay US$258.08").disabled).toBe(false));
-    expect(words()).toContain("US$270 a yearA new year starts today. US$11.92 off for unused time.");
+    await waitFor(() => expect(words()).toContain("Due if you confirm todayUS$258.08After thatUS$270 a year"));
   });
 
   describe("the words for a change that waits for the renewal", () => {
-    // Three seats of Pro at $90 a year.
-    const yearlyPro = (scheduled_change: object | null = null, subscription: object = {}) =>
+    // Three seats of Pro at $90 a year, which costs no less for a month than a monthly payment does.
+    const yearlyPro = (scheduled_change: object | null = null) =>
       pageProps({
         product: {
-          options: [tier("basic", "Basic", 400), tier("pro", "Pro", 900)],
+          options: [tier("basic", "Basic", 300, 4000), tier("pro", "Pro", 700, 9000)],
           recurrences: [
             { id: "price-monthly", recurrence: "monthly", price_cents: 400 },
             { id: "price-yearly", recurrence: "yearly", price_cents: 4000 },
@@ -831,7 +993,6 @@ describe("EmbeddedManage", () => {
           original_price: 27000,
           pre_discount_price: 27000,
           prorated_discount_price_cents: 26900,
-          ...subscription,
         },
         scheduled_change,
       });
@@ -854,7 +1015,7 @@ describe("EmbeddedManage", () => {
       {
         what: "a shorter period",
         change: [choose.period],
-        scheduled: { ...own, recurrence: "monthly", price: 2700 },
+        scheduled: { ...own, recurrence: "monthly", price: 2100 },
         label: "Change to monthly",
         kept: "paying every year",
         notice: "Your membership changes to monthly on Jan 30, 2099. To keep paying every year, choose Yearly.",
@@ -870,7 +1031,7 @@ describe("EmbeddedManage", () => {
       {
         what: "several at once",
         change: [choose.tier, choose.period, choose.seats],
-        scheduled: { option_id: "basic", name: "Basic", recurrence: "monthly", quantity: 1, price: 400 },
+        scheduled: { option_id: "basic", name: "Basic", recurrence: "monthly", quantity: 1, price: 300 },
         label: "Change membership",
         kept: "what you have",
         notice:
@@ -889,30 +1050,7 @@ describe("EmbeddedManage", () => {
       fireEvent.click(screen.getByRole("radio", { name: /Pro/u }));
       fireEvent.change(screen.getByLabelText("Billing period"), { target: { value: "yearly" } });
       fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "3" } });
-      await waitFor(() => expect(button(`Keep ${kept}`).disabled).toBe(false));
-    });
-
-    it("names the seats alone, when a cancelled membership starts again", async () => {
-      const cancelled = yearlyPro(null, { alive: false, pending_cancellation: true });
-      const restarted = async (next: Record<string, unknown>, notice: string) => {
-        updated(next);
-        await press("Restart membership");
-        await waitFor(() => expect(document.querySelector("[role=status] p")?.textContent).toBe(notice));
-      };
-      await open(cancelled);
-      await restarted(yearlyPro(), "Your membership renews again.");
-
-      cleanup();
-      await open(cancelled);
-      choose.seats();
-      await waitFor(() => expect(button("Restart with 1 seat").disabled).toBe(false));
-      choose.period();
-      await waitFor(() => expect(button("Restart membership").disabled).toBe(false));
-      fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "3" } });
-      await restarted(
-        yearlyPro({ ...own, recurrence: "monthly", price: 2700 }),
-        "Restarted. Your membership changes to monthly on Jan 30, 2099. To keep paying every year, choose Yearly.",
-      );
+      await waitFor(() => expect(button(askLabel).disabled).toBe(false));
     });
 
     it("names the price, where the buyer chooses it and changes nothing else", async () => {
@@ -935,15 +1073,14 @@ describe("EmbeddedManage", () => {
       expect(button("Change membership").disabled).toBe(true);
 
       fireEvent.change(screen.getByLabelText("Name a fair price:"), { target: { value: "6" } });
-      updated(ownPrice());
-      await press("Pay US$6.08");
-      await waitFor(() => expect(document.querySelector("[role=status] p")?.textContent).toBe("You paid US$6.08."));
+      await waitFor(() => expect(words()).toContain("Due if you confirm todayUS$6.08"));
+      expect(button(askLabel).disabled).toBe(false);
 
       // The seller's page may open it with the seats that the buyer has: they come with the price of today.
       cleanup();
       await open(ownPrice({ ...twoSeatsLater, price: 1200 }), "/manage?quantity=3");
       expect(screen.getByLabelText("Name a fair price:")).toHaveProperty("value", "5");
-      expect(button("Keep 3 seats").disabled).toBe(false);
+      expect(button(askLabel).disabled).toBe(false);
       await press("Fewer seats");
       expect(screen.getByLabelText("Name a fair price:")).toHaveProperty("value", "6");
     });

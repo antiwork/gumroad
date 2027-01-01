@@ -513,6 +513,14 @@ reindex_recommendable_products:
 recalculate_recent_wishlist_follower_count:
   cron: "0 15 * * 6" # UTC 15:00 SAT
   class: RecalculateRecentWishlistFollowerCountJob
+process_lulu_print_jobs:
+  cron: "*/10 * * * *" # Every 10 minutes
+  class: ProcessLuluPrintJobJob
+  description: Sends the sold copies that still wait to Lulu, and cancels the ones that were refunded
+find_unknown_lulu_print_jobs:
+  cron: "45 9 * * *" # UTC 09:45
+  class: FindUnknownLuluPrintJobsJob
+  description: Tells the team about a book that Lulu prints and we did not record
 refresh_lulu_shipping_rates:
   cron: "30 9 * * 0" # UTC 09:30 SUN
   class: RefreshLuluShippingRatesJob
@@ -615,6 +623,11 @@ sitemap_refresh_monthly:
   cron: "0 0 1 * *" # UTC 00:00 on 1st of every month
   class: RefreshSitemapMonthlyWorker
   description: Refresh Sitemap monthly
+sitemap_refresh_categories_weekly:
+  cron: "0 6 * * 1" # UTC 06:00 every Monday, so a new creator page is listed within a week
+  class: RefreshSitemapMonthlyWorker
+  args: ["categories_only"]
+  description: Refresh the categories and creator pages sitemap
 monthly_financial_reports:
   cron: "0 1 1 * *" # UTC 01:00 on 1st of every month
   class: GenerateFinancialReportsForPreviousMonthJob
@@ -689,3 +702,8 @@ checkout_funnel_rollup:
   cron: "30 1 * * *"
   class: CheckoutFunnelRollupJob
   description: Rolls checkout visits up to per-product daily visitors and abandoned counts
+
+follow_form_reopened_notice_job:
+  cron: "20 15 * * *"
+  class: FollowFormReopenedNoticeJob
+  description: Emails sellers whose follow form opened again after the confirm-rate gate closed it

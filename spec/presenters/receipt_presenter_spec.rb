@@ -143,6 +143,21 @@ describe ReceiptPresenter do
         expect(items.first[:notes]).to eq(["Your order will ship shortly. The creator will notify you when your package is on its way."])
       end
 
+      it "tells apart the book that Lulu prints and the one that the seller sends" do
+        printed_books = bundle.bundle_products.map do |bundle_product|
+          create(:variant, variant_category: create(:variant_category, link: bundle_product.product), is_printed_edition: true).tap { bundle_product.update!(variant: _1) }
+        end
+        purchase.update!(is_printed_edition_purchase: true, printed_bundle_variant_ids: printed_books.map(&:id), lulu_copies: [{ "base_variant_id" => printed_books.first.id, "quantity" => 1 }])
+        purchase.create_artifacts_and_send_receipt!
+
+        expect(items.first[:notes]).to eq(
+          [
+            "We're having your copy of Bundle Product 1 printed. We'll email you when it ships.",
+            "Your order will ship shortly. The creator will notify you when your package is on its way."
+          ]
+        )
+      end
+
       it "prints the refund policy once" do
         purchase.create_purchase_refund_policy!(title: "30-day money back guarantee", max_refund_period_in_days: 30, fine_print: "Fine print")
         purchase.create_artifacts_and_send_receipt!

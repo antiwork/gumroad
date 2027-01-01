@@ -3,20 +3,23 @@
 # Stateless API calls we need to make for the frontend to setup future charges for given CC, before passing this
 # CC data to be saved/charged along with the preorder, subscription, or bundle payment.
 class Stripe::SetupIntentsController < ApplicationController
-  include SubscriptionManageAccess
+  include SubscriptionManageAccess, VerifyCheckoutRecaptcha
 
   SESSION_SETUP_INTENT_KEY = :indian_card_mandate_setup_intents
   # The session lives in a cookie. Keeps the newest few, enough for a buyer who tries a second card and returns to the first.
   MAX_SESSION_SETUP_INTENTS = 5
+  RECAPTCHA_REQUIRED_MESSAGE = "Please refresh this page and try again so we can run a quick security check."
   PROVIDER_UNAVAILABLE_MESSAGE = "There is a temporary problem, please try again (your card was not charged)."
 
   before_action :validate_card_params, only: %i[create]
+  # Must stay ahead of the action: attaching the card to a customer already asks the issuer about it.
+  before_action :verify_card_setup_recaptcha, only: %i[create]
 
   def create
     # Check the form keys before permit drops unindexed fields from a mixed cart.
     products = params[:products]
     if products.is_a?(ActionController::Parameters) && !indexed_products?(products)
-      return render json: { success: false, error_message: "Products must be sent as a list." }, status: :unprocessable_entity
+      return render_card_setup({ success: false, error_message: "Products must be sent as a list." }, status: :unprocessable_entity)
     end
 
     subscription = authenticated_subscription
@@ -34,7 +37,7 @@ class Stripe::SetupIntentsController < ApplicationController
 
     if chargeable.nil?
       logger.error "Error while creating setup intent: failed to load chargeable"
-      render json: { success: false, error_message: "We couldn't charge your card. Try again or use a different card." }, status: :unprocessable_entity
+      render_card_setup({ success: false, error_message: "We couldn't charge your card. Try again or use a different card." }, status: :unprocessable_entity)
       return
     end
 
@@ -47,19 +50,20 @@ class Stripe::SetupIntentsController < ApplicationController
     return if performed?
 
     if pending_card.present?
-      render json: {
-        success: true,
-        reusable_token: pending_card.stripe_customer_id,
-        setup_intent_id: pending_card.stripe_setup_intent_id,
-        payment_method_id: pending_card.processor_payment_method_id
-      }
+      cover_pending_card_with_recaptcha_pass(pending_card)
+      render_card_setup({
+                          success: true,
+                          reusable_token: pending_card.stripe_customer_id,
+                          setup_intent_id: pending_card.stripe_setup_intent_id,
+                          payment_method_id: pending_card.processor_payment_method_id
+                        })
       return
     end
 
     reusable_token = chargeable.reusable_token_for!(StripeChargeProcessor.charge_processor_id, logged_in_user)
 
     if skip_setup_intent_for_new_registration?(subscription)
-      render json: { success: true, reusable_token:, setup_intent_skipped: true }
+      render_card_setup({ success: true, reusable_token:, setup_intent_skipped: true })
       return
     end
 
@@ -70,11 +74,11 @@ class Stripe::SetupIntentsController < ApplicationController
     remember_setup_intent(subscription, setup_intent)
 
     if setup_intent.succeeded?
-      render json: { success: true, reusable_token:, setup_intent_id: setup_intent.id }
+      render_card_setup({ success: true, reusable_token:, setup_intent_id: setup_intent.id })
     elsif setup_intent.requires_action?
-      render json: { success: true, reusable_token:, setup_intent_id: setup_intent.id, requires_card_setup: true, client_secret: setup_intent.client_secret }
+      render_card_setup({ success: true, reusable_token:, setup_intent_id: setup_intent.id, requires_card_setup: true, client_secret: setup_intent.client_secret })
     else
-      render json: { success: false, error_message: "Sorry, something went wrong." }, status: :unprocessable_entity
+      render_card_setup({ success: false, error_message: "Sorry, something went wrong." }, status: :unprocessable_entity)
     end
 
   rescue ChargeProcessorInvalidRequestError, ChargeProcessorUnavailableError => e
@@ -82,7 +86,7 @@ class Stripe::SetupIntentsController < ApplicationController
     render_provider_unavailable
   rescue ChargeProcessorCardError => e
     logger.error "Error while creating setup intent: `#{e.message}`"
-    render json: { success: false, error_message: PurchaseErrorCode.customer_error_message(e.message), error_code: e.error_code }, status: :unprocessable_entity
+    render_card_setup({ success: false, error_message: PurchaseErrorCode.customer_error_message(e.message), error_code: e.error_code }, status: :unprocessable_entity)
   end
 
   private
@@ -95,6 +99,79 @@ class Stripe::SetupIntentsController < ApplicationController
 
         render json: { success: false, error_message: }, status: :unprocessable_entity
       end
+    end
+
+    # Runs the buyer's one CAPTCHA before the card reaches Stripe and hands back a pass that covers the
+    # order. Until the check is enforced, a request without a valid pass or token is only logged.
+    def verify_card_setup_recaptcha
+      return unless CheckoutRecaptchaPass.enabled?(logged_in_user)
+      return if recaptcha_site_key_missing_locally?
+      return if valid_wallet_payment? || performed?
+      return if spend_presented_recaptcha_pass?
+      return if recaptcha_token_present? && valid_checkout_recaptcha? && start_recaptcha_pass
+
+      enforced = CheckoutRecaptchaPass.enforced?(logged_in_user)
+      logger.info("[card_setup_recaptcha] purpose=#{recaptcha_purpose} token=#{recaptcha_token_present?} pass=#{params[:checkout_recaptcha_pass].present?} enforced=#{enforced}")
+      return unless enforced
+
+      render json: {
+        success: false,
+        error_message: recaptcha_token_present? ? recaptcha_failure_message : RECAPTCHA_REQUIRED_MESSAGE,
+        recaptcha_required: true,
+        recaptcha_challenge_offer: issue_recaptcha_challenge_offer
+      }, status: :unprocessable_entity
+    end
+
+    def spend_presented_recaptcha_pass?
+      pass = find_checkout_recaptcha_pass(purpose: recaptcha_purpose)
+      return false unless pass&.spend_card_attempt(submitted_payment_method_id)
+
+      @checkout_recaptcha_pass = pass
+      true
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e)
+      false
+    end
+
+    # True even when the pass could not be stored: the CAPTCHA itself passed, and the order will ask for its own.
+    def start_recaptcha_pass
+      pass = CheckoutRecaptchaPass.issue(purpose: recaptcha_purpose)
+      @checkout_recaptcha_pass = pass if pass&.spend_card_attempt(submitted_payment_method_id)
+      true
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e)
+      true
+    end
+
+    # The buyer pays with the stored card, not the one they submitted. Without a pass that covers it, the
+    # order asks for its own CAPTCHA.
+    def cover_pending_card_with_recaptcha_pass(card)
+      @checkout_recaptcha_pass = nil unless @checkout_recaptcha_pass&.allow_card(card.processor_payment_method_id)
+    rescue *REDIS_TRANSPORT_ERRORS => e
+      ErrorNotifier.notify(e)
+      @checkout_recaptcha_pass = nil
+    end
+
+    # The membership page is the only one that names the subscription it is saving a card for. Reads the
+    # same product as `authenticated_subscription`, which refuses a subscription the buyer cannot manage.
+    def recaptcha_purpose
+      product_params["subscription_id"].present? ? CheckoutRecaptchaPass::SUBSCRIPTION : CheckoutRecaptchaPass::CHECKOUT
+    end
+
+    def recaptcha_token_present? = params["g-recaptcha-response"].present?
+
+    def render_card_setup(body, status: :ok)
+      if @checkout_recaptcha_pass
+        body = body.merge(
+          checkout_recaptcha_pass: @checkout_recaptcha_pass.token,
+          card_attempts_left: @checkout_recaptcha_pass.card_attempts_left
+        )
+      end
+      render json: body, status:
+    end
+
+    def render_error(error_message)
+      render json: { success: false, error_message: }, status: :unprocessable_entity
     end
 
     def reusable_pending_card(subscription, chargeable)
@@ -119,7 +196,7 @@ class Stripe::SetupIntentsController < ApplicationController
     end
 
     def render_provider_unavailable
-      render json: { success: false, error_message: PROVIDER_UNAVAILABLE_MESSAGE }, status: :service_unavailable
+      render_card_setup({ success: false, error_message: PROVIDER_UNAVAILABLE_MESSAGE }, status: :service_unavailable)
     end
 
     # A guest's email and permalink must not unlock stored Stripe ids: the caller owns the subscription,

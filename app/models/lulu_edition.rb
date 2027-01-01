@@ -39,9 +39,18 @@ class LuluEdition < ApplicationRecord
     end
   end
 
+  # Lulu took both files.
+  def ready? = interior_status == "passed" && cover_status == "passed"
+
   # USD cents that Lulu charges to mail this many copies in one parcel. nil when it can't, or when the files did not pass.
   def shipping_cents_to(country_code, quantity:, zip_code: nil)
     rates_to(country_code, zip_code:)[quantity - 1] if quantity.positive?
+  end
+
+  # USD cents that Lulu charges us in all for this many copies. Counts any fixed fee once for each copy, so it is never too low.
+  def cost_cents_to(country_code, quantity:, zip_code:)
+    shipping_cents = shipping_cents_to(country_code, quantity:, zip_code:)
+    cost_cents_by_country.fetch(Lulu::ShippingRates.destination(country_code, zip_code:)) * quantity + shipping_cents if shipping_cents
   end
 
   def shipping_limit_to(country_code, zip_code:)
@@ -59,6 +68,8 @@ class LuluEdition < ApplicationRecord
 
   private
     def rates_to(country_code, zip_code:)
+      return [] unless ready?
+
       shipping_cents_by_destination&.dig(Lulu::ShippingRates.destination(country_code, zip_code:)) || []
     end
 

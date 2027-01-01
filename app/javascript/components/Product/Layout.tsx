@@ -42,7 +42,6 @@ const LazySectionEditor = lazyWithRetry(
 
 export const Layout = (
   props: Props & {
-    hasHero?: boolean;
     hideSellerByline?: boolean;
   },
 ) => {
@@ -51,7 +50,6 @@ export const Layout = (
     purchase,
     discount_code: initialDiscountCode,
     sale_label: initialSaleLabel,
-    hasHero,
     wishlists,
     main_section_index,
   } = props;
@@ -112,7 +110,6 @@ export const Layout = (
         setSelection={setSelection}
         ctaButtonRef={ctaButtonRef}
         configurationSelectorRef={configurationSelectorRef}
-        hasHero={!!hasHero}
       />
       {"products" in props ? (
         <FallbackOnError fallback={mainSection}>
@@ -145,7 +142,6 @@ const CtaBar = ({
   configurationSelectorRef,
   selection,
   setSelection,
-  hasHero,
 }: {
   product: Product;
   purchase: Purchase | null;
@@ -156,7 +152,6 @@ const CtaBar = ({
   configurationSelectorRef: React.RefObject<ConfigurationSelectorHandle>;
   selection: PriceSelection;
   setSelection: React.Dispatch<React.SetStateAction<PriceSelection>>;
-  hasHero: boolean;
 }) => {
   const selectionAttributes = applySelection(product, discountCode?.valid ? discountCode.discount : null, selection);
   let { priceCents } = selectionAttributes;
@@ -220,13 +215,15 @@ const CtaBar = ({
         boxShadow: visible
           ? "0 var(--border-width) rgb(var(--color)), 0 calc(-1 * var(--border-width)) rgb(var(--color))"
           : undefined,
-        position: "fixed",
+        // On desktop the bar starts below the page header, so the header never covers its button, and
+        // sticks to the top once the header scrolls away. The negative margin keeps it out of the flow.
+        position: isDesktop ? "sticky" : "fixed",
         top: isDesktop ? 0 : undefined,
+        marginBottom: isDesktop && visible ? -height : 0,
         bottom: isDesktop ? undefined : 0,
         left: 0,
         right: 0,
         zIndex: "var(--z-index-menubar)",
-        marginTop: hasHero ? "var(--border-width)" : undefined,
       }}
     >
       <div
@@ -242,6 +239,7 @@ const CtaBar = ({
             currencyCode={product.currency_code}
             oldPrice={discountedPriceCents < priceCents ? priceCents : undefined}
             price={discountedPriceCents}
+            undiscountedPrice={selectionAttributes.priceCents}
             url={product.long_url}
             recurrence={
               product.recurrences

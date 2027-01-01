@@ -1200,6 +1200,43 @@ describe "Sales page", type: :system, js: true do
           end
         end
       end
+
+      context "when Lulu prints and ships the copy" do
+        before do
+          stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
+          product1.update!(is_physical: false, require_shipping: false)
+          paperback = create(:variant, name: "Paperback", variant_category: create(:variant_category, link: product1), is_printed_edition: true)
+          purchase1.update!(variant_attributes: [paperback], is_printed_edition_purchase: true)
+          create(:lulu_print_job, :sent, purchase: purchase1, edition: create(:lulu_edition, :passed, base_variant: paperback))
+        end
+
+        it "leaves the seller nothing to ship until Lulu can't print it" do
+          visit customer_sale_path(purchase1.external_id)
+
+          within_section "Printing by Lulu", section_element: :section do
+            expect(page).to have_text("To cancel, refund the whole sale before then.")
+            expect(page).to have_text("Printing and shipping: $14.84")
+          end
+          within_section "Shipping address", section_element: :section do
+            expect(page).to have_text("This address can't be changed.")
+            expect(page).to_not have_button("Edit")
+          end
+          expect(page).to_not have_button("Mark as shipped")
+
+          purchase1.lulu_print_jobs.sole.update!(status: LuluPrintJob::REFUSED)
+          refresh
+
+          within_section "Printing by Lulu", section_element: :section do
+            expect(page).to have_text("Lulu didn't print this copy.")
+          end
+          within_section "Shipping address", section_element: :section do
+            expect(page).to have_button("Edit")
+          end
+          click_on "Mark as shipped"
+          expect(page).to have_alert(text: "Changes saved!")
+          expect(purchase1.reload.shipment.shipped?).to eq(true)
+        end
+      end
     end
 
     describe "subscription management" do

@@ -6,6 +6,8 @@ import { freeSignupSummary, purchaseConfirmationMessage } from "$app/utils/purch
 import type { Creator, Result } from "$app/components/Checkout/cartState";
 import { useState } from "$app/components/Checkout/payment";
 import { CreateAccountForm } from "$app/components/Checkout/Receipt";
+import { OpenFilesAction } from "$app/components/Library/OpenFilesAction";
+import { PurchaseConfirmationAlert } from "$app/components/Library/PurchaseConfirmationAlert";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { AuthorByline } from "$app/components/Product/AuthorByline";
 import { Thumbnail } from "$app/components/Product/Thumbnail";
@@ -20,13 +22,25 @@ import { useRunOnce } from "$app/components/useRunOnce";
 const formatName = (productName: string, optionName: string | null) =>
   optionName ? `${productName} - ${optionName}` : productName;
 
-export const TemporaryLibrary = ({ results, canBuyerSignUp }: { results: Result[]; canBuyerSignUp: boolean }) => {
+export const TemporaryLibrary = ({
+  results,
+  canBuyerSignUp,
+  openFilesAction = false,
+}: {
+  results: Result[];
+  canBuyerSignUp: boolean;
+  openFilesAction?: boolean;
+}) => {
   const user = useLoggedInUser();
 
   const [state] = useState();
 
+  const [confirmation, setConfirmation] = React.useState<string | null>(null);
+
   useRunOnce(() => {
-    showAlert(purchaseConfirmationMessage({ ...freeSignupSummary(results), email: state.email }), "success");
+    const message = purchaseConfirmationMessage({ ...freeSignupSummary(results), email: state.email });
+    if (openFilesAction) setConfirmation(message);
+    else showAlert(message, "success");
   });
 
   if (state.status.type !== "finished") return null;
@@ -34,6 +48,9 @@ export const TemporaryLibrary = ({ results, canBuyerSignUp }: { results: Result[
     <div>
       <PageHeader title="Library" showTitleOnMobile />
       <section className="p-4 md:p-8">
+        {openFilesAction ? (
+          <PurchaseConfirmationAlert message={confirmation} onClose={() => setConfirmation(null)} />
+        ) : null}
         <div className="grid grid-cols-1 items-start gap-x-16 gap-y-8 lg:grid-cols-[var(--grid-cols-sidebar)]">
           {!user && canBuyerSignUp ? (
             <UICard>
@@ -68,6 +85,7 @@ export const TemporaryLibrary = ({ results, canBuyerSignUp }: { results: Result[
                   thumbnailUrl={item.product.thumbnail_url}
                   nativeType={item.product.native_type}
                   creator={item.product.creator}
+                  openFilesAction={openFilesAction}
                 />
               );
               if (!result.bundle_products?.length) return card;
@@ -82,6 +100,7 @@ export const TemporaryLibrary = ({ results, canBuyerSignUp }: { results: Result[
                     thumbnailUrl={bundleProduct.thumbnail_url}
                     nativeType={bundleProduct.native_type}
                     creator={item.product.creator}
+                    openFilesAction={openFilesAction}
                   />
                 );
               });
@@ -100,12 +119,14 @@ const Card = ({
   thumbnailUrl,
   nativeType,
   creator,
+  openFilesAction,
 }: {
   name: string;
   contentUrl: string | null;
   thumbnailUrl: string | null;
   nativeType: ProductNativeType;
   creator: Creator | null;
+  openFilesAction: boolean;
 }) => (
   <ProductCard>
     <ProductCardFigure>
@@ -127,5 +148,6 @@ const Card = ({
         </div>
       ) : null}
     </ProductCardFooter>
+    {openFilesAction && contentUrl ? <OpenFilesAction /> : null}
   </ProductCard>
 );

@@ -149,11 +149,13 @@ describe Subscription::UpdaterService do
     let(:checkout) do
       Subscription::RestartAtCheckoutService.new(
         subscription:, product:, buyer:,
-        params: { variants: [replacement.external_id], purchase: { email: buyer.email, perceived_price_cents: 1000 } }
+        params: { variants: [replacement.external_id], purchase: { email: buyer.email, perceived_price_cents: 1000 },
+                  payment_details_source: PurchasePaymentFlow::SAVED_PAYMENT_METHOD, saved_card_id: ObfuscateIds.encrypt(card.id) }
       )
     end
 
     before do
+      buyer.update!(credit_card: card)
       original.variant_category.mark_deleted!
       product.update!(free_trial_enabled: false)
       create(:variant, variant_category: create(:variant_category, link: product, title: "Language"))

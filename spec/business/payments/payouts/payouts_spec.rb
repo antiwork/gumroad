@@ -1090,6 +1090,30 @@ describe Payouts do
       expect(user.comments.with_type_payout_note.alive.count).to eq(1)
     end
 
+    [
+      ["US", 260_00, %w[processing processing]],
+      ["CA", 300_00, %w[processing unpaid]],
+    ].each do |country, paid_cents, states|
+      it "does not mark a Gumroad-held debt paid for nothing on an account in #{country}" do
+        merchant_account.update!(currency: Currency::USD, country:)
+        sales = user.balances.sole
+        sales.update!(amount_cents: 300_00, holding_currency: Currency::USD, holding_amount_cents: 300_00)
+        debt = create(:balance, user:, date: payout_date - 2, amount_cents: -40_00)
+        allow(StripePayoutProcessor).to receive(:pay_out_currencies).and_return([Currency::USD])
+        allow(Stripe::Balance).to receive(:retrieve).and_return(
+          Stripe::Balance.construct_from(available: [{ currency: Currency::USD, amount: 300_00 }], pending: [])
+        )
+        allow(Stripe::Transfer).to receive(:create).and_return(Stripe::Transfer.construct_from(id: "tr_debt"))
+
+        payment, errors = described_class.create_payments(payout_date.to_s, PayoutProcessorType::STRIPE, user).sole
+
+        expect(errors).to eq([])
+        expect(payment.reload).to be_processing
+        expect(payment.amount_cents).to eq(paid_cents)
+        expect([sales, debt].map { |balance| balance.reload.state }).to eq(states)
+      end
+    end
+
     context "with mixed source accounts in the group ledger" do
       before do
         allow(StripePayoutProcessor).to receive(:pay_out_currencies).and_return([Currency::EUR])

@@ -60,9 +60,15 @@ class UrlRedirect < ApplicationRecord
     end
   end
 
+  # A cancellation post can arrive after the member loses access to the product.
+  private def use_installment_files?
+    installment.present? && (installment.has_files? || installment.member_cancellation_trigger? ||
+      (subscription_id.present? && !subscription&.grant_access_to_product?))
+  end
+
   # Public: Returns the WithProductFiles object that has the content that this UrlRedirect is responsible for delivering.
   def with_product_files
-    return installment if installment.present? && installment.has_files?
+    return installment if use_installment_files?
 
     return first_purchased_variant if has_purchased_variants_from_categories_with_files? || has_purchased_variants_from_categories_with_rich_content?
 
@@ -179,7 +185,7 @@ class UrlRedirect < ApplicationRecord
     return @cached_alive_product_files if @cached_alive_product_files
 
     @cached_alive_product_files =
-      if installment.present? && installment.has_files?
+      if use_installment_files?
         installment.product_files.alive.in_order
       elsif rich_content_provider.present?
         embedded_ids = rich_content_provider.alive_rich_contents.flat_map(&:embedded_product_file_ids_in_order).uniq

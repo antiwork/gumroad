@@ -43,6 +43,20 @@ describe SearchMigration::FollowJob do
     expect(handed_over).to eq([["elasticsearch", ConfirmedFollowerEvent.index_name, 0]])
   end
 
+  it "copies nothing more once its worker stops, and the next run goes on" do
+    SearchMigration::Indices.sync("elasticsearch")
+    stopped = described_class.new
+    # The worker stops after the loop has started.
+    allow(stopped).to receive(:interrupted?).and_return(false, true)
+    expect(stopped).to receive(:sleep).once
+
+    stopped.perform
+    expect(documents_in(target, AudienceMember)).to be_empty
+
+    follow
+    expect(documents_in(target, AudienceMember)).to eq(documents_in(source, AudienceMember))
+  end
+
   it "reports a shard that fails once and copies the others" do
     SearchMigration::Indices.sync("elasticsearch")
     target.indices.put_settings(index: AudienceMember.index_name, body: { index: { blocks: { write: true } } })

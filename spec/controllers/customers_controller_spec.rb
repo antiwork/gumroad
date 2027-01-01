@@ -620,6 +620,7 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       let!(:commission) { create(:commission) }
 
       before do
+        sign_in commission.deposit_purchase.seller
         commission.files.attach(file_fixture("test.pdf"))
         commission.create_completion_purchase!
       end
@@ -635,6 +636,13 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       it "returns 404" do
         expect do
           get :customer_charges, params: { purchase_id: "fake" }
+        end.to raise_error(ActiveRecord::RecordNotFound)
+      end
+
+      it "returns 404 for another seller's purchase" do
+        purchase = create(:purchase)
+        expect do
+          get :customer_charges, params: { purchase_id: purchase.external_id, purchase_email: purchase.email }
         end.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
@@ -904,6 +912,7 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
     context "when the purchase is a bundle product purchase" do
       it "excludes receipts" do
         purchase = create(:purchase, is_bundle_product_purchase: true)
+        sign_in purchase.seller
         get :missed_posts, params: { purchase_id: purchase.external_id, purchase_email: purchase.email }
         expect(response).to be_successful
         expect(response.parsed_body).to eq([])
@@ -913,6 +922,13 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
     it "returns 404 if no purchase" do
       expect do
         get :missed_posts, params: { purchase_id: "hello" }
+      end.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "returns 404 for another seller's purchase" do
+      purchase = create(:purchase)
+      expect do
+        get :missed_posts, params: { purchase_id: purchase.external_id, purchase_email: purchase.email }
       end.to raise_error(ActiveRecord::RecordNotFound)
     end
   end
