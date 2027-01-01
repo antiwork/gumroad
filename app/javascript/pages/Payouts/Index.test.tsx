@@ -394,6 +394,7 @@ describe("early payout", () => {
 
   it("shows the amount, the fee and what the seller receives before they confirm", () => {
     renderOffer();
+    expect(screen.queryByText(/available now/u)).toBeNull();
     const modal = openModal();
 
     const row = (title: string) => modal.getByRole("heading", { name: title }).parentElement?.textContent;
@@ -407,6 +408,9 @@ describe("early payout", () => {
   it("says what stays in the balance when only part of it has settled", () => {
     renderOffer({ next_payout_period_data: { ...belowMinimum, balance_cents: 4000 } });
 
+    expect(screen.getByRole("region", { name: "Early payout" }).textContent).toContain(
+      "$31.40 of your balance is available now. You'll receive $29.15 after a $2.25 fee.",
+    );
     expect(openModal().getByText("The other $8.60 has not settled yet. It stays in your balance.")).toBeTruthy();
   });
 

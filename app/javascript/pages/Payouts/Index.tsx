@@ -541,6 +541,7 @@ const EarlyPayoutOffer = ({ earlyPayout, balanceCents }: { earlyPayout: EarlyPay
 
   const isBankPayout = earlyPayout.minimum_fee_cents != null;
   const currency = earlyPayout.payout_currency.toUpperCase();
+  const unsettledCents = balanceCents == null ? 0 : balanceCents - earlyPayout.amount_cents;
 
   const onConfirm = () => {
     router.post(
@@ -562,6 +563,7 @@ const EarlyPayoutOffer = ({ earlyPayout, balanceCents }: { earlyPayout: EarlyPay
           <div className="flex-1 basis-64">
             <h4 className="font-bold">Need the money sooner?</h4>
             <p>
+              {unsettledCents > 0 ? `${formatUsd(earlyPayout.amount_cents)} of your balance is available now. ` : null}
               You'll receive {formatUsd(earlyPayout.received_cents)} after a {formatUsd(earlyPayout.fee_cents)} fee. To
               avoid this fee, wait until your balance reaches the minimum.
             </p>
@@ -613,11 +615,8 @@ const EarlyPayoutOffer = ({ earlyPayout, balanceCents }: { earlyPayout: EarlyPay
               ) : null}
             </footer>
           </div>
-          {balanceCents != null && balanceCents > earlyPayout.amount_cents ? (
-            <p>
-              The other {formatUsd(balanceCents - earlyPayout.amount_cents)} has not settled yet. It stays in your
-              balance.
-            </p>
+          {unsettledCents > 0 ? (
+            <p>The other {formatUsd(unsettledCents)} has not settled yet. It stays in your balance.</p>
           ) : null}
         </Modal>
       </section>
