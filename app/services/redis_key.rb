@@ -38,6 +38,7 @@ class RedisKey
     def fraudulent_free_purchases_block_hours = "fraudulent_free_purchases_block_hours"
     def recaptcha_score_threshold(surface) = "recaptcha_score_threshold:#{surface}"
     def recaptcha_challenge_offer(offer) = "recaptcha_challenge_offer:#{offer}"
+    def checkout_recaptcha_pass(token) = "checkout_recaptcha_pass:#{token}"
     def sales_related_products_internal_limit = "sales_related_products_internal_limit"
     def recommended_products_associated_product_ids_limit = "recommended_products_associated_product_ids_limit"
     def blast_recipients_slice_size = "blast:recipients_slice_size"

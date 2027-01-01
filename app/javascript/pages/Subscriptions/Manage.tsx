@@ -126,6 +126,7 @@ type Props = {
   // `usable` is false when the seller can no longer charge this account for the subscription.
   used_paypal: { visual: string; usable: boolean } | null;
   recaptcha_key: string | null;
+  recaptcha_before_card_setup: boolean;
   paypal_client_id: string;
   request_apple_pay_merchant_tokens: boolean;
   // Set when the page was opened from the seller's own site. Each request proves itself with it.
@@ -166,6 +167,7 @@ export const useManagedSubscription = ({
     product,
     subscription,
     recaptcha_key,
+    recaptcha_before_card_setup,
     paypal_client_id,
     contact_info,
     countries,
@@ -511,6 +513,7 @@ export const useManagedSubscription = ({
     products: [paymentProduct],
     payLabel,
     recaptchaKey: recaptcha_key,
+    recaptchaBeforeCardSetup: recaptcha_before_card_setup,
     paypalClientId: paypal_client_id,
     gift: null,
     // Always on since the require_email_typo_acknowledgment rollout flag was removed
@@ -574,6 +577,7 @@ export const useManagedSubscription = ({
           ? null
           : state.status.paymentMethod.cardParamsResult.cardParams,
       recaptchaResponse: state.status.recaptchaResponse ?? null,
+      recaptchaPass: state.status.recaptchaPass ?? null,
       declined: url.searchParams.get("declined") === "true",
       subscription_id: subscription.id,
       manage_session,
@@ -590,6 +594,11 @@ export const useManagedSubscription = ({
         city: state.city,
       },
     });
+    if (result.type === "recaptcha-required") {
+      // Returns before the cancel below, which would drop the new CAPTCHA and leave the buyer on the form.
+      dispatchAction({ type: "remint-recaptcha" });
+      return;
+    }
     if (result.type === "done") {
       onDone(result.message, result.next);
     } else if (result.type === "confirmation_sent") {
