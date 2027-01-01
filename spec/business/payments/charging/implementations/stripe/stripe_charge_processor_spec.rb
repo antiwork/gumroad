@@ -1438,7 +1438,7 @@ describe StripeChargeProcessor, :vcr do
       it "confirms the same intent with the buyer present" do
         stub_refusal("authentication_required")
         expect(Stripe::PaymentIntent).to receive(:confirm)
-          .with("pi_1", { payment_method: "pm_1", off_session: false }, {}).and_return(asking_intent)
+          .with("pi_1", { payment_method: "pm_1", off_session: false, setup_future_usage: "off_session" }, {}).and_return(asking_intent)
 
         charge_intent = charge(ask_buyer_when_bank_requires: true)
 
@@ -1451,7 +1451,7 @@ describe StripeChargeProcessor, :vcr do
         account = create(:merchant_account_stripe_connect)
         stub_refusal("authentication_required")
         expect(Stripe::PaymentIntent).to receive(:confirm)
-          .with("pi_1", { payment_method: "pm_1", off_session: false }, { stripe_account: account.charge_processor_merchant_id })
+          .with("pi_1", { payment_method: "pm_1", off_session: false, setup_future_usage: "off_session" }, { stripe_account: account.charge_processor_merchant_id })
           .and_return(asking_intent)
 
         expect(charge(account:, ask_buyer_when_bank_requires: true).requires_action?).to eq(true)

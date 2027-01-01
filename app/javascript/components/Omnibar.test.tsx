@@ -569,3 +569,40 @@ describe("Omnibar extras", () => {
     expect(visit).not.toHaveBeenCalled();
   });
 });
+
+describe("search for an account that only buys", () => {
+  const openBuyerBar = () => {
+    render(
+      <OmnibarDialog
+        open
+        onClose={() => undefined}
+        pages={pages}
+        actions={actions}
+        discoverSearchUrl={(query) => `https://discover.example.com/?query=${encodeURIComponent(query)}`}
+      />,
+    );
+    return screen.getByRole("combobox", { name: "Search products to buy" });
+  };
+
+  it("opens the results on Discover on Enter, even when a page matches too", () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    const input = openBuyerBar();
+
+    type(input, "products");
+    expect(optionNames()).toEqual(["Search Discover for “products”", "Products"]);
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(assign).toHaveBeenCalledWith("https://discover.example.com/?query=products");
+  });
+
+  it("never asks for the products and sales the account does not have", async () => {
+    const input = openBuyerBar();
+
+    type(input, "widget");
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+
+    expect(searchProducts).not.toHaveBeenCalled();
+    expect(searchSales).not.toHaveBeenCalled();
+    expect(optionNames()).toEqual(["Search Discover for “widget”"]);
+  });
+});

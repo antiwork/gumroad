@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000014) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000015) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1930,6 +1930,11 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000014) do
     t.datetime "updated_at", precision: nil, null: false
     t.index ["balance_id"], name: "index_payments_balances_on_balance_id"
     t.index ["payment_id"], name: "index_payments_balances_on_payment_id"
+  end
+
+  create_table "paypal_payout_fallbacks", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "payment_id", null: false
+    t.bigint "blocked_until", null: false
   end
 
 create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

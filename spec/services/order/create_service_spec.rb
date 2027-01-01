@@ -1682,6 +1682,17 @@ describe Order::CreateService, :vcr do
         expect(order.purchases.first.link).to eq(product_4)
       end
 
+      it "passes a PayPal payment or a card error on to the restart, so it does not charge the saved card" do
+        stripe_error = { "type" => "card_error", "message" => "Your card was declined.", "code" => "card_declined" }
+        [{ billing_agreement_id: "B-123", visual: "buyer@example.com", card_country: "US" }, { stripe_error: }].each do |payment_params|
+          updater_service = instance_double(Subscription::UpdaterService, perform: { success: true, success_message: "Membership restarted" })
+          expect(Subscription::UpdaterService).to receive(:new)
+            .with(hash_including(params: hash_including(use_existing_card: false, **payment_params))).and_return(updater_service)
+
+          Order::CreateService.new(params: ActionController::Parameters.new(params_with_membership.merge(payment_params)).permit!, buyer:).perform
+        end
+      end
+
       it "tells the restart whether the checkout holds the membership's manage cookie" do
         updater_service = instance_double(Subscription::UpdaterService, perform: { success: true, success_message: "Membership restarted" })
         checked_subscriptions = []

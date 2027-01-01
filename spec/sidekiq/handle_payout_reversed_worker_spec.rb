@@ -30,7 +30,7 @@ describe HandlePayoutReversedWorker do
       let(:balance_transaction_status) { "available" }
 
       it "calls the StripePayoutProcessor#handle_stripe_event_payout_reversed" do
-        expect(StripePayoutProcessor).to receive(:handle_stripe_event_payout_reversed).with(payment, reversing_payout_id)
+        expect(StripePayoutProcessor).to receive(:handle_stripe_event_payout_reversed).with(payment, reversing_stripe_payout)
 
         HandlePayoutReversedWorker.new.perform(payment.id, reversing_payout_id, stripe_account_id)
       end

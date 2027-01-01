@@ -787,7 +787,7 @@ class ContactingCreatorMailer < ApplicationMailer
   end
 
   def printed_copy_missing(lulu_print_job_id)
-    @print_job = LuluPrintJob.find(lulu_print_job_id)
+    @print_job = ApplicationRecord.connected_to(role: :writing) { LuluPrintJob.find(lulu_print_job_id) }
     @purchase = @print_job.purchase
     @product = @print_job.base_variant.owning_product
     @seller = @product.user
@@ -826,6 +826,14 @@ class ContactingCreatorMailer < ApplicationMailer
     @seller = User.find(user_id)
     return do_not_send unless @seller.account_active?
     @subject = "New follows on your Gumroad profile may be paused soon"
+  end
+
+  # Sent by FollowFormReopenedNoticeJob after a closure that follow_form_paused told the seller about.
+  # No thresholds and no counts, for the same reason as above.
+  def follow_form_reopened(user_id)
+    @seller = User.find(user_id)
+    return do_not_send unless @seller.account_active?
+    @subject = "The follow form on your Gumroad profile is open again"
   end
 
   def payout_setup_retry_exhausted(user_id, marker_type)

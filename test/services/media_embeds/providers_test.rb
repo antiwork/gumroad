@@ -16,6 +16,9 @@ class MediaEmbeds::ProvidersTest < ActiveSupport::TestCase
     "https://vimeo.com/showcase/123" => ["Vimeo", "https://vimeo.com/showcase/123/embed"],
     "https://www.loom.com/share/my-video-0123456789abcdef0123456789abcdef" => ["Loom", "https://www.loom.com/embed/0123456789abcdef0123456789abcdef"],
     "https://gumroad.wistia.com/medias/abc123xyz" => ["Wistia, Inc.", "https://fast.wistia.net/embed/iframe/abc123xyz"],
+    "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/watch" => ["Cloudflare Stream", "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe"],
+    "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe?loop=true&autoplay=true&muted=true&controls=false&ref=feed" => ["Cloudflare Stream", "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe?autoplay=true&controls=false&loop=true&muted=true"],
+    "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957" => ["Cloudflare Stream", "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe"],
     "https://dai.ly/x8abc12" => ["Dailymotion", "https://geo.dailymotion.com/player.html?video=x8abc12"],
     "https://open.spotify.com/intl-de/album/4uLU6hMCjMI75M1A2tKUQC" => ["Spotify", "https://open.spotify.com/embed/album/4uLU6hMCjMI75M1A2tKUQC"],
     "https://soundcloud.com/forss/flickermood" => ["SoundCloud", "https://w.soundcloud.com/player/?show_artwork=true&url=https%3A%2F%2Fsoundcloud.com%2Fforss%2Fflickermood&visual=true"],
@@ -72,6 +75,10 @@ class MediaEmbeds::ProvidersTest < ActiveSupport::TestCase
       https://www.youtube.com/watch?v=Qku-fDzi3Osx
       https://docs.google.com/forms/d/1FAIpQL/edit
       https://calendly.com/app/login
+      https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/manifest/video.m3u8
+      https://customer-f33zs165nr7gyfy4.cloudflarestream.com/not-a-video/watch
+      https://dash.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/watch
+      https://customer-f33zs165nr7gyfy4.cloudflarestream.com.example.com/6b9e68b07dfee8cc2d116e4c51d6a957/watch
       https://youtube.com.example.com/watch?v=Qku-fDzi3Os
       https://notyoutube.com/watch?v=Qku-fDzi3Os
       https://example.com/video
@@ -83,6 +90,8 @@ class MediaEmbeds::ProvidersTest < ActiveSupport::TestCase
       "https://www.youtube-nocookie.com.example.com/embed/Qku-fDzi3Os",
       %(https://www.youtube-nocookie.com/embed/Qku-fDzi3Os" onload="alert(1)),
       "//www.youtube-nocookie.com/embed/Qku-fDzi3Os",
+      "https://customer-f33zs165nr7gyfy4.cloudflarestream.com.example.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe",
+      %(https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe" onload="alert(1)),
       "javascript:alert(1)",
       "https://example.com/embed/Qku-fDzi3Os",
       nil,

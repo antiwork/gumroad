@@ -20,6 +20,20 @@ describe GdprBuyerErasureService, :elasticsearch_wait_for_refresh do
     expect(service.counts[:checkout_page_views]).to eq(1)
   end
 
+  it "clears the gifts the guest gave, and the recipient's copy of their checkout does not make their device a shared one" do
+    gift = create(:gift, gifter_email: "guest@example.com", giftee_email: "recipient@example.com", gift_note: "Happy birthday")
+    create(:free_purchase, :gift_sender, gift_given: gift, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-gift-guid")
+    recipient_purchase = create(:free_purchase, :gift_receiver, gift_received: gift, purchaser: nil, email: "recipient@example.com", browser_guid: "buyer-gift-guid", ip_address: "10.0.0.1")
+    EsClient.index(index: CheckoutPageView.index_name, id: SecureRandom.uuid, body: { product_id: 1, seller_id: 2, timestamp: Time.current.iso8601, browser_guid: "buyer-gift-guid" })
+
+    service = described_class.new("guest@example.com", performed_by: admin)
+    service.perform!
+
+    expect(gift.reload).to have_attributes(gifter_email: a_string_ending_with("@deleted.gumroad.com"), giftee_email: "recipient@example.com", gift_note: nil)
+    expect(recipient_purchase.reload).to have_attributes(email: "recipient@example.com", ip_address: nil, browser_guid: nil)
+    expect(service.counts).to include(gifts_as_gifter: 1, gift_purchases: 1, checkout_page_views: 1)
+  end
+
   it "deletes the guest's views on a rerun after the first run could not reach the index" do
     create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-rerun-guid")
     EsClient.index(index: CheckoutPageView.index_name, id: SecureRandom.uuid, body: { product_id: 1, seller_id: 2, timestamp: Time.current.iso8601, browser_guid: "buyer-rerun-guid" })

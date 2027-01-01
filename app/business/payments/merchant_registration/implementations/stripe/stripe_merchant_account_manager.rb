@@ -2787,8 +2787,38 @@ module StripeMerchantAccountManager
     return true if stripe_account.blank? || stripe_account.charge_processor_merchant_id.blank?
     stripe_account.deleted_at = stripe_account.charge_processor_deleted_at = nil
     stripe_account.charge_processor_alive_at = Time.current
-    stripe_account.save!
+    recheck = stripe_account.stripe_disabled_reason.present? || stripe_account.stripe_payouts_paused_at_retirement
+    user.with_lock do
+      stripe_account.stripe_payouts_paused_at_retirement = nil
+      stripe_account.save!
+      restore_stripe_payouts_pause!(user:, merchant_account: stripe_account) if recheck
+    end
+    enqueue_stripe_payouts_pause_check(user) if recheck
+    true
   end
+
+  # The pause may have been lifted on the Connect account's status, and Stripe sends no new event for an
+  # account that was already disabled. The job checks whether the pause still applies.
+  # The caller must hold `user.with_lock`.
+  def self.restore_stripe_payouts_pause!(user:, merchant_account:)
+    return if user.payouts_paused_internally?
+
+    user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    user.comments.create!(
+      author_name: STRIPE_PAYOUTS_SYNC_COMMENT_AUTHOR,
+      comment_type: Comment::COMMENT_TYPE_PAYOUTS_PAUSED,
+      content: merchant_account.stripe_payouts_paused_comment
+    )
+  end
+  private_class_method :restore_stripe_payouts_pause!
+
+  def self.enqueue_stripe_payouts_pause_check(user)
+    ReconcileStripePayoutsPauseForSellerJob.perform_async(user.id)
+  rescue Redis::BaseError, RedisClient::Error => e
+    # The daily reconcile run re-checks this seller.
+    ErrorNotifier.notify(e)
+  end
+  private_class_method :enqueue_stripe_payouts_pause_check
 
   private_class_method
   # Attaching a bank makes Stripe delete only the old bank in the same currency. One in another
@@ -3111,11 +3141,9 @@ module StripeMerchantAccountManager
 
     attributes = {
       metadata:,
-      # TODO replace `bank_account` with `external_account` (https://stripe.com/docs/upgrades#2015-10-01)
-      # The `bank_account` is a deprecated field that continues to be supported, but the docs say it should
-      # be renamed to `external_account`. Renaming the field causes a problem when calling `update_bank_account`
-      # ("Cannot save property `external_account` containing an API resource. It doesn't appear to be persisted and is not marked as `save_with_parent`.")
-      # Everything works well during account creation. Seems to be an issue with stripe ruby gem.
+      # Stripe's old name for `external_account` (https://stripe.com/docs/upgrades#2015-10-01), which it still takes.
+      # The new name works when an account is created, but the stripe gem refuses it in `update_bank_account`:
+      # "Cannot save property `external_account` containing an API resource. It doesn't appear to be persisted and is not marked as `save_with_parent`."
       bank_account: bank_account_field,
       settings:
     }

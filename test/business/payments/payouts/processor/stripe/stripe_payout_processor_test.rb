@@ -1037,8 +1037,9 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
       end
       assert_equal 1, calls.size
       params, opts = calls.first[0]
-      assert_equal expected_payout_params(payment: @payment, bank_account: @bank_account, amount: @payment_amount_cents, currency: "usd", method: Payouts::PAYOUT_TYPE_STANDARD, balances_for_metadata: @payment.balances), params
+      assert_equal expected_payout_params(payment: @payment, bank_account: @bank_account, amount: @payment_amount_cents - 10_00, currency: "usd", method: Payouts::PAYOUT_TYPE_STANDARD, balances_for_metadata: @payment.balances), params
       assert_equal({ stripe_account: @merchant_account.charge_processor_merchant_id }, opts)
+      assert_equal "tr_debt", @payment.stripe_debt_transfer_id
       assert_empty @errors
     end
   end
@@ -1628,8 +1629,9 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
       end
       assert_equal 1, calls.size
       params, opts = calls.first[0]
-      assert_equal expected_payout_params(payment: @payment, bank_account: @bank_account, amount: instant_payout_amount(@payment_amount_cents), currency: "usd", method: Payouts::PAYOUT_TYPE_INSTANT, balances_for_metadata: @payment.balances), params
+      assert_equal expected_payout_params(payment: @payment, bank_account: @bank_account, amount: instant_payout_amount(@payment_amount_cents - 10_00), currency: "usd", method: Payouts::PAYOUT_TYPE_INSTANT, balances_for_metadata: @payment.balances), params
       assert_equal({ stripe_account: @merchant_account.charge_processor_merchant_id }, opts)
+      assert_equal "tr_debt", @payment.stripe_debt_transfer_id
       assert_empty @errors
     end
   end
@@ -4298,15 +4300,17 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
     end
 
     # "don't sum to a positive amount" body: the payout covers only the
-    # stripe-held funds; the two negative Gumroad-held balances roll forward.
+    # stripe-held funds; the two negative Gumroad-held balances go back to unpaid.
     def assert_managed_dont_sum_creates_normal
       add_gumroad_held_balances_negative
       Stripe::Payout.expects(:create).with(
-        expected_payout_params(payment: @payment, bank_account: @bank_account, amount: @payment_amount_cents, currency: @currency_str, method: Payouts::PAYOUT_TYPE_STANDARD, balances_for_metadata: @payment.balances),
+        expected_payout_params(payment: @payment, bank_account: @bank_account, amount: @payment_amount_cents, currency: @currency_str, method: Payouts::PAYOUT_TYPE_STANDARD, balances_for_metadata: @balances),
         { stripe_account: @merchant_account.charge_processor_merchant_id }
       ).returns(stub("id" => "tr_1234", "arrival_date" => 1732752000))
       StripePayoutProcessor.prepare_payment_and_set_amount(@payment, @payment.balances.to_a)
       assert_empty StripePayoutProcessor.perform_payment(@payment)
+      assert_equal @balances.map(&:id).sort, @payment.reload.balances.map(&:id).sort
+      assert_equal %w[unpaid unpaid], @balances_held_by_gumroad.map { |balance| balance.reload.state }
     end
 
     # "sum to a positive amount" nested before: adds positive Gumroad-held
@@ -4561,14 +4565,20 @@ class StripePayoutProcessorTest < ActiveSupport::TestCase
       merchant_account
     end
 
-    # Two Gumroad-held balances that do NOT sum to a positive amount, so no
-    # internal transfer is issued (mirrors the shared nested describe).
+    # Two Gumroad-held balances that sum to a debt of $10. A US account pays it
+    # with a transfer to Gumroad, stubbed here; elsewhere the debt stays unpaid.
     def add_gumroad_held_balances_negative
       @balances_held_by_gumroad = [
         create_balance(state: "processing", merchant_account: MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id), amount_cents: -5_00),
         create_balance(state: "processing", merchant_account: MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id), amount_cents: -5_00),
       ]
       @payment.balances += @balances_held_by_gumroad
+      return unless @merchant_account.country == Compliance::Countries::USA.alpha2
+
+      debt_transfer = Stripe::Transfer.construct_from(id: "tr_debt", amount: 10_00, amount_reversed: 0)
+      Stripe::Transfer.stubs(:create).returns(debt_transfer)
+      Stripe::Transfer.stubs(:retrieve).returns(debt_transfer)
+      Stripe::Transfer.stubs(:create_reversal)
     end
 
     # Two Gumroad-held balances that sum to a positive amount, triggering an

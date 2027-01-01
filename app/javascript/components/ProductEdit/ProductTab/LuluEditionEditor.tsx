@@ -318,7 +318,11 @@ export const LuluEditionEditor = () => {
         }}
         label="Set up printing with Lulu"
       />
-      {stripeAccountConnected ? null : (
+      {stripeAccountConnected ? (
+        <small className="text-muted">
+          If you turn this off, buyers can order again, but Lulu won't print and mail the copies.
+        </small>
+      ) : (
         <small className="text-muted">
           With this on, buyers can't order this version until Lulu accepts its pages and cover. Orders stop again each
           time you change the files, binding, ink or page size.
@@ -421,13 +425,14 @@ const StripeAccountNotice = ({ hasEdition }: { hasEdition: boolean }) => {
       <p>
         {hasEdition ? "Buyers can't order" : "Lulu can't print"} this version while{" "}
         {isCollaborator ? "the seller's" : "your"} own Stripe account is connected. Card payments go straight to that
-        account, so Gumroad can't pay Lulu from the sale.{isCollaborator ? " Only the seller can disconnect it." : null}
+        account, so Gumroad can't pay Lulu from the sale.
+        {isCollaborator
+          ? " To print with Lulu, ask the seller to disconnect the account in their payment settings."
+          : null}
       </p>
       {isCollaborator ? null : (
         <p className="mt-2">
-          {hasEdition
-            ? "To take orders again, turn off printing with Lulu below and mail the copies yourself. To keep printing with Lulu, "
-            : "To print with Lulu, "}
+          {hasEdition ? "To take orders again, " : "To print with Lulu, "}
           <a href={Routes.settings_payments_path()} target="_blank" rel="noreferrer">
             disconnect the account in your payment settings
           </a>

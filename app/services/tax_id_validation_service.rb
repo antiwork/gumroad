@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "addressable/template"
 
 class TaxIdValidationService
   attr_reader :tax_id, :country_code

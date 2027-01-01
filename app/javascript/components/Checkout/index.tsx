@@ -34,6 +34,8 @@ import {
   CartItemActions,
 } from "$app/components/CartItemList";
 import { useCheckoutAppearance } from "$app/components/Checkout/checkoutTheme";
+import { CompletedPurchaseNotice } from "$app/components/Checkout/CompletedPurchaseNotice";
+import { type CompletedPurchase } from "$app/components/Checkout/completedPurchaseStore";
 import { useHoldsBackReady } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
@@ -52,6 +54,7 @@ import { Thumbnail } from "$app/components/Product/Thumbnail";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Skeleton } from "$app/components/Skeleton";
 import { Alert } from "$app/components/ui/Alert";
+import { Avatar } from "$app/components/ui/Avatar";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
@@ -303,10 +306,12 @@ export const Checkout = ({
   recommendedProducts,
   recommendationsAbovePaymentForm = false,
   soldOutArrival,
+  completedPurchase,
   ownedInCart = [],
   shareUrl = null,
   embedded = false,
   severalLinkCodes = false,
+  emptyCartStoreLink = false,
   refusal = null,
 }: {
   discoverUrl: string;
@@ -318,6 +323,7 @@ export const Checkout = ({
   recommendationsAbovePaymentForm?: boolean;
   // Set when a legacy /checkout link named a tier that is closed or sold out, so nothing was added.
   soldOutArrival?: { message: string; url: string } | null;
+  completedPurchase?: CompletedPurchase | null;
   // Filtered against the live cart, so removing a line clears its warning.
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
   // What the in-app browser notice's "Copy link" copies; the current address when null.
@@ -326,9 +332,20 @@ export const Checkout = ({
   embedded?: boolean;
   // A link can repeat `code`, one for each discount. Off, only the first one counts.
   severalLinkCodes?: boolean;
+  // An emptied cart leads back to the store it came from. Off, it always leads to Discover.
+  emptyCartStoreLink?: boolean;
   // Why the last payment in a frame was refused.
   refusal?: string | null;
 }) => {
+  // Every seller the cart has held on this page, because an emptied cart no longer names its own.
+  const sellersSeenRef = React.useRef(new Map<string, CartItemProps["product"]["creator"]>());
+  for (const { product } of cart.items) sellersSeenRef.current.set(product.creator.id, product.creator);
+  const [onlySeller, ...otherSellers] = sellersSeenRef.current.values();
+  const emptiedStore =
+    emptyCartStoreLink && cart.items.length === 0 && otherSellers.length === 0 ? (onlySeller ?? null) : null;
+  // A saved cart without a return address holds an empty string, not null.
+  const continueShoppingUrl = cart.returnUrl || (emptiedStore?.profile_url ?? discoverUrl);
+
   const ownedLines = cart.items.flatMap((item) => {
     const owned = ownedInCart.find(
       ({ permalink, option_id }) =>
@@ -546,6 +563,12 @@ export const Checkout = ({
           willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
           paymentMethod: state.paymentMethod,
         });
+  // A cart that is quoted with an installment plan holds nothing else, so what its total leaves after today's
+  // charge is the later installments with their tax.
+  const futureInstallmentsPresentmentCents =
+    buyerCurrencyDisplay && futureInstallmentsWithoutTipsTotal > 0
+      ? buyerCurrencyDisplay.presentmentTotalCents - buyerCurrencyDisplay.chargePresentmentTotalCents
+      : null;
   // The buyer-currency amounts every row of the table renders from, so the visible numbers
   // sum exactly to the locked total the buyer is charged. An unusable allocation makes
   // buyerCurrencyDisplay null above, keeping every row and the submitted token canonical.
@@ -679,8 +702,7 @@ export const Checkout = ({
     ...(commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0
       ? [
           buyerCurrencyDisplay?.chargePresentmentTotalCents ?? toDisplayedCents(total == null ? 0 : paymentSplit.today),
-          buyerCurrencyDisplay?.futureInstallmentsPresentmentTotalCents ??
-            toDisplayedCents(futureInstallmentsWithoutTipsTotal),
+          futureInstallmentsPresentmentCents ?? toDisplayedCents(paymentSplit.futureInstallments),
           toDisplayedCents(paymentSplit.completion),
         ]
       : []),
@@ -856,9 +878,12 @@ export const Checkout = ({
           className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
           title="Checkout"
           actions={
-            <NavigationButton className="hidden @[64rem]:inline-flex" href={cart.returnUrl ?? discoverUrl}>
-              Continue shopping
-            </NavigationButton>
+            // The notice below already links to the seller who sold everything.
+            completedPurchase?.store && !cart.items.length ? null : (
+              <NavigationButton className="hidden @[64rem]:inline-flex" href={continueShoppingUrl}>
+                Continue shopping
+              </NavigationButton>
+            )
           }
           showTitleOnMobile
         />
@@ -1125,7 +1150,9 @@ export const Checkout = ({
                     />
                     <CurrencyRefusalNotice summaryCurrencyCode={localCurrency?.currencyCode ?? "usd"} />
                     {commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0 ? (
-                      <div className={classNames("grid gap-4 border-t border-border p-4", compact && "gap-1.5")}>
+                      <div
+                        className={classNames("grid gap-4 border-t border-border p-4 sm:px-5", compact && "gap-1.5")}
+                      >
                         <CartPriceItem
                           title="Payment today"
                           price={
@@ -1150,13 +1177,11 @@ export const Checkout = ({
                           <CartPriceItem
                             title="Future installments"
                             price={
-                              buyerCurrencyDisplay?.futureInstallmentsPresentmentTotalCents != null
-                                ? formatPresentmentCents(
-                                    buyerCurrencyDisplay.futureInstallmentsPresentmentTotalCents,
-                                    buyerCurrencyDisplay,
-                                    { noCentsIfWhole },
-                                  )
-                                : formatCheckoutPrice(futureInstallmentsWithoutTipsTotal, localCurrency, {
+                              buyerCurrencyDisplay && futureInstallmentsPresentmentCents != null
+                                ? formatPresentmentCents(futureInstallmentsPresentmentCents, buyerCurrencyDisplay, {
+                                    noCentsIfWhole,
+                                  })
+                                : formatCheckoutPrice(paymentSplit.futureInstallments, localCurrency, {
                                     noCentsIfWhole,
                                   })
                             }
@@ -1186,7 +1211,7 @@ export const Checkout = ({
             {embedded ? null : (
               <NavigationButton
                 className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
-                href={cart.returnUrl ?? discoverUrl}
+                href={continueShoppingUrl}
               >
                 Continue shopping
               </NavigationButton>
@@ -1203,19 +1228,43 @@ export const Checkout = ({
         )
       ) : (
         <div className="p-4 md:p-8">
-          <Placeholder>
-            <PlaceholderImage src={placeholder} />
-            <h3>You haven't added anything...yet!</h3>
-            <p>Once you do, it'll show up here so you can complete your purchases.</p>
-            <Button asChild color="accent">
-              <a href={discoverUrl}>Discover products</a>
-            </Button>
-            {cart.returnUrl ? (
-              <NavigationButton className="@[64rem]:hidden" href={cart.returnUrl}>
-                Continue shopping
-              </NavigationButton>
-            ) : null}
-          </Placeholder>
+          {completedPurchase ? (
+            <div className="grid gap-4">
+              <CompletedPurchaseNotice purchase={completedPurchase} />
+              {completedPurchase.store ? null : (
+                <NavigationButton className="mx-auto w-full max-w-2xl @[64rem]:hidden" href={continueShoppingUrl}>
+                  Continue shopping
+                </NavigationButton>
+              )}
+            </div>
+          ) : (
+            <Placeholder>
+              {emptiedStore ? (
+                <>
+                  <Avatar src={emptiedStore.avatar_url} alt="" className="w-16" />
+                  <h3 className="max-w-full wrap-anywhere">{emptiedStore.name}</h3>
+                  <p>Your cart is empty.</p>
+                  <Button asChild color="accent">
+                    <a href={emptiedStore.profile_url}>Visit store</a>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <PlaceholderImage src={placeholder} />
+                  <h3>You haven't added anything...yet!</h3>
+                  <p>Once you do, it'll show up here so you can complete your purchases.</p>
+                  <Button asChild color="accent">
+                    <a href={discoverUrl}>Discover products</a>
+                  </Button>
+                </>
+              )}
+              {cart.returnUrl ? (
+                <NavigationButton className="@[64rem]:hidden" href={cart.returnUrl}>
+                  Continue shopping
+                </NavigationButton>
+              ) : null}
+            </Placeholder>
+          )}
         </div>
       )}
     </div>

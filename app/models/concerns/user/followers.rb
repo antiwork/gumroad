@@ -31,8 +31,8 @@ module User::Followers
   # which leaves follower_user_id nil. Suspended and deleted creators are left out, the way every
   # public surface scopes them.
   #
-  # The email shape needs a CONFIRMED account and matches `email` alone: `form_email` is
-  # `unconfirmed_email.presence || email`, and the change-email field writes `unconfirmed_email`
+  # The email shape needs a CONFIRMED account and matches `email` alone: `form_email` can
+  # be `unconfirmed_email`, and the change-email field writes `unconfirmed_email`
   # before anyone proves they own that address, so matching it would show one person the follows of
   # another. An account that has not confirmed its address proves nothing about it either.
   #

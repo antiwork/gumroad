@@ -2953,21 +2953,21 @@ describe Purchase::CreateService, :vcr do
         tier.save_recurring_prices!({
                                       BasePrice::Recurrence::YEARLY => {
                                         enabled: true,
-                                        price: "100"
+                                        price_cents: 100_00
                                       },
                                       BasePrice::Recurrence::MONTHLY => {
                                         enabled: true,
-                                        price: "10"
+                                        price_cents: 10_00
                                       }
                                     })
         second_tier.save_recurring_prices!(
           BasePrice::Recurrence::YEARLY => {
             enabled: true,
-            price: "120"
+            price_cents: 120_00
           },
           BasePrice::Recurrence::MONTHLY => {
             enabled: true,
-            price: "12"
+            price_cents: 12_00
           }
         )
         @yearly_price = product.prices.alive.find_by!(recurrence: BasePrice::Recurrence::YEARLY)
@@ -3001,13 +3001,13 @@ describe Purchase::CreateService, :vcr do
           tier.save_recurring_prices!({
                                         BasePrice::Recurrence::YEARLY => {
                                           enabled: true,
-                                          price: "100",
-                                          suggested_price: "120"
+                                          price_cents: 100_00,
+                                          suggested_price_cents: 120_00
                                         },
                                         BasePrice::Recurrence::MONTHLY => {
                                           enabled: true,
-                                          price: "10",
-                                          suggested_price: "12"
+                                          price_cents: 10_00,
+                                          suggested_price_cents: 12_00
                                         }
                                       })
           tier.update!(customizable_price: true)
@@ -5650,6 +5650,17 @@ describe Purchase::CreateService, :vcr do
           expect(subscription.reload.token_expires_at).to be_future if mode == :guest
           expect(subscription.reload).not_to be_alive
         end
+      end
+
+      it "refuses a payment that the browser still has to confirm, because the restart would charge the saved card", vcr: { cassette_name: setup_cassette } do
+        travel 2.months
+        expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+        purchase, error = described_class.new(product: membership_product, params: restart_params.merge(confirmation_token: "ctoken_123"), buyer:).perform
+
+        expect(purchase).to be_nil
+        expect(error).to eq("You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership.")
+        expect(subscription.reload).not_to be_alive
       end
 
       it "restarts the subscription and returns the original purchase" do

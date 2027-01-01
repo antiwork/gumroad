@@ -111,24 +111,24 @@ describe Product::Sorting do
     it "returns products sorted by price" do
       recurrence_price_values = [
         {
-          BasePrice::Recurrence::MONTHLY => { enabled: true, price: 6 },
-          BasePrice::Recurrence::YEARLY => { enabled: true, price: 20 }
+          BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 6_00 },
+          BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 20_00 }
         },
         {
-          BasePrice::Recurrence::MONTHLY => { enabled: true, price: 4 },
-          BasePrice::Recurrence::YEARLY => { enabled: true, price: 3 }
+          BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 4_00 },
+          BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 3_00 }
         }
       ]
       tiered_membership1 = create(:membership_product_with_preset_tiered_pricing, name: "t1", user: seller, subscription_duration: BasePrice::Recurrence::YEARLY, recurrence_price_values:)
 
       recurrence_price_values = [
         {
-          BasePrice::Recurrence::MONTHLY => { enabled: true, price: 5 },
-          BasePrice::Recurrence::YEARLY => { enabled: true, price: 15 }
+          BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 5_00 },
+          BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 15_00 }
         },
         {
-          BasePrice::Recurrence::MONTHLY => { enabled: true, price: 6 },
-          BasePrice::Recurrence::YEARLY => { enabled: true, price: 35 }
+          BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 6_00 },
+          BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 35_00 }
         }
       ]
       tiered_membership2 = create(:membership_product_with_preset_tiered_pricing, name: "t2", user: seller, subscription_duration: BasePrice::Recurrence::YEARLY, recurrence_price_values:)

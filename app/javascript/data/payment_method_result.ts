@@ -9,6 +9,7 @@ import {
   preparePaymentElementPaymentMethodData,
   prepareFutureCharges,
 } from "$app/data/card_payment_method_data";
+import { type CardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
 import {
   AnyPayPalMethodParams,
   CardPaymentMethodParams,
@@ -243,6 +244,7 @@ type ReusableOptions = {
   products: Product[];
   billingInfo?: FutureChargesBillingInfo | null;
   mandateReliabilitySetup?: boolean;
+  recaptcha?: CardSetupRecaptcha | null;
 };
 export async function getReusablePaymentMethodResult<T extends SelectedPaymentMethod>(
   selected: T,
@@ -251,7 +253,7 @@ export async function getReusablePaymentMethodResult<T extends SelectedPaymentMe
 
 export async function getReusablePaymentMethodResult(
   selected: SelectedPaymentMethod,
-  { products, billingInfo, mandateReliabilitySetup }: ReusableOptions,
+  { products, billingInfo, mandateReliabilitySetup, recaptcha }: ReusableOptions,
 ): Promise<SavedPaymentMethodResult | PayPalPaymentMethodResult | ReusableNewCardPaymentMethodResult> {
   const data = await getPaymentMethodResult(selected);
 
@@ -278,6 +280,7 @@ export async function getReusablePaymentMethodResult(
         cardParams: data.cardParamsResult.cardParams,
         email: "email" in selected ? selected.email : null,
         billingInfo: paymentMethodBillingInfo ?? null,
+        ...(recaptcha ? { recaptcha } : {}),
         ...(mandateReliabilitySetup === undefined ? {} : { mandateReliabilitySetup }),
       }).then(confirmCardIfNeeded);
       if (cardParams.status === "success") {

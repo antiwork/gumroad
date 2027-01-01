@@ -139,7 +139,7 @@ describe Product::VariantCategoryUpdaterService do
     end
 
     describe "changing a tier's price without changing the effective date for existing members" do
-      let(:product) { create(:membership_product_with_preset_tiered_pricing, recurrence_price_values: [{ monthly: { enabled: true, price: 10 } }, { monthly: { enabled: true, price: 20 } }]) }
+      let(:product) { create(:membership_product_with_preset_tiered_pricing, recurrence_price_values: [{ monthly: { enabled: true, price_cents: 10_00 } }, { monthly: { enabled: true, price_cents: 20_00 } }]) }
       let(:tier) { product.tiers.first }
       let(:effective_date) { 10.days.from_now.to_date }
 

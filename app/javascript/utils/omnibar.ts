@@ -66,6 +66,7 @@ export const buildOmnibarGroups = ({
   searchLinks,
   pageSearch,
   agents = [],
+  discoverSearchUrl = null,
 }: {
   agents?: OmnibarAgent[];
   query: string;
@@ -76,6 +77,8 @@ export const buildOmnibarGroups = ({
   // The search of the page being viewed: `label` is its name ("Search products"), `active` whether
   // the page is filtered now.
   pageSearch?: { label: string; onSearch: (query: string) => void; active: boolean } | null;
+  // Set for an account that only buys: one row that searches Discover stands in for its own products and sales.
+  discoverSearchUrl?: ((query: string) => string) | null;
 }): OmnibarGroup[] => {
   const trimmed = query.trim();
   const pageSearchTitle = pageSearch ? `${pageSearch.label} for “${trimmed}”` : null;
@@ -110,14 +113,30 @@ export const buildOmnibarGroups = ({
   const quickActions = { title: "Quick actions", items: shortcutItems("action", actions, trimmed) };
   const groups: OmnibarGroup[] = [
     { title: "On this page", items: onThisPage },
+    // Above the pages, so typing and pressing Enter always looks for a product.
+    {
+      title: "Discover",
+      items:
+        discoverSearchUrl && trimmed
+          ? [
+              {
+                id: "search:discover",
+                kind: "search",
+                title: `Search Discover for “${trimmed}”`,
+                href: discoverSearchUrl(trimmed),
+              },
+            ]
+          : [],
+    },
     // Unfiltered, the places fill the panel, so the few actions lead. Once typing, places lead:
     // "pro" and Enter opens Products, not a new product.
-    ...(trimmed ? [goTo, quickActions] : [quickActions, goTo]),
+    // An account that only buys has come for the places.
+    ...(trimmed || discoverSearchUrl ? [goTo, quickActions] : [quickActions, goTo]),
   ];
   const productsSettled = results.products !== undefined;
   const settled = productsSettled && results.sales !== undefined;
 
-  if (isSearchable(query)) {
+  if (!discoverSearchUrl && isSearchable(query)) {
     groups.push({
       title: "Products",
       items: (results.products ?? []).map(({ id, name, url }) => ({
@@ -165,7 +184,7 @@ export const buildOmnibarGroups = ({
   }
 
   // Last, and only once the rows above have settled: nothing here may push a result down.
-  if (trimmed && (!isSearchable(query) || settled)) {
+  if (trimmed && (discoverSearchUrl || !isSearchable(query) || settled)) {
     groups.push({
       title: "Ask",
       items: agents.map(({ id, name, href }) => ({

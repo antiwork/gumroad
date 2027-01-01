@@ -1693,6 +1693,18 @@ describe ContactingCreatorMailer do
         expect(ContactingCreatorMailer.notify(purchase.id).subject).to eq("New sale of #{product.name} for $10")
       end
 
+      context "when the price is not in USD" do
+        let(:product) { create(:product, price_cents: 10_00, price_currency_type: "eur") }
+
+        it "shows the tax to the cent as on the buyer's receipt" do
+          purchase.update!(displayed_price_currency_type: "eur", rate_converted_to_usd: 0.948,
+                           price_cents: 8_87, gumroad_tax_cents: 1_68, total_transaction_cents: 10_55,
+                           zip_tax_rate: create(:zip_tax_rate, country: "DE", combined_rate: 0.19))
+
+          expect(details).to include("Product price" => "€10", "VAT (19%, included)" => "€1.60", "Order total" => "€10")
+        end
+      end
+
       it "shows the tax that was taken off for a business" do
         purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2", total_transaction_cents: 8_33, was_purchase_taxable: false, zip_tax_rate: nil)
 
@@ -2519,6 +2531,16 @@ describe ContactingCreatorMailer do
       expect(body).to include("Here is what changed:", "If you expected this, you can ignore this email.")
       expect(body).not_to include("API token")
       expect(body).to include(settings_authorized_applications_url)
+    end
+
+    it "goes to the confirmed address while an email change is pending" do
+      seller.update!(email: "pending@example.com")
+      expect(seller.unconfirmed_email).to eq("pending@example.com")
+
+      mail = ContactingCreatorMailer.api_changes(seller.id, [change])
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.to).not_to include("pending@example.com")
     end
 
     it "says whether a page was added, changed or deleted" do
@@ -4498,6 +4520,26 @@ describe ContactingCreatorMailer do
       seller.update!(user_risk_state: "suspended_for_fraud")
 
       expect(ContactingCreatorMailer.follow_form_pause_warning(seller.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
+  describe "#follow_form_reopened" do
+    let(:seller) { create(:user) }
+
+    it "tells the seller the form is open again, without the gate's numbers" do
+      mail = ContactingCreatorMailer.follow_form_reopened(seller.id)
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("The follow form on your Gumroad profile is open again")
+      expect(mail.body.encoded).to include("It is open again", "You don't need to do anything")
+      text = Nokogiri::HTML(mail.body.encoded).at("body").text
+      expect(text).not_to match(/\d+(\.\d+)?%|\d+ of \d+/)
+    end
+
+    it "does not send to a suspended seller" do
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(ContactingCreatorMailer.follow_form_reopened(seller.id).message).to be_a(ActionMailer::Base::NullMail)
     end
   end
 

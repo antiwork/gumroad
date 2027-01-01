@@ -132,7 +132,10 @@ module Product::Stats
     search_result = PurchaseSearchService.search(search_options)
     fee_cents = search_result.aggregations.fee_cents_total.value - search_result.aggregations.fee_refunded_cents_total.value
     # What Lulu charges for printing is in the fee of a sale, but we do not earn it.
-    fee_cents - sales.paid.not_chargedback_or_chargedback_reversed.where(created_at: extra_search_options[:created_after]..).lulu_cost_cents_after_refunds
+    charged = sales.paid.not_chargedback_or_chargedback_reversed
+    charged = charged.where("purchases.created_at > ?", extra_search_options[:created_after]) if extra_search_options[:created_after]
+    charged = charged.where("purchases.created_at < ?", extra_search_options[:created_before]) if extra_search_options[:created_before]
+    fee_cents - charged.lulu_cost_cents_after_refunds
   end
 
   def number_of_views

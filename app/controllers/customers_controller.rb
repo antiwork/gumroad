@@ -93,7 +93,7 @@ class CustomersController < Sellers::BaseController
   end
 
   def customer_charges
-    purchase = Purchase.where(email: params[:purchase_email].to_s).find_by_external_id!(params[:purchase_id])
+    purchase = current_seller.sales.where(email: params[:purchase_email].to_s).find_by_external_id!(params[:purchase_id])
     render json: build_charges(purchase)
   end
 
@@ -103,7 +103,7 @@ class CustomersController < Sellers::BaseController
   end
 
   def missed_posts
-    purchase = Purchase.where(email: params[:purchase_email].to_s).find_by_external_id!(params[:purchase_id])
+    purchase = current_seller.sales.where(email: params[:purchase_email].to_s).find_by_external_id!(params[:purchase_id])
 
     render json: CustomerPresenter.new(purchase:).missed_posts
   end

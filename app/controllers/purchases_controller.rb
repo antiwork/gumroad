@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
 class PurchasesController < ApplicationController
-  include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
+  include CurrencyHelper, PreorderHelper, RecommendationType, VerifyCheckoutRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
   include SubscriptionManageAccess
   include OptOutRetry
   include SendsTempfile
   SEARCH_RESULTS_PER_PAGE = 100
+  MAX_CONFIRMATION_EMAILS_PER_HOUR = 5
   # ES rejects from + size past index.max_result_window, and a negative from outright.
   MAX_RESULT_WINDOW = 10_000
 
@@ -193,22 +194,27 @@ class PurchasesController < ApplicationController
 
   def update_subscription
     previous_card_id = @subscription.credit_card_id
-    previous_terms = @subscription.next_payment_terms if @subscription.manage_session?(params[:manage_session])
+    # The seller's server gives out this link, so the member may not be the one who uses it.
+    # A link that has expired counts too: the page still says that it asks first.
+    opened_by_seller = params[:manage_session].present?
+    subscription_params = permitted_subscription_params
+    # The email that asks the member goes to this address, so the page cannot change it first.
+    subscription_params[:contact_info]&.delete(:email) if opened_by_seller
     result =
       Subscription::UpdaterService.new(subscription: @subscription,
                                        gumroad_guid: cookies[:_gumroad_guid],
-                                       params: permitted_subscription_params,
+                                       params: subscription_params,
                                        logged_in_user:,
                                        remote_ip: request.remote_ip,
-                                       manage_cookie_verified: true).perform
+                                       manage_cookie_verified: true,
+                                       member_confirms_raises: opened_by_seller).perform
 
     unless use_existing_card?
       # Read from the database: a failed update rolls the card back, but a pending mandate keeps it.
       card_saved = Subscription.where(id: @subscription.id).pick(:credit_card_id) != previous_card_id
       log_new_card_outcome(card_saved:, success: result[:success])
     end
-    # Whoever approves a payment at the bank knows of the change, so that one needs no email.
-    notify_member_of_higher_price(previous_terms) if previous_terms && result[:success] && !result[:requires_card_action]
+    result = ask_member_to_confirm(result) if result[:requires_member_confirmation]
 
     render json: result
   end
@@ -488,6 +494,12 @@ class PurchasesController < ApplicationController
       # Verify reCAPTCHA response
       if skip_recaptcha?
         @recaptcha_outcome = "skipped"
+      elsif redeem_new_card_recaptcha_pass?
+        @recaptcha_outcome = "pass"
+      elsif spent_checkout_recaptcha_pass?
+        @recaptcha_outcome = "pass_refused"
+        log_new_card_outcome(card_saved: false, success: false)
+        render_recaptcha_required
       elsif valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))
         @recaptcha_outcome = "accepted"
       else
@@ -497,9 +509,18 @@ class PurchasesController < ApplicationController
       end
     end
 
+    # A pass vouches for the new card of a membership, never for a change that keeps the saved card.
+    def redeem_new_card_recaptcha_pass?
+      return false if action_name != "update_subscription" || use_existing_card?
+
+      redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::SUBSCRIPTION, delivers_free_products: false)
+    end
+
     # The [recaptcha_score] line does not say which action or record the CAPTCHA was for.
     # "accepted" includes failing open when Google errors. "skipped" means a wallet payment, or no site key
     # outside production.
+    # "pass" means the CAPTCHA ran at the card setup. "pass_refused" means that pass had expired, was already
+    # used or did not cover this card, so the page runs a new CAPTCHA and submits again.
     def log_new_card_outcome(card_saved:, success:)
       return if use_existing_card?
 
@@ -558,13 +579,16 @@ class PurchasesController < ApplicationController
       @on_purchases_page = @hide_layouts = true
     end
 
-    # The seller's server gives out the link to this page, so the member may not be the one who used it.
-    def notify_member_of_higher_price(previous)
-      current = Subscription.find(@subscription.id).next_payment_terms
-      per_month = ->(terms) { terms[:price_cents].fdiv(BasePrice::Recurrence.number_of_months_in_recurrence(terms[:recurrence])) }
-      return unless current[:price_cents] > previous[:price_cents] || per_month.(current) > per_month.(previous)
+    def ask_member_to_confirm(result)
+      requested = result[:requested]
+      count = $redis.eval(Throttling::OPEN_WINDOW_SCRIPT, keys: [RedisKey.membership_confirmation_emails(@subscription.id)], argv: [1.hour.to_i]).to_i
+      if count > MAX_CONFIRMATION_EMAILS_PER_HOUR
+        return { success: false, error_message: "We can't email another link yet. Open the latest one and make your change there." }
+      end
 
-      CustomerLowPriorityMailer.subscription_price_raised(@subscription.id, previous:, current:).deliver_later(queue: "critical")
+      CustomerLowPriorityMailer.subscription_change_confirmation(@subscription.id, requested:).deliver_later(queue: "critical")
+      address = EmailRedactorService.redact(@subscription.email)
+      result.except(:requested).merge(error_message: "We emailed a link to #{address}. Open it to confirm.")
     end
 
     def authenticate_subscription!
@@ -613,16 +637,6 @@ class PurchasesController < ApplicationController
       return true if valid_wallet_payment?
 
       false
-    end
-
-    def valid_wallet_payment?
-      return false if [params[:wallet_type], params[:stripe_payment_method_id]].any?(&:blank?)
-      payment_method = Stripe::PaymentMethod.retrieve(
-        params[:stripe_payment_method_id]
-      )
-      payment_method&.card&.wallet&.type == params[:wallet_type]
-    rescue Stripe::StripeError
-      render_error("Sorry, something went wrong.")
     end
 
     def set_purchase_analytics_meta_tags
