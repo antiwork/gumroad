@@ -37,6 +37,27 @@ describe "Custom HTML product page", type: :system, js: true do
     end
   end
 
+  it "credits the affiliate in the page URL when the browser keeps no affiliate cookie" do
+    affiliate = create(:direct_affiliate, seller:, products: [product], affiliate_basis_points: 1000)
+
+    visit short_link_path(product, affiliate_id: affiliate.external_id_numeric)
+    within_frame(find("iframe#gumroad-landing-frame")) do
+      expect(page).to have_text("Custom landing")
+      # The same as a browser that blocks cookies: nothing is left to send with the next request.
+      page.driver.browser.manage.delete_all_cookies
+      click_on "Buy from iframe"
+    end
+
+    expect(page).to have_current_path(/^\/checkout/, wait: 10)
+    Timeout.timeout(10) { sleep 0.1 until Cart.alive.one? }
+    expect(Cart.alive.sole.cart_products.sole).to have_attributes(product:, affiliate:)
+
+    # The checkout link sets the cookie again in this browser, so drop it before paying too.
+    page.driver.browser.manage.delete_cookie(CGI.escape(affiliate.cookie_key))
+    check_out(product)
+    expect(Purchase.successful.sole.affiliate).to eq(affiliate)
+  end
+
   context "when a seller script reads sandbox-restricted storage on load" do
     let(:product) do
       create(

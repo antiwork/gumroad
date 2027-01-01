@@ -69,6 +69,45 @@ describe LinksController, :vcr, type: :controller do
       expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{product.unique_permalink}?wanted=true\\u0026clear_cart=true"))
     end
 
+    describe "affiliate attribution" do
+      let(:permalink) { product.unique_permalink }
+
+      it "carries the page URL's affiliate id to checkout, which has no cookie to credit when the browser blocks them" do
+        get :show, params: { id: permalink, affiliate_id: "12345" }
+
+        expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{permalink}?wanted=true\\u0026affiliate_id=12345"))
+      end
+
+      it "carries the short ?a= form as affiliate_id" do
+        get :show, params: { id: permalink, a: "12345" }
+
+        expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{permalink}?wanted=true\\u0026affiliate_id=12345"))
+      end
+
+      it "carries the time of an earlier click so an expired one is not credited as new" do
+        get :show, params: { id: permalink, affiliate_id: "12345", affiliate_clicked_at: "1700000000" }
+
+        expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{permalink}?wanted=true\\u0026affiliate_id=12345\\u0026affiliate_clicked_at=1700000000"))
+      end
+
+      it "ignores values that are not an id" do
+        [{ affiliate_id: "abc" }, { affiliate_id: { key: "1" } }].each do |affiliate_params|
+          get :show, params: { id: permalink, **affiliate_params }
+
+          expect(response).to be_successful
+          expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{permalink}?wanted=true";))
+        end
+      end
+
+      it "does not let the sandboxed page choose the affiliate" do
+        get :show, params: { id: permalink, affiliate_id: "12345" }
+
+        allowed_keys = JSON.parse(response.body[/ALLOWED_CHECKOUT_KEYS = (\[.*?\]);/, 1])
+        expect(allowed_keys).to be_present
+        expect(allowed_keys).not_to include("affiliate_id", "a", "affiliate_clicked_at")
+      end
+    end
+
     # The sandboxed document prices its own markers, so it needs the same code the wrapper
     # carries into checkout; otherwise the page shows full price beside a discounted checkout.
     it "passes the URL offer code to the sandboxed landing frame" do
@@ -420,6 +459,12 @@ describe LinksController, :vcr, type: :controller do
       get :show, params: { id: coffee.unique_permalink, wanted: "true", clear_cart: "true" }
 
       expect(response).to redirect_to(custom_domain_coffee_path(wanted: "true", clear_cart: "true"))
+    end
+
+    it "carries the affiliate params across the /coffee redirect" do
+      get :show, params: { id: coffee.unique_permalink, wanted: "true", affiliate_id: "12345", affiliate_clicked_at: "1700000000" }
+
+      expect(Rack::Utils.parse_query(URI.parse(response.location).query)).to eq("wanted" => "true", "affiliate_id" => "12345", "affiliate_clicked_at" => "1700000000")
     end
 
     it "carries ?native=true across the /coffee redirect" do
