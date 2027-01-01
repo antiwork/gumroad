@@ -7,6 +7,7 @@
 If you need new data associated with users or purchases, create a separate table (e.g., `user_settings`, `purchase_metadata`) and join to it.
 
 This includes:
+
 - Adding columns
 - Removing columns
 - Renaming columns
@@ -35,10 +36,13 @@ The one exception is an `ALTER` that changes metadata only and copies no rows, f
    - Remove old column
    - Deploy
 8. Before removing a column:
+
    - Remove all usages in code
    - Add to `ignored_columns`
    - Deploy
    - Remove column and `ignored_columns` entry
+
+   `bin/check-migration-column-drops` fails a pull request whose new migration removes or renames a column the base branch's model does not already ignore. The release serving traffic at deploy time still lists that column in its queries, so the deploy that runs the migration errors on it (gumroad-private#7134).
 
 ### Deploying
 
