@@ -16418,6 +16418,51 @@ describe StripeMerchantAccountManager, :vcr do
           expect(described_class.reconcile_live_business_type(user)).to be(true)
         end
 
+        context "when Stripe rejects the stored terms acceptance date because the tax ID changed" do
+          let(:stale_date) do
+            Stripe::InvalidRequestError.new(
+              "Service agreement acceptance date is not valid. Date is expected to be the current time when the account is updating the tax ID number.",
+              "tos_acceptance[date]"
+            )
+          end
+
+          before do
+            stub_stripe_account(current, business_type: "company", country: "US")
+            allow(Stripe::Account).to receive(:update).with(anything, hash_including(:tos_acceptance)).and_raise(stale_date)
+          end
+
+          it "repairs the type without the acceptance and without claiming it is on file" do
+            expect(Stripe::Account).to receive(:update).with(merchant_account.charge_processor_merchant_id, hash_excluding(:tos_acceptance)) do |_id, attributes|
+              expect(attributes[:business_type]).to eq("individual")
+              expect(attributes[:individual][:id_number]).to be_present
+              expect(attributes[:metadata]).not_to have_key(:tos_agreement_id)
+            end
+            expect(ErrorNotifier).not_to receive(:notify)
+
+            expect { expect(described_class.reconcile_live_business_type(user)).to be(true) }
+              .not_to change { user.comments.count }
+          end
+
+          it "recognises the wording that names the earliest date Stripe accepts" do
+            dated = Stripe::InvalidRequestError.new(
+              "Dates are expected to be after 1787839970 when the most recent update to tax ID number happened",
+              "tos_acceptance[date]"
+            )
+            allow(Stripe::Account).to receive(:update).with(anything, hash_including(:tos_acceptance)).and_raise(dated)
+            expect(Stripe::Account).to receive(:update).with(anything, hash_excluding(:tos_acceptance))
+
+            expect(described_class.reconcile_live_business_type(user)).to be(true)
+          end
+
+          it "reports a rejection of the retry" do
+            allow(Stripe::Account).to receive(:update).with(anything, hash_excluding(:tos_acceptance))
+              .and_raise(Stripe::InvalidRequestError.new("Invalid postal code", "individual[address][postal_code]"))
+            expect(ErrorNotifier).to receive(:notify).with(an_object_having_attributes(param: "individual[address][postal_code]"))
+
+            expect(described_class.reconcile_live_business_type(user)).to be(false)
+          end
+        end
+
         it "makes no Stripe write when Stripe already holds an individual" do
           stub_stripe_account(current, business_type: "individual")
           expect(Stripe::Account).not_to receive(:update)
