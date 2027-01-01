@@ -17,8 +17,6 @@ class Lulu::PrintJobService
   end
 
   def perform
-    send_missing_copy_email if job.status == LuluPrintJob::REFUSED
-
     save_answer(api.print_job(job.lulu_id)) if job.underway?
     find_lost_job if job.submitting? && job.submitted_at < SEARCH_AFTER.ago
     submit if job.pending?
@@ -101,7 +99,10 @@ class Lulu::PrintJobService
     end
 
     def refuse(reason)
-      report_missing_copy(reason) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      # A refused job leaves the scheduled sweep, so keep it eligible until the email is queued.
+      LuluPrintJob.transaction(requires_new: true) do
+        report_missing_copy(reason) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      end
       nil
     end
 
@@ -109,7 +110,9 @@ class Lulu::PrintJobService
     def save_answer(answer)
       status = answer.fetch("status").fetch("name").downcase
       case status
-      when *LuluPrintJob::SHIPPED then announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
+      when *LuluPrintJob::SHIPPED
+        report_refunded_copy(status) if sale_undone?
+        announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
       when LuluPrintJob::REJECTED, LuluPrintJob::CANCELED then replace_missing_copy(status) unless sale_undone?
       when *LuluPrintJob::PRINTING then report_refunded_copy(status) if sale_undone?
       when LuluPrintJob::ERROR then report_stuck_job(status)
@@ -132,8 +135,11 @@ class Lulu::PrintJobService
     end
 
     def mark_sale_as_shipped
-      shipment = job.purchase.shipment || Shipment.new(purchase: job.purchase)
-      shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      purchase = job.purchase
+      purchase.with_lock do
+        shipment = purchase.shipment || purchase.build_shipment
+        shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      end
     end
 
     # The seller sends the books of a bundle that do not come from Lulu, and then marks the sale as shipped.
@@ -151,10 +157,6 @@ class Lulu::PrintJobService
 
     def report_missing_copy(reason)
       ErrorNotifier.notify("A sold copy will not be printed", lulu_print_job_id: job.id, reason:)
-      send_missing_copy_email
-    end
-
-    def send_missing_copy_email
       deliver_once(ContactingCreatorMailer, :printed_copy_missing, queue: "default")
     end
 

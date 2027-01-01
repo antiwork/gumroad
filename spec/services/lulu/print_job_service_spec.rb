@@ -91,14 +91,14 @@ describe Lulu::PrintJobService do
       expect(ErrorNotifier).to have_received(:notify).with("A sold copy will not be printed", lulu_print_job_id: job.id, reason: "postcode: not valid")
     end
 
-    it "retries a refused job's email without sending the book again" do
+    it "keeps the job in the scheduled sweep until the seller email is queued" do
       job.purchase.update!(street_address: "a" * 40)
       delivery = ContactingCreatorMailer.printed_copy_missing(job.id)
       allow(ContactingCreatorMailer).to receive(:printed_copy_missing).and_return(delivery)
       allow(delivery).to receive(:deliver_later).and_return(false)
 
       expect { perform }.to raise_error(ActiveJob::EnqueueError)
-      expect(job.reload.status).to eq("refused")
+      expect(job.reload.status).to eq("pending")
       allow(delivery).to receive(:deliver_later).and_call_original
       expect { 2.times { perform } }.to have_enqueued_mail(ContactingCreatorMailer, :printed_copy_missing).once.with(job.id)
     end
@@ -204,6 +204,16 @@ describe Lulu::PrintJobService do
 
       job.update!(status: "in_production")
       expect { perform }.not_to have_enqueued_mail(CustomerLowPriorityMailer, :printed_copy_shipped)
+    end
+
+    it "uses the shipment that another worker saved after this worker loaded the purchase" do
+      expect(job.purchase.shipment).to be_nil
+      other_worker = Purchase.find(job.purchase_id)
+      create(:shipment, purchase: other_worker, tracking_url: "https://seller.example/parcel")
+      lulu_says("SHIPPED", tracking_urls: [tracking_url])
+
+      expect { perform }.not_to change(Shipment, :count)
+      expect(job.purchase.reload.shipment).to have_attributes(ship_state: "shipped", tracking_url: "https://seller.example/parcel")
     end
 
     it "leaves a bundle to the seller to mark as shipped when the seller sends one of its books" do
@@ -346,6 +356,16 @@ describe Lulu::PrintJobService do
       allow(api).to receive(:cancel_print_job).and_return("name" => "CANCELED")
       perform
       expect(job.reload.status).to eq("canceled")
+    end
+
+    it "reports a refunded copy even if the next status is shipped" do
+      job.update!(lulu_id: "4711", status: "production_delayed", submitted_at: Time.current)
+      refund!
+      lulu_says("SHIPPED")
+
+      2.times { perform }
+
+      expect(ErrorNotifier).to have_received(:notify).once.with("Lulu prints a refunded copy", lulu_print_job_id: job.id, status: "shipped")
     end
 
     it "tells the team once when the refund comes after printing starts" do
