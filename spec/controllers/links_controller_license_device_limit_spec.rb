@@ -27,7 +27,7 @@ describe LinksController, type: :controller do
 
     expect(save(license_device_limit: 1_001)).to eq(3)
     expect(response).to have_http_status(:unprocessable_entity)
-    expect(response.body).to include("License device limit must be between 1 and 1000")
+    expect(response.body).to include("Devices per license key must be between 1 and 1,000")
 
     expect(save(license_device_limit: nil)).to be_nil
     expect(response).to be_successful

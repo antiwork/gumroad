@@ -847,8 +847,12 @@ describe Link do
       [0, -1, Link::MAX_LICENSE_DEVICE_LIMIT + 1, "many"].each do |limit|
         product.license_device_limit = limit
         expect(product).not_to be_valid
-        expect(product.errors.full_messages).to eq(["License device limit must be between 1 and 1000"])
+        expect(product.errors.full_messages).to eq(["Devices per license key must be between 1 and 1,000"])
       end
+
+      product.is_multiseat_license = true
+      expect(product).not_to be_valid
+      expect(product.errors.full_messages).to eq(["Devices per seat must be between 1 and 1,000"])
     end
 
     it "is enforced only while the feature is on" do

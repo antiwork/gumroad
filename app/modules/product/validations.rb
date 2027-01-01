@@ -70,6 +70,14 @@ module Product::Validations
       errors.add(:base, "Button: #{pluralize(over_limit, 'character')} over limit (max: #{MAX_VIEW_CONTENT_BUTTON_TEXT_LENGTH})")
     end
 
+    def license_device_limit_is_in_range
+      return if license_device_limit.nil? || license_device_limit.between?(1, Link::MAX_LICENSE_DEVICE_LIMIT)
+
+      # The same label as the field in the product editor.
+      field = multiseat_license_enabled? ? "Devices per seat" : "Devices per license key"
+      errors.add(:base, "#{field} must be between 1 and #{number_with_delimiter(Link::MAX_LICENSE_DEVICE_LIMIT)}")
+    end
+
     def name_does_not_impersonate_gumroad
       return unless ContentModeration::GumroadImpersonation.impersonates?(name)
       return unless ContentModeration::GumroadImpersonation.unproven_seller?(user)

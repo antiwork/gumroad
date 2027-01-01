@@ -289,9 +289,7 @@ class Link < ApplicationRecord
   validate :custom_failed_payment_text_is_plain_text
   validates :receipt_upsell_text, length: { maximum: Product::Validations::MAX_RECEIPT_UPSELL_TEXT_LENGTH }
   validate :receipt_upsell_product_is_valid
-  validates :license_device_limit,
-            numericality: { in: 1..MAX_LICENSE_DEVICE_LIMIT, message: "must be between 1 and #{MAX_LICENSE_DEVICE_LIMIT}" },
-            allow_nil: true
+  validate :license_device_limit_is_in_range
   validates_presence_of :filetype
   validates_presence_of :filegroup
   validate :bundle_is_not_in_bundle, if: :is_bundle_changed?
