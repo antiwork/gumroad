@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -41,13 +41,24 @@ const inertia = vi.hoisted(() => {
     visit: vi.fn((_url: string, options?: { preserveState?: boolean }) =>
       host.respond(options?.preserveState === true),
     ),
-    post: vi.fn(),
+    post: vi.fn((_form: object) => host.respond(false)),
   };
   return host;
 });
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: inertia.props }),
-  useForm: (form: object) => ({ post: () => inertia.post(form) }),
+  useForm: (form: object) => {
+    let data = form;
+    return {
+      transform: (change: (form: object) => object) => {
+        data = change(form);
+      },
+      post: (_path: string, options: { onSuccess?: (page: object) => void }) => {
+        inertia.post(data);
+        options.onSuccess?.({ props: inertia.props });
+      },
+    };
+  },
   router: {
     reload: inertia.reload,
     visit: inertia.visit,
@@ -169,6 +180,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
     is_gift: false,
     is_installment_plan: false,
     current_recurrence_available: true,
+    cancellation_offer: null,
   },
   contact_info: {
     email: "buyer@example.com",
@@ -588,6 +600,72 @@ describe("SubscriptionsManage opened from the seller's own site", () => {
   });
 });
 
+describe("SubscriptionsManage when a member is about to cancel", () => {
+  beforeEach(() => {
+    vi.mocked(inertia.post).mockClear();
+    vi.mocked(showAlert).mockClear();
+  });
+  afterEach(cleanup);
+
+  const member = (overrides: Record<string, unknown> = {}) =>
+    pageProps({ subscription: subscription({ end_time_of_subscription: "2099-01-30T12:00:00Z", ...overrides }) });
+  const offered = { cancellation_offer: { price: 400, regular_price: 500, payments: 3 } };
+  const press = (name: string, place: Pick<typeof screen, "getByRole"> = screen) =>
+    fireEvent.click(place.getByRole("button", { name }));
+  const question = () => screen.getByRole("dialog", { name: "Keep your membership for $4 a month?" });
+
+  it("cancels at once where the seller offers nothing", () => {
+    renderManage(member());
+    press("Cancel membership");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null });
+  });
+
+  it("shows the seller's lower price first, and sends nothing until the member chooses", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+
+    expect(question().textContent).toContain(
+      "Seller offers you a lower price. Your next 3 payments, from Jan 30, 2099, are $4 instead of $5. After that, you pay $5 a month again.",
+    );
+    press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(inertia.post).not.toHaveBeenCalled();
+  });
+
+  it("takes the price that the member saw, and says what the next payment is", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    inertia.serverProps = member({ price: 400, remaining_discount: { payments: 3, regular_price: 500 } });
+    press("Keep it for $4 a month");
+
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null, price_cents: 400 });
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith("Saved. Your next payment, on Jan 30, 2099, is $4.", "success");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not say that the price is saved when the server refuses it", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    // The layout shows this message.
+    inertia.serverProps = { ...member(), flash: { message: "This offer is no longer available.", status: "danger" } };
+    press("Keep it for $4 a month");
+
+    expect(inertia.post).toHaveBeenCalledOnce();
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it("cancels for a member who does not want the offer", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    press("Cancel membership", within(question()));
+
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null });
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+});
+
 describe("SubscriptionsManage current plan status", () => {
   afterEach(cleanup);
 
@@ -616,6 +694,17 @@ describe("SubscriptionsManage current plan status", () => {
     renderManage(tieredProps({ price: 0, pre_discount_price: 0, next_charge_price: 500 }));
     expect(screen.queryByText(/based on previous pricing\. Your next charge will be \$5\./u)).not.toBeNull();
     expect(screen.queryByText(/will remain the same/u)).toBeNull();
+  });
+
+  it.each([
+    [1, "1 more payment"],
+    [3, "3 more payments"],
+  ])("says what a discount that ends leaves to pay, with %i to go", (payments, left) => {
+    const regular = { pre_discount_price: 500, remaining_discount: { payments, regular_price: 500 } };
+    renderManage(tieredProps({ price: 400, ...regular }));
+
+    expect(screen.queryByText(`You pay $4 a month for ${left}. After that, it's $5 a month.`)).not.toBeNull();
+    expect(screen.queryByText(/based on previous pricing/u)).toBeNull();
   });
 
   it("says once for a membership that charges a single time, in the price and in the current plan", () => {

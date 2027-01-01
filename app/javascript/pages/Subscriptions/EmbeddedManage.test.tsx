@@ -12,7 +12,7 @@ import { LoggedInUserProvider } from "$app/components/LoggedInUser";
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
 vi.stubGlobal("SSR", false);
 
-// Stands in for Inertia's page host: a reload and a cancellation keep the component and bring the server's new props.
+// Stands in for Inertia's page host: a reload and a form keep the component and bring the server's new props.
 const inertia = vi.hoisted(() => {
   const host = {
     props: {},
@@ -27,13 +27,13 @@ const inertia = vi.hoisted(() => {
     },
     reload: vi.fn((options?: { onFinish?: () => void }) => host.respond(options)),
     post: vi.fn((_form: object) => host.respond()),
-    // The server answers a cancellation with an address that has only what the server knows.
-    visit: (form: object, options: { replace?: boolean; onSuccess?: () => void }) => {
+    // The server answers a form with an address that has only what the server knows.
+    visit: (form: object, options: { replace?: boolean; onSuccess?: (page: object) => void }) => {
       const answer = "/manage?embed=true&manage_session=signed";
       if (options.replace) window.history.replaceState(null, "", answer);
       else window.history.pushState(null, "", answer);
       host.post(form);
-      options.onSuccess?.();
+      options.onSuccess?.({ props: host.props });
     },
     replace: ({ url }: { url: string }) => {
       host.url = url;
@@ -44,7 +44,15 @@ const inertia = vi.hoisted(() => {
 });
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: inertia.props }),
-  useForm: (form: object) => ({ post: (_path: string, options: object) => inertia.visit(form, options) }),
+  useForm: (form: object) => {
+    let data = form;
+    return {
+      transform: (change: (form: object) => object) => {
+        data = change(form);
+      },
+      post: (_path: string, options: object) => inertia.visit(data, options),
+    };
+  },
   router: { reload: inertia.reload, replace: inertia.replace },
   Head: () => null,
 }));
@@ -182,6 +190,7 @@ const pageProps = ({
     is_gift: false,
     is_installment_plan: false,
     current_recurrence_available: true,
+    cancellation_offer: null,
     ...subscription,
   },
   contact_info: {
@@ -672,6 +681,64 @@ describe("EmbeddedManage", () => {
     expect(document.querySelector("[role=status] p")?.textContent).toBe(
       "Cancelled. You keep 3 seats until Jan 30, 2099.",
     );
+  });
+
+  describe("when the seller offers a lower price to a member who cancels", () => {
+    const offered = { cancellation_offer: { price: 900, regular_price: 1200, payments: 2 } };
+    const openOffer = async (address?: string) => {
+      await open(pageProps({ subscription: offered }), address);
+      await press("Cancel membership");
+    };
+
+    it("says it with the question, and tells the app once the server has saved the new price", async () => {
+      const address = "/manage?manage_session=signed&embed=true#appearance=night";
+      await openOffer(address);
+      const steps = window.history.length;
+      expect(words()).toContain(
+        "Cancel your membership?You keep 3 seats until Jan 30, 2099 and pay nothing more.Seller offers you a lower price. Your next 2 payments, from Jan 30, 2099, are US$9 instead of US$12. After that, you pay US$12 a month again.",
+      );
+      await press("Back");
+      expect(document.activeElement?.textContent).toBe("Cancel membership");
+      expect(inertia.post).not.toHaveBeenCalled();
+
+      await press("Cancel membership");
+      inertia.serverProps = pageProps({ subscription: discounted });
+      await press("Keep it for US$9 a month");
+      expect(inertia.post).toHaveBeenCalledExactlyOnceWith({
+        manage_session: "signed",
+        embed: true,
+        price_cents: 900,
+      });
+      expect(sent("updated")).toHaveLength(1);
+      expect(sent("cancelled")).toHaveLength(0);
+      await waitFor(() => expect(words()).toContain("Saved. Your next payment, on Jan 30, 2099, is US$9."));
+      expect(screen.queryByRole("heading", { name: /^Cancel your/u })).toBeNull();
+      expect(window.location.href).toBe(new URL(address, window.location.origin).href);
+      expect(window.history.length).toBe(steps);
+    });
+
+    it("tells the app nothing when the server refuses the offer", async () => {
+      await openOffer();
+      const flash = { message: "This offer is no longer available.", status: "danger" };
+      inertia.serverProps = pageProps({ flash });
+      await press("Keep it for US$9 a month");
+
+      expect(inertia.post).toHaveBeenCalledOnce();
+      expect(sent("updated")).toHaveLength(0);
+      expect(words()).not.toContain("Saved.");
+    });
+
+    it("still cancels for a member who wants to go", async () => {
+      await openOffer();
+      inertia.serverProps = pageProps({ subscription: { alive: false, pending_cancellation: true } });
+      await act(() =>
+        fireEvent.click(cast<HTMLElement>(screen.getAllByRole("button", { name: "Cancel membership" })[1])),
+      );
+
+      expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: "signed", embed: true });
+      expect(sent("cancelled")).toHaveLength(1);
+      expect(sent("updated")).toHaveLength(0);
+    });
   });
 
   it("opens at the question whether to cancel, when the app asks for it, and asks only once", async () => {
