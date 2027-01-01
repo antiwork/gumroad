@@ -4232,6 +4232,51 @@ describe User, :vcr do
     end
   end
 
+  describe "#form_email" do
+    def form_email_from_sql(user) = User.where(id: user.id).pick(Arel.sql(User::FORM_EMAIL_SQL))
+
+    it "ignores a pending address once the account has a confirmed one" do
+      user = create(:user, email: "confirmed@example.com", unconfirmed_email: "pending@example.com")
+
+      expect(user.form_email).to eq("confirmed@example.com")
+      expect(form_email_from_sql(user)).to eq("confirmed@example.com")
+    end
+
+    it "uses the pending address when the account never confirmed one" do
+      user = create(:user, email: "first@example.com", confirmed_at: nil)
+      user.update_columns(unconfirmed_email: "pending@example.com")
+
+      expect(user.form_email).to eq("pending@example.com")
+      expect(form_email_from_sql(user)).to eq("pending@example.com")
+    end
+
+    it "uses the pending address when it is the only one" do
+      user = create(:user)
+      user.update_columns(email: nil, unconfirmed_email: "pending@example.com")
+
+      expect(user.form_email).to eq("pending@example.com")
+      expect(form_email_from_sql(user)).to eq("pending@example.com")
+    end
+
+    it "is nil when the account has no address" do
+      user = create(:user)
+      user.update_columns(email: nil, unconfirmed_email: "")
+
+      expect(user.form_email).to be_nil
+      expect(form_email_from_sql(user)).to be_nil
+    end
+
+    it "moves to the new address when it is confirmed" do
+      user = create(:user, email: "old@example.com")
+      user.update!(email: "new@example.com")
+      expect(user.form_email).to eq("old@example.com")
+
+      user.confirm
+
+      expect(user.form_email).to eq("new@example.com")
+    end
+  end
+
   describe "#has_unconfirmed_email?" do
     it "returns true if the user has an unconfirmed email" do
       user = create(:user, unconfirmed_email: Faker::Internet.email)

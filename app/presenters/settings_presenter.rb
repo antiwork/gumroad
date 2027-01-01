@@ -59,7 +59,8 @@ class SettingsPresenter
       timezones: ActiveSupport::TimeZone.all.map { |tz| { name: tz.name, offset: tz.formatted_offset } },
       currencies: currency_choices.map { |name, code| { name:, code: } },
       user: {
-        email: seller.form_email,
+        # Saving the form with the confirmed address cancels a pending change, so show the pending one.
+        email: seller.pending_or_current_email,
         username: seller.read_attribute(:username).to_s,
         support_email: seller.support_email,
         locale: seller.locale,

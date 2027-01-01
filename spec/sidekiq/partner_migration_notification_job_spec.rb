@@ -223,10 +223,11 @@ describe PartnerMigrationNotificationJob do
     expect(migration.reload).to have_attributes(notified_at: nil, notification_failed_email: seller.form_email)
   end
 
-  it "recovers a rejected notification after the account changes its email" do
+  it "recovers a rejected notification after the account confirms a new email" do
     allow_any_instance_of(Mail::Message).to receive(:deliver).and_raise(Net::SMTPFatalError.new("550 rejected"))
     described_class.new.perform(migration.id)
     seller.update!(email: "corrected@example.com")
+    seller.confirm
     allow_any_instance_of(Mail::Message).to receive(:deliver).and_call_original
 
     travel_to 15.minutes.from_now do

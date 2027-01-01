@@ -193,6 +193,10 @@ describe SettingsPresenter do
       it "returns `user.has_unconfirmed_email` as true" do
         expect(presenter.main_props[:user][:has_unconfirmed_email]).to be(true)
       end
+
+      it "returns the pending address, so that saving the form keeps the change" do
+        expect(presenter.main_props[:user][:email]).to eq("john@example.com")
+      end
     end
 
     context "when user does not have a persisted username" do

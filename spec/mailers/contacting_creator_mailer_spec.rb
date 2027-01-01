@@ -2506,6 +2506,16 @@ describe ContactingCreatorMailer do
       expect(body).to include(settings_authorized_applications_url)
     end
 
+    it "goes to the confirmed address while an email change is pending" do
+      seller.update!(email: "pending@example.com")
+      expect(seller.unconfirmed_email).to eq("pending@example.com")
+
+      mail = ContactingCreatorMailer.api_changes(seller.id, [change])
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.to).not_to include("pending@example.com")
+    end
+
     it "says whether a page was added, changed or deleted" do
       mail = ContactingCreatorMailer.api_changes(seller.id, %w[page_added page_changed page_deleted].map { change(kind: _1) })
 
