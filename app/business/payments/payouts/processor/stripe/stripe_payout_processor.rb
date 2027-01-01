@@ -1081,9 +1081,12 @@ class StripePayoutProcessor
                 .find_by(stripe_connect_account_id:, stripe_transfer_id: stripe_payout_id)
       payment ||= StripeSplitPayout.find_payment(stripe_payout, stripe_connect_account_id)
       raise "Stripe Event #{stripe_event_id}: payout does not match any payment." if payment.nil?
-      # A Gumroad-created payout carries the currency of the Payment it was created for, which is not
-      # necessarily the connected account's own currency (see gumroad-private#2693).
-      raise "Stripe Event #{stripe_event_id}: payout currency does not match payment #{payment.id}." if payment.currency.to_s != stripe_payout["currency"].to_s
+      # A Gumroad-created payout is debited in the currency of the Payment it was created for, which is not
+      # necessarily the connected account's own currency (see gumroad-private#2693). The payout itself is in
+      # the bank's currency when Stripe converts it.
+      if StripeConvertedPayout.converted?(payment, stripe_payout) && !StripeConvertedPayout.debited_in_payment_currency?(payment, stripe_payout)
+        raise "Stripe Event #{stripe_event_id}: payout currency does not match payment #{payment.id}."
+      end
       payment_metadata_id = stripe_payout["metadata"]["payment"]
       raise "Stripe Event #{stripe_event_id}: payout mismatches on payment ID." if payment_metadata_id.present? && payment.external_id != payment_metadata_id
 
@@ -1107,9 +1110,9 @@ class StripePayoutProcessor
         when "payout.paid"
           handle_stripe_event_payout_paid(payment, stripe_payout)
         when "payout.canceled"
-          handle_stripe_event_payout_cancelled(payment)
+          handle_stripe_event_payout_cancelled(payment, stripe_payouts: [stripe_payout])
         when "payout.failed"
-          handle_stripe_event_payout_failed(payment, failure_reason: stripe_payout["failure_code"].presence)
+          handle_stripe_event_payout_failed(payment, stripe_payouts: [stripe_payout], failure_reason: stripe_payout["failure_code"].presence)
         end
       end
     end
@@ -1125,7 +1128,11 @@ class StripePayoutProcessor
     Credit.create_for_bank_debit_on_stripe_account!(amount_cents: amount_cents.abs, merchant_account:)
   end
 
-  def self.handle_stripe_event_payout_reversed(payment, reversing_payout_id)
+  # `reversing_payout` needs its `balance_transaction` expanded.
+  def self.handle_stripe_event_payout_reversed(payment, reversing_payout)
+    # A reversal is in the currency of the payout it reverses.
+    original_payout = { "id" => payment.stripe_transfer_id, "currency" => reversing_payout["currency"] }
+    returns = StripeConvertedPayout.returns(payment, [original_payout], reversing_payout:)
     payment.with_lock do
       case payment.state
       when "processing"
@@ -1136,9 +1143,10 @@ class StripePayoutProcessor
         return
       end
 
+      StripeConvertedPayout.book_returns!(payment, returns)
       reverse_internal_transfer_or_defer!(payment)
 
-      payment.processor_reversing_payout_id = reversing_payout_id
+      payment.processor_reversing_payout_id = reversing_payout["id"]
       payment.save!
     end
 
@@ -1173,16 +1181,19 @@ class StripePayoutProcessor
     end
   end
 
-  def self.handle_stripe_event_payout_cancelled(payment)
+  def self.handle_stripe_event_payout_cancelled(payment, stripe_payouts:)
+    returns = StripeConvertedPayout.returns(payment, stripe_payouts)
     payment.with_lock do
       raise "Expected payment #{payment.id} to be in processing state, got: #{payment.state}" unless payment.state == "processing"
 
       payment.mark_cancelled!
+      StripeConvertedPayout.book_returns!(payment, returns)
       reverse_internal_transfer_or_defer!(payment)
     end
   end
 
-  def self.handle_stripe_event_payout_failed(payment, failure_reason: nil)
+  def self.handle_stripe_event_payout_failed(payment, stripe_payouts:, failure_reason: nil)
+    returns = StripeConvertedPayout.returns(payment, stripe_payouts)
     payment.with_lock do
       case payment.state
       when "processing"
@@ -1195,6 +1206,7 @@ class StripePayoutProcessor
       else
         return
       end
+      StripeConvertedPayout.book_returns!(payment, returns)
     end
 
     # The reason rides along with the state transition rather than a separate write afterwards.
@@ -1308,7 +1320,7 @@ class StripePayoutProcessor
     # and re-check inside the lock. The credit and its balance transaction commit or roll back together.
     Payment.transaction do
       Payment.where(id: payment.id).lock.pick(:id)
-      next if Credit.exists?(returned_payment_id: payment.id)
+      next if Credit.returned_payment_differences.exists?(returned_payment_id: payment.id)
 
       Credit.create_for_returned_payment_difference!(
         user: payment.user,
