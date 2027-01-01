@@ -1417,8 +1417,7 @@ class Link < ApplicationRecord
     versions = printed_bundle_products.map(&:variant) if is_bundle?
     return if versions.filter_map(&:current_lulu_edition).all?(&:ready?)
 
-    next_step = is_bundle? ? "Try again later." : "Choose another version or try again later."
-    [PurchaseErrorCode::LULU_FILES_NOT_READY, "We can't print and ship #{name} right now. #{next_step}"]
+    [PurchaseErrorCode::LULU_FILES_NOT_READY, "We can't print and ship #{name} right now. Try again later."]
   end
 
   # Check the parcel limit without pricing shipping again. A bundle has to fit every book's limit.

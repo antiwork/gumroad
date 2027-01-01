@@ -1367,7 +1367,7 @@ describe CustomerSurchargeController, :vcr do
 
     edition.update!(cover_status: "failed")
     post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: 1 }], postal_code: "98039", country: "US" }, as: :json
-    expect(response.parsed_body["shipping_error"]).to eq("We can't print and ship #{@product.name} right now. Choose another version or try again later.")
+    expect(response.parsed_body["shipping_error"]).to eq("We can't print and ship #{@product.name} right now. Try again later.")
   end
 
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do
