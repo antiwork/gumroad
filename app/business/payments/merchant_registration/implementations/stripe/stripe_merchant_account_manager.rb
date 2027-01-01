@@ -821,8 +821,9 @@ module StripeMerchantAccountManager
       )
     end
     if stale_acceptance
-      # Stripe keeps the acceptance it already holds, and asks the seller itself if it needs a newer one.
-      # Never send the current time instead: the seller did not accept anything now.
+      # Never send the current time instead: the seller did not accept anything now. If this update changes
+      # the tax ID, Stripe lists `tos_acceptance.date` as due for 14 days, and the account.updated webhook
+      # opens that request and emails the seller. If it does not, the acceptance Stripe holds stays valid.
       Rails.logger.warn "Stripe rejected the stored terms acceptance date for user #{user&.id}; retrying without it: #{e.message}"
       return AccountUpdate.new(nil, remaining_attributes) if remaining_attributes.values.all?(&:blank?)
 

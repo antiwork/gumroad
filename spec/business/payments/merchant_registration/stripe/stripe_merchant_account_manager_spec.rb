@@ -13789,6 +13789,23 @@ describe StripeMerchantAccountManager, :vcr do
           expect(user_compliance_info_request.verification_error["code"]).to eq(stripe_error_code)
         end
 
+        # A type repair sent without the terms acceptance relies on this to ask the seller for a new one.
+        it "asks the seller to accept the terms again when Stripe wants it after a tax ID change" do
+          reason = "Terms of service must be accepted again because this account's tax ID changed. Please accept the terms of service again."
+          fields = %w(tos_acceptance.date tos_acceptance.ip)
+          stripe_event["data"]["object"]["requirements"] = {
+            "currently_due" => fields,
+            "eventually_due" => fields,
+            "past_due" => [],
+            "current_deadline" => 14.days.from_now.to_i,
+            "errors" => fields.map { |field| { "code" => "invalid_tos_acceptance", "reason" => reason, "requirement" => field } }
+          }
+
+          expect { described_class.handle_stripe_event(stripe_event) }
+            .to have_enqueued_mail(ContactingCreatorMailer, :stripe_identity_verification_failed).once.with(user.id, reason)
+          expect(user.user_compliance_info_requests.requested.pluck(:field_needed)).to match_array(fields)
+        end
+
         it "sends the document verification failed email instead of generic more kyc needed email if it's a document error" do
           stripe_error_code = "verification_document_failed_test_mode"
           stripe_error_reason = "A test data helper was supplied to simulate verification failure."
