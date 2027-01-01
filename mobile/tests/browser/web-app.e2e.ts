@@ -43,14 +43,16 @@ test("the header draws its buttons, and they work", async ({ context, page }) =>
   await expect(page).toHaveURL("/settings");
 });
 
-test("a purchase page that loaded is not replaced by the error of the stall timer", async ({ context, page }) => {
+test("a purchase page stays once it has loaded, and opens its files itself", async ({ context, page }) => {
   await context.addCookies([signedIn]);
   await page.clock.install();
   await page.goto("/purchase/1?id=1&urlRedirectExternalId=1&title=Moss&uri=%2Fmoss.pdf", {
     waitUntil: "networkidle",
   });
-  await expect(page.frameLocator("iframe").getByText("A page of gumroad.com")).toBeVisible();
-  // The first 15 seconds reload the page once; the second show the error, unless the frame said it loaded.
+  const purchase = page.frameLocator("iframe");
+  await expect(purchase.getByText("A page of gumroad.com")).toBeVisible();
+  expect(await purchase.locator("body").evaluate(() => "ReactNativeWebView" in window)).toBe(false);
+  // Without a word from the frame, the screen loads the page again after 15 seconds and shows an error after 30.
   for (let round = 0; round < 3; round++) await page.clock.fastForward(16_000);
   await expect(page.getByText("This product didn't load")).toBeHidden();
 });
