@@ -62,6 +62,8 @@ class StripeConnectAccountLinker
       return :inactive unless merchant_account.active?
 
       if predecessor
+        # Stripe can disable payouts without giving a reason. The observation token outlives a pause.
+        predecessor.stripe_payouts_paused_at_retirement = @owner.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE
         predecessor.delete_charge_processor_account!
         @retired_account_id = predecessor.id
         @retired_at = predecessor.deleted_at

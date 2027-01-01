@@ -23,6 +23,25 @@ describe StripeConnectAccountLinker do
     expect(ReconcileStripePayoutsPauseForSellerJob).to have_enqueued_sidekiq_job(owner.id)
   end
 
+  it "restores a Stripe pause without a reason when the seller disconnects" do
+    Feature.activate_user(:merchant_migration, owner)
+    create(:user_compliance_info, user: owner)
+    managed = create(:merchant_account, user: owner, stripe_payouts_disabled_observation_token: SecureRandom.uuid)
+    create(:ach_account, user: owner, stripe_connect_account_id: managed.charge_processor_merchant_id)
+    owner.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    expect(linker.link).to eq(:linked)
+    allow(Stripe::Account).to receive(:retrieve).with("acct_connect").and_return("payouts_enabled" => true)
+    ReconcileStripePayoutsPauseForSellerJob.new.perform(owner.id)
+    expect(owner.reload.payouts_paused_internally?).to be(false)
+    ReconcileStripePayoutsPauseForSellerJob.clear
+
+    StripeMerchantAccountManager.disconnect(user: owner)
+
+    expect(owner.reload.stripe_account).to eq(managed)
+    expect(owner.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    expect(ReconcileStripePayoutsPauseForSellerJob).to have_enqueued_sidekiq_job(owner.id)
+  end
+
   it "does not queue a payout pause check when no account was retired" do
     expect(linker.link).to eq(:linked)
 

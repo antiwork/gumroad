@@ -2787,19 +2787,21 @@ module StripeMerchantAccountManager
     return true if stripe_account.blank? || stripe_account.charge_processor_merchant_id.blank?
     stripe_account.deleted_at = stripe_account.charge_processor_deleted_at = nil
     stripe_account.charge_processor_alive_at = Time.current
+    recheck = stripe_account.stripe_disabled_reason.present? || stripe_account.stripe_payouts_paused_at_retirement
     user.with_lock do
+      stripe_account.stripe_payouts_paused_at_retirement = nil
       stripe_account.save!
-      restore_stripe_payouts_pause!(user:, merchant_account: stripe_account)
+      restore_stripe_payouts_pause!(user:, merchant_account: stripe_account) if recheck
     end
-    enqueue_stripe_payouts_pause_check(user) if stripe_account.stripe_disabled_reason.present?
+    enqueue_stripe_payouts_pause_check(user) if recheck
     true
   end
 
   # The pause may have been lifted on the Connect account's status, and Stripe sends no new event for an
-  # account that was already disabled. Pause on the last reason we know; the job queued after this reads
-  # Stripe and lifts the pause if that reason is out of date. The caller must hold `user.with_lock`.
+  # account that was already disabled. The job checks whether the pause still applies.
+  # The caller must hold `user.with_lock`.
   def self.restore_stripe_payouts_pause!(user:, merchant_account:)
-    return if merchant_account.stripe_disabled_reason.blank? || user.payouts_paused_internally?
+    return if user.payouts_paused_internally?
 
     user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
     user.comments.create!(
