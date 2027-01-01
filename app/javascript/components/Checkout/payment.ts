@@ -256,6 +256,8 @@ export type Product = {
   recurrence: RecurrenceId | null;
   subscription_id?: string;
   manage_session?: string | null;
+  // The buyer agrees to this change later, in an email from Gumroad, and gives the card there.
+  confirmedByEmail?: boolean;
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
@@ -663,6 +665,7 @@ export function usePayLabel() {
 }
 
 export function requiresPayment(state: State) {
+  if (state.products.some((item) => item.confirmedByEmail)) return false;
   const total = getTotalPrice(state);
   if (total === null) return !quoteWillBeFree(state);
   return total !== 0 || state.products.some((item) => item.requirePayment);
