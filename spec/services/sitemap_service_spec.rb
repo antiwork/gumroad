@@ -199,6 +199,18 @@ describe SitemapService do
       xml = Zlib::GzipReader.open("#{Rails.public_path}/#{SitemapService::SITEMAP_PATH_CATEGORIES}sitemap.xml.gz", &:read)
       expect(xml).to include("<loc>#{UrlService.root_domain_with_protocol}/sell/3d</loc>")
     end
+
+    # The ping call raised FrozenError on Ruby 4.1 after the file was already written, which
+    # failed the job and held the shared generation lock; Google and Bing answer 404/410 now.
+    it "does not ping search engines in production" do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      allow(service).to receive(:upload_sitemap_to_s3?).and_return(false)
+      expect(SitemapGenerator::Sitemap).not_to receive(:ping_search_engines)
+
+      service.generate_categories
+
+      expect(File.exist?("#{Rails.public_path}/#{SitemapService::SITEMAP_PATH_CATEGORIES}sitemap.xml.gz")).to be true
+    end
   end
 
   describe "#generate_wishlists" do
@@ -270,7 +282,6 @@ describe SitemapService do
       # The upload path in sitemap_config also builds an AwsSdkAdapter that reads S3
       # credentials via GlobalConfig, but that adapter never touches Aws::S3::Client
       # directly, so this expectation binds only to the deletion call being pinned here.
-      allow(SitemapGenerator::Sitemap).to receive(:ping_search_engines)
 
       create(:wishlist_product, wishlist: create(:wishlist, name: "Thin List"))
 

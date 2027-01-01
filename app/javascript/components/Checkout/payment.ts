@@ -543,6 +543,8 @@ export type State = {
   recaptchaChallengeKey: string | null;
   // Run the CAPTCHA before saving a card rather than before the order.
   recaptchaBeforeCardSetup?: boolean;
+  // The server checks the order step of this page against the challenge key, so only saving a card uses the score key.
+  recaptchaScoreAtCardSetupOnly?: boolean;
   paypalClientId?: string;
   tip: Tip;
   warning?: string | null;
@@ -2484,6 +2486,7 @@ export function createReducer(initial: {
   recaptchaScoreBased?: boolean;
   recaptchaChallengeKey?: string | null;
   recaptchaBeforeCardSetup?: boolean;
+  recaptchaScoreAtCardSetupOnly?: boolean;
   paypalClientId: string;
   gift: Gift | null;
   requireEmailTypoAcknowledgment: boolean;

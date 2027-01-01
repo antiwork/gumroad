@@ -527,6 +527,18 @@ describe("ProductShowScenario", type: :system, js: true) do
         expect(page.current_path).to eq("/checkout")
       end
     end
+
+    { "profile" => "Your email address", "discover" => "Search products" }.each do |layout, header_field|
+      it "keeps the CTA bar clear of the header in the #{layout} layout" do
+        visit product.long_url(layout:)
+        expect(page).to have_field(header_field)
+
+        within "[aria-label='Product information bar']" do
+          click_on "I want this!"
+        end
+        expect(page).to have_current_path("/checkout", ignore_query: true)
+      end
+    end
   end
 
   context "the product has a collaborator" do

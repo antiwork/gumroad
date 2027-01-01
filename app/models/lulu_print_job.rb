@@ -24,6 +24,8 @@ class LuluPrintJob < ApplicationRecord
   MAX_ATTEMPTS = 2
   # How long Lulu waits before it prints, so that a refund in that time costs nothing. Lulu allows up to 2 days.
   PRODUCTION_DELAY = 1.day
+  # Lulu charges our card after the production delay, so a job that is unpaid for longer means that it could not.
+  UNPAID_LIMIT = PRODUCTION_DELAY * 3
 
   belongs_to :purchase
   belongs_to :base_variant
@@ -41,6 +43,8 @@ class LuluPrintJob < ApplicationRecord
   def submitting? = status == SUBMITTING
   def cancelable_at_lulu? = lulu_id.present? && status.in?(CANCELABLE_AT_LULU)
   def underway? = lulu_id.present? && !status.in?(ENDED)
+  def not_printed? = status.in?(NOT_PRINTED)
+  def stuck? = status == ERROR || (status == UNPAID && submitted_at < UNPAID_LIMIT.ago)
 
   # A new job for the same copies, from the same files.
   def try_again!
@@ -62,7 +66,7 @@ class LuluPrintJob < ApplicationRecord
 
   private
     def cost_to_return_cents
-      return 0 if !status.in?(NOT_PRINTED) || self.class.exists?(purchase:, base_variant:, attempt: (attempt + 1)..)
+      return 0 if !not_printed? || self.class.exists?(purchase:, base_variant:, attempt: (attempt + 1)..)
 
       # The seller pays the cost as part of our fee. A refund for fraud gives the fee back and any other refund keeps
       # it. A dispute that stands gives it back for the part of the sale that was not refunded before.

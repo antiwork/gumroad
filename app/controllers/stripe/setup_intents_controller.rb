@@ -108,7 +108,7 @@ class Stripe::SetupIntentsController < ApplicationController
       return if recaptcha_site_key_missing_locally?
       return if valid_wallet_payment? || performed?
       return if spend_presented_recaptcha_pass?
-      return if recaptcha_token_present? && valid_card_setup_recaptcha? && start_recaptcha_pass
+      return if recaptcha_token_present? && valid_checkout_recaptcha? && start_recaptcha_pass
 
       enforced = CheckoutRecaptchaPass.enforced?(logged_in_user)
       logger.info("[card_setup_recaptcha] purpose=#{recaptcha_purpose} token=#{recaptcha_token_present?} pass=#{params[:checkout_recaptcha_pass].present?} enforced=#{enforced}")
@@ -118,7 +118,7 @@ class Stripe::SetupIntentsController < ApplicationController
         success: false,
         error_message: recaptcha_token_present? ? recaptcha_failure_message : RECAPTCHA_REQUIRED_MESSAGE,
         recaptcha_required: true,
-        recaptcha_challenge_offer: (issue_recaptcha_challenge_offer if recaptcha_purpose == CheckoutRecaptchaPass::CHECKOUT)
+        recaptcha_challenge_offer: issue_recaptcha_challenge_offer
       }, status: :unprocessable_entity
     end
 
@@ -150,12 +150,6 @@ class Stripe::SetupIntentsController < ApplicationController
     rescue *REDIS_TRANSPORT_ERRORS => e
       ErrorNotifier.notify(e)
       @checkout_recaptcha_pass = nil
-    end
-
-    def valid_card_setup_recaptcha?
-      return valid_checkout_recaptcha? if recaptcha_purpose == CheckoutRecaptchaPass::CHECKOUT
-
-      valid_recaptcha_response_and_hostname?(site_key: CheckoutRecaptcha.challenge_site_key)
     end
 
     # The membership page is the only one that names the subscription it is saving a card for. Reads the

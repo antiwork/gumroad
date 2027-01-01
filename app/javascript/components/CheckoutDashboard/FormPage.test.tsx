@@ -52,8 +52,10 @@ const props = (giftingDisabled: boolean, user: Partial<FormPageProps["user"]> = 
     gifting_disabled: giftingDisabled,
     link_disabled: false,
     paypal_card_funding_disabled: false,
+    checkout_design: null,
     ...user,
   },
+  checkout_design_options: null,
   cart_item: PLACEHOLDER_CART_ITEM,
   card_product: null,
   custom_fields: [],
@@ -206,5 +208,100 @@ describe("FormPage radio groups", () => {
 
     expect(onlyIfAvailable.checked).toBe(true);
     expect(never.checked).toBe(false);
+  });
+});
+
+describe("FormPage design", () => {
+  afterEach(cleanup);
+
+  const storeTheme = {
+    font: "Domine",
+    background_color: "#ffffff",
+    highlight_color: "#009a49",
+    border_radius: "small",
+  };
+  const renderPage = (enabled: boolean) =>
+    render(
+      <FormPage
+        {...props(false, { checkout_design: { ...storeTheme, enabled, spacing: "standard" } })}
+        checkout_design_options={{
+          fonts: ["ABC Favorit", "Inter", "Domine"],
+          // A data: URL, so happy-dom loads the stylesheet without a network lookup.
+          fonts_css_source: "data:text/css,",
+          border_radii: { none: "0rem", small: "0.25rem", medium: "0.5rem", large: "1rem" },
+          spacings: { compact: "0.22rem", standard: "0.25rem", spacious: "0.28rem" },
+          store_theme: storeTheme,
+        }}
+      />,
+    );
+  const designSwitch = () => screen.getByRole("switch", { name: "Give checkout its own design" });
+  const radio = (group: string, name: string | RegExp) =>
+    within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+  const previewStyle = () => {
+    const wrapper = document.querySelector<HTMLElement>("[data-preview] > div");
+    if (!wrapper) throw new Error("expected the preview");
+    return wrapper.style;
+  };
+  const resetButton = () => screen.queryByRole("button", { name: "Use store font, colors and corners" });
+
+  it("hides the section when the server does not offer the design", () => {
+    render(<FormPage {...props(false)} />);
+    expect(screen.queryByRole("heading", { name: "Design" })).toBeNull();
+  });
+
+  it("hides the controls and shows the store design while the switch is off", () => {
+    renderPage(false);
+
+    expect(designSwitch()).toHaveProperty("checked", false);
+    expect(screen.queryByText(/checkout follows your store design/iu)).not.toBeNull();
+    for (const name of ["Font", "Color presets", "Corners", "Spacing"])
+      expect(screen.queryByRole("radiogroup", { name })).toBeNull();
+    expect(previewStyle().fontFamily).toBe("Domine");
+  });
+
+  it("marks each choice and shows it in the preview at once", () => {
+    renderPage(false);
+    fireEvent.click(designSwitch());
+
+    const choices: [string, string | RegExp][] = [
+      ["Font", /^Inter/u],
+      ["Corners", "Large"],
+      ["Spacing", "Compact"],
+    ];
+    for (const [group, name] of choices) {
+      expect(radio(group, name).getAttribute("aria-checked")).toBe("false");
+      fireEvent.click(radio(group, name));
+      expect(radio(group, name).getAttribute("aria-checked")).toBe("true");
+    }
+
+    expect(previewStyle().fontFamily).toBe("Inter");
+    expect(previewStyle().getPropertyValue("--radius")).toBe("1rem");
+    expect(previewStyle().getPropertyValue("--spacing")).toBe("0.22rem");
+    expect(previewStyle().getPropertyValue("--color-indicator")).toBe("rgb(var(--accent))");
+  });
+
+  it("selects the next spacing with the arrow keys", () => {
+    renderPage(true);
+
+    fireEvent.keyDown(radio("Spacing", "Standard"), { key: "ArrowRight" });
+
+    expect(radio("Spacing", "Spacious").getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radio("Spacing", "Spacious"));
+  });
+
+  it("puts the store values back, keeps the spacing and moves focus to the switch", () => {
+    renderPage(true);
+    fireEvent.click(radio("Spacing", "Compact"));
+    expect(resetButton()).toBeNull();
+    fireEvent.click(radio("Corners", "Large"));
+
+    const button = resetButton();
+    if (!button) throw new Error("expected the button");
+    fireEvent.click(button);
+
+    expect(radio("Corners", "Small").getAttribute("aria-checked")).toBe("true");
+    expect(radio("Spacing", "Compact").getAttribute("aria-checked")).toBe("true");
+    expect(resetButton()).toBeNull();
+    expect(document.activeElement).toBe(designSwitch());
   });
 });

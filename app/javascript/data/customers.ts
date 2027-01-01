@@ -23,6 +23,16 @@ export type Address = {
   country: string;
 };
 export type Tracking = { shipped: false } | { shipped: true; url: string | null };
+// A copy that Lulu prints and ships.
+export type LuluCopy = {
+  id: string;
+  name: string | null;
+  quantity: number;
+  status: "waiting" | "printing" | "shipped" | "delayed" | "not_printed";
+  prints_at: string | null;
+  tracking_url: string | null;
+  cost: string;
+};
 export type Option = { id: string; name: string };
 export type ReviewResponse = { message: string };
 export type Review = {
@@ -69,7 +79,7 @@ export type Customer = {
     native_type: ProductNativeType;
   };
   physical: { sku: string; order_number: string } | null;
-  shipping: { address: Address; tracking: Tracking | null; price: string } | null;
+  shipping: { address: Address; tracking: Tracking | null; lulu_copies: LuluCopy[]; price: string } | null;
   created_at: string;
   price: {
     cents: number;
@@ -120,6 +130,7 @@ export type Customer = {
   paypal_refund_expired: boolean;
   has_options: boolean;
   option: Option | null;
+  can_edit_option: boolean;
   utm_link: {
     title: string;
     utm_url: string;

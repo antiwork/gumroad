@@ -20,6 +20,12 @@ class MediaEmbedsFrameTest < ActionDispatch::IntegrationTest
     assert_redirected_to "https://www.youtube-nocookie.com/embed/Qku-fDzi3Os"
   end
 
+  test "sends a Cloudflare Stream watch page to its player" do
+    get "/media_embeds/frame", params: { url: "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/watch" }
+
+    assert_redirected_to "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe"
+  end
+
   test "sends a page saved with the rest of the pasted tag after it to the provider's player" do
     get "/media_embeds/frame", params: { url: %(https://www.youtube.com/embed/Qku-fDzi3Os" frameborder="0") }
 

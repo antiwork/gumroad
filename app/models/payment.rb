@@ -25,6 +25,7 @@ class Payment < ApplicationRecord
   has_one :credit, -> { returned_payment_differences }, foreign_key: :returned_payment_id
 
   has_flags 1 => :was_created_in_split_mode,
+            2 => :stripe_debt_unresolved,
             :column => "flags",
             :flag_query_mode => :bit_operator,
             check_for_column: false
@@ -42,6 +43,8 @@ class Payment < ApplicationRecord
   attr_json_data_accessor :error_message
   # Set when the payout drains a retired managed account, so its outcome says nothing about the live bank.
   attr_json_data_accessor :retired_account_drain
+  # The transfer that moved the seller's debt from their Stripe account to Gumroad for this payout.
+  attr_json_data_accessor :stripe_debt_transfer_id
 
   # Payment state transitions:
   #
@@ -86,7 +89,13 @@ class Payment < ApplicationRecord
       transition processing: :unclaimed, if: ->(payment) { payment.processor == PayoutProcessorType::PAYPAL }
     end
 
-    before_transition any => :failed, do: ->(payment, transition) { payment.failure_reason = transition.args.first }
+    before_transition any => :failed do |payment, transition|
+      payment.failure_reason = payment.stripe_debt_unresolved? ? FailureReason::PAYOUT_OUTCOME_UNKNOWN : transition.args.first
+    end
+    before_transition any => %i[failed cancelled returned reversed] do |payment|
+      # Block new payouts until Stripe confirms that the seller got the debt payment back.
+      payment.stripe_debt_unresolved = true if payment.stripe_debt_transfer_id.present?
+    end
     after_transition %i[creating processing] => %i[cancelled failed], do: :mark_balances_as_unpaid
     after_transition processing: :failed, do: :send_cannot_pay_email, if: ->(payment) { payment.failure_reason == FailureReason::CANNOT_PAY }
     after_transition processing: :failed, do: :send_debit_card_limit_email, if: ->(payment) { payment.failure_reason == FailureReason::DEBIT_CARD_LIMIT }
@@ -97,6 +106,7 @@ class Payment < ApplicationRecord
     after_transition processing: :failed, do: :add_payment_failure_reason_comment
 
     after_transition %i[processing unclaimed] => :completed, do: :mark_balances_as_paid
+    after_transition any => :completed, do: :clear_older_paypal_shortage, if: ->(payment) { payment.processor == PayoutProcessorType::PAYPAL }
     after_transition any => :completed, do: :generate_default_abandoned_cart_workflow
     after_transition any => :completed, do: :generate_default_always_on_workflows
 
@@ -143,7 +153,7 @@ class Payment < ApplicationRecord
 
   scope :processed_by,            ->(processor) { where(processor:) }
   scope :processing,              -> { where(state: "processing") }
-  scope :blocking_next_payout,    -> { where(state: "processing").where("created_at > ?", STUCK_PROCESSING_AGE.ago) }
+  scope :blocking_next_payout,    -> { where(state: "processing").where("created_at > ?", STUCK_PROCESSING_AGE.ago).or(stripe_debt_unresolved) }
   scope :completed,               -> { where(state: "completed") }
   scope :completed_or_processing, -> { where("state = 'completed' or state = 'processing'") }
   scope :failed,                  -> { where(state: "failed").order(id: :desc) }
@@ -397,6 +407,16 @@ class Payment < ApplicationRecord
     processor_reversing_payout_id.present? && processor_reversing_payout_id == reversing_payout_id
   end
 
+  def release_reversed_debt!
+    with_lock do
+      # A duplicate delivery must not release balances claimed by a later payout.
+      next unless stripe_debt_unresolved? && stripe_debt_transfer_id.present?
+
+      update!(stripe_debt_unresolved: false)
+      mark_balances_as_unpaid
+    end
+  end
+
   def sync_with_payout_processor
     return unless NON_TERMINAL_STATES.include?(state)
 
@@ -488,6 +508,11 @@ class Payment < ApplicationRecord
   end
 
   private
+    # PayPal can accept the request and later report insufficient funds.
+    def clear_older_paypal_shortage
+      ActiveRecord.after_all_transactions_commit { PaypalPayoutBalance.record(id, "completed") }
+    end
+
     def amount_cents_in_money_subunits
       return amount_cents if currency.blank?
 
@@ -520,6 +545,11 @@ class Payment < ApplicationRecord
     end
 
     def mark_balances_as_unpaid
+      if stripe_debt_unresolved?
+        StripePayoutProcessor.hold_payouts_for_unaccounted_money!(self, failure_reason) if stripe_debt_transfer_id.blank?
+        return
+      end
+
       balances.each(&:mark_unpaid!)
     end
 
