@@ -516,9 +516,10 @@ describe("LuluEditionEditor", () => {
     it("says that buyers can't order, and leaves only the switch to turn Lulu off", async () => {
       await renderConnected(PASSED);
 
-      expect(screen.getByRole("status").textContent).toContain(
-        "Buyers can't order this version while your own Stripe account is connected.",
-      );
+      const notice = screen.getByRole("status").textContent;
+      expect(notice).toContain("Buyers can't order this version while your own Stripe account is connected.");
+      expect(notice).toContain("To take orders again, disconnect the account in your payment settings.");
+      expect(screen.getByText(/^If you turn this off, buyers can order again/u)).toBeDefined();
       expect(screen.queryByText(/until Lulu accepts its pages and cover/u)).toBeNull();
       expect(screen.queryByLabelText("Page size")).toBeNull();
       expect(screen.queryByRole("button", { name: "Replace pages" })).toBeNull();
