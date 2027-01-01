@@ -34,7 +34,7 @@ describe UserSignupMailer do
 
     it "points an account created from a receipt at the library instead of the selling guide" do
       mail = described_class.confirmation_instructions(create(:user, buyer_signup: true), {})
-      expect(mail.body.encoded).to include("you can find your purchases in your")
+      expect(mail.body.encoded).to include("see your purchases in your library")
       expect(mail.body.encoded).to include(Rails.application.routes.url_helpers.library_path)
       expect(mail.body.encoded).not_to include("361-your-first-5-dollar-product")
     end
@@ -43,7 +43,7 @@ describe UserSignupMailer do
       user = create(:user, buyer_signup: true)
       user.update_column(:unconfirmed_email, "new@example.com")
       mail = described_class.confirmation_instructions(user, {})
-      expect(mail.body.encoded).not_to include("you can find your purchases in your")
+      expect(mail.body.encoded).not_to include("see your purchases in your library")
       expect(mail.body.encoded).not_to include("361-your-first-5-dollar-product")
     end
 
