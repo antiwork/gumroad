@@ -204,8 +204,8 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
     it "measures a new change against the one that is already scheduled" do
       scheduled = create(:subscription_plan_change, subscription: membership, tier: lower_tier, recurrence: "monthly", quantity: 1, perceived_price_cents: 3_00)
       session = manage_session
-      expect { update_membership(manage_session: session, **plan(tier: lower_tier)) }.to ask_the_member(price_cents: 6_00, quantity: 2)
-      expect { update_membership(manage_session: session, **plan, keep_current_plan: true) }.to ask_the_member(price_cents: 10_00, quantity: 2)
+      expect { update_membership(manage_session: session, **plan(tier: lower_tier)) }.to ask_the_member(price_cents: 6_00, quantity: 2, keeps_plan: false)
+      expect { update_membership(manage_session: session, **plan, keep_current_plan: true) }.to ask_the_member(price_cents: 10_00, quantity: 2, keeps_plan: true)
       expect(scheduled.reload).not_to be_deleted
     end
 

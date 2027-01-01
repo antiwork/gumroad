@@ -283,7 +283,7 @@ describe CustomerLowPriorityMailer do
 
     it "tells the member what was asked for and links to the page with that plan chosen" do
       expect(mail.to).to eq [subscription.email]
-      expect(mail.subject).to eq "Confirm the change to your membership"
+      expect(mail.subject).to eq "Confirm that you want to change your membership"
       body = Nokogiri::HTML(mail.body.encoded)
       expect(body.text).to include(product.name, "This happens only if you confirm")
       expect(body.css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }).to eq(
@@ -312,6 +312,17 @@ describe CustomerLowPriorityMailer do
       expect(restart.subject).to eq "Confirm that you want to restart your membership"
       expect(restart.body.encoded).to include("asked to restart your membership")
       expect(restart.body.encoded).not_to include("Price if")
+    end
+
+    it "asks about keeping the current plan in its own words" do
+      create(:subscription_plan_change, subscription:, tier: product.tiers.find_by!(name: "First Tier"), recurrence: "monthly", perceived_price_cents: 3_00)
+      keep = mail(keeps_plan: true, price_cents: 5_00, recurrence: "monthly", quantity: 1)
+      expect(keep.subject).to eq "Confirm that you want to keep your current plan"
+      body = Nokogiri::HTML(keep.body.encoded)
+      expect(body.text).to include("asked to keep your current plan for #{product.name}. This happens only if you confirm.")
+      expect(body.css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }).to eq(
+        "Plan" => "Second Tier", "Seats" => "1", "Price if you confirm" => "$5 a month", "Price if you don't confirm" => "$3 a month"
+      )
     end
 
     it "leaves out the plan and the seats of a membership that has only one of each" do

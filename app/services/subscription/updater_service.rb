@@ -404,6 +404,7 @@ class Subscription::UpdaterService
             quantity: params[:quantity] || original_purchase.quantity,
             option_id: new_tier&.external_id,
             restart: is_resubscribing,
+            keeps_plan: same_plan_and_price?,
           }
         end
         raise ActiveRecord::Rollback

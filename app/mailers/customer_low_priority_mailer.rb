@@ -201,7 +201,14 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @subscription = Subscription.find(subscription_id)
     @product = @subscription.link
     @restart = requested[:restart]
-    @subject = @restart ? "Confirm that you want to restart your membership" : "Confirm the change to your membership"
+    @asked_to = if @restart
+      "restart your membership"
+    elsif requested[:keeps_plan]
+      "keep your current plan"
+    else
+      "change your membership"
+    end
+    @subject = "Confirm that you want to #{@asked_to}"
     purchase = @subscription.original_purchase
     @current_price, @new_price = [@subscription.next_payment_terms, requested].map { |terms| price_with_tax_note(purchase, terms[:price_cents], recurrence: terms[:recurrence]) }
     if @product.is_tiered_membership? && @product.tiers.alive.many?

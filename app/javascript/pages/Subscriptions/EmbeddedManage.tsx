@@ -346,7 +346,7 @@ const Bill = ({
       {/* Room for the longest note, so that the page keeps its height while the buyer steps through the numbers. */}
       <p
         id={noteId}
-        className={classNames("min-h-[2lh] text-sm text-pretty @[25rem]:min-h-[1lh]", !asked && "text-muted")}
+        className={classNames("min-h-[2lh] text-sm text-pretty @[25rem]:min-h-[1lh]", asked ? "mt-3" : "text-muted")}
       >
         {asked ?? (loading ? null : words.note)}
       </p>

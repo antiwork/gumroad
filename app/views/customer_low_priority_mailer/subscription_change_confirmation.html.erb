@@ -1,12 +1,5 @@
 <div>
-  <% product_link = link_to @product.name, @product.long_url, target: "_blank" %>
-  <p>
-    <% if @restart %>
-      We were asked to restart your membership for <%= product_link %>. This happens only if you confirm.
-    <% else %>
-      We were asked to change your membership for <%= product_link %>. This happens only if you confirm.
-    <% end %>
-  </p>
+  <p>We were asked to <%= @asked_to %> for <%= link_to @product.name, @product.long_url, target: "_blank" %>. This happens only if you confirm.</p>
   <table class="details">
     <% if @tier_name %>
       <tr>
