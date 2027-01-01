@@ -315,6 +315,11 @@ describe CircleApi, :vcr, :without_circle_rate_limit do
       expect(response.parsed_response).to eq(communities_list)
     end
 
+    it "refuses a key with a line break before any request is made" do
+      expect(HTTParty).to_not receive(:get)
+      expect { CircleApi.new("x\r\nX-Injected: 1") }.to raise_error(CircleApi::InvalidKey)
+    end
+
     it "fails if invalid api_key is passed" do
       circle_api_handle = CircleApi.new("invalid_api_key")
       response = circle_api_handle.get_communities
