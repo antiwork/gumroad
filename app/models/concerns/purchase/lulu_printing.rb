@@ -12,7 +12,8 @@ module Purchase::LuluPrinting
     # What Lulu prints for this sale: the files and the format as they were when the buyer paid.
     attr_json_data_accessor :lulu_copies
 
-    after_commit :process_lulu_print_jobs, on: :update, if: -> { stripe_refunded_previously_changed? || chargeback_date_previously_changed? }
+    # A refund saves the sale more than once before it commits.
+    after_commit :process_lulu_print_jobs, on: :update, if: -> { attributes_committed.to_a.intersect?(%w[stripe_refunded chargeback_date]) }
   end
 
   # Runs again when the payment account is known, because our fee and the seller's account depend on it.
@@ -30,7 +31,7 @@ module Purchase::LuluPrinting
         elsif link.customizable_price?
           "Enter a higher amount."
         elsif link.is_bundle?
-          "Ask the creator to change the price."
+          "Ask the creator to raise it."
         else
           "Choose another version."
         end
