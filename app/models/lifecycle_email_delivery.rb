@@ -10,7 +10,9 @@
 class LifecycleEmailDelivery < ApplicationRecord
   # The monthly variant of the Monday weekly update.
   DORMANT_UPDATE = "dormant_update"
-  KINDS = [DORMANT_UPDATE].freeze
+  # The monthly ask to add a payment account.
+  PAYMENT_REMINDER = "payment_reminder"
+  KINDS = [DORMANT_UPDATE, PAYMENT_REMINDER].freeze
 
   MIN_DAYS_BETWEEN_SENDS = 30
   PER_CYCLE_CAP = 3
@@ -27,6 +29,12 @@ class LifecycleEmailDelivery < ApplicationRecord
   # carried when we wrote it. A row written before a sale stops counting towards the new cycle.
   def self.sent_within?(user_id:, kind:, now: Time.current)
     for_kind(kind).where(user_id:).where("created_at >= ?", now - MIN_DAYS_BETWEEN_SENDS.days).exists?
+  end
+
+  # For mail on a calendar schedule: 30 days is longer than February, so the rolling window above
+  # would skip the March run.
+  def self.sent_this_month?(user_id:, kind:, now: Time.current)
+    for_kind(kind).where(user_id:, sent_on: now.to_date.all_month).exists?
   end
 
   def self.count_in_cycle(user_id:, kind:, cycle_anchor_at:)
