@@ -92,7 +92,7 @@ From Lulu's docs, not tried:
 | `tracking_url`                                                                | Lulu's link for this parcel. A bundle can have one parcel for each book.                                    |
 | `returned_cost_cents`                                                         | What the seller got back because Lulu did not print the copy, so that nobody gets it twice.                 |
 
-The row has no name, address or phone number. They stay on the purchase, where the erasure of a buyer's data already finds them. Lulu has its own copy, so an erasure must also reach Lulu. That is not built.
+The row has no name, address or phone number. They stay on the purchase, where the erasure of a buyer's data already finds them. Lulu has its own copy, and its API can't delete it. So the erasure of a buyer's data names the print jobs that Lulu has, and a person asks Lulu by mail to delete them.
 
 One job holds every copy of its purchase (`quantity`). Two different books in one cart are two purchases, so they are two jobs and two parcels, and the buyer pays shipping for both.
 

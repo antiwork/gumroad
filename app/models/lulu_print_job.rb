@@ -37,6 +37,14 @@ class LuluPrintJob < ApplicationRecord
   after_create_commit :process_later
   after_update :settle_cost!, if: :saved_change_to_status?
 
+  # Lulu keeps the name and address of a parcel, and its API can't delete them. So the erasure of a buyer's data names
+  # these jobs for the person who asks Lulu by mail. The job of a gift is on the giver's purchase.
+  def self.external_cleanup_for(purchase_ids)
+    given_purchase_ids = Gift.where(giftee_purchase_id: purchase_ids).pluck(:gifter_purchase_id)
+    lulu_ids = where(purchase_id: purchase_ids + given_purchase_ids).where.not(lulu_id: nil).pluck(:lulu_id)
+    "Lulu (print jobs #{lulu_ids.join(", ")})" if lulu_ids.any?
+  end
+
   def process_later = ProcessLuluPrintJobJob.perform_async(id)
 
   def pending? = status == PENDING

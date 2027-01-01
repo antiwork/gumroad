@@ -1664,6 +1664,17 @@ describe GdprDataErasureService do
       expect(result[:summary][:external_cleanup_needed]).to include("Stripe (customer data)")
     end
 
+    it "names the print jobs that hold the buyer's address at Lulu" do
+      create(:lulu_print_job, :sent, lulu_id: "389553").purchase.update!(purchaser: user)
+      create(:lulu_print_job).purchase.update!(purchaser: user)
+      create(:lulu_print_job, :sent)
+
+      result = described_class.new(user, performed_by: admin).perform!
+
+      expect(result[:summary][:external_cleanup_needed]).to include("Lulu (print jobs 389553)")
+      expect(user.comments.last.content).to include("External cleanup required: Helper/Supabase, Gmail, Stripe, Lulu (print jobs 389553).")
+    end
+
     it "skips profile asset removal when transactional erasure work fails" do
       service = described_class.new(user, performed_by: admin)
       allow(service).to receive(:remove_profile_assets!)
