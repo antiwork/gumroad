@@ -735,6 +735,56 @@ describe CheckoutController, type: :controller, inertia: true do
         expect(inertia.props.dig(:checkout_style, :css)).to eq(branded_seller.seller_profile.custom_styles)
       end
 
+      describe "with a checkout design of its own" do
+        let(:design) { { enabled: true, font: "Inter", background_color: "#101010", highlight_color: "#00aaff", border_radius: "large", spacing: "spacious" } }
+
+        before do
+          Feature.activate_user(CheckoutDesign::FEATURE, branded_seller)
+          branded_seller.update!(checkout_design: design)
+        end
+
+        it "puts the design over the store theme and leaves the storefront's styles alone" do
+          store_styles = branded_seller.seller_profile.custom_styles
+          cart_with(create(:product, user: branded_seller))
+
+          get :show
+
+          style = inertia.props[:checkout_style]
+          expect(style[:css]).to include("--accent: 0 170 255", "--body-bg: #101010", "--radius: 1rem")
+          expect(style[:theme]).to include(background_color: "#101010", text_color: "#ffffff", border_radius: "1rem", spacing: "0.28rem")
+          expect(style[:theme][:font_family]).to start_with('"Inter"')
+          expect(User.find(branded_seller.id).seller_profile.custom_styles).to eq(store_styles)
+        end
+
+        it "follows a change to the design at once" do
+          cart_with(create(:product, user: branded_seller))
+          get :show
+          branded_seller.update!(checkout_design: design.merge(highlight_color: "#ff0000"))
+
+          get :show
+
+          expect(inertia.props.dig(:checkout_style, :css)).to include("--accent: 255 0 0")
+        end
+
+        it "follows the store theme when the feature is off" do
+          Feature.deactivate_user(CheckoutDesign::FEATURE, branded_seller)
+          cart_with(create(:product, user: branded_seller))
+
+          get :show
+
+          expect(inertia.props.dig(:checkout_style, :css)).to eq(branded_seller.seller_profile.custom_styles)
+          expect(inertia.props.dig(:checkout_style, :theme)).not_to have_key(:spacing)
+        end
+
+        it "sends no styles when another seller's product is in the cart" do
+          cart_with(create(:product, user: branded_seller), create(:product, user: create(:user)))
+
+          get :show
+
+          expect(inertia.props[:checkout_style]).to be_nil
+        end
+      end
+
       it "sends no styles when the stored colour contains injected SCSS" do
         seller = create(:user)
         # seller_profile is built but unsaved until its first write.

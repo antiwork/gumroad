@@ -342,6 +342,17 @@ class User < ApplicationRecord
     set_json_data_for_attr("tax_inclusive_pricing_enabled", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
+  # The seller's own look for the checkout page. Read it through CheckoutDesign.
+  attr_json_data_reader :checkout_design
+
+  def checkout_design=(value)
+    design = CheckoutDesign.new((value.presence || {}).to_h.stringify_keys.slice(*CheckoutDesign.attribute_names))
+    # A seller who never turned the design on keeps following the store theme, also after it changes.
+    return if !design.enabled && checkout_design.blank?
+
+    set_json_data_for_attr("checkout_design", design.attributes)
+  end
+
   def email_sending_override
     ActiveModel::Type::Boolean.new.cast(json_data_for_attr("email_sending_override", default: false)) || false
   end
@@ -569,6 +580,7 @@ class User < ApplicationRecord
   validates :facebook_meta_tag, length: { maximum: MAX_LENGTH_FACEBOOK_META_TAG }
   validates :google_meta_tag, length: { maximum: MAX_LENGTH_GOOGLE_META_TAG }
   validate :review_reminder_message_length
+  validate :checkout_design_is_valid, if: :json_data_changed?
   validates :purchasing_power_parity_limit, allow_nil: true, numericality: { greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
 
   validates_presence_of :email, if: :email_required?
@@ -2074,6 +2086,14 @@ class User < ApplicationRecord
       return if review_reminder_message.to_s.length <= MAX_LENGTH_REVIEW_REMINDER_MESSAGE
 
       errors.add(:base, "Personal message is too long. Keep it to #{MAX_LENGTH_REVIEW_REMINDER_MESSAGE} characters or fewer.")
+    end
+
+    # Only when the design itself changes: a later change to the choices must not block an unrelated save.
+    def checkout_design_is_valid
+      return if checkout_design.blank? || checkout_design == json_data_was&.dig("checkout_design")
+
+      design = CheckoutDesign.new(checkout_design)
+      design.errors.each { errors.add(:base, _1.message) } if design.invalid?
     end
 
     def name_does_not_impersonate_gumroad
