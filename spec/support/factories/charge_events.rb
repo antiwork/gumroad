@@ -30,11 +30,6 @@ FactoryBot.define do
       comment { "charge.dispute.closed" }
     end
 
-    factory :charge_event_settlement_declined do
-      type { ChargeEvent::TYPE_SETTLEMENT_DECLINED }
-      comment { "settlement declined" }
-    end
-
     factory :charge_event_informational do
       type { ChargeEvent::TYPE_INFORMATIONAL }
       comment { "hello!!!" }

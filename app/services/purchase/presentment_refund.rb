@@ -33,7 +33,7 @@ class Purchase::PresentmentRefund
   DerivedRefund = Struct.new(:canonical_gross_refund_cents, :presentment_refund, keyword_init: true)
 
   # Inverse mapping for refunds initiated at the processor (e.g. Stripe dashboard refunds
-  # arriving via webhook, settlement declines): given the buyer-presentment amount that was
+  # arriving via webhook): given the buyer-presentment amount that was
   # actually refunded, derive the canonical (USD) gross refund cents for the canonical
   # refund/balance records plus the presentment snapshot to persist on the refund.
   # Returns nil when no consistent derivation is possible, so callers fail closed.

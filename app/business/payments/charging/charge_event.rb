@@ -9,9 +9,6 @@ class ChargeEvent
   TYPE_DISPUTE_WON = :dispute_won
   # A dispute has been closed as `lost`, funds already withdrawn will not be returned.
   TYPE_DISPUTE_LOST = :dispute_lost
-  ## MerchantMigration - Remove in phase 2
-  # A charge failed to settle, can be caused by a charge processor bug or when a bank instant transfers goes awry
-  TYPE_SETTLEMENT_DECLINED = :settlement_declined
   # A Charge has succeeded. We need to mark  the corresponding purchase as successful if it's still in progress.
   TYPE_CHARGE_SUCCEEDED = :charge_succeeded
   # A PaymentIntent has failed. We need to mark  the corresponding purchase as failed if it's still in progress.
