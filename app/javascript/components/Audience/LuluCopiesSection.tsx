@@ -13,8 +13,9 @@ type Sale = { isRefunded: boolean; isMarkedAsShipped: boolean };
 const canStillCancel = (copy: LuluCopy) =>
   copy.status === "waiting" && copy.prints_at !== null && new Date(copy.prints_at) > new Date();
 
+// A bundle can be marked as shipped because of its other books.
 const needsSeller = (copy: LuluCopy, { isRefunded, isMarkedAsShipped }: Sale) =>
-  copy.status === "not_printed" && !isRefunded && !isMarkedAsShipped;
+  copy.status === "not_printed" && !isRefunded && (!isMarkedAsShipped || copy.name !== null);
 
 export const luluAddressNote = (
   copies: LuluCopy[],
@@ -27,7 +28,7 @@ export const luluAddressNote = (
     return `If you edit this address, the ${isOne ? "copy from Lulu still goes" : "copies from Lulu still go"} to the old one.`;
   }
   if (!copies.every(canStillCancel)) return "This address can't be changed.";
-  return "This address can't be changed. If it's wrong, cancel the order and ask the buyer to order again.";
+  return "This address can't be changed. If it's wrong, refund the whole sale and ask the buyer to order again.";
 };
 
 const describeCopies = (copy: LuluCopy, count: number, sale: Sale, formatTime: (date: Date) => string) => {
@@ -51,10 +52,15 @@ const describeCopies = (copy: LuluCopy, count: number, sale: Sale, formatTime: (
       return `Lulu shipped ${theCopies}. We emailed the buyer.`;
     case "delayed":
       return `There's a problem with ${theCopies} at Lulu. Our team is looking into it. You don't need to do anything.`;
-    case "not_printed":
+    case "not_printed": {
       if (sale.isRefunded) return `Lulu didn't print ${theCopies}. You don't pay for ${them}.`;
       if (!needsSeller(copy, sale)) return `Lulu didn't print ${theCopies}. The cost is back in your balance.`;
-      return `Lulu didn't print ${theCopies}. The cost is back in your balance. We didn't tell the buyer. Refund them, or send ${isOne ? "a copy" : "the copies"} yourself and mark the order as shipped below.`;
+      const sendCopies = `send ${isOne ? "a copy" : "the copies"} yourself`;
+      const nextStep = sale.isMarkedAsShipped
+        ? `If you haven't yet, refund them or ${sendCopies}.`
+        : `Refund them, or ${sendCopies} and mark the order as shipped below.`;
+      return `Lulu didn't print ${theCopies}. The cost is back in your balance. We didn't tell the buyer. ${nextStep}`;
+    }
   }
 };
 

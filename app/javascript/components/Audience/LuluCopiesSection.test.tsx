@@ -61,6 +61,15 @@ describe("LuluCopiesSection", () => {
     expect(document.body.textContent).not.toContain("$14.84");
   });
 
+  it("still asks when a bundle is marked as shipped, because that can be for another of its books", () => {
+    const text = show(
+      [copy({ id: "1", name: "Atlas", status: "shipped" }), copy({ id: "2", name: "Handbook", status: "not_printed" })],
+      { isMarkedAsShipped: true },
+    );
+
+    expect(text).toContain("We didn't tell the buyer. If you haven't yet, refund them or send a copy yourself.");
+  });
+
   it("says once what is the same for all books of a bundle", () => {
     const text = show([
       copy({ id: "1", name: "Handbook", status: "printing" }),
@@ -80,7 +89,7 @@ describe("luluAddressNote", () => {
   it("says what a wrong address means for the copies that Lulu still has to ship", () => {
     const sale = { isRefunded: false, canEdit: false };
 
-    expect(luluAddressNote([copy()], sale)).toContain("cancel the order and ask the buyer to order again");
+    expect(luluAddressNote([copy()], sale)).toContain("refund the whole sale and ask the buyer to order again");
     expect(luluAddressNote([copy({ status: "printing" })], sale)).toBe("This address can't be changed.");
     expect(luluAddressNote([copy()], { ...sale, canEdit: true })).toContain(
       "the copy from Lulu still goes to the old one",
