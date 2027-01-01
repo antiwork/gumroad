@@ -14,23 +14,20 @@ class ReconcileStripePayoutsPauseForSellerJob
     return if user.nil?
     return unless stripe_paused?(user)
 
-    # user.stripe_account is the canonical Gumroad-managed account (alive and charge-processor
-    # alive); a connect account is the seller's own and never carries our pause state.
-    merchant_account = user.stripe_account
+    merchant_account = account_deciding_pause(user)
     return if merchant_account.nil?
     return if merchant_account.charge_processor_merchant_id.blank?
 
     # Must be read before the Stripe call. A lagging replica can only make it older, which skips the resume.
     disabled_observation_token = merchant_account.stripe_payouts_disabled_observation_token
-    stripe_account = Stripe::Account.retrieve(merchant_account.charge_processor_merchant_id)
-    return unless stripe_account["payouts_enabled"]
+    return unless payouts_enabled_at_stripe?(merchant_account)
 
     # The webhook rotates the token under this lock on every disabled report, including every Stripe
     # re-pause. A changed token or account means the enabled read may be stale; the next run re-reads.
     user.with_lock do
       next unless stripe_paused?(user)
 
-      current_account = user.stripe_account
+      current_account = account_deciding_pause(user)
       next unless current_account == merchant_account
       next unless current_account.stripe_payouts_disabled_observation_token == disabled_observation_token
 
@@ -39,6 +36,21 @@ class ReconcileStripePayoutsPauseForSellerJob
   end
 
   private
+    # Linking a Connect account retires the Gumroad-managed one, and Stripe's events for a retired account
+    # are ignored, so from then on only the Connect account can show that the pause is over.
+    def account_deciding_pause(user)
+      user.stripe_account || (user.stripe_connect_account if user.has_stripe_account_connected?)
+    end
+
+    def payouts_enabled_at_stripe?(merchant_account)
+      Stripe::Account.retrieve(merchant_account.charge_processor_merchant_id)["payouts_enabled"]
+    rescue Stripe::PermissionError
+      # A seller can revoke our access to their own account. That says nothing about payouts, so keep the pause.
+      raise unless merchant_account.is_a_stripe_connect_account?
+
+      false
+    end
+
     def stripe_paused?(user)
       return false if user.suspended? || user.flagged? || user.deleted?
       return false unless user.payouts_paused_internally? && user.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE

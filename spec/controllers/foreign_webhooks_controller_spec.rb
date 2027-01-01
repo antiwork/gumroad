@@ -326,16 +326,35 @@ describe ForeignWebhooksController do
       end
     end
 
-    context "with old timestamp" do
-      it "returns 500 so SendGrid retries when timestamp is outside the 5-minute window" do
-        old_timestamp = 6.minutes.ago.to_i.to_s
-        request.headers["X-Twilio-Email-Event-Webhook-Timestamp"] = old_timestamp
-        digest = Digest::SHA256.digest("#{old_timestamp}#{raw_body}")
-        request.headers["X-Twilio-Email-Event-Webhook-Signature"] = Base64.strict_encode64(signing_key.dsa_sign_asn1(digest))
+    context "when the event was signed some time ago" do
+      it "accepts an event that SendGrid is still sending again" do
+        sign_sendgrid_event(signed_at: 24.hours.ago)
+        post :sendgrid, body: raw_body, as: :json
+        expect(response).to be_successful
+        expect(HandleSendgridEventJob.jobs.size).to eq(1)
+      end
+
+      it "refuses an event older than SendGrid keeps sending" do
+        sign_sendgrid_event(signed_at: 26.hours.ago)
         expect(ErrorNotifier).to receive(:notify).with("Error verifying SendGrid webhook: Timestamp too old")
         post :sendgrid, body: raw_body, as: :json
         expect(response).to be_a_server_error
         expect(HandleSendgridEventJob.jobs.size).to eq(0)
+      end
+
+      it "refuses an event signed in the future" do
+        sign_sendgrid_event(signed_at: 6.minutes.from_now)
+        expect(ErrorNotifier).to receive(:notify).with("Error verifying SendGrid webhook: Timestamp in the future")
+        post :sendgrid, body: raw_body, as: :json
+        expect(response).to be_a_server_error
+        expect(HandleSendgridEventJob.jobs.size).to eq(0)
+      end
+
+      def sign_sendgrid_event(signed_at:)
+        signed_timestamp = signed_at.to_i.to_s
+        digest = Digest::SHA256.digest("#{signed_timestamp}#{raw_body}")
+        request.headers["X-Twilio-Email-Event-Webhook-Timestamp"] = signed_timestamp
+        request.headers["X-Twilio-Email-Event-Webhook-Signature"] = Base64.strict_encode64(signing_key.dsa_sign_asn1(digest))
       end
     end
 
@@ -692,6 +711,57 @@ describe ForeignWebhooksController do
         expect(response).to be_a_bad_request
         expect(HandleSnsAwsConfigEventWorker.jobs.size).to eq(0)
       end
+    end
+  end
+
+  describe "#lulu" do
+    let(:print_job) { create(:lulu_print_job, :sent) }
+    let(:body) { { topic: "PRINT_JOB_STATUS_CHANGED", data: { id: 4711, external_id: print_job.external_id, status: { name: "SHIPPED" } } }.to_json }
+
+    before do
+      allow(GlobalConfig).to receive(:get).and_call_original
+      allow(GlobalConfig).to receive(:get).with("LULU_CLIENT_SECRET").and_return("secret")
+      print_job
+      ProcessLuluPrintJobJob.clear
+    end
+
+    def deliver(payload, secret: "secret", signed: payload)
+      request.headers["Lulu-HMAC-SHA256"] = OpenSSL::HMAC.hexdigest("SHA256", secret, signed)
+      post :lulu, body: payload, as: :json
+    end
+
+    it "asks Lulu about the print job a minute later, and saves nothing from the message" do
+      deliver(body)
+
+      expect(response).to have_http_status(:ok)
+      expect(ProcessLuluPrintJobJob).to have_enqueued_sidekiq_job(print_job.id).in(1.minute)
+      expect(print_job.reload.status).to eq("unpaid")
+    end
+
+    it "accepts a message about a print job that is not ours" do
+      deliver({ data: { external_id: nil } }.to_json)
+      deliver({ topic: "PRINT_JOB_STATUS_CHANGED" }.to_json)
+
+      expect(response).to have_http_status(:ok)
+      expect(ProcessLuluPrintJobJob.jobs).to be_empty
+    end
+
+    it "rejects a message that Lulu did not sign" do
+      deliver(body, signed: "{}")
+      expect(response).to have_http_status(:bad_request)
+
+      post :lulu, body:, as: :json
+      expect(response).to have_http_status(:bad_request)
+      expect(ProcessLuluPrintJobJob.jobs).to be_empty
+    end
+
+    it "rejects every message when we have no secret" do
+      allow(GlobalConfig).to receive(:get).with("LULU_CLIENT_SECRET").and_return("")
+
+      deliver(body, secret: "")
+
+      expect(response).to have_http_status(:bad_request)
+      expect(ProcessLuluPrintJobJob.jobs).to be_empty
     end
   end
 

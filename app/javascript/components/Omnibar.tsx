@@ -196,14 +196,23 @@ type PanelProps = {
   pageSearch?: PageSearch | null;
   dictate?: boolean;
   agents?: OmnibarAgent[];
+  // For an account that only buys: the bar searches Discover, not the products and sales it does not have.
+  discoverSearchUrl?: ((query: string) => string) | null;
 };
 
 // Mounted with the dialog, so every opening starts from an empty field.
-const OmnibarPanel = ({ onClose, pages, actions, pageSearch, dictate, agents = [] }: PanelProps) => {
+const OmnibarPanel = ({
+  onClose,
+  pages,
+  actions,
+  pageSearch,
+  dictate,
+  agents = [],
+  discoverSearchUrl = null,
+}: PanelProps) => {
   const [firstAgent] = agents;
-  const fieldLabel = firstAgent
-    ? `Search products, sales and pages, or ask ${firstAgent.name}`
-    : "Search products, sales and pages";
+  const searchLabel = discoverSearchUrl ? "Search products to buy" : "Search products, sales and pages";
+  const fieldLabel = firstAgent ? `${searchLabel}, or ask ${firstAgent.name}` : searchLabel;
   const [query, setQuery] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
   const dictation = useDictation((text) => setQuery(normalizeSearchQuery(text)));
@@ -220,7 +229,7 @@ const OmnibarPanel = ({ onClose, pages, actions, pageSearch, dictate, agents = [
   const optionId = (id: string) => `${uid}-${id}`;
 
   const trimmed = query.trim();
-  const searchable = isSearchable(query);
+  const searchable = !discoverSearchUrl && isSearchable(query);
   // Results for an earlier query say nothing about this one.
   const results: OmnibarResults = search.query === trimmed ? search : {};
   const searching = searchable && (results.products === undefined || results.sales === undefined);
@@ -264,8 +273,9 @@ const OmnibarPanel = ({ onClose, pages, actions, pageSearch, dictate, agents = [
           ? { label: pageSearch.label, onSearch: pageSearch.onSearch, active: pageSearch.value !== "" }
           : null,
         agents,
+        discoverSearchUrl,
       }),
-    [query, pages, actions, results.products, results.sales, pageSearch, agents],
+    [query, pages, actions, results.products, results.sales, pageSearch, agents, discoverSearchUrl],
   );
   const items = groups.flatMap((group) => group.items);
   const activeItemId = nextActiveId(items, activeId);

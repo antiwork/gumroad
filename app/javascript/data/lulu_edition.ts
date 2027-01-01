@@ -24,6 +24,8 @@ export type LuluEditionResponse = {
   is_printed_edition: boolean;
   edition: LuluEdition | null;
   options: { sizes: LuluChoice[]; inks: LuluChoice[]; bindings: LuluChoice[] };
+  // The seller's own account. It gets the money of each sale, so Gumroad can't pay Lulu.
+  stripe_account_connected: boolean;
 };
 
 const send = async (

@@ -18,8 +18,7 @@ module Affiliate::Sorting
           .order(Arel.sql("CASE
                             WHEN users.name IS NOT NULL THEN users.name
                             WHEN users.username != users.external_id THEN users.username
-                            WHEN users.unconfirmed_email IS NOT NULL THEN users.unconfirmed_email
-                            ELSE users.email
+                            ELSE #{User::FORM_EMAIL_SQL}
                           END #{direction}"))
       when PRODUCTS
         left_outer_joins(:product_affiliates)

@@ -394,3 +394,10 @@ export const getShippableCountryCodes = (item: CartItem) =>
 
 export const itemShipsNowhere = (item: CartItem) =>
   item.product.ships_nowhere === true || (isPrintedEditionItem(item) && getShippableCountryCodes(item).length === 0);
+
+// A "native" payment goes to the seller's own PayPal account. Lulu charges us for the copy, so its buyer has to pay us.
+export const getSupportsPaypal = ({ product, option_id }: CartItem) =>
+  product.supports_paypal === "native" &&
+  product.options.some((option) => option.id === option_id && option.printed_by_lulu)
+    ? null
+    : product.supports_paypal;

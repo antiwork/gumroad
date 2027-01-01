@@ -1,11 +1,28 @@
 <div>
   <p><strong>In this article:</strong></p>
   <ul>
+    <% if Feature.active?(CheckoutDesign::FEATURE) %>
+      <li><a href="#checkout-design">Give checkout its own design</a></li>
+    <% end %>
     <li><a href="#discounts">Offering discounts</a></li>
     <li><a href="#custom-fields">Add custom fields</a></li>
     <li><a href="#More-like-this-recommendations-5J9b1" target="_self">More like this recommendations</a></li>
     <li><a href="#Creating-an-Upsell-PYDkp" target="_self">Creating an Upsell</a></li>
   </ul>
+  <% if Feature.active?(CheckoutDesign::FEATURE) %>
+    <h3 id="checkout-design">Give checkout its own design</h3>
+    <p>Checkout uses <a href="124-your-gumroad-profile-page#theme-colors-fonts">your store's colors and font</a>. You can give it a look of its own instead:</p>
+    <ol>
+      <li>Go to the <a href="https://gumroad.com/checkout/form">Checkout form</a> page.</li>
+      <li>In the Design section, turn on “Give checkout its own design.”</li>
+      <li>Choose a font, colors, corners, and spacing. The preview shows your changes.</li>
+      <li>Click “Save changes.”</li>
+    </ol>
+    <figure><%= image_tag "help_center/checkout-design-settings.png", alt: "The Design section of the Checkout form page, with a font, colors, corners, and spacing chosen and a preview of checkout beside them" %></figure>
+    <p>This changes only the checkout page. Your product pages and the rest of your store keep your store's theme. To use that theme at checkout again, turn the switch off and save.</p>
+    <p>Customers see your design when everything in their cart is yours. If the cart also has another creator's products, checkout uses Gumroad's own colors and font.</p>
+    <figure><%= image_tag "help_center/checkout-design-page.png", alt: "A checkout page with its own design: a cream background, a slab serif font, and large rounded corners" %></figure>
+  <% end %>
   <h3 id="discounts">Offering discounts</h3>
   <p>By providing discounts on your product, you can run a sale or offer your customers an attractive price. Read <a href="128-discount-codes">this article</a> to learn all about discount codes.</p>
   <h3 id="custom-fields">Add custom fields</h3>

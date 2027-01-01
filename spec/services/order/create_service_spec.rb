@@ -1534,6 +1534,43 @@ describe Order::CreateService, :vcr do
       expect(cart.reload).to be_deleted
     end
 
+    context "when it refuses a copy that Lulu prints" do
+      let(:paperback) { create(:variant, variant_category: create(:variant_category, link: product_1), is_printed_edition: true) }
+      let!(:edition) { create(:lulu_edition, :passed, base_variant: paperback) }
+      let!(:cart) { create(:cart, user: nil, browser_guid:) }
+
+      before do
+        %i[printed_editions lulu_printing].each { Feature.activate_user(_1, seller_1) }
+        product_1.shipping_destinations << create(:shipping_destination, country_code: "US")
+        allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return("rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {})
+      end
+
+      def refusal(other_lines: [], **options)
+        line = { uid: "printed", permalink: product_1.unique_permalink, variants: [paperback.external_id], perceived_price_cents: price_1, quantity: 1 }
+        _, purchase_responses, _ = Order::CreateService.new(params: { line_items: [line, *other_lines] }.merge(common_order_params_without_payment), **options).perform
+        purchase_responses.fetch("printed")
+      end
+
+      it "offers the way back to the cart, where the buyer can change the price" do
+        expect(refusal).to include(error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, cart_retained: true)
+        expect(cart.reload).to be_alive
+      end
+
+      it "offers no way back to a cart that is gone, or to one that this checkout didn't use" do
+        expect(refusal(embedded: true)).not_to have_key(:cart_retained)
+        expect(refusal(other_lines: [params[:line_items].second])).not_to have_key(:cart_retained)
+        expect(cart.reload).to be_deleted
+      end
+
+      it "offers no way back when only the seller can solve it" do
+        edition.update!(cover_status: "failed")
+        response = refusal
+
+        expect(response).to include(error_code: PurchaseErrorCode::LULU_FILES_NOT_READY)
+        expect(response).not_to have_key(:cart_retained)
+      end
+    end
+
     it "creates an order along with the associated purchases in progress when merchant account is a Brazilian Stripe Connect account" do
       seller_2.update!(check_merchant_account_is_linked: true)
       create(:merchant_account_stripe_connect, charge_processor_merchant_id: "acct_1QADdCGy0w4tFIUe", country: "BR", user: seller_2)
@@ -1643,6 +1680,17 @@ describe Order::CreateService, :vcr do
         # The regular product from seller_2 should still be in the order
         expect(order.purchases.in_progress.count).to eq(1)
         expect(order.purchases.first.link).to eq(product_4)
+      end
+
+      it "passes a PayPal payment or a card error on to the restart, so it does not charge the saved card" do
+        stripe_error = { "type" => "card_error", "message" => "Your card was declined.", "code" => "card_declined" }
+        [{ billing_agreement_id: "B-123", visual: "buyer@example.com", card_country: "US" }, { stripe_error: }].each do |payment_params|
+          updater_service = instance_double(Subscription::UpdaterService, perform: { success: true, success_message: "Membership restarted" })
+          expect(Subscription::UpdaterService).to receive(:new)
+            .with(hash_including(params: hash_including(use_existing_card: false, **payment_params))).and_return(updater_service)
+
+          Order::CreateService.new(params: ActionController::Parameters.new(params_with_membership.merge(payment_params)).permit!, buyer:).perform
+        end
       end
 
       it "tells the restart whether the checkout holds the membership's manage cookie" do

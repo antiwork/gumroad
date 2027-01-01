@@ -1,20 +1,17 @@
-import { FontFamily } from "@boxicons/react";
 import { Link, router, usePage } from "@inertiajs/react";
-import { capitalize, isEqual } from "lodash-es";
+import { isEqual } from "lodash-es";
 import * as React from "react";
 
 import { updateProfileSettings as saveProfileSettings } from "$app/data/profile_settings";
 import {
   ProfileSettingsForm,
   changedProfileSettings,
-  profileThemeColors,
   rebaseProfileSettings,
 } from "$app/pages/Settings/Profile/profileSettingsForm";
 import { CreatorProfile } from "$app/parsers/profile";
 import { cast } from "$app/utils/cast";
-import { classNames } from "$app/utils/classNames";
-import { selectAdjacentRadio } from "$app/utils/radioGroupKeyboard";
 import { assertResponseError } from "$app/utils/request";
+import { themePreviewStyle } from "$app/utils/themePreview";
 
 import { Button, NavigationButton } from "$app/components/Button";
 import { type EmailConfirmation, EmailConfirmationBanner } from "$app/components/EmailConfirmationBanner";
@@ -35,8 +32,8 @@ import { ToggleSettingRow } from "$app/components/SettingRow";
 import { postToMobileApp } from "$app/components/Settings/Layout";
 import { ShareButtons } from "$app/components/ShareButtons";
 import { AgentSupportFallbackNote } from "$app/components/Support/AgentSupportFallbackNote";
+import { ThemeFields } from "$app/components/ThemeFields";
 import { Alert } from "$app/components/ui/Alert";
-import { ColorPicker } from "$app/components/ui/ColorPicker";
 import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
@@ -52,30 +49,6 @@ type ProfileSettingsTab = "about" | "design" | "pages" | "share";
 // retry of the same navigation. Long enough to absorb a burst of repeated attempts (the bug
 // this guards against), short enough that a deliberate second click a few seconds later asks again.
 const LEAVE_ANSWER_REUSE_WINDOW_MS = 2000;
-
-// Mirrors SellerProfile::FONT_CHOICES and the after_initialize defaults in app/models/seller_profile.rb.
-// The model validates inclusion, so adding a font here without adding it there fails the save.
-const DEFAULT_PROFILE_FONT = "ABC Favorit";
-const FONT_CHOICES = [DEFAULT_PROFILE_FONT, "Inter", "Domine", "Merriweather", "Roboto Slab", "Roboto Mono"];
-const FONT_DESCRIPTIONS: Record<string, string> = {
-  "ABC Favorit": "Quirky and unique sans-serif",
-  Inter: "Simple and modern sans-serif",
-  Domine: "Modern and bold serif",
-  Merriweather: "Sturdy and pleasant serif",
-  "Roboto Slab": "Personable and fun serif",
-  "Roboto Mono": "Technical and monospace",
-};
-
-// Shortcuts for the two color pickers. A preset is selected while both pickers match it.
-// "Default" mirrors the SellerProfile after_initialize defaults.
-const COLOR_PRESETS = [
-  { name: "Default", background_color: "#ffffff", highlight_color: "#ff90e8" },
-  { name: "Black and white", background_color: "#ffffff", highlight_color: "#000000" },
-  { name: "Dark", background_color: "#000000", highlight_color: "#ffffff" },
-];
-
-// Keys are the values SellerProfile stores. "none" reads as "no corners" under a Corners title.
-const BORDER_RADIUS_LABELS: Record<string, string> = { none: "Square" };
 
 type ProfilePageProps = {
   profile_settings: ProfileSettingsForm;
@@ -290,19 +263,9 @@ export default function SettingsPage() {
 
   // Pin the chosen background too: #ffffff is a saved theme value, not an instruction to inherit
   // the dashboard's colour scheme. The preview must match the buyer-facing stylesheet.
-  const profileColors = profileThemeColors(profileSettings.background_color, profileSettings.highlight_color);
   // --radius-sm is derived from --radius on :root, so the preview has to restate it.
   const previewRadius = theme_options.border_radii[profileSettings.border_radius];
   const previewHoverOffset = theme_options.button_hover_offsets[profileSettings.button_hover];
-  // Stored six-digit colors keep the case they were saved with; only shorthand is lowercased.
-  const selectedColorPreset = COLOR_PRESETS.find(
-    (preset) =>
-      preset.background_color === profileSettings.background_color.toLowerCase() &&
-      preset.highlight_color === profileSettings.highlight_color.toLowerCase(),
-  );
-  // A stored font that is no longer one of the choices matches none; the first choice then takes
-  // the group's tab stop.
-  const hasChosenFont = FONT_CHOICES.includes(profileSettings.font);
 
   const customLandingPageActive = custom_html_pages_enabled && has_custom_landing_page;
   const showPagesTab = !customLandingPageActive;
@@ -375,29 +338,11 @@ export default function SettingsPage() {
         ) : (
           <Preview
             scaleFactor={0.4}
-            style={{
-              fontFamily: profileSettings.font === DEFAULT_PROFILE_FONT ? undefined : profileSettings.font,
-              ...profileColors,
-              ...(previewRadius !== undefined ? { "--radius": previewRadius, "--radius-sm": previewRadius } : {}),
-              ...(previewHoverOffset !== undefined ? { "--button-hover-offset": previewHoverOffset } : {}),
-              "--primary": "var(--color)",
-              "--body-bg": "rgb(var(--filled))",
-              "--contrast-filled": "var(--color)",
-              "--color-body": "var(--body-bg)",
-              "--color-background": "rgb(var(--filled))",
-              "--color-foreground": "rgb(var(--color))",
-              "--border-alpha": "1",
-              "--color-border": "rgb(var(--color) / var(--border-alpha))",
-              "--color-accent": "rgb(var(--accent))",
-              "--color-accent-foreground": "rgb(var(--contrast-accent))",
-              "--color-accent-with-text": "rgb(var(--accent-with-text))",
-              "--color-primary": "rgb(var(--primary))",
-              "--color-primary-foreground": "rgb(var(--contrast-primary))",
-              "--color-active-bg": "rgb(var(--color) / var(--gray-1))",
-              "--color-muted": "rgb(var(--color) / var(--gray-3))",
-              backgroundColor: "rgb(var(--filled))",
-              color: "rgb(var(--color))",
-            }}
+            style={themePreviewStyle({
+              ...profileSettings,
+              radius: previewRadius,
+              hoverOffset: previewHoverOffset,
+            })}
           >
             <div inert>
               <ProfileLayout
@@ -565,136 +510,12 @@ export default function SettingsPage() {
                   disabled={!canUpdate}
                 />
               ) : null}
-              <Fieldset>
-                <FieldsetTitle>Font</FieldsetTitle>
-                <div
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3"
-                  role="radiogroup"
-                  aria-label="Font"
-                  onKeyDown={selectAdjacentRadio}
-                >
-                  {FONT_CHOICES.map((font, index) => {
-                    const isSelected = font === profileSettings.font;
-                    const isTabStop = hasChosenFont ? isSelected : index === 0;
-                    return (
-                      <Button
-                        role="radio"
-                        key={font}
-                        aria-checked={isSelected}
-                        tabIndex={isTabStop ? 0 : -1}
-                        onClick={() => updateProfileSettings({ font })}
-                        style={{ fontFamily: font === DEFAULT_PROFILE_FONT ? undefined : font }}
-                        disabled={!canUpdate}
-                        className={classNames(
-                          "items-start! justify-start! gap-3! text-left",
-                          // Accent outline only for the selected state — no lift or drop shadow
-                          // (Sahil, #6233). These cards sit in the dashboard, not the preview, so
-                          // --accent here is the fixed dashboard pink and cannot match the border.
-                          isSelected && "border-accent! ring-1 ring-accent",
-                        )}
-                      >
-                        <FontFamily className="size-5 shrink-0" />
-                        <div>
-                          <h4 className="font-bold">{font}</h4>
-                          {FONT_DESCRIPTIONS[font]}
-                        </div>
-                      </Button>
-                    );
-                  })}
-                </div>
-              </Fieldset>
-              <Fieldset>
-                <FieldsetTitle>Colors</FieldsetTitle>
-                <div
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-3"
-                  role="radiogroup"
-                  aria-label="Color presets"
-                  onKeyDown={selectAdjacentRadio}
-                >
-                  {COLOR_PRESETS.map((preset, index) => {
-                    const isSelected = preset === selectedColorPreset;
-                    // Custom colors match no preset; the first one then takes the group's tab stop.
-                    const isTabStop = selectedColorPreset ? isSelected : index === 0;
-                    return (
-                      <Button
-                        role="radio"
-                        key={preset.name}
-                        aria-checked={isSelected}
-                        tabIndex={isTabStop ? 0 : -1}
-                        onClick={() =>
-                          updateProfileSettings({
-                            background_color: preset.background_color,
-                            highlight_color: preset.highlight_color,
-                          })
-                        }
-                        disabled={!canUpdate}
-                        className={classNames("justify-start!", isSelected && "border-accent! ring-1 ring-accent")}
-                      >
-                        <span
-                          aria-hidden
-                          className="size-5 shrink-0 rounded-full border border-border"
-                          style={{
-                            background: `linear-gradient(135deg, ${preset.background_color} 50%, ${preset.highlight_color} 50%)`,
-                          }}
-                        />
-                        {preset.name}
-                      </Button>
-                    );
-                  })}
-                </div>
-                <div className="mt-4 grid w-fit grid-cols-[max-content_max-content] gap-y-4">
-                  <Label className="col-span-2 grid! grid-cols-subgrid items-center" htmlFor={`${uid}-backgroundColor`}>
-                    Background color
-                    <ColorPicker
-                      id={`${uid}-backgroundColor`}
-                      value={profileSettings.background_color}
-                      onChange={(evt) => updateProfileSettings({ background_color: evt.target.value })}
-                      disabled={!canUpdate}
-                    />
-                  </Label>
-                  <Label className="col-span-2 grid! grid-cols-subgrid items-center" htmlFor={`${uid}-highlightColor`}>
-                    Highlight color
-                    <ColorPicker
-                      id={`${uid}-highlightColor`}
-                      value={profileSettings.highlight_color}
-                      onChange={(evt) => updateProfileSettings({ highlight_color: evt.target.value })}
-                      disabled={!canUpdate}
-                    />
-                  </Label>
-                </div>
-              </Fieldset>
-              <Fieldset>
-                <FieldsetTitle>Corners</FieldsetTitle>
-                <div
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-4"
-                  role="radiogroup"
-                  aria-label="Corners"
-                  onKeyDown={selectAdjacentRadio}
-                >
-                  {Object.entries(theme_options.border_radii).map(([value, radius], index) => {
-                    const isSelected = value === profileSettings.border_radius;
-                    const isTabStop = previewRadius === undefined ? index === 0 : isSelected;
-                    return (
-                      <Button
-                        role="radio"
-                        key={value}
-                        aria-checked={isSelected}
-                        tabIndex={isTabStop ? 0 : -1}
-                        onClick={() => updateProfileSettings({ border_radius: value })}
-                        disabled={!canUpdate}
-                        className={classNames("justify-start!", isSelected && "border-accent! ring-1 ring-accent")}
-                      >
-                        <span
-                          aria-hidden
-                          className="size-5 shrink-0 border-t-2 border-l-2 border-current"
-                          style={{ borderTopLeftRadius: radius }}
-                        />
-                        {BORDER_RADIUS_LABELS[value] ?? capitalize(value)}
-                      </Button>
-                    );
-                  })}
-                </div>
-              </Fieldset>
+              <ThemeFields
+                value={profileSettings}
+                onChange={updateProfileSettings}
+                borderRadii={theme_options.border_radii}
+                disabled={!canUpdate}
+              />
               <Fieldset>
                 <ToggleSettingRow
                   value={profileSettings.button_hover === "lift"}

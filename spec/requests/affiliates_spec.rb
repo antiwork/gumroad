@@ -774,7 +774,7 @@ describe "Affiliates", type: :system, js: true do
       # Properly test sorting on affiliate_user_name
       affiliate_user_1.affiliate_user.update_columns(name: "alice", username: nil, unconfirmed_email: "ignored@example.com", email: "ignored@example.com")
       affiliate_user_2.affiliate_user.update_columns(name: nil, username: "bob", unconfirmed_email: "ignored@example.com", email: "ignored@example.com")
-      affiliate_user_3.affiliate_user.update_columns(name: nil, username: nil, unconfirmed_email: "david@example.com", email: "ignored@example.com")
+      affiliate_user_3.affiliate_user.update_columns(name: nil, username: nil, unconfirmed_email: "ignored@example.com", email: "david@example.com")
       affiliate_user_4.affiliate_user.update_columns(name: nil, username: nil, unconfirmed_email: nil, email: "charlie@example.com")
 
       sign_in seller

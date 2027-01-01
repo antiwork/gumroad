@@ -45,6 +45,12 @@
           <%= @shipping_info["country"] %>
         </td>
       </tr>
+      <% if @lulu_shipping_note.present? %>
+        <tr>
+          <th>Shipping</th>
+          <td><%= @lulu_shipping_note %></td>
+        </tr>
+      <% end %>
     <% else %>
       <%= render partial: "notify_table_discount_upsell_rows" %>
     <% end %>

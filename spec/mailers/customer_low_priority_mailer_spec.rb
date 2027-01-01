@@ -674,6 +674,7 @@ describe CustomerLowPriorityMailer do
 
     before do
       purchase.subscription.user.update!(email: "buyer@example.com")
+      purchase.subscription.user.confirm
     end
 
     it "notifies the buyer" do
@@ -812,6 +813,30 @@ describe CustomerLowPriorityMailer do
         expect(mail.body.decoded).not_to include "Track your package"
         expect(mail.body.decoded).not_to include "1Z999AA10123456784"
       end
+    end
+  end
+
+  describe "printed_copy_shipped" do
+    let(:print_job) { create(:lulu_print_job, :sent, status: "shipped", tracking_url: "https://tools.usps.com/go/TrackConfirmAction?qtc_tLabels1=9400111899223197428490") }
+
+    it "tells the buyer which book was shipped, with Lulu's tracking link" do
+      mail = CustomerLowPriorityMailer.printed_copy_shipped(print_job.id)
+
+      expect(mail.to).to eq [print_job.purchase.email]
+      expect(mail.reply_to).to eq [print_job.purchase.link.user.email]
+      expect(mail.subject).to eq "Your order has shipped!"
+      expect(mail.body.encoded).to include print_job.purchase.link.name
+      expect(mail.body.encoded).to include print_job.tracking_url
+      expect(mail.body.decoded).to include "Track your package"
+    end
+
+    it "has no link when Lulu gave none" do
+      print_job.update!(tracking_url: nil)
+
+      mail = CustomerLowPriorityMailer.printed_copy_shipped(print_job.id)
+
+      expect(mail.body.decoded).to include "has been shipped and should arrive soon"
+      expect(mail.body.decoded).not_to include "Track your package"
     end
   end
 

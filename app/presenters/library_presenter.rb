@@ -7,6 +7,8 @@ class LibraryPresenter
   PER_PAGE = 15
   private_constant :PER_PAGE
 
+  OPEN_FILES_ACTION_FEATURE = :library_open_files
+
   # A buyer with thousands of creators produced one `users.id IN (...)` list long enough
   # that MySQL dropped the PRIMARY range scan and read the whole users table, timing out
   # the library page. Short lists keep the PRIMARY lookup.

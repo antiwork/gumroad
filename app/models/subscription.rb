@@ -1920,6 +1920,13 @@ class Subscription < ApplicationRecord
     BasePrice::Recurrence.seconds_in_recurrence(recurrence)
   end
 
+  # Converting a gift moves billing to the payer and clears the sender flag.
+  # The gift still identifies the purchase that owns the content.
+  def mobile_purchase
+    gift = true_original_purchase&.gift_given
+    gift ? gift.giftee_purchase : original_purchase
+  end
+
   def subscription_mobile_json_data
     return nil unless alive?
 
@@ -1930,7 +1937,7 @@ class Subscription < ApplicationRecord
       recurring_amount: original_purchase.formatted_display_price
     }
     json_data[:subscription_data] = subscription_data
-    purchase = original_purchase
+    purchase = mobile_purchase
     if purchase
       json_data[:purchase_id] = purchase.external_id
       json_data[:purchased_at] = purchase.created_at
@@ -1942,7 +1949,10 @@ class Subscription < ApplicationRecord
   end
 
   def updates_mobile_json_data
-    original_purchase.product_installments.map { |installment| installment.installment_mobile_json_data(purchase: original_purchase, subscription: self) }
+    purchase = mobile_purchase
+    return [] unless purchase
+
+    purchase.product_installments.map { |installment| installment.installment_mobile_json_data(purchase:, subscription: self) }
   end
 
   # Returns true if no new charge is needed else false
@@ -2328,11 +2338,13 @@ class Subscription < ApplicationRecord
       Comment.where(purchase: from).update_all(purchase_id: to.id)
     end
 
-    # The new card never needs a mandate, so clear what a former Indian card left.
     def replace_card_after_approval!(charge)
       giftee_added_card = credit_card_id.nil? && gift? && !is_resubscription_pending_confirmation?
-      update!(credit_card: charge.credit_card)
-      clear_indian_card_mandate_state!(expected_credit_card_id: credit_card_id)
+      update!(credit_card: charge.credit_card,
+              stripe_mandate_id: charge.membership_mandate_awaiting_approval,
+              renewal_disabled_due_to_indian_card_mandate: false,
+              indian_card_mandate_hold_pending: false,
+              indian_card_mandate_requires_reauthorization: false)
       pending = charge.account_card_awaiting_approval
       if pending && user && pending["user_id"] == user.id
         user.with_lock do
@@ -2340,6 +2352,7 @@ class Subscription < ApplicationRecord
         end
       end
       charge.membership_card_awaiting_approval = nil
+      charge.membership_mandate_awaiting_approval = nil
       charge.account_card_awaiting_approval = nil
       after_commit { CustomerLowPriorityMailer.subscription_giftee_added_card(id).deliver_later } if giftee_added_card
     end

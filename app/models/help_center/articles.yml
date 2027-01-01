@@ -262,7 +262,7 @@
 - id: 177
   slug: "177-the-gumroad-dashboard-app"
   title: "Gumroad mobile app"
-  description: "In this article: Download the app Track your sales Access your Library Mobile Discover The Gumroad mobile app lets you track your sales on Gumroad"
+  description: "Track your sales, create and edit products, and open your purchases with the Gumroad mobile app for iOS and Android."
   category_id: <%= HelpCenter::Category::START_SELLING.id %>
 - id: 189
   slug: "189-safe-gumroad-buying"

@@ -4927,6 +4927,18 @@ describe("canUsePaypalOneTimeOrder", () => {
   });
 });
 
+describe("the pass from the card setup", () => {
+  it("is dropped when the CAPTCHA has to run again", () => {
+    const paymentMethod = { type: "saved" } as const;
+    const finished = state({ status: { type: "finished", paymentMethod, recaptchaPass: "pass" } });
+
+    expect(reduceCheckoutState(finished, { type: "remint-recaptcha" }).status).toEqual({
+      type: "captcha",
+      paymentMethod,
+    });
+  });
+});
+
 describe("loadSurcharges", () => {
   const sentProducts = (overrides: Partial<State>) => {
     vi.mocked(getSurcharges).mockClear();
