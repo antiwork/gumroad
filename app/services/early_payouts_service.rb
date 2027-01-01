@@ -21,7 +21,7 @@ class EarlyPayoutsService
 
   UNAVAILABLE_MESSAGE = "An early payout isn't available for your account right now."
   AMOUNT_CHANGED_MESSAGE = "Your balance has changed. Please check the new amount and try again."
-  FAILED_MESSAGE = "We couldn't send your early payout. Your balance has not changed."
+  FAILED_MESSAGE = "We couldn't send your early payout. Your money is still in your balance. Please try again."
 
   Quote = Data.define(:amount_cents, :fee_cents, :processor_type) do
     def received_cents = amount_cents - fee_cents
