@@ -5,9 +5,12 @@ module Product::BundlesMarketing
   BEST_SELLING_BUNDLE = "best_selling"
   EVERYTHING_BUNDLE = "everything"
 
-  BUNDLE_NAMES = {
-    YEAR_BUNDLE => "#{1.year.ago.year} Bundle",
-    BEST_SELLING_BUNDLE => "Best Selling Bundle",
-    EVERYTHING_BUNDLE => "Everything Bundle"
-  }.freeze
+  # A constant would keep the year in which the process started.
+  def self.bundle_name(type)
+    case type
+    when YEAR_BUNDLE then "#{1.year.ago.year} Bundle"
+    when BEST_SELLING_BUNDLE then "Best Selling Bundle"
+    when EVERYTHING_BUNDLE then "Everything Bundle"
+    end
+  end
 end
