@@ -1725,6 +1725,9 @@ class Purchase < ApplicationRecord
 
   # Public: Get the tax amount in the purchase's currency.
   def tax_in_purchase_currency
+    # The buyer's receipt takes the tax out of the listed price by its rate. Converted from USD, it can be a cent off.
+    return TaxInclusivePricing.tax_cents_in(displayed_price_cents, included_tax_rate) if included_tax_rate && gumroad_tax_cents.to_i.positive?
+
     usd_cents_to_currency(link.price_currency_type, tax_amount, rate_converted_to_usd)
   end
 
