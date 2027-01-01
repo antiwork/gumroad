@@ -187,10 +187,10 @@ const ProfileCustomHtmlDocumentation = () => (
     </p>
     <h5>Values that last between visits</h5>
     <p>
-      The page runs on an opaque origin, so what its script puts in <code>localStorage</code>,{" "}
-      <code>sessionStorage</code> or a cookie is gone on the next load. To remember something small about a visitor,
-      such as a popup they closed or the language they picked, use <code>window.gumroadStorage</code>. It keeps the
-      value in the visitor's browser, for your profile page only.
+      To remember something small about a visitor, such as a popup they closed or the language they picked, use{" "}
+      <code>window.gumroadStorage</code>. It keeps the value in the visitor's browser, for your profile page only.
+      Anything your script puts in <code>localStorage</code>, <code>sessionStorage</code> or a cookie is gone on the
+      next load.
     </p>
     <CodeSnippet caption="Show a popup once per visitor">
       {`<div id="popup" hidden>Join my newsletter</div>
@@ -213,12 +213,12 @@ const ProfileCustomHtmlDocumentation = () => (
         visitor's browser keeps up to 32 keys for your page.
       </li>
       <li>
-        Gumroad adds <code>gumroadStorage</code> when your HTML contains that name, so call it from a script in the HTML
-        itself, not only from a file that a script loads.
+        Call <code>gumroadStorage</code> from a script in your HTML, not only from a file it loads. Gumroad adds it only
+        when your HTML contains that name.
       </li>
       <li>
-        Values are saved on your published profile page. Previews save nothing, and product landing pages and your slug
-        pages don't have <code>gumroadStorage</code>, which is why the example writes <code>?.</code> after it.
+        Saving works only on your published profile page, not in previews. Product landing pages and standalone pages
+        don't have <code>gumroadStorage</code>. The <code>?.</code> in the example keeps your script running there.
       </li>
       <li>
         Your custom domain and your <code>gumroad.com</code> subdomain each keep their own values.
