@@ -618,7 +618,7 @@ export const DashboardPage = ({
         </div>
       ) : null}
 
-      {needsFirstProduct && !showSetupGuide ? (
+      {needsFirstProduct && !showSetupGuide && !currentSeller?.isBuyer ? (
         <div className="p-4 md:p-8">
           <Greeter />
         </div>

@@ -223,9 +223,9 @@ module CheckoutHelpers
         expect(page).to have_text(product.name)
 
         if logged_in_user.present? || User.alive.where(email:).exists?
-          expect(page).to_not have_text("Create an account to access all of your purchases anytime.")
+          expect(page).to_not have_text("Create an account (optional)")
         else
-          expect(page).to have_text("Create an account to access all of your purchases anytime.")
+          expect(page).to have_text("Create an account (optional)")
         end
       end
     end.to change { product.preorder_link.present? ? product.sales.preorder_authorization_successful.count : product.sales.successful.count }.by(error.blank? && logged_in_user&.id != product.user.id && (product.not_free_trial_enabled || gift.present?) ? cart_item_count : 0)
@@ -318,6 +318,12 @@ end
 
 def within_sca_frame(wait: 240, &block)
   expect(page).to have_selector(SCA_CHALLENGE_IFRAME, wait:)
+
+  # When the bank asks a second time on the same page, Chrome can enter this frame too early and
+  # never see the bank's frame in it. Leaving it and entering again helps.
+  3.times do
+    break if within_frame(page.find(SCA_CHALLENGE_IFRAME)) { page.has_selector?(:frame, "challengeFrame") }
+  end
 
   within_frame(page.find(SCA_CHALLENGE_IFRAME)) do
     within_frame("challengeFrame", &block)

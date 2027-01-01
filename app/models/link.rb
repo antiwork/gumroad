@@ -1417,6 +1417,14 @@ class Link < ApplicationRecord
     destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
+  # Lulu prints a copy only from files it accepted. Without this error the buyer is told to change the address, which does not help.
+  def lulu_files_error(versions:)
+    versions = printed_bundle_products.map(&:variant) if is_bundle?
+    return if versions.filter_map(&:current_lulu_edition).all?(&:ready?)
+
+    [PurchaseErrorCode::LULU_FILES_NOT_READY, "We can't print and ship #{name} right now. Try again later."]
+  end
+
   # Check the parcel limit without pricing shipping again. A bundle has to fit every book's limit.
   def lulu_shipping_error(country_code, versions:, quantity:, zip_code:)
     limits = if is_bundle?
@@ -2002,6 +2010,24 @@ class Link < ApplicationRecord
 
   def find_or_initialize_product_refund_policy
     product_refund_policy || build_product_refund_policy(seller: user)
+  end
+
+  # The unique index on refund_policies.product_id is the only arbiter under REPEATABLE READ:
+  # the read above can miss a policy another writer committed after this transaction's snapshot,
+  # and the insert then raises RecordNotUnique (the fine-print moderation call between the two
+  # widens that window). When the index that failed is this one, update the row that won instead.
+  # The re-read is a locking read because a plain one keeps the old snapshot and would not see it.
+  def update_product_refund_policy!(attributes)
+    find_or_initialize_product_refund_policy.update!(attributes)
+  rescue ActiveRecord::RecordNotUnique => e
+    raise unless e.message.include?(ProductRefundPolicy::UNIQUE_PRODUCT_INDEX)
+
+    policy = ProductRefundPolicy.lock("LOCK IN SHARE MODE").find_by(product_id: id)
+    raise if policy.nil?
+
+    policy.update!(attributes)
+    association(:product_refund_policy).target = policy
+    policy
   end
 
   PermalinkChangedDuringLock = Class.new(StandardError)

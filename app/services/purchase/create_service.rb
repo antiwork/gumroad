@@ -423,7 +423,9 @@ class Purchase::CreateService < Purchase::BaseService
 
       return nil unless restartable_subscription.present?
 
-      if params[:perceived_free_trial_duration].present?
+      # A free trial cannot move to the old membership. A payment that the browser confirms cannot either:
+      # it is not charged yet, so the restart would charge the card saved on the membership.
+      if params[:perceived_free_trial_duration].present? || params[:confirmation_token].present?
         if buyer.blank? && !restartable_subscription.gift?
           restartable_subscription.reusable_token
           CustomerMailer.subscription_magic_link(restartable_subscription.id, restartable_subscription.original_purchase.email).deliver_later(queue: "critical")

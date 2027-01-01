@@ -22,7 +22,7 @@ class Api::V2::HelpArticlesController < Api::V2::BaseController
   def index
     expires_in 1.hour
 
-    articles = params[:query].present? ? HelpCenter::ArticleText.search(params[:query]) : HelpCenter::ArticleText.index
+    articles = params[:query].present? ? HelpCenter::ArticleText.search(params[:query], seller: help_seller) : HelpCenter::ArticleText.index
     render_response(true, help_articles: articles, count: articles.length)
   end
 
@@ -33,6 +33,11 @@ class Api::V2::HelpArticlesController < Api::V2::BaseController
 
     expires_in 1.hour
 
-    render_response(true, help_article: HelpCenter::ArticleText.summary(article).merge(content: HelpCenter::ArticleText.for(article)))
+    render_response(true, help_article: HelpCenter::ArticleText.summary(article).merge(content: HelpCenter::ArticleText.for(article, seller: help_seller)))
   end
+
+  private
+    def help_seller
+      current_resource_owner if doorkeeper_token.resource_owner_id.present?
+    end
 end

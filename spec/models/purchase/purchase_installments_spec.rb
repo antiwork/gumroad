@@ -869,6 +869,45 @@ describe "PurchaseInstallments", :vcr do
         expect(batch.map { |p| p[:external_id] }).to include(post.external_id)
       end
 
+      it "uses the renewal's delivery time for the same member in the mobile lists" do
+        product = create(:membership_product)
+        buyer = create(:user)
+        subscription = create(:subscription, link: product, user: buyer)
+        signup = create(:membership_purchase, link: product, subscription:, purchaser: buyer, email: buyer.email)
+        renewal = create(:recurring_membership_purchase, link: product, subscription:, purchaser: buyer, email: buyer.email, price_cents: 500)
+        post = create(:installment, link: product, published_at: 1.day.ago)
+        sent_at = 1.hour.ago.change(usec: 0)
+        create(:creator_contacting_customers_email_info_sent, purchase: renewal, installment: post, sent_at:)
+        create(:creator_contacting_customers_email_info, installment: post, purchase: signup)
+
+        Purchase.preload_product_updates_data!([signup, renewal])
+        [signup, renewal].each do |purchase|
+          expect(purchase.update_json_data_for_mobile).to include(hash_including(external_id: post.external_id, published_at: sent_at))
+        end
+      end
+
+      it "keeps both delivery times when a buyer converts a gift to themselves" do
+        product = create(:membership_product)
+        buyer = create(:user)
+        subscription = create(:subscription, link: product, user: buyer)
+        gift = create(:gift, link: product, gifter_email: buyer.email, giftee_email: buyer.email)
+        signup = create(:purchase, :gift_sender, link: product, subscription:, is_original_subscription_purchase: true,
+                                                 purchaser: buyer, email: buyer.email, gift_given: gift)
+        receipt = create(:purchase, :gift_receiver, link: product, subscription:, purchaser: buyer, email: buyer.email, gift_received: gift)
+        Gift::ConvertToNonGiftService.new(gift: gift.reload, gifter_signed_off: true, giftee_signed_off: true).process!
+        renewal = create(:recurring_membership_purchase, link: product, subscription:, purchaser: buyer, email: buyer.email, price_cents: 500)
+        post = create(:installment, link: product, published_at: 1.day.ago)
+        sent_at = 1.hour.ago.change(usec: 0)
+        create(:creator_contacting_customers_email_info_sent, purchase: renewal, installment: post, sent_at:)
+
+        purchases = buyer.purchases.for_mobile_listing.to_a
+        expect(purchases.map(&:id)).to match_array([signup.id, receipt.id])
+        Purchase.preload_product_updates_data!(purchases)
+        purchases.each do |purchase|
+          expect(purchase.update_json_data_for_mobile).to include(hash_including(external_id: post.external_id, published_at: sent_at))
+        end
+      end
+
       it "picks the lowest-id UrlRedirect when duplicates exist for the same (purchase, installment)" do
         product = create(:membership_product)
         subscription = create(:subscription, link: product)

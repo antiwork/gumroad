@@ -53,10 +53,10 @@ describe "Checkout price in the buyer's currency matches the product page", type
   it "keeps a discounted price" do
     offer_code = create(:percentage_offer_code, user: @seller, products: [@product], amount_percentage: 20)
 
-    # US$23.99 converts to €20.68.
+    # 20% off €25.99. US$23.99 converts to €20.68.
     visit "/l/#{@product.unique_permalink}/#{offer_code.code}"
-    expect(page).to have_selector("[itemprop='price']", text: "€25.99 €20.99", normalize_ws: true)
+    expect(page).to have_selector("[itemprop='price']", text: "€25.99 €20.79", normalize_ws: true)
     add_to_cart(@product, offer_code:)
-    expect(page).to have_text("Total €20.99", normalize_ws: true)
+    expect(page).to have_text("Total €20.79", normalize_ws: true)
   end
 end

@@ -3,6 +3,9 @@
 module IbanBankAccount
   extend ActiveSupport::Concern
 
+  # The payments controller validates the bank account before saving changes to the business country.
+  attr_accessor :legal_country_after_save
+
   SEPA_COUNTRY_CODES = %w[
     AT BE BG CH CY CZ DE DK EE ES FI FR GB GI GR HR
     HU IE IS IT LI LT LU LV MC MT NL NO PL PT RO SE
@@ -47,7 +50,22 @@ module IbanBankAccount
         errors.add(:base, "The account number is invalid.")
         return
       end
-      return if SEPA_COUNTRY_CODES.include?(iban.country_code)
-      errors.add(:base, "The account number is invalid.")
+      unless SEPA_COUNTRY_CODES.include?(iban.country_code)
+        errors.add(:base, "The account number is invalid.")
+        return
+      end
+      refuse_iban_without_recipient_agreement(iban.country_code)
+    end
+
+    # A seller must still be able to delete or replace an old account that Stripe refused.
+    def refuse_iban_without_recipient_agreement(iban_country)
+      return unless will_save_change_to_account_number?
+      return unless Country.new(iban_country).supports_stripe_cross_border_payouts?
+
+      # Stripe fixes the agreement at account creation. Until then, the form saves both changes together.
+      country = user&.stripe_account&.country.presence || legal_country_after_save.presence || user&.alive_user_compliance_info&.legal_entity_country_code
+      return if country.blank? || Country.new(country).supports_stripe_cross_border_payouts?
+
+      errors.add(:base, "We can't pay out to an IBAN from #{ISO3166::Country[iban_country].common_name} on your account. Enter an IBAN from your own country instead.")
     end
 end

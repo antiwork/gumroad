@@ -12,6 +12,8 @@ import {
   type Product,
 } from "$app/components/Product/ConfigurationSelector";
 
+import pricingCases from "../../../../spec/fixtures/buyer_local_pricing.json";
+
 afterEach(cleanup);
 
 const versionedProduct: Product = {
@@ -354,6 +356,32 @@ describe("minimum spend in option previews", () => {
     expect(
       screen.getByRole("radio", { name: "Listener's Edition" }).querySelector('[itemprop="price"]')?.textContent,
     ).toBe("6.99");
+  });
+});
+
+describe("option prices in the buyer's currency", () => {
+  it.each(["cards", "rows"] as const)("takes a discount from the crossed-out price in %s", (layout) => {
+    const pricing = pricingCases.find(({ name }) => name === "US dollars to euros at a real rate")?.pricing ?? null;
+    render(
+      <ConfigurationSelector
+        layout={layout}
+        product={{ ...versionedProduct, buyer_currency: "eur", buyer_local_pricing: pricing }}
+        selection={initialSelection}
+        discount={{
+          type: "percent",
+          percents: 30,
+          product_ids: null,
+          expires_at: null,
+          minimum_quantity: null,
+          duration_in_billing_cycles: null,
+          minimum_amount_cents: null,
+        }}
+      />,
+    );
+
+    // $9.99 is €8.99 and $14.99 is €12.99.
+    expect(describedByTexts(screen.getByRole("radio", { name: "Listener's Edition" }))[0]).toContain("€8.99 €6.29");
+    expect(describedByTexts(screen.getByRole("radio", { name: "Collector's Edition" }))[0]).toContain("€12.99 €9.09");
   });
 });
 

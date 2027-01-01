@@ -4927,6 +4927,18 @@ describe("canUsePaypalOneTimeOrder", () => {
   });
 });
 
+describe("the pass from the card setup", () => {
+  it("is dropped when the CAPTCHA has to run again", () => {
+    const paymentMethod = { type: "saved" } as const;
+    const finished = state({ status: { type: "finished", paymentMethod, recaptchaPass: "pass" } });
+
+    expect(reduceCheckoutState(finished, { type: "remint-recaptcha" }).status).toEqual({
+      type: "captcha",
+      paymentMethod,
+    });
+  });
+});
+
 describe("loadSurcharges", () => {
   const sentProducts = (overrides: Partial<State>) => {
     vi.mocked(getSurcharges).mockClear();
@@ -4938,6 +4950,20 @@ describe("loadSurcharges", () => {
     expect(sentProducts({ products: [product({ price: 1_350, listedChargePriceCents: 1_200, quantity: 2 })] })).toEqual(
       [expect.objectContaining({ price: 1_350, listed_line_price_cents: 1_200, quantity: 2 })],
     );
+  });
+
+  it("sends the listed price before the discount only for a line that has one", () => {
+    const [discounted, full] =
+      sentProducts({
+        products: [
+          product({ listedPriceCents: 1_500, listedChargePriceCents: 1_200, pageRateToken: "signed" }),
+          product({ listedPriceCents: 1_500, listedChargePriceCents: 1_500 }),
+        ],
+      }) ?? [];
+
+    expect(discounted).toMatchObject({ listed_line_price_cents: 1_200, undiscounted_line_price_cents: 1_500 });
+    expect(discounted).toHaveProperty("page_rate_token", "signed");
+    expect(full).not.toHaveProperty("undiscounted_line_price_cents");
   });
 
   it("sends no listed price for a free trial, which charges nothing now", () => {

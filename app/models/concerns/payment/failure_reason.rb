@@ -14,14 +14,20 @@ module Payment::FailureReason
   ABOVE_STRIPE_PAYOUT_MAXIMUM = "above_stripe_payout_maximum"
   PROCESSOR_RATE_LIMITED = "processor_rate_limited"
   PROCESSOR_UNAVAILABLE = "processor_unavailable"
+  # PayPal refused the payout because Gumroad's own PayPal balance could not cover it. PayPal refuses
+  # the whole request then, so no money moved.
+  GUMROAD_PAYPAL_BALANCE_SHORT = "gumroad_paypal_balance_short"
+  # The same shortage, when PayPal took the request and then failed the single payout.
+  PAYPAL_SENDER_INSUFFICIENT_FUNDS = "PAYPAL 1002"
   # Search found no MassPay on PayPal. Distinct from PROCESSOR_UNAVAILABLE (the POST never left
   # the box): this one is the sync-job verdict after looking, and it is not auto-retried.
   TRANSACTION_NOT_FOUND = "Transaction not found"
   UNREVERSED_INTERNAL_TRANSFER = "unreversed_internal_transfer"
   PAYOUT_OUTCOME_UNKNOWN = "payout_outcome_unknown"
+  STRIPE_DEBT_PENDING = "stripe_debt_pending"
   # Failures where PayPal never assigned a correlation id, so requiring one on `failed` would
   # leave the row in `processing` and block the next payout. Completed/unclaimed still need one.
-  NEVER_DISPATCHED_REASONS = [TRANSACTION_NOT_FOUND, PROCESSOR_UNAVAILABLE].freeze
+  NEVER_DISPATCHED_REASONS = [STRIPE_DEBT_PENDING, TRANSACTION_NOT_FOUND, PROCESSOR_UNAVAILABLE].freeze
   DESTINATION_LEDGER_NEGATIVE = "destination_ledger_negative"
   DESTINATION_ACCOUNT_RETIRED = "destination_account_retired"
   PAYPAL_PAYOUT_FAILED = "PAYPAL payout failed"
@@ -29,8 +35,9 @@ module Payment::FailureReason
   # Failures caused by us or by the processor being unreachable, never by the seller's payout
   # details. They must not count toward MAX_CONSECUTIVE_FAILED_PAYOUTS, and they get no
   # STRIPE_FAILURE_SOLUTIONS entry, because there is nothing for the seller to fix.
-  TRANSIENT_REASONS = [PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, UNREVERSED_INTERNAL_TRANSFER,
-                       PAYOUT_OUTCOME_UNKNOWN, TRANSACTION_NOT_FOUND].freeze
+  TRANSIENT_REASONS = [STRIPE_DEBT_PENDING, PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, UNREVERSED_INTERNAL_TRANSFER,
+                       PAYOUT_OUTCOME_UNKNOWN, TRANSACTION_NOT_FOUND, GUMROAD_PAYPAL_BALANCE_SHORT,
+                       PAYPAL_SENDER_INSUFFICIENT_FUNDS].freeze
 
   # Failures where money may ALREADY have left Gumroad and we cannot tell from our own records:
   #   UNREVERSED_INTERNAL_TRANSFER — funds are on the seller's connected account because the
@@ -52,9 +59,9 @@ module Payment::FailureReason
   # rather than re-entering correct bank details.
   INTERNAL_RECONCILIATION_REASONS = [DESTINATION_LEDGER_NEGATIVE, DESTINATION_ACCOUNT_RETIRED].freeze
 
-  # The subset an automated requeue may re-issue: failures raised before Stripe could accept
+  # The subset an automated requeue may re-issue: failures raised before the processor could accept
   # anything, so re-issuing cannot duplicate money.
-  REQUEUEABLE_REASONS = [PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE].freeze
+  REQUEUEABLE_REASONS = [PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, GUMROAD_PAYPAL_BALANCE_SHORT].freeze
 
   # PayPal rejections we explain to the seller in their own words, because the seller has to change
   # something about the receiving PayPal account before the money can move. 3148 means the country
@@ -331,10 +338,11 @@ module Payment::FailureReason
     "your balance will be paid out once both are cleared."
 
   PAYPAL_MASS_PAY = {
+    GUMROAD_PAYPAL_BALANCE_SHORT => "Gumroad's own PayPal balance was too low. The seller has nothing to fix",
     PAYPAL_PAYOUT_FAILED => "PayPal rejected the payout without returning a reason code",
     "PAYPAL 1000" => "Unknown error",
     "PAYPAL 1001" => "Receiver's account is invalid",
-    "PAYPAL 1002" => "Sender has insufficient funds",
+    PAYPAL_SENDER_INSUFFICIENT_FUNDS => "Sender has insufficient funds",
     "PAYPAL 1003" => "User's country is not allowed",
     "PAYPAL 1004" => "User funding source is ineligible",
     "PAYPAL 3004" => "Cannot pay self",

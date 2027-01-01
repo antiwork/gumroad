@@ -179,7 +179,7 @@ describe StripePayoutProcessor do
         travel_to(deferred.created_at + 8.hours) do
           expect(described_class).not_to receive(:reverse_internal_transfer!)
 
-          described_class.handle_stripe_event_payout_reversed(in_flight, "po_reversing")
+          described_class.handle_stripe_event_payout_reversed(in_flight, { "id" => "po_reversing", "currency" => in_flight.currency })
 
           expect(ReverseDeferredInternalTransferJob).to have_enqueued_sidekiq_job(in_flight.id).in(19.hours)
           expect(in_flight.reload).to have_attributes(state: "failed", processor_reversing_payout_id: "po_reversing")
@@ -190,7 +190,7 @@ describe StripePayoutProcessor do
         travel_to(deferred.created_at + 8.hours) do
           expect(described_class).not_to receive(:reverse_internal_transfer!)
 
-          described_class.handle_stripe_event_payout_cancelled(in_flight)
+          described_class.handle_stripe_event_payout_cancelled(in_flight, stripe_payouts: [])
 
           expect(ReverseDeferredInternalTransferJob).to have_enqueued_sidekiq_job(in_flight.id).in(19.hours)
           expect(in_flight.reload.state).to eq("cancelled")
@@ -1239,6 +1239,302 @@ describe StripePayoutProcessor do
         expect(errors.sole).to include("acct_adopted_aud", "is retired")
         expect(payment.reload.failure_reason).to eq(Payment::FailureReason::DESTINATION_ACCOUNT_RETIRED)
         expect(held.reload).to be_unpaid
+      end
+    end
+
+    context "when the seller's Gumroad-held balances add up to a debt" do
+      let(:seller) { create(:user) }
+      let(:country) { "US" }
+      let!(:account) { create(:merchant_account, user: seller, country:, currency: Currency::USD, charge_processor_merchant_id: "acct_with_debt") }
+      let!(:sales) do
+        create(:balance, user: seller, merchant_account: account, state: "processing", date: 3.days.ago.to_date,
+                         amount_cents: 300_00, holding_currency: Currency::USD, holding_amount_cents: 300_00)
+      end
+      let!(:debt) { create(:balance, user: seller, state: "processing", date: 2.days.ago.to_date, amount_cents: -50_00) }
+      let!(:gumroad_held_sales) { create(:balance, user: seller, state: "processing", date: 1.day.ago.to_date, amount_cents: 10_00) }
+      let(:balances) { [sales, debt, gumroad_held_sales] }
+      let(:payment) { build_payment(seller, balances, account.charge_processor_merchant_id) }
+      let(:debt_transfer) { Stripe::Transfer.construct_from(id: "tr_debt", amount: 40_00, amount_reversed: 0) }
+
+      before do
+        allow(Stripe::Balance).to receive(:retrieve).and_return(
+          Stripe::Balance.construct_from(available: [{ currency: Currency::USD, amount: 300_00 }], pending: [])
+        )
+      end
+
+      def expect_debt_left_unpaid
+        expect(payment).not_to be_failed
+        expect(payment.amount_cents).to eq(300_00)
+        expect(payment.stripe_debt_transfer_id).to be_nil
+        expect(payment.reload.stripe_debt_unresolved?).to be_falsey
+        expect(payment.reload.balances).to eq([sales])
+        expect(sales.reload).to be_processing
+        expect([debt, gumroad_held_sales].map { |balance| balance.reload.state }).to eq(%w[unpaid unpaid])
+      end
+
+      it "moves the net debt from the seller's Stripe account to Gumroad and pays out the rest" do
+        expect(Stripe::Transfer).to receive(:create).once.with(
+          hash_including(amount: 40_00, currency: Currency::USD, destination: STRIPE_PLATFORM_ACCOUNT_ID,
+                         metadata: hash_including(payment: payment.external_id)),
+          { stripe_account: "acct_with_debt", idempotency_key: "payout_debt_#{payment.external_id}" }
+        ).and_return(debt_transfer)
+
+        expect(described_class.prepare_payment_and_set_amount(payment, balances)).to eq([])
+
+        expect(payment.amount_cents).to eq(260_00)
+        expect(payment.reload.stripe_debt_transfer_id).to eq("tr_debt")
+        expect(payment.stripe_debt_unresolved?).to be_falsey
+        expect(payment.stripe_internal_transfer_id).to be_nil
+        expect(payment.balances).to match_array(balances)
+        expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["processing"])
+      end
+
+      it "does not release the balances after an interrupted debt transfer with no saved ID" do
+        allow(Stripe::Transfer).to receive(:create) { throw :worker_stopped }
+        catch(:worker_stopped) { described_class.prepare_payment_and_set_amount(payment, balances) }
+        expect(Stripe::Transfer).to have_received(:create)
+        expect(payment.reload.stripe_debt_transfer_id).to be_nil
+        expect(payment.state).to eq("creating")
+
+        travel 25.hours
+        SyncStuckPayoutsJob.new.perform(PayoutProcessorType::STRIPE)
+
+        expect(debt.reload).to be_processing
+        expect(payment.reload).to be_failed
+        expect(payment.failure_reason).to eq(Payment::FailureReason::PAYOUT_OUTCOME_UNKNOWN)
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+        expect(seller.comments.last.content).to include(payment.external_id, "debt")
+        expect(Stripe::Transfer).to have_received(:create).once
+        expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["processing"])
+      end
+
+      it "blocks payouts of new sales before the stuck payout job runs" do
+        allow(Stripe::Transfer).to receive(:create) { throw :worker_stopped }
+        catch(:worker_stopped) { described_class.prepare_payment_and_set_amount(payment, balances) }
+        new_sale = create(:balance, user: seller, merchant_account: account, date: 10.days.ago.to_date,
+                                    amount_cents: 200_00, holding_currency: Currency::USD, holding_amount_cents: 200_00)
+
+        expect(Payouts.create_payments(Date.yesterday.to_s, PayoutProcessorType::STRIPE, seller)).to be_empty
+        expect(new_sale.reload).to be_unpaid
+        expect(Stripe::Transfer).to have_received(:create).once
+      end
+
+      it "stops another group in the same batch before transferring its funds" do
+        sibling = build_payment(seller, [gumroad_held_sales], account.charge_processor_merchant_id)
+        payment.update!(stripe_debt_unresolved: true)
+        expect(StripeTransferInternallyToCreator).not_to receive(:transfer_funds_to_account)
+
+        expect(described_class.prepare_payment_and_set_amount(sibling, [gumroad_held_sales])).not_to be_empty
+
+        expect(sibling.reload).to be_failed
+        expect(gumroad_held_sales.reload).to be_unpaid
+        expect(debt.reload).to be_processing
+      end
+
+      it "stops a queued Stripe payout when a different payment has an unresolved debt" do
+        queued = create(:payment, processor: PayoutProcessorType::STRIPE, user: seller, amount_cents: 100_00,
+                                  stripe_connect_account_id: account.charge_processor_merchant_id, currency: Currency::USD)
+        payment.update!(stripe_debt_unresolved: true)
+        expect(Stripe::Payout).not_to receive(:create)
+
+        ProcessPaymentWorker.new.perform(queued.id)
+
+        expect(queued.reload).to be_failed
+        expect(debt.reload).to be_processing
+      end
+
+      it "keeps an unresolved seller out of a PayPal batch without stopping the other sellers" do
+        payment.update!(stripe_debt_unresolved: true)
+        blocked = create(:payment, user: seller, correlation_id: nil)
+        other = create(:payment, correlation_id: nil)
+        expect(PaypalPayoutProcessor).to receive(:perform_payments).with([other])
+
+        PaypalPayoutProcessor.process_payments([blocked, other])
+
+        expect(blocked.reload).to be_failed
+        expect(other.reload).to be_processing
+      end
+
+      it "keeps the payout returned and pauses the seller if Stripe loses the reply to the reversal" do
+        allow(Stripe::Transfer).to receive(:create).and_return(debt_transfer)
+        described_class.prepare_payment_and_set_amount(payment, balances)
+        payment.update!(stripe_transfer_id: "po_original", processor_fee_cents: 0)
+        payment.mark_processing!
+        payment.mark_completed!
+        allow(Stripe::Transfer).to receive(:retrieve).and_return(debt_transfer)
+        allow(Stripe::Transfer).to receive(:create_reversal).and_raise(Stripe::APIConnectionError.new("lost"))
+        reversal = { "id" => "po_reversal", "currency" => Currency::USD }
+
+        expect { described_class.handle_stripe_event_payout_reversed(payment, reversal) }.to raise_error(Stripe::APIConnectionError)
+
+        expect(payment.reload).to be_returned
+        expect(payment.processor_reversing_payout_id).to eq("po_reversal")
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+        expect(debt.reload).to be_paid
+
+        described_class.handle_stripe_event_payout_reversed(payment, reversal)
+        expect(debt.reload).to be_paid
+
+        debt_transfer.amount_reversed = debt_transfer.amount
+        described_class.handle_stripe_event_payout_reversed(payment, reversal)
+        expect(Stripe::Transfer).to have_received(:create_reversal).once
+        expect(debt.reload).to be_unpaid
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+      end
+
+      it "pauses payouts if Stripe cannot confirm the debt reversal after a cancellation" do
+        allow(Stripe::Transfer).to receive(:create).and_return(debt_transfer)
+        described_class.prepare_payment_and_set_amount(payment, balances)
+        payment.mark_processing!
+        allow(Stripe::Transfer).to receive(:retrieve).and_raise(Stripe::APIConnectionError.new("lost"))
+
+        expect { described_class.handle_stripe_event_payout_cancelled(payment, stripe_payouts: []) }.to raise_error(Stripe::APIConnectionError)
+
+        expect(payment.reload).to be_cancelled
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+        expect(debt.reload).to be_processing
+
+        debt_transfer.amount_reversed = debt_transfer.amount
+        allow(Stripe::Transfer).to receive(:retrieve).and_return(debt_transfer)
+        expect(Stripe::Transfer).not_to receive(:create_reversal)
+        described_class.handle_stripe_event_payout_cancelled(payment, stripe_payouts: [])
+        expect(debt.reload).to be_unpaid
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+      end
+
+      it "pauses payouts if Stripe returns no ID for the debt transfer" do
+        allow(Stripe::Transfer).to receive(:create).and_return(nil)
+
+        expect { described_class.prepare_payment_and_set_amount(payment, balances) }.to raise_error("Stripe returned no debt transfer ID")
+
+        expect(payment.reload.failure_reason).to eq(Payment::FailureReason::PAYOUT_OUTCOME_UNKNOWN)
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+        expect(debt.reload).to be_processing
+      end
+
+      it "releases a stuck payout after Stripe confirms it already reversed the saved transfer" do
+        allow(Stripe::Transfer).to receive(:create).and_return(debt_transfer)
+        described_class.prepare_payment_and_set_amount(payment, balances)
+        reversed = Stripe::Transfer.construct_from(id: "tr_debt", amount: 40_00, amount_reversed: 40_00)
+        expect(Stripe::Transfer).to receive(:retrieve).with("tr_debt", { stripe_account: "acct_with_debt" }).and_return(reversed)
+        expect(Stripe::Transfer).not_to receive(:create_reversal)
+
+        travel 25.hours
+        SyncStuckPayoutsJob.new.perform(PayoutProcessorType::STRIPE)
+
+        expect(payment.reload).to be_failed
+        expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["unpaid"])
+        expect(seller.reload.payouts_paused_internally?).to be(false)
+      end
+
+      it "keeps the debt out of the next payout until Stripe confirms the reversal" do
+        allow(Stripe::Transfer).to receive(:create).and_return(debt_transfer)
+        described_class.prepare_payment_and_set_amount(payment, balances)
+        payment.mark_processing!
+        payment.mark_failed!
+        expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["processing"])
+
+        allow(Stripe::Transfer).to receive(:retrieve).and_return(debt_transfer)
+        expect(Stripe::Transfer).to receive(:create_reversal).once.with("tr_debt", {}, { stripe_account: "acct_with_debt" })
+        described_class.reverse_internal_transfer_or_hold_payouts!(payment, nil)
+        expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["unpaid"])
+
+        debt.mark_processing!
+        described_class.reverse_internal_transfer_or_hold_payouts!(payment.reload, nil)
+        expect(debt.reload).to be_processing
+      end
+
+      it "lets a later payout collect the debt when Stripe rejects the request for rate limiting" do
+        allow(Stripe::Transfer).to receive(:create).and_raise(Stripe::RateLimitError.new("retry later"))
+
+        described_class.prepare_payment_and_set_amount(payment, balances)
+
+        expect(payment.reload.failure_reason).to eq(Payment::FailureReason::PROCESSOR_RATE_LIMITED)
+        expect(seller.reload.payouts_paused_internally?).to be(false)
+        expect(debt.reload).to be_unpaid
+      end
+
+      it "takes the instant payout fee from the amount that is left after the debt" do
+        payment.payout_type = Payouts::PAYOUT_TYPE_INSTANT
+        allow(Stripe::Transfer).to receive(:create).and_return(debt_transfer)
+
+        described_class.prepare_payment_and_set_amount(payment, balances)
+
+        expect(payment.amount_cents).to eq((260_00 * 100.0 / (100 + described_class::INSTANT_PAYOUT_FEE_PERCENT)).floor)
+      end
+
+      it "leaves the debt unpaid, pays out the sales and reports it when Stripe refuses the transfer" do
+        allow(Stripe::Transfer).to receive(:create).and_raise(Stripe::InvalidRequestError.new("No such destination", nil))
+        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Stripe::InvalidRequestError), payment_id: payment.id)
+
+        expect(described_class.prepare_payment_and_set_amount(payment, balances)).to eq([])
+
+        expect_debt_left_unpaid
+      end
+
+      [Stripe::APIConnectionError, Stripe::APIError, RuntimeError].each do |error_class|
+        it "holds the seller's payouts when #{error_class} hides whether the debt moved" do
+          allow(Stripe::Transfer).to receive(:create).and_raise(error_class.new("lost"))
+
+          begin
+            described_class.prepare_payment_and_set_amount(payment, balances)
+          rescue Stripe::APIConnectionError, RuntimeError
+            nil
+          end
+
+          expect(payment.reload).to be_failed
+          expect(payment.failure_reason).to eq(Payment::FailureReason::PAYOUT_OUTCOME_UNKNOWN)
+          expect(seller.reload.payouts_paused_internally?).to be(true)
+          expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["processing"])
+        end
+      end
+
+      it "moves no money when the sales held at Stripe do not cover the debt" do
+        debt.update_columns(amount_cents: -310_00, holding_amount_cents: -310_00)
+        expect(Stripe::Transfer).not_to receive(:create)
+
+        errors = described_class.prepare_payment_and_set_amount(payment, balances)
+
+        expect(errors.sole).to include("do not cover the debt")
+        expect(payment.reload).to be_failed
+        expect(balances.map { |balance| balance.reload.state }.uniq).to eq(["unpaid"])
+      end
+
+      context "when the account is outside the US" do
+        let(:country) { "CA" }
+
+        it "leaves the debt unpaid and asks Stripe for no transfer" do
+          expect(Stripe::Transfer).not_to receive(:create)
+
+          expect(described_class.prepare_payment_and_set_amount(payment, balances)).to eq([])
+
+          expect_debt_left_unpaid
+        end
+      end
+
+      it "gives the debt back to the seller's account once when the payout fails" do
+        payment.update!(stripe_debt_transfer_id: "tr_debt")
+        payment.mark_failed!
+        stripe_account = { stripe_account: "acct_with_debt" }
+        reversed = Stripe::Transfer.construct_from(id: "tr_debt", amount: 40_00, amount_reversed: 40_00)
+        allow(Stripe::Transfer).to receive(:retrieve).with("tr_debt", stripe_account).and_return(debt_transfer, reversed)
+        expect(Stripe::Transfer).to receive(:create_reversal).once.with("tr_debt", {}, stripe_account)
+
+        2.times { described_class.reverse_internal_transfer_or_hold_payouts!(payment, "account_closed", reraise: true) }
+
+        expect(seller.reload.payouts_paused_internally?).to be(false)
+      end
+
+      it "pauses payouts when the debt cannot be given back after a failed payout" do
+        payment.update!(stripe_debt_transfer_id: "tr_debt")
+        payment.mark_failed!
+        allow(Stripe::Transfer).to receive(:retrieve).and_raise(Stripe::APIConnectionError.new("lost"))
+
+        described_class.reverse_internal_transfer_or_hold_payouts!(payment, "account_closed")
+
+        expect(seller.reload.payouts_paused_internally?).to be(true)
+        expect(seller.comments.last.content).to include("tr_debt")
+        expect(debt.reload).to be_processing
       end
     end
   end

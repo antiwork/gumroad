@@ -77,6 +77,15 @@ describe GumroadDailyAnalyticsCompiler do
       expect(value).to eq(30)
     end
 
+    it "leaves out what Lulu charges for a printed copy" do
+      print_job = create(:lulu_print_job, quoted_cost_cents: 10)
+      print_job.purchase.update!(created_at: Time.utc(2023, 1, 5), fee_cents: 25)
+      create(:purchase, created_at: Time.utc(2023, 1, 5)).update!(fee_cents: 20)
+
+      range = Time.utc(2023, 1, 5)..Time.utc(2023, 1, 5)
+      expect(GumroadDailyAnalyticsCompiler.compile_gumroad_fee_cents(between: range)).to eq(35)
+    end
+
     context "purchase fees" do
       it "aggregates purchases" do
         create :purchase, created_at: Time.utc(2023, 1, 5), price_cents: 100 # fee_cents: 10

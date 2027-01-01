@@ -8,8 +8,9 @@ class GumroadDailyAnalyticsCompiler
     end
 
     def compile_gumroad_fee_cents(between: nil)
-      purchase_cents = paid_purchases_between(between:)
-        .sum(:fee_cents)
+      paid_purchases = paid_purchases_between(between:)
+      # What Lulu charges for printing is in the fee of a sale, but we do not earn it.
+      purchase_cents = paid_purchases.sum(:fee_cents) - paid_purchases.lulu_cost_cents
       service_cents = service_charges_between(between:)
         .sum(:charge_cents)
 

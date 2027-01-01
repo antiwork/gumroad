@@ -12,7 +12,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
                                                      subscription_indian_card_mandate_invalid
                                                      subscription_charge_failed subscription_product_deleted subscription_renewal_reminder
                                                      subscription_charge_blocked_location
-                                                     subscription_price_change_notification subscription_price_raised subscription_ended free_trial_expiring_soon
+                                                     subscription_price_change_notification subscription_change_confirmation subscription_ended free_trial_expiring_soon
                                                      credit_card_expiring_membership subscription_early_fraud_warning_notification
                                                      subscription_giftee_added_card]
 
@@ -196,15 +196,36 @@ class CustomerLowPriorityMailer < ApplicationMailer
     @delivery_options = { reply_to: @subscription.seller.support_or_form_email }
   end
 
-  # After a change on the page that the seller's own site opened for the member.
-  def subscription_price_raised(subscription_id, previous:, current:)
+  # Asks the member before a page that the seller's own site opened makes them pay more.
+  def subscription_change_confirmation(subscription_id, requested:)
     @subscription = Subscription.find(subscription_id)
-    @subject = "Your membership has a new price"
     @product = @subscription.link
+    @restart = requested[:restart]
+    @asked_to = if @restart
+      "restart your membership"
+    elsif requested[:keeps_plan]
+      "keep your current plan"
+    else
+      "change your membership"
+    end
+    @subject = "Confirm that you want to #{@asked_to}"
     purchase = @subscription.original_purchase
-    @previous_price, @new_price = [previous, current].map { |terms| price_with_tax_note(purchase, terms[:price_cents], recurrence: terms[:recurrence]) }
-    @next_payment_date = @subscription.end_time_of_subscription.strftime("%B %e, %Y")
+    @current_price, @new_price = [@subscription.next_payment_terms, requested].map do |terms|
+      terms.values_at(:price_cents, :regular_price_cents).uniq
+        .map { |price_cents| price_with_tax_note(purchase, price_cents, recurrence: terms[:recurrence]) }
+        .join(" until your discount ends, then ")
+    end
+    if @product.is_tiered_membership? && @product.tiers.alive.many?
+      @tier_name = BaseVariant.find_by_external_id(requested[:option_id])&.name
+      current_tier_name = @subscription.tier&.name
+      @tier_name += " (you have #{current_tier_name} now)" if !@restart && @tier_name && current_tier_name && current_tier_name != @tier_name
+    end
+    if @product.is_multiseat_license?
+      @seats = requested[:quantity].to_s
+      @seats += " (you have #{purchase.quantity} now)" if !@restart && requested[:quantity].to_i != purchase.quantity
+    end
     @seller_name = purchase.seller.display_name
+    @manage_params = { option: requested[:option_id], recurrence: requested[:recurrence], quantity: requested[:quantity], price: requested[:price_cents] }.compact
     @delivery_options = { reply_to: @subscription.seller.support_or_form_email }
   end
 
@@ -317,17 +338,17 @@ class CustomerLowPriorityMailer < ApplicationMailer
 
   def order_shipped(shipment_id)
     @shipment = Shipment.find(shipment_id)
-    purchase = @shipment.purchase
-    return unless EmailFormatValidator.valid?(purchase.email)
-
-    @product = purchase.link
+    @product = @shipment.purchase.link
     @tracking_link = @shipment.tracking_link_for_display
-    mail(
-      to: purchase.email,
-      reply_to: @product.user.support_or_form_email,
-      subject: "Your order has shipped!",
-      delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: purchase.email)
-    )
+    mail_order_shipped(@shipment.purchase)
+  end
+
+  def printed_copy_shipped(lulu_print_job_id)
+    # The link was saved right before this, and a replica may not have it yet.
+    print_job = ApplicationRecord.connected_to(role: :writing) { LuluPrintJob.find(lulu_print_job_id) }
+    @product = print_job.base_variant.owning_product
+    @tracking_link = { label: "Track your package", url: print_job.tracking_url } if print_job.tracking_url
+    mail_order_shipped(print_job.purchase)
   end
 
   # Sent after Risk::StrandedBuyerRecoveryService clears the blocks that were failing this buyer's
@@ -511,6 +532,18 @@ class CustomerLowPriorityMailer < ApplicationMailer
   end
 
   private
+    def mail_order_shipped(purchase)
+      return unless EmailFormatValidator.valid?(purchase.email)
+
+      mail(
+        to: purchase.email,
+        reply_to: @product.user.support_or_form_email,
+        subject: "Your order has shipped!",
+        template_name: "order_shipped",
+        delivery_method_options: MailerInfo.random_delivery_method_options(domain: :customers, seller: @product.user, to: purchase.email)
+      )
+    end
+
     # Skips the send when the purchase was refunded or disputed before this delivered.
     def load_refund_request(refund_request_id, status:)
       # Queued right after the row changes, before a replica may have it.
@@ -567,7 +600,7 @@ class CustomerLowPriorityMailer < ApplicationMailer
       paid_cents = purchase.later_charge_cents_for(listed_cents)
       price =
         if recurrence
-          formatted_price_in_currency_with_recurrence(paid_cents, purchase.displayed_price_currency_type, recurrence, nil)
+          formatted_price_in_currency_with_recurrence(paid_cents, purchase.displayed_price_currency_type, recurrence, purchase.subscription.charge_occurrence_count)
         else
           purchase.format_displayed_price_cents(paid_cents)
         end
@@ -582,8 +615,10 @@ class CustomerLowPriorityMailer < ApplicationMailer
         return
       end
 
-      query_params = { token: @subscription.refresh_token }
+      # The member can ask for the email that has a change to confirm again, and the link in the first one still has to work.
+      query_params = { token: @manage_params ? @subscription.reusable_token : @subscription.refresh_token }
       query_params[:declined] = true if @declined
+      query_params.merge!(@manage_params) if @manage_params
       @edit_card_url = manage_subscription_url(@subscription.external_id, query_params)
       options = {
         to: @subscription.email,

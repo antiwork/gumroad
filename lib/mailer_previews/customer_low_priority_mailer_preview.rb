@@ -58,11 +58,11 @@ class CustomerLowPriorityMailerPreview < ActionMailer::Preview
     CustomerLowPriorityMailer.subscription_price_change_notification(subscription_id: Subscription.last&.id, new_price: 15_99)
   end
 
-  def subscription_price_raised
-    CustomerLowPriorityMailer.subscription_price_raised(
-      Subscription.last&.id,
-      previous: { price_cents: 5_00, recurrence: "monthly" },
-      current: { price_cents: 48_00, recurrence: "yearly" }
+  def subscription_change_confirmation
+    subscription = Subscription.last
+    CustomerLowPriorityMailer.subscription_change_confirmation(
+      subscription&.id,
+      requested: { price_cents: 48_00, regular_price_cents: 48_00, recurrence: "yearly", quantity: 3, option_id: subscription&.tier&.external_id, restart: false }
     )
   end
 
@@ -91,6 +91,10 @@ class CustomerLowPriorityMailerPreview < ActionMailer::Preview
     shipment = Shipment.create(purchase: shippable_purchase)
     shipment.mark_shipped
     CustomerLowPriorityMailer.order_shipped(shipment.id)
+  end
+
+  def printed_copy_shipped
+    CustomerLowPriorityMailer.printed_copy_shipped(LuluPrintJob.where(status: LuluPrintJob::SHIPPED).last&.id)
   end
 
   def chargeback_notice_to_customer

@@ -7,6 +7,25 @@ describe Api::V2::HelpArticlesController do
   let(:app) { create(:oauth_application, owner: create(:user)) }
   let(:token) { create("doorkeeper/access_token", application: app, resource_owner_id: seller.id, scopes: "view_public") }
 
+  it "includes early payouts in the article for an eligible seller without changing public help" do
+    Feature.activate_user(:early_payouts, seller)
+    article = HelpCenter::Article.find_by!(slug: "13-getting-paid")
+    expect(HelpCenter::ArticleText.for(article)).not_to include("Early payouts")
+
+    get :show, params: { access_token: token.token, slug: article.slug }
+
+    expect(response.parsed_body.dig("help_article", "content")).to include("Early payouts")
+    expect(HelpCenter::ArticleText.for(article)).not_to include("Early payouts")
+  end
+
+  it "includes early payouts in search for an eligible seller" do
+    Feature.activate_user(:early_payouts, seller)
+
+    get :index, params: { access_token: token.token, query: "early payouts" }
+
+    expect(response.parsed_body["help_articles"].pluck("slug")).to include("13-getting-paid")
+  end
+
   describe "GET 'index'" do
     it "returns 401 without a token" do
       get :index
