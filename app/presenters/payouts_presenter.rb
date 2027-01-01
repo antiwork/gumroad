@@ -77,6 +77,21 @@ class PayoutsPresenter
     }
   end
 
+  def early_payout_data
+    quote = EarlyPayoutsService.new(seller).quote
+    return nil if quote.nil?
+
+    paid_to_bank = quote.processor_type == PayoutProcessorType::STRIPE
+    {
+      amount_cents: quote.amount_cents,
+      fee_cents: quote.fee_cents,
+      received_cents: quote.received_cents,
+      fee_percent: EarlyPayoutsService::FEE_PERCENT,
+      minimum_fee_cents: paid_to_bank ? EarlyPayoutsService::MINIMUM_BANK_FEE_CENTS : nil,
+      payout_currency: paid_to_bank ? seller.active_bank_account.currency : Currency::USD,
+    }
+  end
+
   def pagination_data
     PagyPresenter.new(pagination).props
   end
