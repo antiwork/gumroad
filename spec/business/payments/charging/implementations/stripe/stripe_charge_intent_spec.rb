@@ -91,6 +91,17 @@ describe StripeChargeIntent, :vcr do
     expect(described_class.new(payment_intent:).charge).to eq(processor_charge)
   end
 
+  it "raises when a successful payment intent has no charge" do
+    payment_intent = Stripe::PaymentIntent.construct_from(
+      id: "pi_without_charge",
+      status: StripeIntentStatus::SUCCESS,
+      latest_charge: nil
+    )
+
+    expect { described_class.new(payment_intent:) }
+      .to raise_error("Expected a charge for payment intent pi_without_charge, but got nil")
+  end
+
   context "while MB WAY approval is still pending in the buyer's app" do
     let(:processor_payment_intent) do
       Stripe::PaymentIntent.construct_from(
