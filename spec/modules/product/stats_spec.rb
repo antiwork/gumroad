@@ -133,6 +133,15 @@ describe Product::Stats do
       expect(product.reload.total_fee_cents).to eq(30)
     end
 
+    it "leaves out what Lulu charges for a printed copy, also when it was sent twice" do
+      print_job = create(:lulu_print_job, quoted_cost_cents: 10)
+      print_job.purchase.update!(fee_cents: 25)
+      print_job.try_again!
+
+      expect(print_job.purchase.link.total_fee_cents).to eq(15)
+      expect(print_job.purchase.link.total_fee_cents(created_after: 1.hour.from_now)).to eq(0)
+    end
+
     context "with a created_after option" do
       it "returns the sum of matching net revenue" do
         product = create(:product)

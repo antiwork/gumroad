@@ -38,11 +38,18 @@ describe Purchase::LuluPrinting do
   def refusal(...) = order(...).second.fetch("line")
 
   def pay(purchase)
-    purchase.update!(stripe_transaction_id: "ch_1", stripe_fingerprint: "card", charge_processor_id: StripeChargeProcessor.charge_processor_id,
-                     merchant_account: MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id))
-    purchase.mark_successful!
+    purchase.assign_attributes(stripe_transaction_id: "ch_1", stripe_fingerprint: "card", charge_processor_id: StripeChargeProcessor.charge_processor_id)
+    purchase.send(:prepare_merchant_account, StripeChargeProcessor.charge_processor_id)
+    purchase.flow_of_funds = flow_of_funds(purchase.total_transaction_cents)
+    purchase.update_balance_and_mark_successful!
     purchase
   end
+
+  def flow_of_funds(cents) = FlowOfFunds.build_simple_flow_of_funds(Currency::USD, cents)
+
+  def refund(purchase, cents) = purchase.refund_purchase!(flow_of_funds(cents), seller.id)
+
+  def balance_cents(user = seller) = user.reload.unpaid_balance_cents
 
   describe "a paid sale" do
     it "makes one print job with what the buyer saw, also after the seller changed the edition" do
@@ -106,6 +113,44 @@ describe Purchase::LuluPrinting do
     end
   end
 
+  describe "Lulu's cost" do
+    before { stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id) }
+
+    it "is part of our fee, so the seller gets what is left" do
+      purchase = pay(buy)
+
+      # 12.9% of $36.29 and 80 cents, and $14.84 for Lulu.
+      expect(purchase).to have_attributes(price_cents: 36_29, lulu_cost_cents: 14_84, fee_cents: 5_48 + 14_84)
+      expect(balance_cents).to eq(36_29 - 5_48 - 14_84)
+      expect(product.sales.lulu_cost_cents).to eq(14_84)
+      expect(pay(buy(variant: ebook))).to have_attributes(lulu_cost_cents: 0, fee_cents: (30_00 * 0.129).round + 80)
+      expect(product.sales.lulu_cost_cents).to eq(14_84)
+    end
+
+    it "is shared with an affiliate, but not the shipping, of which the affiliate gets nothing" do
+      affiliate = create(:direct_affiliate, seller:, affiliate_basis_points: 50_00, products: [product])
+
+      pay(buy(affiliate_id: affiliate.id))
+
+      # Half of the $30.00 less half of $5.48 and of $8.55, rounded down.
+      expect(balance_cents(affiliate.affiliate_user)).to eq(7_98)
+      expect(balance_cents).to eq(36_29 - 5_48 - 14_84 - 7_98)
+    end
+
+    it "stays with the seller after a refund, until the copy is canceled" do
+      purchase = pay(buy)
+      refund(purchase, 10_00)
+      # We give back $5.59 of our fee. But the seller still pays this part of the card fee and of Lulu's cost.
+      expect(balance_cents).to eq(36_29 - 5_48 - 14_84 - 10_00 + 5_59 - 37 - 4_09)
+
+      refund(purchase, 26_29)
+      expect(balance_cents).to eq(-1_35 - 14_84)
+
+      purchase.lulu_print_jobs.sole.update!(status: "canceled")
+      expect(balance_cents).to eq(-1_35)
+    end
+  end
+
   describe "a sale that does not pay for its copy" do
     let(:lowest_price) { Lulu::LowestPrice.new(edition).cents }
 
@@ -154,13 +199,15 @@ describe Purchase::LuluPrinting do
       expect(buy(shipping: london)).to have_attributes(gumroad_tax_cents: be_positive, lulu_copies: be_present)
     end
 
-    it "counts the share of an affiliate" do
+    it "counts the share of an affiliate who pays no part of the cost" do
       product.update!(price_cents: lowest_price)
       affiliate = create(:direct_affiliate, seller:, affiliate_basis_points: 50_00, products: [product])
+      expect(buy(affiliate_id: affiliate.id).affiliate_credit_cents).to be > 0
 
+      seller.update!(bears_affiliate_fee: true)
       expect(refusal(affiliate_id: affiliate.id)).to include(error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW)
       product.update!(price_cents: 60_00)
-      expect(buy(affiliate_id: affiliate.id).affiliate_credit_cents).to be > 0
+      expect(buy(affiliate_id: affiliate.id).affiliate_credit_cents).to eq(30_00)
     end
 
     it "asks to pay in full when one installment is too low" do
@@ -234,17 +281,17 @@ describe Purchase::LuluPrinting do
     expect(purchase.error_code).to eq(PurchaseErrorCode::LULU_PREORDER)
   end
 
-  it "looks at the print jobs again after a full refund and after a dispute" do
+  it "looks at the print jobs again after a full refund, after a dispute and after the seller won it" do
     purchase = pay(buy)
     print_job_id = purchase.lulu_print_jobs.sole.id
     ProcessLuluPrintJobJob.clear
 
-    refund = ->(cents) { purchase.refund_purchase!(FlowOfFunds.build_simple_flow_of_funds(Currency::USD, cents), seller.id) }
-    refund.(10_00)
+    refund(purchase, 10_00)
     expect(ProcessLuluPrintJobJob.jobs).to be_empty
 
-    refund.(purchase.total_transaction_cents - 10_00)
+    refund(purchase, purchase.total_transaction_cents - 10_00)
     purchase.update!(chargeback_date: Time.current)
-    expect(ProcessLuluPrintJobJob.jobs.map { _1["args"] }).to eq([[print_job_id]] * 2)
+    purchase.update!(chargeback_reversed: true)
+    expect(ProcessLuluPrintJobJob.jobs.map { _1["args"] }).to eq([[print_job_id]] * 3)
   end
 end

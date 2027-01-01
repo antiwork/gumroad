@@ -21,6 +21,8 @@ class Lulu::PrintJobService
     find_lost_job if job.submitting? && job.submitted_at < SEARCH_AFTER.ago
     submit if job.pending?
     cancel_at_lulu if job.cancelable_at_lulu? && sale_undone?
+    # A dispute can come after the copy was canceled.
+    job.settle_cost!
   end
 
   private

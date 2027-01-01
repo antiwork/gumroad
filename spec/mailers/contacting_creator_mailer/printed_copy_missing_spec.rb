@@ -14,6 +14,7 @@ describe "ContactingCreatorMailer#printed_copy_missing" do
     body = Nokogiri::HTML(mail.body.decoded).text.squish
     expect(body).to include("Lulu could not print 2 copies of #{purchase.link.name}, bought by #{purchase.email}.")
     expect(body).not_to include("Reason of Lulu.")
+    expect(body).to include("We have put the printing and shipping cost we took for these copies back into your Gumroad balance.")
     expect(mail.body.encoded).to include(purchase.external_id)
   end
 
@@ -22,6 +23,8 @@ describe "ContactingCreatorMailer#printed_copy_missing" do
     mail = ContactingCreatorMailer.printed_copy_missing(print_job.id)
 
     expect(mail.subject).to eq("A printed copy of #{purchase.link.name} will not be sent")
-    expect(Nokogiri::HTML(mail.body.decoded).text.squish).to include("Lulu could not print 1 copy of #{purchase.link.name}")
+    body = Nokogiri::HTML(mail.body.decoded).text.squish
+    expect(body).to include("Lulu could not print 1 copy of #{purchase.link.name}")
+    expect(body).to include("cost we took for this copy back")
   end
 end

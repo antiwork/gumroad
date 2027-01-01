@@ -4349,14 +4349,15 @@ class Purchase < ApplicationRecord
 
   # The slice of fee_cents that is Gumroad's own percentage revenue on this sale.
   #
-  # fee_cents is a bundle: Gumroad's percentage fee, Gumroad's fixed fee, and — on sales
-  # charged through a Gumroad-owned Stripe account — the processor's percentage and fixed
-  # costs, which Gumroad only collects in order to hand them to Stripe. Anything that will
-  # be paid out to somebody else is not Gumroad's to give away, so a caller that needs to
-  # know how much of a charge Gumroad could absorb has to ask for this rather than reading
-  # fee_cents. Used by the buyer-currency charge path, where a displayed price rounded down
-  # from the exact conversion is taken out of Gumroad's share of the payment and must never
-  # reach the seller's proceeds or Stripe's costs (Charge::PresentmentOrchestrator).
+  # fee_cents is a bundle: Gumroad's percentage fee, Gumroad's fixed fee, what Lulu charges
+  # for a copy that it prints, and — on sales charged through a Gumroad-owned Stripe account —
+  # the processor's percentage and fixed costs. Gumroad only collects the last two in order to
+  # hand them on. Anything that will be paid out to somebody else is not Gumroad's to give
+  # away, so a caller that needs to know how much of a charge Gumroad could absorb has to ask
+  # for this rather than reading fee_cents. Used by the buyer-currency charge path, where a
+  # displayed price rounded down from the exact conversion is taken out of Gumroad's share of
+  # the payment and must never reach the seller's proceeds or Stripe's costs
+  # (Charge::PresentmentOrchestrator).
   #
   # Returns 0 exactly where Gumroad's percentage fee is zero: a fee-waived sale (Gumroad
   # Day or the per-seller waiver), a free purchase, and Brazilian Stripe Connect sellers,
@@ -5758,8 +5759,8 @@ class Purchase < ApplicationRecord
       return 0 if fee_cents.blank? || (!affiliate.collaborator? && (seller.bears_affiliate_fee? || Feature.active?(:sellers_bear_affiliate_fees)))
       # With a direct affiliate on a collab purchase, the collaborator pays their cut of the fee that
       # is left after the direct affiliate's share.
-      return affiliate_cut * (fee_cents - determine_direct_affiliate_fee_cents) if credits_direct_affiliate?
-      affiliate_cut * fee_cents
+      return affiliate_cut * (shared_fee_cents - determine_direct_affiliate_fee_cents) if credits_direct_affiliate?
+      affiliate_cut * shared_fee_cents
     end
 
     def direct_affiliate_cut
@@ -5770,8 +5771,11 @@ class Purchase < ApplicationRecord
     # Same rule as a direct affiliate on a product without a collaborator.
     def determine_direct_affiliate_fee_cents
       return 0 if fee_cents.blank? || seller.bears_affiliate_fee? || Feature.active?(:sellers_bear_affiliate_fees)
-      direct_affiliate_cut * fee_cents
+      direct_affiliate_cut * shared_fee_cents
     end
+
+    # An affiliate gets no share of the shipping, so pays no share of what Lulu charges for it.
+    def shared_fee_cents = fee_cents - [shipping_cents.to_i, lulu_cost_cents].min
 
     # Private: truncate the referrer so that they fit in our mysql string column.
     def truncate_referrer
@@ -6343,6 +6347,7 @@ class Purchase < ApplicationRecord
       if tax_in_listed_price_cents.positive?
         self.fee_cents = [fee_cents, [price_cents - LOWEST_PRICE_PAYMENT_CENTS, 0].max].min
       end
+      self.fee_cents += lulu_cost_cents
       self.affiliate_credit_cents = determine_affiliate_balance_cents
     end
 

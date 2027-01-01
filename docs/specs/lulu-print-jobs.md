@@ -1,6 +1,6 @@
 # Lulu print jobs
 
-Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling and their tracking are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only. Nothing takes Lulu's cost from the seller yet.
+Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling, their tracking and the cost for the seller are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only.
 
 ## Problem
 
@@ -19,7 +19,8 @@ A seller can offer a printed edition of an ebook, and checkout then asks for the
 - `Purchase::LuluPrinting` refuses a sale that Lulu can't print or that does not pay for its copies, and makes the print jobs when the sale is paid.
 - `Lulu::PrintJobService` sends a job once, reads its status and cancels it after a refund. `ProcessLuluPrintJobJob` runs it, and every 10 minutes looks for jobs that have something left to do.
 - `ForeignWebhooksController#lulu` takes Lulu's message that a job changed, and starts a run for that job.
-- `FindUnknownLuluPrintJobsJob` compares Lulu's list with ours once a day.
+- `Purchase#lulu_cost_cents` is what Lulu charges us for the copies of a sale. It is part of our fee. `LuluPrintJob#settle_cost!` gives it back when Lulu did not print the copy.
+- `FindUnknownLuluPrintJobsJob` compares Lulu's list and its costs with ours once a day.
 
 ## What we know about Lulu
 
@@ -78,6 +79,7 @@ From Lulu's docs, not tried:
 | `quantity`, `pod_package_id`, `interior_url`, `cover_url` and the MD5 of each | What the buyer bought. A seller who changes the edition a minute later does not change a copy that is sold. |
 | `shipping_level`, `quoted_cost_cents`                                         | What the buyer paid for, and what we expected to pay Lulu for it.                                           |
 | `tracking_url`                                                                | Lulu's link for this parcel. A bundle can have one parcel for each book.                                    |
+| `returned_cost_cents`                                                         | What the seller got back because Lulu did not print the copy, so that nobody gets it twice.                 |
 
 The row has no name, address or phone number. They stay on the purchase, where the erasure of a buyer's data already finds them. Lulu has its own copy, so an erasure must also reach Lulu. That is not built.
 
@@ -113,11 +115,21 @@ Turning the flag off stops all sending, and the rows wait. Cancelling goes on.
 
 `production_delay` is the only time in which a refund costs us nothing, so Lulu waits one day before it prints. A full refund or a dispute cancels at once: a `pending` row is never sent, and a job that Lulu still holds is cancelled there. There is no column for the wish to cancel. The service reads the purchase again after each answer of Lulu, so a refund that came while the job was being sent cancels it too.
 
-After that day the buyer still gets the refund, and the cost of the copy is lost. Lulu can also refuse to cancel a job that it still holds, so the next runs ask again. If Lulu prints the copy in the end, the team gets one notice.
+After that day the buyer still gets the refund, and the seller pays for the copy. Lulu can also refuse to cancel a job that it still holds, so the next runs ask again. If Lulu prints the copy in the end, the team gets one notice.
 
 - A partial refund cancels nothing, because we cannot tell a price cut from a returned book.
 - A dispute that the seller wins after the cancel does not print the book again.
 - An address that changes after the job was sent does not reach Lulu.
+
+## Who pays Lulu
+
+One account of Gumroad pays Lulu for every job, and the seller pays us with the sale. What Lulu quoted for the copies is part of our fee (`fee_cents`), like the card fee that we pay to Stripe. So it comes out of the seller's share when the buyer pays, and the payouts and the seller's reports are right without more code. The other choice was a debit for each job. But we can't collect a debit from a seller who gets the money of each sale straight into a Stripe account.
+
+- **The seller pays the quote, not the bill.** The quotes are for places with a high tax, so the bill is mostly a little lower. We keep what is left, and we pay when the bill is higher. We get a notice when the jobs of two days cost more than their sellers paid.
+- **After a refund** the seller still pays for the copy, because Lulu does not take a book back. When Lulu did not print it, the cost goes back into the seller's balance: after a cancel, a refusal or a second rejection.
+- **A dispute and a refund for fraud** give our whole fee back to the seller, and the cost is in it. So we pay for a book that Lulu printed before.
+- **Affiliates and collaborators** share the cost like the rest of our fee. They get no share of the shipping, so they pay no share of what Lulu charges for it.
+- **Our own numbers.** Every report that adds up `fee_cents` has the cost in it. `lulu_cost_cents` tells how much. Only the daily total of our fees and the order of products in Discover leave it out.
 
 ## Existing editions
 
@@ -127,13 +139,13 @@ Check that each printed edition has rates before sending buyers to checkout. The
 
 ## Price
 
-Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So checkout refuses a sale when the price and the shipping, without tax, our fees and the share of an affiliate or a collaborator, are less than Lulu's cost for exactly these copies to exactly this place. It looks twice, both times before the buyer is charged: when the purchase is made, and again when the payment account is known, because the card fee depends on it. A few cents are let through, for the rounding of a price in the buyer's currency.
+Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So checkout refuses a sale that leaves nothing for the seller. That is the price and the shipping, without tax, the share of an affiliate or a collaborator, and our fees, which hold Lulu's cost for exactly these copies to exactly this place. It looks twice, both times before the buyer is charged: when the purchase is made, and again when the payment account is known, because the card fee depends on it.
 
 This is not the same as a price below `Lulu::LowestPrice`. That number is for the most expensive place and the highest fee, so the seller can set one price that never fails. A discounted sale below it can still pay for a copy to a cheaper place, and refusing it would help nobody.
 
 Publishing refuses nothing. The seller can change the price or a file after it, and Lulu checks files again after a change, so only checkout can tell. The editor warns the seller.
 
-`Lulu::LowestPrice` is the highest price over the four places of the shipping rates of these. The cost is Lulu's print, fees and tax for one copy without the shipping. Our fees are taken from the shipping that the buyer pays too, so the price also has to cover that part:
+`Lulu::LowestPrice` is the highest price over the four places of the shipping rates of these. The cost is Lulu's print, fees and tax for one copy without the shipping, and 6 cents more, so that a price in the buyer's currency can be rounded down. Our fees are taken from the shipping that the buyer pays too, so the price also has to cover that part:
 
 - For a sale by the seller: (cost + 80 cents + fees x shipping) / (1 - fees), where the fees are ours and the card's.
 - For a sale through Discover: (cost + 30% x shipping) / (1 - 30%).
@@ -179,7 +191,7 @@ The address of the webhook is `/lulu-webhook` on the main domain, beside the oth
 
 ## Next pull requests, in this order
 
-1. Lulu's cost taken from the seller's sale, once it is decided who pays Lulu. The production host needs this first.
+1. The seller's page of a sale: what Lulu does with the copy and what it cost, in place of the button that marks the sale as shipped.
 2. The production host and credentials, last.
 
 ## To try in production, with the flag on for our test account only

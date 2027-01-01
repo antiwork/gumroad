@@ -19,6 +19,8 @@ class LuluPrintJob < ApplicationRecord
   # Lulu cancels a job only before it goes to production.
   CANCELABLE_AT_LULU = [UNPAID, "created", "production_delayed"].freeze
   PRINTING = %w[payment_in_progress production_ready in_production].freeze
+  # Lulu makes no copy and charges nothing.
+  NOT_PRINTED = [REFUSED, REJECTED, CANCELED].freeze
   MAX_ATTEMPTS = 2
   # How long Lulu waits before it prints, so that a refund in that time costs nothing. Lulu allows up to 2 days.
   PRODUCTION_DELAY = 1.day
@@ -31,6 +33,7 @@ class LuluPrintJob < ApplicationRecord
 
   before_validation(on: :create) { self.external_id ||= SecureRandom.uuid }
   after_create_commit :process_later
+  after_update :settle_cost!, if: :saved_change_to_status?
 
   def process_later = ProcessLuluPrintJobJob.perform_async(id)
 
@@ -44,4 +47,28 @@ class LuluPrintJob < ApplicationRecord
     self.class.create_with(slice(:quantity, :pod_package_id, :interior_url, :interior_md5, :cover_url, :cover_md5, :shipping_level, :quoted_cost_cents))
         .find_or_create_by!(purchase:, base_variant:, attempt: attempt + 1)
   end
+
+  # The seller paid for the copy with the sale, and gets the cost back when Lulu does not print it.
+  def settle_cost!
+    with_lock do
+      difference_cents = cost_to_return_cents - returned_cost_cents
+      next if difference_cents.zero?
+
+      reason = "Lulu's cost of a copy that was not printed, sale #{purchase.external_id}"
+      Credit.create_for_credit!(user: purchase.seller, amount_cents: difference_cents, crediting_user: User.find(GUMROAD_ADMIN_ID), reason:, notify: false)
+      update!(returned_cost_cents: returned_cost_cents + difference_cents)
+    end
+  end
+
+  private
+    def cost_to_return_cents
+      return 0 if !status.in?(NOT_PRINTED) || self.class.exists?(purchase:, base_variant:, attempt: (attempt + 1)..)
+
+      # A lost dispute and a refund for fraud give all of our fee back, and the cost is part of it.
+      sale = purchase.reload
+      return 0 if sale.chargedback_not_reversed?
+
+      kept_cents = sale.price_cents - sale.refunds.effective.is_for_fraud.sum(:amount_cents)
+      (quoted_cost_cents * kept_cents / sale.price_cents.to_f).round
+    end
 end

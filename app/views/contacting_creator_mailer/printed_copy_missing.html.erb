@@ -4,6 +4,7 @@
     Lulu could not print <%= pluralize(@print_job.quantity, "copy") %> of <%= @product.name %>, bought by <%= @purchase.email %>.
     We have not told or refunded the buyer.
   </p>
+  <p>We have put the printing and shipping cost we took for <%= @print_job.quantity == 1 ? "this copy" : "these copies" %> back into your Gumroad balance.</p>
   <p>You can refund the buyer, or print and send the <%= "copy".pluralize(@print_job.quantity) %> yourself.</p>
   <p><%= link_to "View this sale", customer_sale_url(@purchase.external_id), class: "button primary" %></p>
 </div>
