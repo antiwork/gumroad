@@ -55,7 +55,7 @@ import {
   ConfigurationSelector,
   Product as ConfigurationSelectorProduct,
 } from "$app/components/Product/ConfigurationSelector";
-import { type AlertPayload, showAlert } from "$app/components/server-components/Alert";
+import { showAlert } from "$app/components/server-components/Alert";
 import { Alert } from "$app/components/ui/Alert";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { useOnChangeSync } from "$app/components/useOnChange";
@@ -685,19 +685,25 @@ export const useManagedSubscription = ({
       formatPrice: formatPlanPrice,
     });
   const offerForm = useForm({ manage_session, ...(frame && { embed: true }) });
-  const acceptOffer = () => {
+  const acceptOffer = (onRefused?: () => void) => {
     const address = window.location.href;
-    offerForm.transform((data) => ({ ...data, price_cents: subscription.cancellation_offer?.price }));
+    const { price, payments } = subscription.cancellation_offer ?? {};
+    // An expired session has no subscription.
+    const updated = ({ props }: { props: object }) => cast<{ subscription?: typeof subscription }>(props).subscription;
+    offerForm.transform((data) => ({ ...data, price_cents: price, payments }));
     offerForm.post(Routes.accept_cancellation_offer_subscription_path(subscription.id), {
       preserveScroll: true,
-      // In a tab the page starts again from the new plan, or from the offer as it is now.
-      preserveState: !!frame,
+      // In a tab the page starts again from the new plan. While there is an offer, the question stays open with it.
+      preserveState: frame ? true : (page) => !!updated(page)?.cancellation_offer,
       ...(frame && { replace: true }),
       onSuccess: (page) => {
         if (frame) router.replace({ url: address, preserveScroll: true, preserveState: true });
-        // A refusal comes as a message of the layout. An expired session has no subscription.
-        const { flash, subscription } = cast<{ flash?: AlertPayload | null; subscription?: unknown }>(page.props);
-        if (offer && subscription && !flash) onOfferTaken(offer.done);
+        const now = updated(page);
+        if (!offer || !now) return;
+        // The layout has the server's message about a refusal in a tab only. A frame gets no cookies, so what the next
+        // payment costs now is the one sign that both have.
+        if (now.next_charge_price === price) onOfferTaken(offer.done);
+        else onRefused?.();
       },
       onError: () => showAlert("Sorry, something went wrong.", "error"),
     });
@@ -971,13 +977,14 @@ export default function SubscriptionsManage() {
                   <Button color="danger" outline disabled={busy} onClick={unsubscribe}>
                     {unsubscribing ? "Cancelling..." : `Cancel ${subscriptionEntity}`}
                   </Button>
-                  <Button color="primary" disabled={busy} onClick={acceptOffer}>
+                  <Button color="primary" disabled={busy} onClick={() => acceptOffer()}>
                     {acceptingOffer ? "Saving..." : offer.label}
                   </Button>
                 </>
               }
             >
               <p>{offer.terms}</p>
+              <p>{`If you cancel, you keep your ${subscriptionEntity} until ${formattedSubscriptionEndDate} and pay nothing more.`}</p>
             </Modal>
           ) : null}
         </CardContent>

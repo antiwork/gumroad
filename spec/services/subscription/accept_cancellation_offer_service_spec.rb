@@ -36,7 +36,7 @@ describe Subscription::AcceptCancellationOfferService do
   end
 
   def membership = Subscription.find(subscription.id)
-  def accept(price_cents: 7_50) = described_class.new(subscription: membership, price_cents:).perform
+  def accept(price_cents: 7_50, payments: discount[:duration_in_billing_cycles]) = described_class.new(subscription: membership, price_cents:, payments:).perform
   def payments = subscription.purchases.successful.not_is_original_subscription_purchase.order(:id)
 
   # Lets the real worker make the payments when they are due, and gives the price of each.
@@ -169,7 +169,11 @@ describe Subscription::AcceptCancellationOfferService do
     end
 
     it "comes when the price isn't the one the member was shown" do
-      expect_refusal "This offer just changed. Check the new price and try again.", price_cents: 5_00
+      expect_refusal "This offer just changed. Check it and try again.", price_cents: 5_00
+    end
+
+    it "comes when the lower price is for another number of payments than the member was shown" do
+      [1, 12, nil].each { |payments| expect_refusal "This offer just changed. Check it and try again.", payments: }
     end
 
     it "comes when the offer is gone" do
@@ -183,6 +187,12 @@ describe Subscription::AcceptCancellationOfferService do
       PostToPingEndpointsWorker.clear
 
       expect_refusal "This offer is no longer available."
+    end
+
+    it "has words for the member when the new plan can't be saved" do
+      allow_any_instance_of(Subscription).to receive(:update_current_plan!).and_raise(ActiveRecord::RecordInvalid)
+
+      expect_refusal "We couldn't save this. Please try again."
     end
 
     it "comes while something else updates the membership" do

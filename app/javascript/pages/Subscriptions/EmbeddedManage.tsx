@@ -380,6 +380,7 @@ const CancelStep = ({
   const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing, offer, acceptOffer, acceptingOffer } =
     managed;
   const busy = unsubscribing || acceptingOffer;
+  const [refused, setRefused] = React.useState(false);
 
   return (
     <>
@@ -394,8 +395,20 @@ const CancelStep = ({
         </p>
         {offer ? <p className="text-sm">{offer.terms}</p> : null}
       </div>
+      {refused ? (
+        <Alert variant="danger">
+          {offer ? "We couldn't save this. Check the offer and try again." : "This offer is no longer available."}
+        </Alert>
+      ) : null}
       {offer ? (
-        <Button color="primary" disabled={busy} onClick={acceptOffer}>
+        <Button
+          color="primary"
+          disabled={busy}
+          onClick={() => {
+            setRefused(false);
+            acceptOffer(() => setRefused(true));
+          }}
+        >
           {acceptingOffer ? "Saving..." : offer.label}
         </Button>
       ) : null}

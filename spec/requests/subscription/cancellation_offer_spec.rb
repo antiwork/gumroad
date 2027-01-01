@@ -38,8 +38,26 @@ describe "The seller's offer to a member who is about to cancel", :js, type: :sy
     expect(@subscription.reload).to be_pending_cancellation
   end
 
+  it "asks again with the offer as it is now when the seller changed it in the meantime" do
+    within_modal "Keep your membership for $2 a month?" do
+      offer_code.update!(amount_cents: 50)
+      click_on "Keep it for $2 a month"
+    end
+
+    expect(page).to have_alert(text: "This offer just changed. Check it and try again.")
+    expect(@subscription.reload.offer_code).to be_nil
+    within_modal "Keep your membership for $2.50 a month?" do
+      click_on "Keep it for $2.50 a month"
+    end
+    expect(page).to have_alert(text: "Saved. Your next payment, on May 1, 2020, is $2.50.")
+    expect(@subscription.reload.next_charge_price_cents).to eq(2_50)
+  end
+
   it "cancels for a member who doesn't want it" do
-    within_modal { click_on "Cancel membership" }
+    within_modal do
+      expect(page).to have_text("If you cancel, you keep your membership until May 1, 2020 and pay nothing more.")
+      click_on "Cancel membership"
+    end
 
     expect(page).to have_alert(text: "Your membership has been cancelled.")
     expect(@subscription.reload).to be_pending_cancellation

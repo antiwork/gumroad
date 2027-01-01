@@ -41,7 +41,7 @@ const inertia = vi.hoisted(() => {
     visit: vi.fn((_url: string, options?: { preserveState?: boolean }) =>
       host.respond(options?.preserveState === true),
     ),
-    post: vi.fn((_form: object) => host.respond(false)),
+    post: vi.fn(),
   };
   return host;
 });
@@ -53,9 +53,14 @@ vi.mock("@inertiajs/react", () => ({
       transform: (change: (form: object) => object) => {
         data = change(form);
       },
-      post: (_path: string, options: { onSuccess?: (page: object) => void }) => {
+      post: (
+        _path: string,
+        { preserveState, onSuccess }: { preserveState?: (page: object) => boolean; onSuccess?: (page: object) => void },
+      ) => {
+        const page = { props: inertia.serverProps };
         inertia.post(data);
-        options.onSuccess?.({ props: inertia.props });
+        inertia.respond(preserveState?.(page) ?? false);
+        onSuccess?.(page);
       },
     };
   },
@@ -642,7 +647,7 @@ describe("SubscriptionsManage when a member is about to cancel", () => {
     press("Cancel membership");
 
     expect(question().textContent).toContain(
-      "If you stay, your next 3 payments, from Jan 30, 2099, are $4 instead of $5. After that, you pay $5 a month again.",
+      "If you stay, your next 3 payments, from Jan 30, 2099, are $4 instead of $5. After that, you pay $5 a month again.If you cancel, you keep your membership until Jan 30, 2099 and pay nothing more.",
     );
     press("Close");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -652,22 +657,33 @@ describe("SubscriptionsManage when a member is about to cancel", () => {
   it("takes the price that the member saw, and says what the next payment is", () => {
     renderManage(member(offered));
     press("Cancel membership");
-    inertia.serverProps = member({ price: 400, remaining_discount: { payments: 3, regular_price: 500 } });
+    inertia.serverProps = member({
+      price: 400,
+      next_charge_price: 400,
+      remaining_discount: { payments: 3, regular_price: 500 },
+    });
     press("Keep it for $4 a month");
 
-    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null, price_cents: 400 });
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null, price_cents: 400, payments: 3 });
     expect(showAlert).toHaveBeenCalledExactlyOnceWith("Saved. Your next payment, on Jan 30, 2099, is $4.", "success");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("does not say that the price is saved when the server refuses it", () => {
+  // The layout says why.
+  it("keeps the question open with the offer as it is now when the server refuses what the member saw", () => {
     renderManage(member(offered));
     press("Cancel membership");
-    // The layout shows this message.
-    inertia.serverProps = { ...member(), flash: { message: "This offer is no longer available.", status: "danger" } };
+    inertia.serverProps = member({ cancellation_offer: { price: 450, regular_price: 500, payments: 2 } });
     press("Keep it for $4 a month");
 
-    expect(inertia.post).toHaveBeenCalledOnce();
+    expect(screen.getByRole("dialog", { name: "Keep your membership for $4.50 a month?" }).textContent).toContain(
+      "If you stay, your next 2 payments, from Jan 30, 2099, are $4.50 instead of $5.",
+    );
+
+    inertia.serverProps = member();
+    press("Keep it for $4.50 a month");
+    expect(inertia.post).toHaveBeenLastCalledWith({ manage_session: null, price_cents: 450, payments: 2 });
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(showAlert).not.toHaveBeenCalled();
   });
 

@@ -326,6 +326,7 @@ describe("EmbeddedManage", () => {
   const discounted = {
     price: 900,
     original_price: 900,
+    next_charge_price: 900,
     prorated_discount_price_cents: 894,
     discount,
     option_discounts: { seat: discount },
@@ -743,6 +744,7 @@ describe("EmbeddedManage", () => {
         manage_session: "signed",
         embed: true,
         price_cents: 900,
+        payments: 2,
       });
       expect(sent("updated")).toHaveLength(1);
       expect(sent("cancelled")).toHaveLength(0);
@@ -752,15 +754,26 @@ describe("EmbeddedManage", () => {
       expect(window.history.length).toBe(steps);
     });
 
-    it("tells the app nothing when the server refuses the offer", async () => {
+    // The frame gets no cookies, so the server's own message never arrives.
+    it("says so and tells the app nothing when the server refuses the offer", async () => {
+      const tryAgain = "We couldn't save this. Check the offer and try again.";
       await openOffer();
-      const flash = { message: "This offer is no longer available.", status: "danger" };
-      inertia.serverProps = pageProps({ flash });
+      const changed = { cancellation_offer: { ...offered.cancellation_offer, price: 1000 } };
+      inertia.serverProps = pageProps({ subscription: changed });
       await press("Keep it for US$9 a month");
+      expect(screen.getByRole("alert").textContent).toBe(tryAgain);
+      expect(words()).toContain("your next 2 payments, from Jan 30, 2099, are US$10 instead of US$12.");
 
-      expect(inertia.post).toHaveBeenCalledOnce();
+      inertia.serverProps = pageProps();
+      await press("Keep it for US$10 a month");
+      expect(screen.getByRole("alert").textContent).toBe("This offer is no longer available.");
+      expect(screen.queryByRole("button", { name: /^Keep it/u })).toBeNull();
       expect(sent("updated")).toHaveLength(0);
       expect(words()).not.toContain("Saved.");
+
+      await press("Keep membership");
+      await press("Cancel membership");
+      expect(screen.queryByRole("alert")).toBeNull();
     });
 
     it("still cancels for a member who wants to go", async () => {

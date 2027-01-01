@@ -3,12 +3,13 @@
 # Gives a member the lower price of their seller's cancellation discount. Nothing is charged now: the next payment is
 # the first one at that price.
 class Subscription::AcceptCancellationOfferService
-  attr_reader :subscription, :price_cents
+  attr_reader :subscription, :price_cents, :payments
 
-  # `price_cents` is the price the member was shown.
-  def initialize(subscription:, price_cents:)
+  # `price_cents` and `payments` are what the member was shown: the lower price, and how many payments get it.
+  def initialize(subscription:, price_cents:, payments:)
     @subscription = subscription
     @price_cents = price_cents
+    @payments = payments
   end
 
   def perform
@@ -19,7 +20,7 @@ class Subscription::AcceptCancellationOfferService
     old_plan, new_plan = subscription.with_lock do
       offer = Subscription::CancellationOffer.new(subscription)
       raise Subscription::UpdateFailed, "This offer is no longer available." unless offer.available?
-      raise Subscription::UpdateFailed, "This offer just changed. Check the new price and try again." unless offer.price_cents == price_cents
+      raise Subscription::UpdateFailed, "This offer just changed. Check it and try again." unless offer.price_cents == price_cents && offer.payments == payments
 
       [subscription.original_purchase, apply!(offer)]
     end
@@ -27,7 +28,8 @@ class Subscription::AcceptCancellationOfferService
     { success: true }
   rescue ActiveRecord::RecordInvalid, Subscription::UpdateFailed => e
     Rails.logger.info("AcceptCancellationOffer: subscription #{subscription.external_id}: #{e.message}")
-    { success: false, error_message: e.message }
+    # Rails writes the message of a failed validation for us, not for the member.
+    { success: false, error_message: e.is_a?(Subscription::UpdateFailed) ? e.message : "We couldn't save this. Please try again." }
   ensure
     lock.unlock(token) if token
   end

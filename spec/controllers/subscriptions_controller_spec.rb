@@ -114,7 +114,7 @@ describe SubscriptionsController do
       end
 
       def next_price = Subscription.find(membership.id).next_charge_price_cents
-      def accept(price_cents: 7_50) = post(:accept_cancellation_offer, params: { id: membership.external_id, price_cents: })
+      def accept(price_cents: 7_50, payments: 3) = post(:accept_cancellation_offer, params: { id: membership.external_id, price_cents:, payments: })
 
       it "lowers the price of the next payment" do
         expect { accept }.to change { next_price }.from(10_00).to(7_50)
@@ -127,7 +127,7 @@ describe SubscriptionsController do
         expect { accept(price_cents: 5_00) }.not_to change { next_price }
 
         expect(response).to redirect_to(manage_subscription_path(membership.external_id))
-        expect(flash[:alert]).to eq("This offer just changed. Check the new price and try again.")
+        expect(flash[:alert]).to eq("This offer just changed. Check it and try again.")
       end
 
       it "is only for the member" do

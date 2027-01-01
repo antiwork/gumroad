@@ -35,10 +35,15 @@ class SubscriptionsController < ApplicationController
     redirect_to manage_page_path, alert: e.message
   end
 
-  # The page says it itself when the offer is taken, with the price, so only a refusal has a message.
+  # The page says it itself when the offer is taken, with the price, so only a refusal has a message. In a frame the
+  # page says that too: the message needs a cookie, and a frame on another site gets none.
   def accept_cancellation_offer
-    result = Subscription::AcceptCancellationOfferService.new(subscription: @subscription, price_cents: params[:price_cents].to_i).perform
-    redirect_to manage_page_path, alert: result[:error_message]
+    result = Subscription::AcceptCancellationOfferService.new(
+      subscription: @subscription,
+      price_cents: params[:price_cents].to_i,
+      payments: params[:payments].presence&.to_i,
+    ).perform
+    redirect_to manage_page_path, alert: (result[:error_message] unless embedded?)
   end
 
   def manage
