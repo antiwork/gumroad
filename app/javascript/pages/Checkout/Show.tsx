@@ -45,6 +45,7 @@ import {
   convertToUSD,
   getDiscountedPrice,
   getShippableCountryCodes,
+  getSupportsPaypal,
   isPrintedEditionItem,
   itemRequiresShipping,
   itemShipsNowhere,
@@ -576,7 +577,7 @@ const CheckoutIndexPage = () => {
         name: item.product.name,
         creator: item.product.creator,
         requireShipping: itemRequiresShipping(item),
-        supportsPaypal: item.product.supports_paypal,
+        supportsPaypal: getSupportsPaypal(item),
         paypalCardFundingDisabled: item.product.paypal_card_funding_disabled,
         customFields: item.product.custom_fields,
         bundleProductCustomFields: item.product.bundle_products.map(({ product_id, name, custom_fields }) => ({

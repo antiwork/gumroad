@@ -221,8 +221,8 @@ describe Purchase::LuluPrinting do
       product.update!(price_cents: lowest_price)
       expect(buy.lulu_copies).to be_present
 
-      # $10.60 and $6.29 of shipping leave $14.70 after our fee, and the copy costs $14.84.
-      product.update!(price_cents: 10_60)
+      # $11.60 and $6.29 of shipping leave $14.78 after our fee, and the copy costs $14.84.
+      product.update!(price_cents: 11_60)
       expect(refusal).to include(
         success: false, error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW,
         error_message: "We can't print and ship #{product.name} at this price. Choose another version."
@@ -281,15 +281,15 @@ describe Purchase::LuluPrinting do
       )
     end
 
-    it "is refused before the charge when our full fee, known only then, takes too much" do
-      # The order does not know the card fee yet. It takes 85 cents more, and then too little is left.
-      product.update!(price_cents: 11_00)
+    it "is refused before the charge when Pix, known only then, takes too much" do
+      # Our fee for Pix is 3.5% higher than for a card.
+      product.update!(price_cents: 12_00)
       created, = order
       purchase = created.purchases.sole
-      expect(purchase).to be_in_progress
+      purchase.update!(ip_country: "Brazil")
       expect(ChargeProcessor).not_to receive(:create_payment_intent_or_charge!)
       expect(Stripe::PaymentIntent).not_to receive(:create)
-      allow(Stripe::ConfirmationToken).to receive(:retrieve).and_return(double(payment_method_preview: { type: "card", card: { country: "US" } }))
+      allow(Stripe::ConfirmationToken).to receive(:retrieve).and_return(double(payment_method_preview: { type: "pix" }))
 
       responses = Order::PreparePaymentIntentService.new(order: created, params: { line_items: [{ uid: "line", permalink: product.unique_permalink }] }, confirmation_token: "ctoken").perform
 
@@ -324,6 +324,16 @@ describe Purchase::LuluPrinting do
   it "refuses an address that does not fit Lulu's limits" do
     expect(refusal(shipping: { street_address: "a" * 40 })).to include(error_code: PurchaseErrorCode::LULU_ADDRESS, error_message: /street address is too long/)
     expect(buy(variant: ebook, shipping: { street_address: "a" * 40 })).to be_in_progress
+  end
+
+  it "refuses a copy while the seller's own Stripe account is connected, and sells the ebook" do
+    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+
+    expect(refusal).to include(
+      success: false, error_code: PurchaseErrorCode::LULU_PAYMENT_ACCOUNT,
+      error_message: "We can't print and ship #{product.name} right now. Try again later."
+    )
+    expect(buy(variant: ebook)).to be_in_progress
   end
 
   it "refuses a copy whose cover Lulu did not accept" do

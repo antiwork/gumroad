@@ -241,6 +241,7 @@ const useLuluEditionState = (version: Version) => {
   return {
     version,
     needsSave: version.newlyAdded || response?.is_printed_edition === false,
+    stripeAccountConnected: response?.stripe_account_connected ?? false,
     options: loadFailed ? null : (response?.options ?? null),
     edition,
     format,
@@ -264,11 +265,25 @@ export const LuluEditionProvider = ({ version, children }: { version: Version; c
 );
 
 export const LuluEditionEditor = () => {
-  const { version, options, edition, format, uploads, uploading, loadFailed, load, saveFormat, upload, ...actions } =
-    assertDefined(React.useContext(LuluEditionContext));
+  const {
+    version,
+    stripeAccountConnected,
+    options,
+    edition,
+    format,
+    uploads,
+    uploading,
+    loadFailed,
+    load,
+    saveFormat,
+    upload,
+    ...actions
+  } = assertDefined(React.useContext(LuluEditionContext));
   const uid = React.useId();
   const [confirmingOff, setConfirmingOff] = React.useState(false);
   const [turningOff, setTurningOff] = React.useState(false);
+
+  if (stripeAccountConnected && !edition) return <StripeAccountNotice hasEdition={false} />;
 
   if (actions.needsSave && !loadFailed) {
     return <small className="text-muted">Save the product first, then set up printing with Lulu.</small>;
@@ -292,6 +307,7 @@ export const LuluEditionEditor = () => {
 
   return (
     <>
+      {stripeAccountConnected ? <StripeAccountNotice hasEdition /> : null}
       <Switch
         checked={format !== null}
         disabled={!options || turningOff}
@@ -302,16 +318,22 @@ export const LuluEditionEditor = () => {
         }}
         label="Set up printing with Lulu"
       />
-      <small className="text-muted">
-        With this on, buyers can't order this version until Lulu accepts its pages and cover. Orders stop again each
-        time you change the files, binding, ink or page size.
-      </small>
+      {stripeAccountConnected ? (
+        <small className="text-muted">
+          If you turn this off, buyers can order again, but Lulu won't print and mail the copies.
+        </small>
+      ) : (
+        <small className="text-muted">
+          With this on, buyers can't order this version until Lulu accepts its pages and cover. Orders stop again each
+          time you change the files, binding, ink or page size.
+        </small>
+      )}
       {loadFailed ? (
         <p role="alert">
           The Lulu setup could not be loaded. <LinkButton onClick={load}>Try again</LinkButton>
         </p>
       ) : null}
-      {options && format ? (
+      {options && format && !stripeAccountConnected ? (
         <>
           <div className="flex flex-wrap gap-4">
             {[
@@ -390,6 +412,34 @@ export const LuluEditionEditor = () => {
         </Modal>
       ) : null}
     </>
+  );
+};
+
+// Its link opens a new tab, so the seller keeps the unsaved changes of the product.
+const StripeAccountNotice = ({ hasEdition }: { hasEdition: boolean }) => {
+  const { seller, currentSellerExternalId } = useProductEditContext();
+  const isCollaborator = seller.id !== currentSellerExternalId;
+
+  return (
+    <Alert variant={hasEdition ? "warning" : "info"} role="status">
+      <p>
+        {hasEdition ? "Buyers can't order" : "Lulu can't print"} this version while{" "}
+        {isCollaborator ? "the seller's" : "your"} own Stripe account is connected. Card payments go straight to that
+        account, so Gumroad can't pay Lulu from the sale.
+        {isCollaborator
+          ? " To print with Lulu, ask the seller to disconnect the account in their payment settings."
+          : null}
+      </p>
+      {isCollaborator ? null : (
+        <p className="mt-2">
+          {hasEdition ? "To take orders again, " : "To print with Lulu, "}
+          <a href={Routes.settings_payments_path()} target="_blank" rel="noreferrer">
+            disconnect the account in your payment settings
+          </a>
+          . Gumroad will then collect card payments for all your products and pay them out to you.
+        </p>
+      )}
+    </Alert>
   );
 };
 

@@ -1393,9 +1393,18 @@ describe CustomerSurchargeController, :vcr do
       expect(response.parsed_body).not_to have_key("buyer_currency_quote")
     end
 
+    # Another address does not help when only the seller can solve it.
+    quote_one_copy = -> do
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: 1 }], postal_code: "98039", country: "US" }, as: :json
+      response.parsed_body["shipping_error"]
+    end
     edition.update!(cover_status: "failed")
-    post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: 1 }], postal_code: "98039", country: "US" }, as: :json
-    expect(response.parsed_body["shipping_error"]).to eq("We can't print and ship #{@product.name} right now. Try again later.")
+    expect(quote_one_copy.call).to eq("We can't print and ship #{@product.name} right now. Try again later.")
+
+    edition.update!(cover_status: "passed")
+    expect(quote_one_copy.call).to be_nil
+    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+    expect(quote_one_copy.call).to eq("We can't print and ship #{@product.name} right now. Try again later.")
   end
 
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do

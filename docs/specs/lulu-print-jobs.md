@@ -60,6 +60,7 @@ Tried on the sandbox on 2027-01-01, with a test card on the account:
 
 - About 10 seconds after `UNPAID`, a job is `PRODUCTION_DELAYED`. Lulu only authorizes the card then. Without a card, the job stays `UNPAID`.
 - When `production_delay` ends, the job becomes `PRODUCTION_READY`, Lulu charges the card, and a minute later the job is `IN_PRODUCTION`. Cancelling it then answers 400.
+- The sandbox ships the job by itself about 3 minutes later. The answer then has the tracking link in `tracking_urls` of the line item, for `MAIL` too. Nothing is printed.
 - Cancelling a job during the delay takes the authorization back, so nothing is charged. The cancelled job still shows its costs.
 - Lulu can read a file from our own storage through our signed URL.
 - The check of an interior of 1 GB took between 28 seconds and 3 minutes, four times out of five. One check never ended. The editor then tells the seller after 20 minutes to upload the file again.
@@ -72,7 +73,7 @@ From Lulu's docs, not tried:
 - A job can also be cancelled while it is `CREATED`.
 - Lulu sends a message again up to 5 times when we do not answer with a 2xx, and turns a webhook off after 5 failed messages in a row.
 - A job can go from `IN_PRODUCTION` to `ERROR`, and Lulu looks at it then. `REJECTED`, `CANCELED` and `SHIPPED` are final, except that some carriers tell Lulu about the arrival (`DELIVERED`).
-- A parcel sent with `MAIL` can have no tracking link.
+- In production, a parcel sent with `MAIL` can have no tracking link.
 - Requests are limited per IP address: 3 a minute to check an interior, 6 to check a cover, and 1,200 for everything else together. Each check of an interior and each weekly refresh asks for up to 40 quotes for one edition. After a 429, a check starts its quotes again from the first one.
 
 ## One row for each job
@@ -104,9 +105,11 @@ A row is made in the same transaction that makes the purchase `successful`. What
 - **Bundles.** The purchase of the bundle gets one job for each printed book in it, with the copies of the bundle times the copies in it. The price of the bundle has to pay for all of them.
 - **Installment plans.** The book is printed on the first payment, and the buyer can stop paying after it. So the first payment alone has to pay for the copy. Otherwise checkout asks the buyer to pay in full. Later payments print nothing.
 - **Purchasing power parity** and every other discount: the check looks at what is left of the money, so the reason for a low price does not matter.
-- **A seller's own Stripe or PayPal account.** Refused, because the money of these sales goes to the seller and Lulu's bill comes to us.
+- **A seller's own Stripe or PayPal account.** Refused, because the money of these sales goes to the seller and Lulu's bill comes to us. So checkout doesn't offer the seller's PayPal account for a copy that Lulu prints. A seller's Stripe account gets every card payment. While it is connected, buyers can't order the copy, and the editor tells the seller why.
 - **Preorders.** Refused. The cost and the address can change before the release, and a refused charge on that day is too late for the buyer.
 - **Test purchases and the recipient's half of a gift.** No job.
+
+The buyer can solve some refusals at checkout: with another address, version, price or discount. Then the cart stays, and the page with the refusal has a button back to checkout.
 
 ## Sending a job once
 
@@ -149,7 +152,7 @@ Check that each printed edition has rates before sending buyers to checkout. The
 
 ## Price
 
-Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So checkout refuses a sale that leaves nothing for the seller. That is the price and the shipping, without tax, the share of an affiliate or a collaborator, and our fees, which hold Lulu's cost for exactly these copies to exactly this place. It looks twice, both times before the buyer is charged: when the purchase is made, and again when the payment account is known, because the card fee depends on it.
+Lulu charges us the same for every copy, also for one that was sold with a discount or for nothing. So checkout refuses a sale that leaves nothing for the seller. That is the price and the shipping, without tax, the share of an affiliate or a collaborator, and our fees, which hold Lulu's cost for exactly these copies to exactly this place. It looks twice, both times before the buyer is charged: when the purchase is made, and again when the payment is known. The first look counts the fee of a card payment to us. The second one is for Pix, which has a higher fee, and for a payment that would go to the seller's own account.
 
 This is not the same as a price below `Lulu::LowestPrice`. That number is for the most expensive place and the highest fee, so the seller can set one price that never fails. A discounted sale below it can still pay for a copy to a cheaper place, and refusing it would help nobody.
 
