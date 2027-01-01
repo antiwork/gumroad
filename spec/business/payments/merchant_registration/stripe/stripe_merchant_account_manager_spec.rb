@@ -16303,6 +16303,22 @@ describe StripeMerchantAccountManager, :vcr do
         create(:tos_agreement, user:)
       end
 
+      { "currently_due" => "tos_acceptance.date", "past_due" => "tos_acceptance.ip" }.each do |list, field|
+        it "leaves consent to Stripe when #{field} is #{list} during a settings update" do
+          current = create(:user_compliance_info, user:)
+          account = stub_stripe_account(current, business_type: "individual", country: "US")
+          account.requirements[list] = [field]
+          create(:tos_agreement, user:)
+
+          expect(Stripe::Account).to receive(:update).with(account.id, hash_excluding(:tos_acceptance)) do |_id, attributes|
+            expect(attributes[:metadata]).to include(user_compliance_info_id: current.external_id)
+            expect(attributes[:metadata]).not_to have_key(:tos_agreement_id)
+          end
+
+          described_class.update_account(user)
+        end
+      end
+
       it "sends the mapped structure for a non-resident seller's US company" do
         previous = create(:user_compliance_info_uae_business, user:,
                                                               business_country: "United States", business_state: "California",

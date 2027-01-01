@@ -118,6 +118,8 @@ module StripeMerchantAccountManager
   SERVICE_AGREEMENT_UNSUPPORTED_MESSAGE = /tos agreement is not supported/i
   private_constant :SERVICE_AGREEMENT_UNSUPPORTED_MESSAGE
 
+  TOS_ACCEPTANCE_FIELDS = %w[tos_acceptance.date tos_acceptance.ip].freeze
+
   # Stripe refuses an acceptance date older than a tax ID change, including one the same request makes.
   # The message is needed as well as the param: a malformed date names the same param and must raise.
   TOS_ACCEPTANCE_DATE_PARAM = "tos_acceptance[date]"
@@ -524,7 +526,10 @@ module StripeMerchantAccountManager
     stripe_account = Stripe::Account.retrieve(user.stripe_account.charge_processor_merchant_id)
     last_user_compliance_info = UserComplianceInfo.find_by_external_id(stripe_account["metadata"]["user_compliance_info_id"])
 
-    tos_agreement = user.tos_agreements.last
+    # Every settings save records an agreement. Only the seller can renew consent through Stripe.
+    requirements = stripe_account["requirements"] || {}
+    due = Array(requirements["currently_due"]) + Array(requirements["past_due"])
+    tos_agreement = user.tos_agreements.last unless due.intersect?(TOS_ACCEPTANCE_FIELDS)
     user_compliance_info = user.alive_user_compliance_info
 
     last_attributes = account_hash(user, nil, last_user_compliance_info, map_canada_legacy_structures: false)

@@ -3738,6 +3738,8 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         ["currently_due", "individual.verification.proof_of_liveness"],
         ["past_due", "individual.verification.proof_of_liveness"],
         ["past_due", "person_123.verification.proof_of_liveness"],
+        ["currently_due", "tos_acceptance.date"],
+        ["past_due", "tos_acceptance.ip"],
       ].each do |due_list, requirement|
         it "requests account_onboarding when requirements.#{due_list} lists #{requirement}" do
           stub_stripe_requirements(requirements: { due_list => [requirement] })
