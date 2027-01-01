@@ -388,7 +388,7 @@ describe("early payout", () => {
     renderOffer({ next_payout_period_data: period });
 
     expect(screen.getByRole("region", { name: "Early payout" }).textContent).toContain(
-      "You can get $29.15 without reaching the minimum. The fee is $2.25. If you wait, you don't pay this fee.",
+      "You'll receive $29.15 after a $2.25 fee. To avoid this fee, wait until your balance reaches the minimum.",
     );
   });
 

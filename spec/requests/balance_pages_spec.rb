@@ -954,7 +954,7 @@ describe "Balance Pages Scenario", js: true, type: :system do
       it "allows the user to get a balance under the minimum for a fee" do
         visit balance_path
 
-        expect(page).to have_text("You can get $38.80 without reaching the minimum. The fee is $1.20.")
+        expect(page).to have_text("You'll receive $38.80 after a $1.20 fee.")
         click_on "Get paid early"
         within_modal "Early payout" do
           expect(page).to have_text("Early payout fee (3%) -$1.20", normalize_ws: true)

@@ -562,8 +562,8 @@ const EarlyPayoutOffer = ({ earlyPayout, balanceCents }: { earlyPayout: EarlyPay
           <div className="flex-1 basis-64">
             <h4 className="font-bold">Need the money sooner?</h4>
             <p>
-              You can get {formatUsd(earlyPayout.received_cents)} without reaching the minimum. The fee is{" "}
-              {formatUsd(earlyPayout.fee_cents)}. If you wait, you don't pay this fee.
+              You'll receive {formatUsd(earlyPayout.received_cents)} after a {formatUsd(earlyPayout.fee_cents)} fee. To
+              avoid this fee, wait until your balance reaches the minimum.
             </p>
           </div>
           <Button className="max-sm:w-full" disabled={isNavigating} onClick={() => setIsModalOpen(true)}>
