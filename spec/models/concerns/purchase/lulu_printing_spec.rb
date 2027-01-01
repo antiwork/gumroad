@@ -212,7 +212,7 @@ describe Purchase::LuluPrinting do
 
     expect(refusal).to include(
       success: false, error_code: PurchaseErrorCode::LULU_FILES_NOT_READY,
-      error_message: "We can't print and ship #{product.name} right now. Choose another version or try again later."
+      error_message: "We can't print and ship #{product.name} right now. Try again later."
     )
     expect(buy(variant: ebook)).to be_in_progress
   end

@@ -546,8 +546,8 @@ const LowestPrice = ({ version, edition }: { version: Version; edition: LuluEdit
   return (
     <div className="grid gap-2">
       <p>
-        Charge at least <strong>{formatPrice(cents)}</strong>, after discounts and any affiliate or collaborator share,
-        to cover printing and fees. Below that, some orders won't go through.
+        Charge at least <strong>{formatPrice(cents)}</strong> to cover printing and fees. Below that, some orders won't
+        go through. Charge more if you offer discounts or pay affiliates or collaborators.
       </p>
       {priceCents < cents ? (
         <Alert variant="warning" role="status">
