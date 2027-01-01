@@ -541,7 +541,7 @@ class OrdersController < ApplicationController
         :save_shipping_address, :card_expiry_month, :card_expiry_year, :stripe_status, :visual,
         :billing_agreement_id, :paypal_order_id, :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id,
         :braintree_transient_customer_store_key, :braintree_device_data, :use_existing_card, :paymentToken,
-        :url_parameters, :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
+        :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
         # A membership listed in the buyer's own currency pays through #create, so both endpoints need these.
         :payment_element_mount_currency, :payment_method_list_token,
         # The browser reports a client-side tokenization/setup failure (e.g. a failed 3DS on the
