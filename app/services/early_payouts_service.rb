@@ -22,6 +22,7 @@ class EarlyPayoutsService
   UNAVAILABLE_MESSAGE = "An early payout isn't available for your account right now."
   AMOUNT_CHANGED_MESSAGE = "Your balance has changed. Please check the new amount and try again."
   FAILED_MESSAGE = "We couldn't send your early payout. Your money is still in your balance. Please try again."
+  OUR_PROBLEM_MESSAGE = "We couldn't send your early payout because of a problem on our side. Your money is still in your balance. Please try again in a few days."
 
   Quote = Data.define(:amount_cents, :fee_cents, :processor_type) do
     def received_cents = amount_cents - fee_cents
@@ -61,6 +62,9 @@ class EarlyPayoutsService
     return if unpaid_cents < balances.sum(&:amount_cents)
 
     processor_type = seller.current_payout_processor
+    # PayPal would refuse it, and asking again can't help the seller.
+    return if processor_type == PayoutProcessorType::PAYPAL && PaypalPayoutProcessor.balance_short?
+
     early_quote = quote_for(balances, processor_type)
     return if early_quote.nil?
     return unless Payouts.is_user_payable(seller, period_end_date, processor_type:, payout_type: Payouts::PAYOUT_TYPE_EARLY)
@@ -84,6 +88,7 @@ class EarlyPayoutsService
     return failure(AMOUNT_CHANGED_MESSAGE) if current_quote.amount_cents != expected_amount_cents
 
     payment = create_and_send(current_quote)
+    return failure(OUR_PROBLEM_MESSAGE) if payment&.failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
     return failure(FAILED_MESSAGE) if payment.nil? || payment.failed?
 
     { success: true }

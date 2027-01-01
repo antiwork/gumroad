@@ -1341,6 +1341,20 @@ describe Payment do
       expect(user.comments.with_type_on_probation).to be_empty
     end
 
+    [Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT, Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS].each do |reason|
+      it "does not count a PayPal payout that failed with #{reason}, because our own balance was short" do
+        (Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS - 1).times { failed_paypal_payout }
+
+        payment = create(:payment, user:, processor: PayoutProcessorType::PAYPAL, payment_address: "seller@example.com",
+                                   state: "processing", correlation_id: "abc")
+        payment.mark_failed!(reason)
+        expect(user.reload.payouts_paused?).to be(false)
+
+        failed_paypal_payout
+        expect(user.reload.payouts_paused?).to be(true)
+      end
+    end
+
     it "does not pause on our own failure when older failures already reach the limit" do
       Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS.times { failed_payout }
       user.update!(payouts_paused_internally: false, payouts_paused_by: nil)

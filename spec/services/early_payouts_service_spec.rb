@@ -90,6 +90,13 @@ describe EarlyPayoutsService do
         expect(service.quote).to be_nil
       end
 
+      it "is nil while PayPal refuses payouts because our own balance is short" do
+        add_balance(40_00)
+        allow(PaypalPayoutProcessor).to receive(:balance_short?).and_return(true)
+
+        expect(service.quote).to be_nil
+      end
+
       it "is nil while a chargeback reserve applies" do
         add_balance(40_00)
         seller.update!(payouts_paused_internally: true)
@@ -138,6 +145,19 @@ describe EarlyPayoutsService do
         end
         expect(seller.payments).to be_empty
         expect(balance.reload.state).to eq("unpaid")
+      end
+
+      it "says the problem is ours when our own PayPal balance is short, and stops offering it" do
+        balance = add_balance(40_00)
+        allow(PaypalPayoutProcessor).to receive(:process_payments).and_call_original
+        WebMock.stub_request(:post, PAYPAL_ENDPOINT)
+          .to_return(body: "ACK=Failure&CORRELATIONID=c51c5e0cecbce&L_ERRORCODE0=10321&L_SHORTMESSAGE0=Insufficient%20funds")
+
+        expect(service.perform(expected_amount_cents: 40_00)).to eq(success: false, error: described_class::OUR_PROBLEM_MESSAGE)
+        expect(balance.reload.state).to eq("unpaid")
+        expect(described_class.new(User.find(seller.id)).quote).to be_nil
+      ensure
+        $redis.del(RedisKey.paypal_payout_balance_short)
       end
 
       it "releases the balances when the claimed ones don't qualify" do

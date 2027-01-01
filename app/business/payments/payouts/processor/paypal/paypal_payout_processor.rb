@@ -20,6 +20,10 @@ class PaypalPayoutProcessor
   # Safety valve against a stalled cursor, not a volume cap. The payout
   # account's two-week TransactionSearch can exceed 1,000 rows.
   TOPUP_SEARCH_PAGE_LIMIT = 100
+  # MassPay error for a request that Gumroad's own PayPal balance cannot cover.
+  INSUFFICIENT_FUNDS_ERROR_CODE = "10321"
+  # How long one such refusal counts when no accepted payout clears it first.
+  BALANCE_SHORT_TTL = 1.day
 
   # Countries where a PayPal account registered there can RECEIVE a payout from us.
   # Ref: https://docs.paypal.ai/growth/payouts/reference/countries-supported-features
@@ -363,7 +367,11 @@ class PaypalPayoutProcessor
     correlation_id = parsed_paypal_response["CORRELATIONID"]
 
     payments.each { |payment| payment.update(correlation_id:) }
-    payments.each(&:mark_failed!) unless transaction_succeeded
+    unless transaction_succeeded
+      failure_reason = failure_reason_for_parsed_paypal_response(parsed_paypal_response)
+      payments.each { |payment| payment.mark_failed!(failure_reason) }
+    end
+    record_balance_short(parsed_paypal_response, transaction_succeeded:)
 
     errors = errors_for_parsed_paypal_response(parsed_paypal_response) if ack_status != "Success"
     Rails.logger.info("PayPal payouts: Payout errors for user IDs #{user_ids}: #{errors.inspect}") if errors.present?
@@ -415,7 +423,10 @@ class PaypalPayoutProcessor
       payment.save!
 
       # Mark it as failed and stop the payments only if the first transaction failed.
-      payment.mark_failed! && break if !transaction_succeeded && payout_number == 1
+      first_part_refused = !transaction_succeeded && payout_number == 1
+      payment.mark_failed!(failure_reason_for_parsed_paypal_response(parsed_paypal_response)) if first_part_refused
+      record_balance_short(parsed_paypal_response, transaction_succeeded:)
+      break if first_part_refused
     end
 
     Rails.logger.info("Payouts: Split mode payout of #{payment.amount_cents} attempted for user with id: #{payment.user_id}")
@@ -468,6 +479,31 @@ class PaypalPayoutProcessor
       Rails.logger.error("PayPal payouts: could not mark payment #{payment.id} processor_unavailable (#{e.class}: #{e.message})")
       ErrorNotifier.notify(e)
     end
+  end
+
+  # nil when PayPal refused the request for any other reason.
+  def self.failure_reason_for_parsed_paypal_response(parsed_paypal_response)
+    Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT if insufficient_funds_response?(parsed_paypal_response)
+  end
+
+  def self.insufficient_funds_response?(parsed_paypal_response)
+    parsed_paypal_response.any? { |key, value| key.start_with?("L_ERRORCODE") && value == INSUFFICIENT_FUNDS_ERROR_CODE }
+  end
+
+  # Whether PayPal's latest answer to a payout was that Gumroad's own balance is short.
+  def self.balance_short?
+    $redis.exists?(RedisKey.paypal_payout_balance_short)
+  end
+
+  # Runs after PayPal answered, so an error here must not reach the caller: the payouts may be sent.
+  def self.record_balance_short(parsed_paypal_response, transaction_succeeded:)
+    if transaction_succeeded
+      $redis.del(RedisKey.paypal_payout_balance_short)
+    elsif insufficient_funds_response?(parsed_paypal_response)
+      $redis.set(RedisKey.paypal_payout_balance_short, "1", ex: BALANCE_SHORT_TTL.to_i)
+    end
+  rescue => e
+    ErrorNotifier.notify(e)
   end
 
   def self.errors_for_parsed_paypal_response(parsed_paypal_response)

@@ -1060,6 +1060,69 @@ describe PaypalPayoutProcessor do
     end
   end
 
+  describe "a payout PayPal refuses outright" do
+    let(:short_balance) { "ACK=Failure&CORRELATIONID=c51c5e0cecbce&L_ERRORCODE0=10321&L_SHORTMESSAGE0=Insufficient%20funds&L_LONGMESSAGE0=The%20account%20does%20not%20have%20sufficient%20funds" }
+    let(:other_refusal) { "ACK=Failure&CORRELATIONID=c51c5e0cecbce&L_ERRORCODE0=10004&L_SHORTMESSAGE0=Invalid" }
+    let(:accepted) { "ACK=Success&CORRELATIONID=c51c5e0cecbce" }
+    let(:user) { create(:singaporean_user_with_compliance_info, payment_address: "seller@example.com") }
+
+    def stub_paypal(body) = WebMock.stub_request(:post, PAYPAL_ENDPOINT).to_return(body:)
+    def payout(**) = create(:payment, user:, payment_address: "seller@example.com", state: "processing", correlation_id: nil, **)
+
+    after { $redis.del(RedisKey.paypal_payout_balance_short) }
+
+    it "records that our own balance was short for every payout in the request" do
+      stub_paypal(short_balance)
+      payments = [payout, payout]
+      described_class.perform_payments(payments)
+
+      expect(payments.map { _1.reload.attributes.slice("state", "failure_reason") }.uniq)
+        .to eq([{ "state" => "failed", "failure_reason" => Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT }])
+      expect(described_class.balance_short?).to be(true)
+    end
+
+    it "records no reason for another refusal" do
+      stub_paypal(other_refusal)
+      payment = payout
+      described_class.perform_payments([payment])
+
+      expect(payment.reload).to have_attributes(state: "failed", failure_reason: nil)
+      expect(described_class.balance_short?).to be(false)
+    end
+
+    it "records the short balance for a split payout and sends no further parts" do
+      request = stub_paypal(short_balance)
+      user.update!(should_paypal_payout_be_split: true)
+      payment = payout(amount_cents: described_class::MAX_SPLIT_PAYMENT_BY_CENTS + 1_00)
+      described_class.perform_split_payment(payment)
+
+      expect(payment.reload).to have_attributes(state: "failed", failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
+      expect(request).to have_been_requested.once
+      expect(described_class.balance_short?).to be(true)
+    end
+
+    it "no longer counts the balance as short once PayPal accepts a payout" do
+      stub_paypal(short_balance)
+      described_class.perform_payments([payout])
+      stub_paypal(accepted)
+      described_class.perform_payments([payout])
+
+      expect(described_class.balance_short?).to be(false)
+    end
+
+    it "leaves an accepted payout processing when Redis fails" do
+      stub_paypal(accepted)
+      allow($redis).to receive(:del).and_raise(Redis::CannotConnectError)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
+      payment = payout
+
+      expect { described_class.perform_payments([payment]) }.not_to raise_error
+      expect(payment.reload.state).to eq("processing")
+    ensure
+      allow($redis).to receive(:del).and_call_original
+    end
+  end
+
   describe "handle_paypal_event_for_split_payment" do
     before do
       @creator = create(:singaporean_user_with_compliance_info, payment_address: "amir_1351103838_biz@gumroad.com", should_paypal_payout_be_split: true)

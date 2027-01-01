@@ -115,6 +115,7 @@ class RedisKey
     def mobile_minimum_version = "mobile:minimum_version"
     def mobile_minimum_update_created_at = "mobile:minimum_update_created_at"
     def gmail_abuse_normalized_emails = "gmail_abuse:normalized_emails"
+    def paypal_payout_balance_short = "payouts:paypal_balance_short"
     # Marks that RequeueTransientlyFailedPayoutsJob has already reported this seller as having
     # exhausted its requeue attempts for this payout period. Once requeueing stops the seller's
     # failure count stops growing, so without this the daily run would re-alert on the same
