@@ -116,8 +116,8 @@ class ProductPresenter::PublicApiProps
     end
 
     # What the product page and checkout show this visitor: discounts applied, converted into the
-    # visitor's currency where checkout can settle in it. Tax is not included; it needs the
-    # billing country, which only exists at checkout.
+    # visitor's currency where checkout can settle in it. Whether checkout adds tax depends on the
+    # seller's tax-inclusive setting and on the billing country, which only exists at checkout.
     def display_price_props
       return nil if ip.blank? && preferred_currency.blank?
 

@@ -333,7 +333,7 @@ const Bill = ({
           {loading ? (
             <Skeleton className="h-3 w-26" />
           ) : (
-            <span>{`${managed.formatPlanPrice(renewalPrice)} ${formatRecurrence(recurrence, managed.subscription.is_single_charge)}${vat > 0 ? " plus tax" : ""}`}</span>
+            <span>{`${managed.formatPlanPrice(renewalPrice)} ${formatRecurrence(recurrence, managed.subscription.is_single_charge)}${managed.addsTaxToPrice ? " plus tax" : ""}`}</span>
           )}
         </div>
       ) : null}
