@@ -369,7 +369,7 @@ class Product::StaleContentWriteGuard
 
   def self.price_differs?(submitted_attributes, stored_attributes, key)
     submitted_cents = fetch_value(submitted_attributes, key)
-    submitted_cents.present? && submitted_cents.to_s != stored_attributes[key].to_s
+    submitted_cents.to_s != stored_attributes[key].to_s
   end
   private_class_method :price_differs?
 
