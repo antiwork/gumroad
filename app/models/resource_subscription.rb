@@ -82,8 +82,12 @@ class ResourceSubscription < ApplicationRecord
   end
 
   def self.reserved_ip_address?(ip)
-    blacklist = ip.ipv4? ? SsrfFilter::IPV4_BLACKLIST : SsrfFilter::IPV6_BLACKLIST
-    blacklist.any? { |range| range.include?(ip) }
+    return SsrfFilter::IPV4_BLACKLIST.any? { |range| range.include?(ip) } if ip.ipv4?
+
+    # ssrf_filter keeps the local-use NAT64 prefix (RFC 8215) out of its list, because at delivery it
+    # decodes the IPv4 address inside. The whole prefix is private to a network, so no webhook can
+    # live there.
+    SsrfFilter::IPV6_BLACKLIST.any? { |range| range.include?(ip) } || SsrfFilter::NAT64_LOCAL_PREFIX.include?(ip)
   end
   private_class_method :reserved_ip_address?
 

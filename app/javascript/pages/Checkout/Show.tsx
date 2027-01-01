@@ -148,6 +148,8 @@ type CheckoutIndexPageProps = {
   embed?: boolean;
   several_link_codes?: boolean;
   completed_purchase_notice?: boolean;
+  open_files_action?: boolean;
+  empty_cart_store_link?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -692,6 +694,7 @@ const CheckoutIndexPage = () => {
         zipCode: state.zipCode,
         state: state.state,
         paymentMethod: state.status.paymentMethod,
+        savedCardId: state.savedCreditCard?.id,
         usedStripePaymentElement: canUseStripePaymentElement(state),
         shippingInfo: cartForm.data.cart.items.some(itemRequiresShipping)
           ? {
@@ -1365,7 +1368,11 @@ const CheckoutIndexPage = () => {
             results.some(
               ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
             )) ? (
-            <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
+            <TemporaryLibrary
+              results={results}
+              canBuyerSignUp={canBuyerSignUp}
+              openFilesAction={props.open_files_action ?? false}
+            />
           ) : (
             <Receipt
               results={results}
@@ -1396,6 +1403,7 @@ const CheckoutIndexPage = () => {
               embedded={embedded}
               severalLinkCodes={props.several_link_codes ?? false}
               completedPurchase={completedPurchase}
+              emptyCartStoreLink={props.empty_cart_store_link ?? false}
               refusal={refusal}
             />
           </CheckoutThemeProvider>

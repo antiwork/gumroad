@@ -8,6 +8,7 @@ class CheckoutPresenter
   BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  EMPTY_CART_STORE_LINK_FEATURE = :checkout_empty_cart_store_link
   PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
   # What a link that lists several products can set for each one. `variant` is a version's name, as on
   # a product link; `option` is its ID.
@@ -40,6 +41,7 @@ class CheckoutPresenter
     detected_state = geo.try(:region_name) if [Compliance::Countries::USA, Compliance::Countries::CAN].any? { |country| country.common_name == detected_country }
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
+    saved_credit_card[:id] = ObfuscateIds.encrypt(credit_card.id) if saved_credit_card
     user = checkout_user(params)
     arrival_props ||= checkout_arrival_props(params:, user:)
 
