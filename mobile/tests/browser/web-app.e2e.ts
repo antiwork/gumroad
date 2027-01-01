@@ -32,6 +32,17 @@ test("Log out ends the session", async ({ context, page }) => {
   await expect(page.getByText("A page of gumroad.com")).toBeVisible();
 });
 
+test("the header draws its buttons, and they work", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/library");
+  await page.getByRole("button", { name: "Filter library" }).click();
+  await expect(page.getByText("Oldest first")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Oldest first")).toBeHidden();
+  await page.getByRole("button", { name: "Account" }).click();
+  await expect(page).toHaveURL("/settings");
+});
+
 test("a post shows its text, and a script in it cannot act for the buyer", async ({ context, page }) => {
   await context.addCookies([signedIn]);
   await page.goto("/post/1");
