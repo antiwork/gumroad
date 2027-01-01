@@ -352,11 +352,8 @@ describe "Product with installment plan", type: :system, js: true do
       expect(page).to have_text("Sales tax US$0.55", normalize_ws: true)
       expect(page).to have_text("Total US$10.55", normalize_ws: true)
 
-      # TODO: This is a display-only issue that we include the full tax amount
-      # into "Payment today". Addressing this requires overhualing how taxes is
-      # calculated for display purposes at checkout.
-      expect(page).to have_text("Payment today US$3.89", normalize_ws: true)
-      expect(page).to have_text("Future installments US$6.66", normalize_ws: true)
+      expect(page).to have_text("Payment today US$3.52", normalize_ws: true)
+      expect(page).to have_text("Future installments US$7.03", normalize_ws: true)
 
       click_on "Pay"
 
@@ -514,8 +511,8 @@ describe "Product with installment plan", type: :system, js: true do
         expect(page).to have_text("Subtotal US$1,723.66", normalize_ws: true)
         expect(page).to have_text("GST US$310.26", normalize_ws: true)
         expect(page).to have_text("Total US$2,033.92", normalize_ws: true)
-        expect(page).to have_text("Payment today US$884.82", normalize_ws: true)
-        expect(page).to have_text("Future installments US$1,149.10", normalize_ws: true)
+        expect(page).to have_text("Payment today US$677.98", normalize_ws: true)
+        expect(page).to have_text("Future installments US$1,355.94", normalize_ws: true)
 
         fill_checkout_form(product, zip_code: nil)
         click_on "Pay"
@@ -527,6 +524,7 @@ describe "Product with installment plan", type: :system, js: true do
         expect(purchase).to have_attributes(
                               price_cents: 57456,
                               displayed_price_cents: 49834,
+                              gumroad_tax_cents: 10342,
                               is_installment_payment: true,
                               is_original_subscription_purchase: true,
                               )
@@ -543,6 +541,7 @@ describe "Product with installment plan", type: :system, js: true do
         expect(subscription.purchases.successful.last).to have_attributes(
                                                             price_cents: 57455,
                                                             displayed_price_cents: 49833,
+                                                            gumroad_tax_cents: 10342,
                                                             is_installment_payment: true,
                                                             is_original_subscription_purchase: false,
                                                             )
