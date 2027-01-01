@@ -1261,6 +1261,51 @@ describe PaypalPayoutProcessor do
     end
   end
 
+  describe "a batch PayPal accepts and then denies as a whole" do
+    def payout(**) = create(:payment, payment_address: "seller@example.com", state: "processing", correlation_id: "abc", **)
+
+    def notify(payments, payment_status: "Denied", **rows)
+      event = { "txn_type" => "masspay", "payment_status" => payment_status }
+      payments.each_with_index do |payment, i|
+        event.merge!("unique_id_#{i}" => payment.id.to_s, "status_#{i}" => "Failed", "masspay_txn_id_#{i}" => "txn#{i}")
+      end
+      described_class.handle_paypal_event(event.merge(rows.stringify_keys))
+    end
+
+    it "gives every payout its own reason and pauses nobody" do
+      payments = [payout, payout]
+      (Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS - 1).times do
+        payout(user: payments.first.user).mark_failed!(Payment::FailureReason::PAYPAL_PAYOUT_FAILED)
+      end
+      notify(payments)
+
+      expect(payments.map { _1.reload.failure_reason }.uniq).to eq([Payment::FailureReason::PAYPAL_BATCH_DENIED])
+      expect(payments.map(&:state).uniq).to eq(["failed"])
+      expect(payments.first.user.reload.payouts_paused?).to be(false)
+    end
+
+    it "keeps the code when PayPal gives one" do
+      payment = payout
+      notify([payment], reason_code_0: "9302")
+
+      expect(payment.reload.failure_reason).to eq("PAYPAL 9302")
+    end
+
+    it "keeps the usual reasons when only some payouts have a code" do
+      payments = [payout, payout]
+      notify(payments, reason_code_1: "3015")
+
+      expect(payments.map { _1.reload.failure_reason }).to eq([Payment::FailureReason::PAYPAL_PAYOUT_FAILED, "PAYPAL 3015"])
+    end
+
+    it "keeps the usual reason when PayPal processed the batch" do
+      payment = payout
+      notify([payment], payment_status: "Completed")
+
+      expect(payment.reload.failure_reason).to eq(Payment::FailureReason::PAYPAL_PAYOUT_FAILED)
+    end
+  end
+
   describe "handle_paypal_event_for_split_payment" do
     before do
       @creator = create(:singaporean_user_with_compliance_info, payment_address: "amir_1351103838_biz@gumroad.com", should_paypal_payout_be_split: true)
@@ -1287,6 +1332,20 @@ describe PaypalPayoutProcessor do
       end
     ensure
       $redis.del(RedisKey.paypal_payout_balance_short)
+    end
+
+    it "records the denied batch only when PayPal denied every part without a code" do
+      { nil => Payment::FailureReason::PAYPAL_BATCH_DENIED, "9302" => "PAYPAL 9302" }.each do |second_code, reason|
+        payment = create(:payment, user: @creator, state: "processing", correlation_id: "abc", was_created_in_split_mode: true,
+                                   split_payments_info: Array.new(2) { { "state" => "processing" } })
+        [nil, second_code].each.with_index(1) do |code, part|
+          described_class.handle_paypal_event({ "payment_status" => "Denied", "status_0" => "Failed", "masspay_txn_id_0" => "txn#{part}",
+                                                "unique_id_0" => "#{described_class::SPLIT_PAYMENT_UNIQUE_ID_PREFIX}#{payment.id}-#{part}",
+                                                "reason_code_0" => code }.compact)
+        end
+
+        expect(payment.reload).to have_attributes(state: "failed", failure_reason: reason)
+      end
     end
 
     it "remembers a shortage reported for one part of a payout" do
@@ -1712,9 +1771,9 @@ describe PaypalPayoutProcessor do
 
     it "records a generic diagnostic reason so the failure is not silently retried" do
       described_class.handle_paypal_event_for_non_split_payment(payment.id.to_s,
-                                                                "masspay_txn_id" => "",
-                                                                "status" => "Failed",
-                                                                "unique_id" => payment.id)
+                                                                { "masspay_txn_id" => "",
+                                                                  "status" => "Failed",
+                                                                  "unique_id" => payment.id })
 
       expect(payment.reload.state).to eq("failed")
       expect(payment.failure_reason).to eq(Payment::FailureReason::PAYPAL_PAYOUT_FAILED)
@@ -1722,10 +1781,10 @@ describe PaypalPayoutProcessor do
 
     it "still records the PayPal reason code when one is provided" do
       described_class.handle_paypal_event_for_non_split_payment(payment.id.to_s,
-                                                                "masspay_txn_id" => "",
-                                                                "status" => "Failed",
-                                                                "reason_code" => "3148",
-                                                                "unique_id" => payment.id)
+                                                                { "masspay_txn_id" => "",
+                                                                  "status" => "Failed",
+                                                                  "reason_code" => "3148",
+                                                                  "unique_id" => payment.id })
 
       expect(payment.reload.failure_reason).to eq("PAYPAL 3148")
     end
