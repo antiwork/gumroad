@@ -437,6 +437,15 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:several_link_codes]).to be(true)
     end
 
+    it "tells the page to show a completed purchase only while the feature is on" do
+      get :show
+      expect(inertia.props[:completed_purchase_notice]).to be(false)
+
+      Feature.activate(:checkout_completed_purchase_notice)
+      get :show
+      expect(inertia.props[:completed_purchase_notice]).to be(true)
+    end
+
     it "prefills the name and country a link gives" do
       Feature.activate(:checkout_link_buyer_prefill)
 
