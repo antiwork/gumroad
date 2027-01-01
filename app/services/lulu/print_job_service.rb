@@ -136,9 +136,10 @@ class Lulu::PrintJobService
       shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
     end
 
-    # The seller sends the books of a bundle that are not set up with Lulu, and then marks the sale as shipped.
+    # The seller sends the books of a bundle that do not come from Lulu, and then marks the sale as shipped.
     def seller_has_copies_to_send?
-      (job.purchase.printed_bundle_variant_ids.to_a - job.purchase.lulu_print_jobs.pluck(:base_variant_id)).any?
+      from_lulu = job.purchase.lulu_print_jobs.where.not(status: LuluPrintJob::NOT_PRINTED).pluck(:base_variant_id)
+      (job.purchase.printed_bundle_variant_ids.to_a - from_lulu).any?
     end
 
     # Lulu rejects a job before it charges for it, for example when it could not get a file. A new job has new links to the files.
