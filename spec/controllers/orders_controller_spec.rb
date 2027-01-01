@@ -1900,12 +1900,26 @@ describe OrdersController, :vcr do
           let(:payment_params) { { wallet_type: "apple_pay", stripe_payment_method_id: payment_method.id } }
 
           it "verifies reCAPTCHA for a wallet whose buyers type a card, such as Link" do
-            expect(Stripe::PaymentMethod).not_to receive(:retrieve)
-            expect_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+            captcha_checks = 0
+            allow_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?) do
+              captcha_checks += 1
+              false
+            end
+            allow_any_instance_of(Order::CreateService).to receive(:perform).and_raise(ActionController::BadRequest)
+            link_params = multiple_purchase_params.merge(wallet_type: "link", stripe_payment_method_id: "pm_link")
+            allow(Stripe::PaymentMethod).to receive(:retrieve).and_return(double(card: double(wallet: double(type: "link"))))
 
-            post :create, params: multiple_purchase_params.merge(wallet_type: "link", stripe_payment_method_id: "pm_link")
+            # Without the feature, every wallet that Stripe confirms stays exempt.
+            expect { post :create, params: link_params }.to raise_error(ActionController::BadRequest)
+            expect(captcha_checks).to eq(0)
+
+            Feature.activate(:checkout_recaptcha_pass)
+            post :create, params: link_params
 
             expect(response.parsed_body["success"]).to be false
+            expect(captcha_checks).to eq(1)
+          ensure
+            Feature.deactivate(:checkout_recaptcha_pass)
           end
 
           it "does not attempt to verify reCAPTCHA if payment is made using a wallet" do

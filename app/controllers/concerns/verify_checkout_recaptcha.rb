@@ -78,7 +78,12 @@ module VerifyCheckoutRecaptcha
     end
 
     def valid_wallet_payment?
-      return false if submitted_payment_method_id.blank? || RECAPTCHA_EXEMPT_WALLET_TYPES.exclude?(params[:wallet_type])
+      return false if [params[:wallet_type], params[:stripe_payment_method_id]].any?(&:blank?)
+      # Without the feature, any wallet that Stripe confirms is exempt, as before the pass existed.
+      if CheckoutRecaptchaPass.enabled?(logged_in_user)
+        return false if submitted_payment_method_id.blank? || RECAPTCHA_EXEMPT_WALLET_TYPES.exclude?(params[:wallet_type])
+      end
+
       payment_method = Stripe::PaymentMethod.retrieve(params[:stripe_payment_method_id])
       payment_method&.card&.wallet&.type == params[:wallet_type]
     rescue Stripe::StripeError
