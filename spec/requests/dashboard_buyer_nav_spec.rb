@@ -36,6 +36,17 @@ describe "Dashboard nav for an account that only buys", type: :system, js: true 
     expect(page).to have_current_path(/query=brush/, url: true)
   end
 
+  it "leads with Library and Discover when the account's only product is deleted" do
+    create(:product, user: buyer).mark_deleted!
+    visit library_path
+
+    within(nav) do
+      expect(page).to have_link("Library")
+      expect(page).to have_link("Discover")
+      expect(page).not_to have_link("Sales")
+    end
+  end
+
   it "returns to the seller nav once the account has a product" do
     create(:product, user: buyer)
     visit library_path

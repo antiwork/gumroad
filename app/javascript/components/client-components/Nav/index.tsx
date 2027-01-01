@@ -129,8 +129,9 @@ export const ClientNavLink = ({
 // Keys match DashboardNav::CORE_ITEMS / PROMOTABLE_ITEMS — the server records promotions under these
 // names, so renaming one here needs the same rename in app/models/dashboard_nav.rb.
 const CORE_ITEMS = ["home", "products", "sales", "payouts", "discover"];
-// What an account that only buys comes for. Everything else stays one click away.
-const BUYER_ITEMS = ["library", "discover"];
+// What an account that only buys comes for. Community is one of these rows: only a person who can open a
+// community gets it, as part of what they bought. Everything else stays one click away.
+const BUYER_ITEMS = ["library", "discover", "community"];
 
 export type NavItem = {
   key: string;
@@ -334,6 +335,7 @@ export const Nav = (props: Props) => {
   // The page being viewed is pinned regardless of its promotion state, which covers the render that
   // races the promotion write and keeps the current row out of the overflow.
   // A buyer's promotions do not count: most are seller pages opened while looking for products to buy.
+  // Their rows, Community among them, are pinned without an earlier visit.
   const isPinned = (item: NavItem) =>
     (buyerNav ? BUYER_ITEMS.includes(item.key) : CORE_ITEMS.includes(item.key) || promoted.has(item.key)) ||
     matchesCurrentPath(item);
@@ -341,7 +343,10 @@ export const Nav = (props: Props) => {
   const allowedItems = navItems.filter((item) => item.visible);
   const isBuyerItem = (item: NavItem) => BUYER_ITEMS.includes(item.key);
   const visibleItems = buyerNav
-    ? [...allowedItems.filter(isBuyerItem), ...allowedItems.filter((item) => !isBuyerItem(item))]
+    ? [
+        ...BUYER_ITEMS.flatMap((key) => allowedItems.filter((item) => item.key === key)),
+        ...allowedItems.filter((item) => !isBuyerItem(item)),
+      ]
     : allowedItems;
   const pinned = visibleItems.filter(isPinned);
   const overflow = visibleItems.filter((item) => !isPinned(item));
