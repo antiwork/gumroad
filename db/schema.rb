@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000013) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000014) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1518,6 +1518,7 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000013) do
     t.datetime "updated_at", null: false
     t.integer "attempt", default: 1, null: false
     t.string "tracking_url", limit: 2083
+    t.integer "returned_cost_cents", default: 0, null: false
     t.index ["external_id"], name: "index_lulu_print_jobs_on_external_id", unique: true
     t.index ["lulu_id"], name: "index_lulu_print_jobs_on_lulu_id", unique: true
     t.index ["purchase_id", "base_variant_id", "attempt"], name: "index_lulu_print_jobs_on_purchase_variant_and_attempt", unique: true

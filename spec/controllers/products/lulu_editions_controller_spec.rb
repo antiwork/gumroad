@@ -68,7 +68,7 @@ describe Products::LuluEditionsController do
 
   it "rounds up when the nearest price in the product currency leaves less than the cost" do
     product.update_column(:price_currency_type, "gbp")
-    create(:lulu_edition, :passed, base_variant: version, cost_cents_by_country: { "US" => 854 }, shipping_cents_by_destination: { "US" => [629] })
+    create(:lulu_edition, :passed, base_variant: version, cost_cents_by_country: { "US" => 848 }, shipping_cents_by_destination: { "US" => [629] })
     allow_any_instance_of(LuluEditionPresenter).to receive(:get_rate).with("gbp").and_return("0.76")
 
     get :show, params: request_params, as: :json
@@ -93,7 +93,7 @@ describe Products::LuluEditionsController do
 
     expect(response.parsed_body["edition"]).to include(
       "page_count" => 200, "cover" => { "name" => "cover.pdf", "status" => "passed", "error" => nil },
-      "cover_size" => { "width" => 12.764, "height" => 9.25 }, "lowest_price_cents" => 860, "currency_type" => "gbp",
+      "cover_size" => { "width" => 12.764, "height" => 9.25 }, "lowest_price_cents" => 864, "currency_type" => "gbp",
       "shipping_cents" => { "US" => 629, "US_REMOTE" => 823, "CA" => 1302, "GB" => 522 }
     )
   end

@@ -12,9 +12,26 @@ module Purchase::LuluPrinting
     # What Lulu prints for this sale: the files and the format as they were when the buyer paid.
     attr_json_data_accessor :lulu_copies
 
-    # A refund saves the sale more than once before it commits.
-    after_commit :process_lulu_print_jobs, on: :update, if: -> { attributes_committed.to_a.intersect?(%w[stripe_refunded chargeback_date]) }
+    # A refund saves the sale more than once before it commits. One of the flags says that the seller won a dispute.
+    after_commit :process_lulu_print_jobs, on: :update, if: -> { attributes_committed.to_a.intersect?(%w[stripe_refunded chargeback_date flags]) }
   end
+
+  class_methods do
+    def lulu_cost_cents = joins_lulu_copies.sum("lulu_print_jobs.quoted_cost_cents")
+
+    # The cost is part of our fee, and a refund gives back its share of the fee.
+    def lulu_cost_cents_after_refunds
+      refunded_cents = joins_lulu_copies.joins(:refunds).merge(Refund.effective).sum("lulu_print_jobs.quoted_cost_cents * refunds.amount_cents / purchases.price_cents")
+      lulu_cost_cents - refunded_cents.round
+    end
+
+    private
+      # A second attempt at a copy is the same copy.
+      def joins_lulu_copies = joins(:lulu_print_jobs).where(lulu_print_jobs: { attempt: 1 })
+  end
+
+  # What Lulu charges us for the copies of this sale. It is part of our fee, so it comes out of the seller's share.
+  def lulu_cost_cents = lulu_copies.to_a.sum { _1["quoted_cost_cents"] }
 
   # Runs again when the payment account is known, because our fee and the seller's account depend on it.
   def validate_lulu_copies_are_paid_for
@@ -22,7 +39,8 @@ module Purchase::LuluPrinting
 
     if charged_using_sellers_own_account?
       refuse_lulu_copies(PurchaseErrorCode::LULU_PAYMENT_ACCOUNT, "The printed copy of #{link.name} can't be bought with this payment method. Try another one.")
-    elsif price_cents - tax_cents - fee_cents - affiliate_credit_cents + Purchase::BUYER_CURRENCY_QUOTE_ROUNDING_SLACK_CENTS < lulu_copies.sum { _1["quoted_cost_cents"] }
+    # Stripe refuses a charge that leaves nothing for the seller.
+    elsif payment_cents - tax_cents - affiliate_credit_cents < 1
       message = if is_installment_payment
         "The printed copy of #{link.name} can't be bought in installments. Pay in full to get it."
       else
@@ -77,9 +95,9 @@ module Purchase::LuluPrinting
       end
     end
 
-    # A refund or a dispute cancels a copy that Lulu has not started.
+    # A refund or a dispute cancels a copy that Lulu has not started. A dispute also changes who pays for one that Lulu did not print.
     def process_lulu_print_jobs
-      lulu_print_jobs.each(&:process_later) if lulu_copies.present? && chargedback_not_reversed_or_refunded?
+      lulu_print_jobs.each(&:process_later) if lulu_copies.present? && (stripe_refunded? || chargeback_date?)
     end
 
     def refuse_lulu_copies(error_code, message)
