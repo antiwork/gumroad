@@ -507,7 +507,7 @@ describe("LuluEditionEditor", () => {
         "Lulu can't print this version while your own Stripe account is connected.",
       );
       expect(screen.queryByRole("switch")).toBeNull();
-      const link = screen.getByRole("link", { name: "payment settings" });
+      const link = screen.getByRole("link", { name: "disconnect the account in your payment settings" });
       expect(link.getAttribute("href")).toBe("/settings/payments");
       // The product can have changes that are not saved.
       expect(link.getAttribute("target")).toBe("_blank");
@@ -540,7 +540,7 @@ describe("LuluEditionEditor", () => {
       const notice = screen.getByRole("status").textContent;
       expect(notice).toContain("while the seller's own Stripe account is connected.");
       expect(notice).toContain("Only the seller can disconnect it.");
-      expect(screen.queryByRole("link", { name: "payment settings" })).toBeNull();
+      expect(screen.queryByRole("link")).toBeNull();
     });
   });
 });

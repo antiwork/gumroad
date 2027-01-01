@@ -428,9 +428,8 @@ const StripeAccountNotice = ({ hasEdition }: { hasEdition: boolean }) => {
           {hasEdition
             ? "To take orders again, turn off printing with Lulu below and mail the copies yourself. To keep printing with Lulu, "
             : "To print with Lulu, "}
-          disconnect the account in your{" "}
           <a href={Routes.settings_payments_path()} target="_blank" rel="noreferrer">
-            payment settings
+            disconnect the account in your payment settings
           </a>
           . Gumroad will then collect card payments for all your products and pay them out to you.
         </p>

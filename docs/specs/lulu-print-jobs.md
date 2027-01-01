@@ -60,6 +60,7 @@ Tried on the sandbox on 2027-01-01, with a test card on the account:
 
 - About 10 seconds after `UNPAID`, a job is `PRODUCTION_DELAYED`. Lulu only authorizes the card then. Without a card, the job stays `UNPAID`.
 - When `production_delay` ends, the job becomes `PRODUCTION_READY`, Lulu charges the card, and a minute later the job is `IN_PRODUCTION`. Cancelling it then answers 400.
+- The sandbox ships the job by itself about 3 minutes later. The answer then has the tracking link in `tracking_urls` of the line item, for `MAIL` too. Nothing is printed.
 - Cancelling a job during the delay takes the authorization back, so nothing is charged. The cancelled job still shows its costs.
 - Lulu can read a file from our own storage through our signed URL.
 - The check of an interior of 1 GB took between 28 seconds and 3 minutes, four times out of five. One check never ended. The editor then tells the seller after 20 minutes to upload the file again.
@@ -72,7 +73,7 @@ From Lulu's docs, not tried:
 - A job can also be cancelled while it is `CREATED`.
 - Lulu sends a message again up to 5 times when we do not answer with a 2xx, and turns a webhook off after 5 failed messages in a row.
 - A job can go from `IN_PRODUCTION` to `ERROR`, and Lulu looks at it then. `REJECTED`, `CANCELED` and `SHIPPED` are final, except that some carriers tell Lulu about the arrival (`DELIVERED`).
-- A parcel sent with `MAIL` can have no tracking link.
+- In production, a parcel sent with `MAIL` can have no tracking link.
 - Requests are limited per IP address: 3 a minute to check an interior, 6 to check a cover, and 1,200 for everything else together. Each check of an interior and each weekly refresh asks for up to 40 quotes for one edition. After a 429, a check starts its quotes again from the first one.
 
 ## One row for each job
