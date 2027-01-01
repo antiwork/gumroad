@@ -34,6 +34,8 @@ import {
   CartItemActions,
 } from "$app/components/CartItemList";
 import { useCheckoutAppearance } from "$app/components/Checkout/checkoutTheme";
+import { CompletedPurchaseNotice } from "$app/components/Checkout/CompletedPurchaseNotice";
+import { type CompletedPurchase } from "$app/components/Checkout/completedPurchaseStore";
 import { useHoldsBackReady } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { GiftForm } from "$app/components/Checkout/GiftForm";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
@@ -304,6 +306,7 @@ export const Checkout = ({
   recommendedProducts,
   recommendationsAbovePaymentForm = false,
   soldOutArrival,
+  completedPurchase,
   ownedInCart = [],
   shareUrl = null,
   embedded = false,
@@ -320,6 +323,7 @@ export const Checkout = ({
   recommendationsAbovePaymentForm?: boolean;
   // Set when a legacy /checkout link named a tier that is closed or sold out, so nothing was added.
   soldOutArrival?: { message: string; url: string } | null;
+  completedPurchase?: CompletedPurchase | null;
   // Filtered against the live cart, so removing a line clears its warning.
   ownedInCart?: { permalink: string; option_id: string | null; name: string }[];
   // What the in-app browser notice's "Copy link" copies; the current address when null.
@@ -874,9 +878,12 @@ export const Checkout = ({
           className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
           title="Checkout"
           actions={
-            <NavigationButton className="hidden @[64rem]:inline-flex" href={continueShoppingUrl}>
-              Continue shopping
-            </NavigationButton>
+            // The notice below already links to the seller who sold everything.
+            completedPurchase?.store && !cart.items.length ? null : (
+              <NavigationButton className="hidden @[64rem]:inline-flex" href={continueShoppingUrl}>
+                Continue shopping
+              </NavigationButton>
+            )
           }
           showTitleOnMobile
         />
@@ -1221,32 +1228,43 @@ export const Checkout = ({
         )
       ) : (
         <div className="p-4 md:p-8">
-          <Placeholder>
-            {emptiedStore ? (
-              <>
-                <Avatar src={emptiedStore.avatar_url} alt="" className="w-16" />
-                <h3 className="max-w-full wrap-anywhere">{emptiedStore.name}</h3>
-                <p>Your cart is empty.</p>
-                <Button asChild color="accent">
-                  <a href={emptiedStore.profile_url}>Visit store</a>
-                </Button>
-              </>
-            ) : (
-              <>
-                <PlaceholderImage src={placeholder} />
-                <h3>You haven't added anything...yet!</h3>
-                <p>Once you do, it'll show up here so you can complete your purchases.</p>
-                <Button asChild color="accent">
-                  <a href={discoverUrl}>Discover products</a>
-                </Button>
-              </>
-            )}
-            {cart.returnUrl ? (
-              <NavigationButton className="@[64rem]:hidden" href={cart.returnUrl}>
-                Continue shopping
-              </NavigationButton>
-            ) : null}
-          </Placeholder>
+          {completedPurchase ? (
+            <div className="grid gap-4">
+              <CompletedPurchaseNotice purchase={completedPurchase} />
+              {completedPurchase.store ? null : (
+                <NavigationButton className="mx-auto w-full max-w-2xl @[64rem]:hidden" href={continueShoppingUrl}>
+                  Continue shopping
+                </NavigationButton>
+              )}
+            </div>
+          ) : (
+            <Placeholder>
+              {emptiedStore ? (
+                <>
+                  <Avatar src={emptiedStore.avatar_url} alt="" className="w-16" />
+                  <h3 className="max-w-full wrap-anywhere">{emptiedStore.name}</h3>
+                  <p>Your cart is empty.</p>
+                  <Button asChild color="accent">
+                    <a href={emptiedStore.profile_url}>Visit store</a>
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <PlaceholderImage src={placeholder} />
+                  <h3>You haven't added anything...yet!</h3>
+                  <p>Once you do, it'll show up here so you can complete your purchases.</p>
+                  <Button asChild color="accent">
+                    <a href={discoverUrl}>Discover products</a>
+                  </Button>
+                </>
+              )}
+              {cart.returnUrl ? (
+                <NavigationButton className="@[64rem]:hidden" href={cart.returnUrl}>
+                  Continue shopping
+                </NavigationButton>
+              ) : null}
+            </Placeholder>
+          )}
         </div>
       )}
     </div>
