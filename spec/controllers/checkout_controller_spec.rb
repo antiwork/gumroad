@@ -437,6 +437,15 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:several_link_codes]).to be(true)
     end
 
+    it "offers the action that opens a product's files only while the feature is on" do
+      get :show
+      expect(inertia.props[:open_files_action]).to be(false)
+
+      Feature.activate(:library_open_files)
+      get :show
+      expect(inertia.props[:open_files_action]).to be(true)
+    end
+
     it "prefills the name and country a link gives" do
       Feature.activate(:checkout_link_buyer_prefill)
 

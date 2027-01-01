@@ -142,6 +142,7 @@ type CheckoutIndexPageProps = {
   // True in a frame on the seller's own site. The cart then lives in this page alone.
   embed?: boolean;
   several_link_codes?: boolean;
+  open_files_action?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -1344,7 +1345,11 @@ const CheckoutIndexPage = () => {
             results.some(
               ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
             )) ? (
-            <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
+            <TemporaryLibrary
+              results={results}
+              canBuyerSignUp={canBuyerSignUp}
+              openFilesAction={props.open_files_action ?? false}
+            />
           ) : (
             <Receipt
               results={results}

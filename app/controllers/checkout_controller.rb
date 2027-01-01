@@ -201,6 +201,7 @@ class CheckoutController < ApplicationController
       render inertia: "Checkout/Show", props: {
         embed: embedded,
         several_link_codes: Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE),
+        open_files_action: Feature.active?(LibraryPresenter::OPEN_FILES_ACTION_FEATURE, logged_in_user),
         # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
         # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
         # viewport. The page strips the link's params after the first render, so it shows once rather

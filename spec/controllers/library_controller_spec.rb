@@ -66,6 +66,15 @@ describe LibraryController, :vcr, type: :controller, inertia: true do
       let(:record) { Purchase }
     end
 
+    it "offers the action that opens a product's files only to a buyer with the feature" do
+      get :index
+      expect(inertia.props[:open_files_action]).to be(false)
+
+      Feature.activate_user(:library_open_files, user)
+      get :index
+      expect(inertia.props[:open_files_action]).to be(true)
+    end
+
     describe "transfers" do
       it "hides transfers while the feature is off" do
         get :index

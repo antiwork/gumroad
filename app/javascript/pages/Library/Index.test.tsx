@@ -93,6 +93,7 @@ const defaultProps = (): {
   archived_count: number;
   unarchived_count: number;
   bulk_download?: { max_purchases: number } | null;
+  open_files_action?: boolean;
   search: SearchParams;
   can_transfer: boolean;
   pending_transfer: { to_email: string; product_name: string | null } | null;
@@ -659,6 +660,75 @@ describe("receipt alert", () => {
       "Your purchase was successful! We sent a receipt to buyer@example.com.",
       "success",
     );
+  });
+});
+
+describe("open files action", () => {
+  const confirmation = "Your purchase was successful! We sent a receipt to buyer@example.com.";
+  const props = () => ({
+    ...defaultProps(),
+    open_files_action: true,
+    receipt_purchases: [
+      {
+        id: "r1",
+        email: "buyer@example.com",
+        free: false,
+        seller_id: "seller-1",
+        seller_name: "Ana",
+        permalink: "r1",
+        has_third_party_analytics: false,
+      },
+    ],
+  });
+  const links = () =>
+    screen.getAllByRole("link").map((link) => [link.getAttribute("aria-label"), link.getAttribute("href")]);
+
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/library?purchase_id=r1");
+    vi.mocked(showAlert).mockClear();
+  });
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("shows the action on cards with a URL and leaves the links as they were", () => {
+    const withoutUrl = result("p3", "Gamma");
+    withoutUrl.purchase.download_url = null;
+    const results = [...defaultProps().results, withoutUrl];
+
+    renderPage({ ...props(), open_files_action: false, results });
+    const linksBefore = links();
+    expect(screen.queryByText("Open")).toBeNull();
+    cleanup();
+
+    renderPage({ ...props(), results });
+    expect(links()).toEqual(linksBefore);
+    expect(screen.getByRole("link", { name: "Alpha" }).getAttribute("href")).toBe("https://example.com/d/p1");
+    expect(screen.queryByRole("button", { name: "Open" })).toBeNull();
+    expect(
+      screen.getAllByText("Open").map((action) => action.closest("article")?.querySelector("h3")?.textContent),
+    ).toEqual(["Alpha", "Beta"]);
+  });
+
+  it("keeps the confirmation through a filter change until the buyer closes it", () => {
+    renderPage(props());
+
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(screen.getByText(confirmation).closest("[role=status]")).toBeTruthy();
+
+    // The server sends no receipt purchases once purchase_id is gone from the URL.
+    mocks.usePage.mockReturnValue({ props: { ...props(), receipt_purchases: [], results: [result("p4", "Delta")] } });
+    fireEvent.click(creatorCheckbox("Ann"));
+    expect(screen.getByRole("link", { name: "Delta" })).toBeTruthy();
+    expect(screen.getByText(confirmation)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText(confirmation)).toBeNull();
+  });
+
+  it("keeps the toast without the flag", () => {
+    renderPage({ ...props(), open_files_action: false });
+
+    expect(showAlert).toHaveBeenCalledWith(confirmation, "success");
+    expect(screen.queryByText(confirmation)).toBeNull();
   });
 });
 
