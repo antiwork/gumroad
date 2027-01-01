@@ -1130,7 +1130,9 @@ export const Checkout = ({
                     />
                     <CurrencyRefusalNotice summaryCurrencyCode={localCurrency?.currencyCode ?? "usd"} />
                     {commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0 ? (
-                      <div className={classNames("grid gap-4 border-t border-border p-4", compact && "gap-1.5")}>
+                      <div
+                        className={classNames("grid gap-4 border-t border-border p-4 sm:px-5", compact && "gap-1.5")}
+                      >
                         <CartPriceItem
                           title="Payment today"
                           price={
