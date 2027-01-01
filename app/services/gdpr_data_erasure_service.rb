@@ -589,8 +589,9 @@ class GdprDataErasureService
       shared_guids = [
         Cart.where(browser_guid: own_guids).where.not(user_id: [nil, @user.id]),
         Cart.where(browser_guid: own_guids, user_id: nil).where.not(email: other_identity),
-        Purchase.where(browser_guid: own_guids).where.not(purchaser_id: [nil, @user.id]),
-        Purchase.where(browser_guid: own_guids, purchaser_id: nil).where.not(email: other_identity),
+        # A gift recipient's purchase holds the giver's cookie, so it says nothing about the recipient's device.
+        Purchase.not_is_gift_receiver_purchase.where(browser_guid: own_guids).where.not(purchaser_id: [nil, @user.id]),
+        Purchase.not_is_gift_receiver_purchase.where(browser_guid: own_guids, purchaser_id: nil).where.not(email: other_identity),
       ].flat_map { _1.distinct.pluck(:browser_guid) }
 
       own_guids - shared_guids
@@ -933,6 +934,13 @@ class GdprDataErasureService
       opted_out.each { |seller_id, email| FeatureAnnouncementNewsletterCutover.fence_buyer_resubscribe(seller_id, email) }
       @counts[:versions] += GdprVersionRedactor.redact!(item_type: "Purchase", item_ids: purchase_ids, attributes: pii.keys)
       anonymize_events!(purchase_ids)
+      anonymize_gifts!(anonymized_email:, original_email:, purchase_ids:, purchase_pii: pii)
+    end
+
+    def anonymize_gifts!(anonymized_email:, original_email:, purchase_ids:, purchase_pii:)
+      gift_counts = GdprGiftAnonymizer.new(email: original_email, anonymized_email:, purchase_ids:, purchase_pii:).anonymize!
+      @counts[:gifts] = gift_counts[:gifts_as_gifter] + gift_counts[:gifts_as_giftee]
+      @counts[:versions] += gift_counts[:versions]
     end
 
     def anonymize_events!(purchase_ids)
@@ -1059,6 +1067,7 @@ class GdprDataErasureService
         account_deactivated: true,
         products_deleted: @products_deleted,
         carts_anonymized: @counts[:carts],
+        gifts_anonymized: @counts[:gifts],
         sent_post_emails_deleted: @counts[:sent_post_emails],
         audience_members_anonymized: @counts[:audience_members],
         followers_anonymized: @counts[:followers],

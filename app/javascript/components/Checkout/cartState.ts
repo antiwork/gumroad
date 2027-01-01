@@ -62,6 +62,7 @@ export type Product = {
   has_tipping_enabled: boolean;
   analytics: AnalyticsData;
   exchange_rate: number;
+  page_rate_token?: string | undefined;
   rental: Rental | null;
   shippable_country_codes: string[];
   ships_nowhere?: boolean;
@@ -190,7 +191,7 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
     // before building the map, and that is where the server's 0.0 for an unknown currency is
     // actually filtered out.
     if (rate === undefined || !(rate > 0) || rate === item.product.exchange_rate) return item;
-    return { ...item, product: { ...item.product, exchange_rate: rate } };
+    return { ...item, product: { ...item.product, exchange_rate: rate, page_rate_token: undefined } };
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };

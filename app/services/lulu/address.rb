@@ -5,11 +5,11 @@ class Lulu::Address
   # Lulu's limits for one line of the street, for the city and for the name.
   MAX_LINE_LENGTH = 30
   MAX_NAME_LENGTH = 35
-  # Lulu refuses a province that does not fit the first letter of the postal code.
+  # Nunavut and the Northwest Territories share the first letter.
   PROVINCES = {
     "A" => %w[NL], "B" => %w[NS], "C" => %w[PE], "E" => %w[NB], "G" => %w[QC], "H" => %w[QC], "J" => %w[QC], "K" => %w[ON],
     "L" => %w[ON], "M" => %w[ON], "N" => %w[ON], "P" => %w[ON], "R" => %w[MB], "S" => %w[SK], "T" => %w[AB], "V" => %w[BC],
-    "X" => %w[NT NU], "Y" => %w[YT],
+    "X0A" => %w[NU], "X0B" => %w[NU], "X0C" => %w[NU], "X0E" => %w[NT], "X0G" => %w[NT], "X1A" => %w[NT], "Y" => %w[YT],
   }.freeze
 
   def initialize(purchase)
@@ -64,7 +64,9 @@ class Lulu::Address
     def states
       @_states ||= case country_code
                    when "US" then [UsZipCodes.identify_state_code(purchase.zip_code)]
-                   when "CA" then PROVINCES.fetch(purchase.zip_code.to_s.strip.first.to_s.upcase, [])
+                   when "CA"
+                     code = purchase.zip_code.to_s.strip.upcase
+                     PROVINCES.fetch(code.start_with?("X") ? code.first(3) : code.first, [])
       end
     end
 end

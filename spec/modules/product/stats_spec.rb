@@ -142,6 +142,16 @@ describe Product::Stats do
       expect(print_job.purchase.link.total_fee_cents(created_after: 1.hour.from_now)).to eq(0)
     end
 
+    it "applies the same time limits to the fee and the print cost" do
+      sale = create(:lulu_print_job, quoted_cost_cents: 10).purchase
+      sale.update!(fee_cents: 25)
+      cutoff = sale.reload.created_at
+
+      expect(sale.link.total_fee_cents(created_after: cutoff)).to eq(0)
+      expect(sale.link.total_fee_cents(created_before: cutoff)).to eq(0)
+      expect(sale.link.total_fee_cents(created_after: cutoff - 1.second, created_before: cutoff + 1.second)).to eq(15)
+    end
+
     it "leaves out only the part of Lulu's cost that a refund did not take from the fee" do
       print_job = create(:lulu_print_job, quoted_cost_cents: 12)
       sale = print_job.purchase

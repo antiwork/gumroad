@@ -107,13 +107,10 @@ describe JSErrorReporter do
 
     expect(errors.size).to eq 1
     line, first_trace = errors[0].split("\n")
-    # FIXME nested objects - can't format properly because Chrome WebDriver log data does not include properties for this level of nesting
+    # Chrome's log has no values at this level of nesting, so the inner array shows only its size.
     expect(line).to eq %{Console error: Test error log, 42, [null,false], {"x":1}, {"test":"Array(3)"}}
     expect(first_trace).to eq "\t (#{url}:2:16)"
   end
-
-  # TODO see above
-  pending "it formats nested objects in console.error properly"
 
   it "does not report console.log and console.warn entries" do
     url = create_html_file %{
@@ -160,7 +157,4 @@ describe JSErrorReporter do
     expect(line).to eq "Error: Cannot add"
     expect(first_trace).to eq "\tadd (#{url}:8:16)"
   end
-
-  # TODO
-  pending "it presents source-mapped stack traces instead of raw ones"
 end

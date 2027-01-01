@@ -3,10 +3,14 @@
 class CircleApi
   include HTTParty
 
+  class InvalidKey < StandardError; end
+
   base_uri "https://app.circle.so/api/v1"
 
   def initialize(api_key)
-    @api_key = api_key
+    @api_key = api_key.to_s
+    # The key goes into a header, and a line break in a header value is an ArgumentError, not a refusal.
+    raise InvalidKey, "The Circle API token cannot contain line breaks or control characters." if @api_key.match?(/[[:cntrl:]]/)
   end
 
   def get_communities

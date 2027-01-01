@@ -84,7 +84,7 @@ class Order::ConfirmService
                                                                                       variant_external_id: purchase.variant_attributes.first&.external_id }
           end
         end
-        purchase_responses[purchase.id] = error_response(error, purchase:)
+        purchase_responses[purchase.id] = error_response(error, purchase:).merge(id: purchase.external_id)
       elsif purchase.pending_buyer_presentment_settlement?
         purchase_responses[purchase.id] = purchase_pending_processor_settlement_response(purchase)
       else

@@ -11,6 +11,7 @@ import {
   prepareFutureCharges,
   preparePaymentElementPaymentMethodData,
 } from "$app/data/card_payment_method_data";
+import { CardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
 import { type CardPaymentMethodParams } from "$app/data/payment_method_params";
 import { request } from "$app/utils/request";
 import { getStripeInstance } from "$app/utils/stripe_loader";
@@ -432,6 +433,25 @@ describe("prepareFutureCharges", () => {
   const respondWith = (body: Record<string, unknown>) =>
     vi.mocked(request).mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }));
 
+  it("keeps the pass from a provider outage and still reports the error", async () => {
+    const realRequest = await vi.importActual<typeof import("$app/utils/request")>("$app/utils/request");
+    vi.mocked(request).mockImplementationOnce(realRequest.request);
+    const recaptcha = new CardSetupRecaptcha(() => Promise.resolve("token"));
+    const response = Response.json(
+      { success: false, error_message: "Try again", checkout_recaptcha_pass: "retry", card_attempts_left: 2 },
+      { status: 503 },
+    );
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(response);
+    try {
+      await expect(prepareFutureCharges({ products: [], cardParams, recaptcha })).rejects.toBeInstanceOf(
+        realRequest.ResponseError,
+      );
+      expect(recaptcha.pass).toEqual({ token: "retry", cardAttemptsLeft: 2 });
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("keeps the payment method the buyer just entered when the server created a new setup intent", async () => {
     respondWith({ success: true, reusable_token: "cus_new", setup_intent_id: "seti_new" });
 
@@ -494,6 +514,30 @@ describe("prepareFutureCharges", () => {
         },
       ],
     });
+  });
+
+  it("runs the CAPTCHA before saving a card", async () => {
+    respondWith({ success: true, reusable_token: "cus_new", checkout_recaptcha_pass: "pass", card_attempts_left: 2 });
+    const recaptcha = new CardSetupRecaptcha(() => Promise.resolve("token"));
+
+    await prepareFutureCharges({ products: [], cardParams, recaptcha });
+
+    expect(vi.mocked(request).mock.lastCall?.[0].data).toMatchObject({ "g-recaptcha-response": "token" });
+    expect(recaptcha.pass?.token).toBe("pass");
+  });
+
+  it("names the wallet instead of running the CAPTCHA for Apple Pay and Google Pay", async () => {
+    respondWith({ success: true, reusable_token: "cus_new" });
+    const run = vi.fn(() => Promise.resolve("token"));
+
+    await prepareFutureCharges({
+      products: [],
+      cardParams: { ...cardParams, wallet: { type: "apple_pay", billingAddress: null } },
+      recaptcha: new CardSetupRecaptcha(run),
+    });
+
+    expect(run).not.toHaveBeenCalled();
+    expect(vi.mocked(request).mock.lastCall?.[0].data).toMatchObject({ wallet_type: "apple_pay" });
   });
 
   it("resends the stored payment method, customer, and setup intent when the server reuses them", async () => {

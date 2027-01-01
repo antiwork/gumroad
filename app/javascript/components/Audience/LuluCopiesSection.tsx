@@ -43,7 +43,7 @@ const describeCopies = (copy: LuluCopy, count: number, sale: Sale, formatTime: (
       if (!copy.prints_at) return `We're sending the order for ${theCopies} to Lulu. You don't need to do anything.`;
       if (canStillCancel(copy))
         return `Lulu starts printing ${theCopies} on ${formatTime(new Date(copy.prints_at))}. To cancel, refund the whole sale before then. The cost then goes back to your balance.`;
-      return `Lulu is about to start printing ${theCopies}. It may be too late to cancel.`;
+      return `Lulu is about to start printing ${theCopies}. If you refund the sale now, the buyer may still get ${them} and you may pay for ${them}.`;
     case "printing":
       return sale.isRefunded
         ? `It was too late to cancel ${theCopies}. The buyer still gets ${them}, and you pay for ${them}.`

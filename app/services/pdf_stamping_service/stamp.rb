@@ -87,7 +87,7 @@ module PdfStampingService::Stamp
 
       watermark_pdf_path = "#{Dir.tmpdir}/watermark_#{SecureRandom.hex}_#{Digest::SHA1.hexdigest(watermark_text)}.pdf"
       pdf = Prawn::Document.new(page_size: [width, height], margin: 0)
-      # TODO(s3ththompson): Remove subset: false once https://github.com/prawnpdf/prawn/issues/1361 is fixed
+      # Prawn can lose glyphs when it embeds only a part of a font: https://github.com/prawnpdf/prawn/issues/1361
       pdf.font_families.update(
         "ABC Favorit" => {
           normal: { file: Rails.root.join("public", "fonts", "ABCFavorit", "ttf", "ABCFavorit-Regular.ttf"), subset: false },

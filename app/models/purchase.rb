@@ -137,6 +137,10 @@ class Purchase < ApplicationRecord
   # fails later can put the member back on it.
   attr_json_data_accessor :previous_original_purchase_id
   attr_json_data_accessor :membership_card_action
+  # The new card of this payment replaces the card of the membership (and of the account) only when the bank approves.
+  attr_json_data_accessor :membership_card_awaiting_approval
+  attr_json_data_accessor :membership_mandate_awaiting_approval
+  attr_json_data_accessor :account_card_awaiting_approval
   attr_json_data_accessor :reauthorize_mandate_on_restart
   attr_json_data_accessor :pending_membership_purchase_id
   attr_json_data_accessor :pending_inventory_overlap
@@ -1727,6 +1731,9 @@ class Purchase < ApplicationRecord
 
   # Public: Get the tax amount in the purchase's currency.
   def tax_in_purchase_currency
+    # The buyer's receipt takes the tax out of the listed price by its rate. Converted from USD, it can be a cent off.
+    return TaxInclusivePricing.tax_cents_in(displayed_price_cents, included_tax_rate) if included_tax_rate && gumroad_tax_cents.to_i.positive?
+
     usd_cents_to_currency(link.price_currency_type, tax_amount, rate_converted_to_usd)
   end
 
@@ -3634,6 +3641,20 @@ class Purchase < ApplicationRecord
     json_data
   end
 
+  # The library keeps the signup after a refund. A transfer can leave the renewal with the previous owner.
+  def paid_renewals_for_mobile_posts
+    return Purchase.none unless subscription_id && (purchaser_id || email.present?)
+
+    renewals = Purchase.where(subscription_id:, link_id:).paid.not_is_upgrade_purchase.not_chargedback_or_chargedback_reversed
+                       .not_is_access_revoked.not_is_original_subscription_purchase.not_is_gift_receiver_purchase
+                       .not_is_archived_original_subscription_purchase.not_is_gift_sender_purchase.not_additional_contribution
+    purchaser_id ? renewals.where(purchaser_id:) : renewals.where(email:)
+  end
+
+  def mobile_post_recipient
+    is_gift_receiver_purchase? ? self : original_purchase
+  end
+
   def update_json_data_for_mobile
     return @cached_product_updates_data if defined?(@cached_product_updates_data)
 
@@ -3651,10 +3672,7 @@ class Purchase < ApplicationRecord
     purchases_array = purchases.to_a
     return if purchases_array.empty?
 
-    # Preload subscription -> original_purchase up front. We need it both for the
-    # blocked-subscription guard (subscription.alive?) and to key email_infos on
-    # original_purchase.id below (Installment#action_at_for_purchase uses
-    # original_purchase.id, so renewals would otherwise miss email_info rows).
+    # The signup and its renewals share a library entry. Gift recipients have their own purchase.
     ActiveRecord::Associations::Preloader.new(
       records: purchases_array,
       associations: { subscription: :original_purchase }
@@ -3705,10 +3723,7 @@ class Purchase < ApplicationRecord
     end
 
     purchase_ids = purchases_array.map(&:id)
-    # filter_map skips purchases whose scoped has_one original_purchase is nil
-    # (e.g. archived). The blocked-subscription guard below catches those before
-    # the email_info lookup, so omitting nils from the WHERE clause is safe.
-    original_purchase_ids = purchases_array.filter_map { |p| p.original_purchase&.id }.uniq
+    recipients = purchases_array.filter_map(&:mobile_post_recipient).uniq
     installment_ids = uniq_installments.map(&:id)
     if installment_ids.any?
       # `.order(:id)` + reverse_each + assignment keeps the lowest-id record per
@@ -3721,14 +3736,7 @@ class Purchase < ApplicationRecord
                                       .reverse_each
                                       .index_by { |ur| [ur.purchase_id, ur.installment_id] }
 
-      # Key email_infos on original_purchase.id to match action_at_for_purchase's
-      # behavior — otherwise renewal purchases get post.published_at instead of the
-      # actual sent_at/delivered_at timestamp. action_at_for_purchases uses `.last`
-      # ordering by id, so we mirror that by overwriting earlier ids with later ones.
-      email_infos = CreatorContactingCustomersEmailInfo
-                      .where(installment_id: installment_ids, purchase_id: original_purchase_ids)
-                      .order(:id)
-                      .index_by { |ei| [ei.installment_id, ei.purchase_id] }
+      email_infos = mobile_post_email_infos(recipients, installment_ids)
     else
       existing_redirects = {}
       email_infos = {}
@@ -3740,7 +3748,7 @@ class Purchase < ApplicationRecord
         next
       end
 
-      original_purchase_id = purchase.original_purchase&.id
+      recipient_id = purchase.mobile_post_recipient&.id
       posts = purchase_to_posts[purchase.id] || []
 
       updates_data = posts.map do |post|
@@ -3758,12 +3766,35 @@ class Purchase < ApplicationRecord
         post.installment_mobile_json_data(
           purchase: purchase,
           preloaded_purchase_url_redirect: url_redirect,
-          preloaded_purchase_email_info: email_infos[[post.id, original_purchase_id]]
+          preloaded_purchase_email_info: email_infos[[post.id, recipient_id]]
         )
       end.compact
 
       purchase.instance_variable_set(:@cached_product_updates_data, updates_data)
     end
+  end
+
+  def self.mobile_post_email_infos(recipients, installment_ids)
+    emails = CreatorContactingCustomersEmailInfo.with_delivery_time.where(installment_id: installment_ids)
+    by_recipient = emails.where(purchase_id: recipients.map(&:id)).order(:id).index_by { |email| [email.installment_id, email.purchase_id] }
+    members = recipients.select(&:subscription_id)
+    return by_recipient if members.empty?
+
+    # A converted gift can leave two library entries for one membership. Match each owner separately.
+    by_membership = members.group_by { |member| [member.subscription_id, member.link_id] }
+    renewals = members.map(&:paid_renewals_for_mobile_posts).reduce(:or)
+    deliveries = emails.sent_to_customer.joins(:purchase).merge(renewals)
+                       .select("email_infos.*, purchases.subscription_id AS renewal_subscription_id, purchases.link_id AS renewal_link_id, " \
+                               "purchases.purchaser_id AS renewal_buyer_id, purchases.email AS renewal_email")
+    deliveries.each do |email|
+      by_membership.fetch([email.renewal_subscription_id, email.renewal_link_id]).each do |member|
+        next unless member.purchaser_id ? member.purchaser_id == email.renewal_buyer_id : member.email.present? && member.email.casecmp?(email.renewal_email)
+
+        key = [email.installment_id, member.id]
+        by_recipient[key] = email if !by_recipient.key?(key) || email.id > by_recipient[key].id
+      end
+    end
+    by_recipient
   end
 
   # Public: Return all installments the customer should see on the content page for a given purchase.

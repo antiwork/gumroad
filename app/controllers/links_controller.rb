@@ -70,6 +70,9 @@ class LinksController < ApplicationController
 
   layout "inertia", only: %i[index new show cart_items_count edit]
 
+  # Reload an older bundle before it calculates option prices with the new rounding rules.
+  inertia_config version: -> { "buyer-pricing-v2" if action_name == "show" && Checkout::PagePrice.enabled_for?(@product&.user) }
+
   def index
     authorize Link
 
@@ -668,7 +671,7 @@ class LinksController < ApplicationController
           # Read the flag off the record, not the params: terms submitted beside an
           # omitted (unchanged) flag still belong to a policy that is on.
           if product_permitted_params[:refund_policy].present? && @product.product_refund_policy_enabled?
-            @product.find_or_initialize_product_refund_policy.update!(product_permitted_params[:refund_policy])
+            @product.update_product_refund_policy!(product_permitted_params[:refund_policy])
           elsif refund_policy_terms_changed_while_off?
             # Terms of a policy that stays off are never written, so refuse the save
             # instead of answering "Changes saved!" for a write that kept nothing.

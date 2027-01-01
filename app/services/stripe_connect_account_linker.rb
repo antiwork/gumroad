@@ -22,6 +22,7 @@ class StripeConnectAccountLinker
   def link
     result = ApplicationRecord.connected_to(role: :writing) { @owner.with_lock { link_under_lock } }
     enqueue_retired_account_check
+    enqueue_payouts_pause_check if result == :linked
     enqueue_connected_domain_registration if result == :linked
     result
   end
@@ -61,6 +62,8 @@ class StripeConnectAccountLinker
       return :inactive unless merchant_account.active?
 
       if predecessor
+        # Stripe can disable payouts without giving a reason. The observation token outlives a pause.
+        predecessor.stripe_payouts_paused_at_retirement = @owner.payouts_paused_by_source == User::PAYOUT_PAUSE_SOURCE_STRIPE
         predecessor.delete_charge_processor_account!
         @retired_account_id = predecessor.id
         @retired_at = predecessor.deleted_at
@@ -74,6 +77,15 @@ class StripeConnectAccountLinker
       return if @owner.subdomain.blank?
 
       CreateStripeApplePayDomainWorker.perform_async(@owner.id)
+    rescue Redis::BaseError, RedisClient::Error => e
+      ErrorNotifier.notify(e)
+    end
+
+    # A Stripe pause raised on the retired account would otherwise stay until the daily reconcile run.
+    def enqueue_payouts_pause_check
+      return if @retired_account_id.nil?
+
+      ReconcileStripePayoutsPauseForSellerJob.perform_async(@owner.id)
     rescue Redis::BaseError, RedisClient::Error => e
       ErrorNotifier.notify(e)
     end

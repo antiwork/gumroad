@@ -2163,8 +2163,9 @@ class StripeChargeProcessor
       raise if payment_intent_id.blank? || payment_method_id.blank?
 
       begin
+        # `setup_future_usage` makes the buyer's approval also cover the charges to come, such as renewals.
         Stripe::PaymentIntent.confirm(payment_intent_id,
-                                      { payment_method: payment_method_id, off_session: false },
+                                      { payment_method: payment_method_id, off_session: false, setup_future_usage: "off_session" },
                                       stripe_options.except(:idempotency_key))
       rescue Stripe::APIConnectionError, Stripe::APIError
         # Stripe may already have charged the card. Keep the intent for the webhook and status sync.

@@ -167,7 +167,7 @@ type CurrentPayoutsDataWithUserNotPayable = {
 };
 
 type CurrentPayoutStatus = "paused" | "payable" | "processing" | "completed";
-type PayoutType = "standard" | "instant";
+type PayoutType = "standard" | "instant" | "early";
 
 type CurrentPeriodPayoutData = (
   | { status: "processing"; payment_external_id: string; arrival_date: string | null; type: PayoutType }
@@ -244,6 +244,18 @@ export type AutomaticPayoutHold =
     }
   | { reason: "failed_payout"; bank_update_received?: boolean };
 
+// All amounts are USD cents.
+export type EarlyPayout = {
+  // The settled balance. It can be lower than the full balance on the page.
+  amount_cents: number;
+  fee_cents: number;
+  received_cents: number;
+  fee_percent: number;
+  // Only bank payouts have a minimum fee. Null means PayPal.
+  minimum_fee_cents: number | null;
+  payout_currency: string;
+};
+
 export type PayoutsProps = {
   next_payout_period_data:
     | CurrentPayoutsDataWithUserNotPayable
@@ -271,6 +283,7 @@ export type PayoutsProps = {
     routing_number: string;
     account_number: string;
   } | null;
+  early_payout: EarlyPayout | null;
   show_instant_payouts_notice: boolean;
   pagination: PaginationProps;
   tax_center_enabled: boolean;

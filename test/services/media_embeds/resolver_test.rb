@@ -29,6 +29,17 @@ class MediaEmbeds::ResolverTest < ActiveSupport::TestCase
     assert_includes MediaEmbeds::Resolver.resolve("https://vimeo.com/76979871")[:html], "padding-bottom: 41.875%;"
   end
 
+  test "sizes a Cloudflare Stream player by the shape the shared player host's oEmbed reports" do
+    page = "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/watch"
+    thumbnail_url = "https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/thumbnails/thumbnail.jpg?height=1920&width=1080"
+    stub_oembed("https://iframe.cloudflarestream.com/oembed", "https://iframe.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957", width: 1080, height: 1920, thumbnail_url:)
+
+    embed = MediaEmbeds::Resolver.resolve(page)
+
+    assert_equal [page, page, "Cloudflare Stream", thumbnail_url], embed.values_at(:title, :url, :provider_name, :thumbnail_url)
+    assert_includes embed[:html], %(padding-bottom: 177.7778%;"><iframe src="https://customer-f33zs165nr7gyfy4.cloudflarestream.com/6b9e68b07dfee8cc2d116e4c51d6a957/iframe")
+  end
+
   test "embeds a video its oEmbed refuses, titled by its link" do
     stub_request(:get, %r{\Ahttps://vimeo\.com/api/oembed\.json}).to_return(status: 404)
 

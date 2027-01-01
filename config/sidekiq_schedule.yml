@@ -623,6 +623,11 @@ sitemap_refresh_monthly:
   cron: "0 0 1 * *" # UTC 00:00 on 1st of every month
   class: RefreshSitemapMonthlyWorker
   description: Refresh Sitemap monthly
+sitemap_refresh_categories_weekly:
+  cron: "0 6 * * 1" # UTC 06:00 every Monday, so a new creator page is listed within a week
+  class: RefreshSitemapMonthlyWorker
+  args: ["categories_only"]
+  description: Refresh the categories and creator pages sitemap
 monthly_financial_reports:
   cron: "0 1 1 * *" # UTC 01:00 on 1st of every month
   class: GenerateFinancialReportsForPreviousMonthJob
@@ -697,3 +702,8 @@ checkout_funnel_rollup:
   cron: "30 1 * * *"
   class: CheckoutFunnelRollupJob
   description: Rolls checkout visits up to per-product daily visitors and abandoned counts
+
+follow_form_reopened_notice_job:
+  cron: "20 15 * * *"
+  class: FollowFormReopenedNoticeJob
+  description: Emails sellers whose follow form opened again after the confirm-rate gate closed it

@@ -860,6 +860,41 @@ describe UpdateProductFilesArchiveWorker, :vcr do
           expect(zip_entries(archive).values.map(&:last)).to contain_exactly("one", "two")
         end
 
+        it "gives a buyer the ZIP of a bundle whose files are all its own and on no page" do
+          files = [add_file(bundle, "one", display_name: "One"), add_file(bundle, "two", display_name: "Two")]
+          create(:rich_content, entity: bundle, description: [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Welcome" }] }])
+          purchase = create(:purchase, link: bundle)
+          purchase.create_artifacts_and_send_receipt!
+          purchase.url_redirect.request_bundle_archive
+          archive = bundle.product_files_archives.entity_archives.alive.sole
+          expect(archive.product_files).to match_array(files)
+
+          described_class.new.perform(archive.id)
+
+          expect(archive.reload).to be_ready
+          expect(zip_entries(archive).transform_values(&:last)).to eq("One.bin" => "one", "Two.bin" => "two")
+          expect(UrlRedirect.find(purchase.url_redirect.id).bundle_archive).to eq(archive)
+        end
+
+        it "leaves out a bundle file that is on no page when a page shows another" do
+          files = [add_file(bundle, "one", display_name: "One"), add_file(bundle, "two", display_name: "Two")]
+          embed_in_bundle(files.first(1))
+          archive = archive_for(bundle, files)
+
+          described_class.new.perform(archive.id)
+
+          expect(archive.reload).to be_ready
+          expect(zip_entries(archive).transform_values(&:last)).to eq("One.bin" => "one")
+        end
+
+        it "fails a folder archive whose files are on no page any more" do
+          archive = bundle.product_files_archives.create!(folder_id: SecureRandom.uuid, product_files: [add_file(bundle, "one", display_name: "One")])
+
+          described_class.new.perform(archive.id)
+
+          expect(archive.reload).to be_failed
+        end
+
         it "keeps the product limit for a folder archive of a bundle" do
           folder_id = SecureRandom.uuid
           files = [add_file(bundle, "one", display_name: "One")]

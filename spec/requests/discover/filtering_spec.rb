@@ -18,8 +18,8 @@ describe("Discover - Filtering scenarios", js: true, type: :system) do
   def seed_products
     travel_to(91.days.ago) do
       recurrence_price_values = [
-        { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 10 } },
-        { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 1 } }
+        { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 10_00 } },
+        { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 1_00 } }
       ]
       @similar_product_5 = create(:membership_product_with_preset_tiered_pricing,
                                   name: "product 5 (with tiers)",

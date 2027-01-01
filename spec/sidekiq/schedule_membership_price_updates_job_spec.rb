@@ -18,8 +18,8 @@ describe ScheduleMembershipPriceUpdatesJob do
       let(:yearly_price) { 10_99 }
       let(:product) do
         recurrence_price_values = [
-          { monthly: { enabled: true, price: 3 }, yearly: { enabled: true, price: yearly_price / 100.0 } },
-          { monthly: { enabled: true, price: 5 }, yearly: { enabled: true, price: 24.99 } }
+          { monthly: { enabled: true, price_cents: 3_00 }, yearly: { enabled: true, price_cents: yearly_price } },
+          { monthly: { enabled: true, price_cents: 5_00 }, yearly: { enabled: true, price_cents: 24_99 } }
         ]
         create(:membership_product_with_preset_tiered_pricing, recurrence_price_values:)
       end

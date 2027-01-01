@@ -185,6 +185,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
   used_card: null,
   used_paypal: { visual: "paypal-buyer@example.com", usable: true },
   recaptcha_key: null,
+  card_setup_recaptcha_score_key: null,
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
   manage_session: null,
@@ -258,6 +259,21 @@ describe("SubscriptionsManage saved payment method", () => {
           perceived_upgrade_price_cents: 0,
         }),
       ),
+    );
+  });
+
+  it("runs the CAPTCHA again and resubmits the same card when the pass from the card setup has expired", async () => {
+    mocks.updateSubscription
+      .mockResolvedValueOnce({ type: "recaptcha-required" })
+      .mockResolvedValueOnce({ type: "done", message: "Updated", next: null });
+    renderManage(pageProps());
+
+    fireEvent.click(screen.getByRole("radio", { name: "Card" }));
+    await submitUpdate();
+
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(2));
+    expect(mocks.updateSubscription).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cardParams: mocks.newCard.cardParamsResult.cardParams, recaptchaPass: null }),
     );
   });
 
@@ -1024,6 +1040,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
       message: "Your membership has been updated.",
       next: null,
     });
+    window.history.replaceState(null, "", "/manage");
   });
   afterEach(cleanup);
 
@@ -1098,6 +1115,196 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
       perceived_upgrade_price_cents: 0,
     });
     expect(request).not.toHaveProperty("keep_current_plan");
+  });
+
+  const review = () => screen.queryByText(/^This isn't done yet\./u)?.textContent;
+  const openFromEmail = (query: string) => window.history.replaceState(null, "", `/manage?token=mailed&${query}`);
+  const onStarter = {
+    change: null,
+    option_id: "starter",
+    price: 500,
+    original_price: 500,
+    pre_discount_price: 500,
+  };
+
+  it("asks nothing by email while the member keeps the plan and the change that waits is no longer sold", () => {
+    renderManage({ ...waiting({ product: { options: [tier("crew", "Crew", 1200)] } }), manage_session: "signed" });
+    expect(chosenTier()).toBe("Crew");
+    expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
+    expect(screen.queryByText(/if you confirm today|We make this change only if you confirm/u)).toBeNull();
+    expect(screen.getByLabelText("Saved credit card")).toBeTruthy();
+  });
+
+  it("asks the member by email before a page from the seller's site makes them pay more", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    vi.mocked(showAlert).mockClear();
+    vi.mocked(inertia.visit).mockClear();
+    renderManage({ ...waiting(onStarter), manage_session: "signed" });
+    expect(screen.getByLabelText("Saved credit card")).toBeTruthy();
+    expect(screen.getByLabelText("Email address")).toHaveProperty("disabled", true);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(
+      await screen.findByText(
+        /^(You'll be charged US\$[\d.]+ if you confirm today|We make this change only if you confirm)\.$/u,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Saved credit card")).toBeNull();
+
+    expect(await submitted("Email me a link to confirm")).toMatchObject({
+      variants: ["crew"],
+      manage_session: "signed",
+      perceived_price_cents: 1200,
+    });
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("We emailed a link.", "success"));
+    expect(inertia.visit).not.toHaveBeenCalled();
+  });
+
+  it("says what the member keeps when they ask to take back a cheaper plan", async () => {
+    renderManage({ ...waiting(), manage_session: "signed" });
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(await screen.findByText("You keep your current plan only if you confirm.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Email me a link to confirm" })).toBeTruthy();
+  });
+
+  it("does not ask before a cheaper plan", async () => {
+    renderManage({ ...waiting({ change: null }), manage_session: "signed" });
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    expect(await submitted()).toMatchObject({ variants: ["starter"], perceived_price_cents: 500 });
+  });
+
+  // $3 off each seat, for two more payments.
+  const discount = {
+    type: "fixed",
+    cents: 300,
+    product_ids: null,
+    expires_at: null,
+    minimum_quantity: null,
+    duration_in_billing_cycles: null,
+    minimum_amount_cents: null,
+  };
+  const discounted = (overrides: Record<string, unknown> = {}) => ({
+    ...waiting({
+      product: { is_multiseat_license: true },
+      change: null,
+      price: 900,
+      discount,
+      option_discounts: { starter: discount, crew: discount },
+      remaining_discount: { payments: 2, regular_price: 1200 },
+      ...overrides,
+    }),
+    manage_session: "signed",
+  });
+
+  it("asks the member before a plan that costs less only until their discount ends", async () => {
+    renderManage(discounted());
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    fill(screen.getByLabelText("Seats"), "3");
+    // $6 a month in place of $9, and $15 in place of $12 once the discount has ended.
+    expect(await submitted("Email me a link to confirm")).toMatchObject({
+      variants: ["starter"],
+      quantity: 3,
+      perceived_price_cents: 600,
+    });
+  });
+
+  it("does not ask before a plan that also costs less after the discount", async () => {
+    renderManage(discounted());
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    fill(screen.getByLabelText("Seats"), "2");
+    expect(await submitted()).toMatchObject({ variants: ["starter"], quantity: 2, perceived_price_cents: 400 });
+  });
+
+  it.each([
+    { seats: "4", costs: "$8 a month, then $20", label: "Email me a link to confirm" },
+    { seats: "2", costs: "$4 a month, then $10", label: "Update membership" },
+  ])("compares $costs with the change that waits", ({ seats, label }) => {
+    // $9 a month, then $12.
+    const change = { option_id: "crew", name: "Crew", recurrence: "monthly", quantity: 1, price: 900 };
+    renderManage(
+      discounted({ change, quantity: 2, price: 1800, remaining_discount: { payments: 2, regular_price: 2400 } }),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    fill(screen.getByLabelText("Seats"), seats);
+    expect(screen.getByRole("button", { name: label })).toBeTruthy();
+  });
+
+  it("says that the server asked where only the server knows that a discount gets smaller", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    vi.mocked(showAlert).mockClear();
+    vi.mocked(inertia.visit).mockClear();
+    const free = { ...discount, type: "percent", percents: 100, tiered: true };
+    renderManage(
+      discounted({
+        price: 0,
+        original_price: 0,
+        discount: free,
+        option_discounts: { starter: free, crew: free },
+        remaining_discount: null,
+      }),
+    );
+    fill(screen.getByLabelText("Seats"), "2");
+    expect(await submitted()).toMatchObject({ variants: ["crew"], quantity: 2, perceived_price_cents: 0 });
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("We emailed a link.", "success"));
+    expect(inertia.visit).not.toHaveBeenCalled();
+  });
+
+  it("opens from the email on the change to confirm, and says so until the buyer chooses another", async () => {
+    openFromEmail("option=crew&recurrence=yearly&quantity=1&price=12000");
+    renderManage(waiting(onStarter));
+    expect(chosenTier()).toBe("Crew");
+    expect(review()).toBe('This isn\'t done yet. To confirm, press "Update membership".');
+
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    expect(review()).toBeUndefined();
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(await submitted()).toMatchObject({ variants: ["crew"], perceived_price_cents: 12000 });
+  });
+
+  it("forgets the change from the email once the buyer saved another choice", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "done", message: "Saved.", next: null });
+    vi.mocked(inertia.visit).mockClear();
+    openFromEmail("option=crew&recurrence=monthly&quantity=1&price=1200");
+    renderManage(waiting(onStarter));
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    await submitted();
+    await waitFor(() => expect(inertia.visit).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(inertia.visit).mock.lastCall?.[0]).toMatch(/\/manage$/u);
+  });
+
+  it("opens from the email on the price that the buyer named for all seats", async () => {
+    openFromEmail("option=crew&recurrence=monthly&quantity=2&price=3000");
+    renderManage(
+      waiting({
+        ...onStarter,
+        product: { is_multiseat_license: true, options: [starter, tier("crew", "Crew", 1200, true)] },
+      }),
+    );
+    expect(amount()).toHaveProperty("value", "15");
+    expect(await submitted()).toMatchObject({ variants: ["crew"], quantity: 2, perceived_price_cents: 3000 });
+  });
+
+  it("takes back a cheaper plan from the email", async () => {
+    openFromEmail("option=crew&recurrence=monthly&quantity=1&price=1200");
+    renderManage(waiting());
+    expect(chosenTier()).toBe("Crew");
+    expect(review()).toBeTruthy();
+    expect(await submitted()).toMatchObject({ variants: ["crew"], keep_current_plan: true });
+  });
+
+  it.each([
+    { about: "a tier that is gone", query: "option=gone&recurrence=monthly&quantity=1&price=1200", session: null },
+    { about: "seats that are not sold", query: "option=crew&recurrence=monthly&quantity=3&price=3600", session: null },
+    {
+      about: "a page from the seller's site",
+      query: "option=crew&recurrence=monthly&quantity=1&price=1200",
+      session: "signed",
+    },
+  ])("leaves the plan alone when the address names $about", ({ query, session }) => {
+    openFromEmail(query);
+    renderManage({ ...waiting(onStarter), manage_session: session });
+    expect(chosenTier()).toBe("Starter");
+    expect(review()).toBeUndefined();
   });
 
   it.each([

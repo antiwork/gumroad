@@ -44,7 +44,7 @@ module Order::ResponseHelpers
 
       response = {
         success: false,
-        error_message:,
+        error_message: error_message_html(error_message),
         permalink: purchase&.link&.unique_permalink,
         name: purchase&.link&.name,
         formatted_price: (formatted_price(Currency::USD, purchase&.total_transaction_cents_usd) unless new_customer_offer_code_refused),
@@ -60,6 +60,12 @@ module Order::ResponseHelpers
       response[:owner_sign_in_remedy] = true if guest && purchase&.owner_sign_in_lifts_product_block?
       response[:new_customer_offer_code_refused] = true if new_customer_offer_code_refused
       response
+    end
+
+    # Checkout renders the message as HTML. A message can contain a product's name, which has to show as the
+    # seller typed it. Quotes need no escaping between tags, so the other messages stay as they are.
+    def error_message_html(message)
+      message.nil? || message.html_safe? ? message : message.encode(xml: :text)
     end
 
     # The retry re-applies the line's discounts, so a pay-what-you-want line must come back at the

@@ -44,6 +44,31 @@ describe LuluPrintJob do
       expect(balance_cents).to eq(14_84)
     end
 
+    it "reconciles a canceled copy after each partial fraud refund" do
+      job.update!(status: "canceled")
+      expect(balance_cents).to eq(14_84)
+
+      [11_13, 7_42].each do |amount|
+        ProcessLuluPrintJobJob.clear
+        create(:refund, purchase:, amount_cents: 25, is_for_fraud: true)
+        expect(ProcessLuluPrintJobJob).to have_enqueued_sidekiq_job(job.id)
+        ProcessLuluPrintJobJob.drain
+        expect(balance_cents).to eq(amount)
+      end
+    end
+
+    it "restores the credit when the partial fraud refund fails and its balance is reversed" do
+      job.update!(status: "canceled")
+      refund = create(:refund, purchase:, amount_cents: 25, is_for_fraud: true)
+      ProcessLuluPrintJobJob.drain
+      expect(balance_cents).to eq(11_13)
+
+      refund.update!(status: "failed", balance_reversed_on_failure: true)
+      ProcessLuluPrintJobJob.drain
+
+      expect(balance_cents).to eq(14_84)
+    end
+
     it "leaves out the part that a refund for fraud gave back" do
       create(:refund, purchase:, amount_cents: 25, is_for_fraud: true)
 

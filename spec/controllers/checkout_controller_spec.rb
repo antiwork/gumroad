@@ -166,6 +166,7 @@ describe CheckoutController, type: :controller, inertia: true do
                                                gift: nil,
                                                max_allowed_cart_products: Cart::MAX_ALLOWED_CART_PRODUCTS,
                                                paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
+                                               recaptcha_before_card_setup: false,
                                                recaptcha_challenge_key: CheckoutRecaptcha.challenge_site_key,
                                                recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
                                                recaptcha_score_based: false,
@@ -243,7 +244,7 @@ describe CheckoutController, type: :controller, inertia: true do
       it "counts an arrival that fits once a membership arrival collapses the saved cart's tiers" do
         stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
         other_seller.update!(disable_third_party_analytics: true)
-        membership = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price: 3 } } })
+        membership = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price_cents: 3_00 } } })
         first_tier, second_tier, third_tier = membership.tiers
         cart = cart_with
         create(:cart_product, cart:, product: membership, option: first_tier)
@@ -434,6 +435,33 @@ describe CheckoutController, type: :controller, inertia: true do
       Feature.activate(:checkout_link_several_codes)
       get :show
       expect(inertia.props[:several_link_codes]).to be(true)
+    end
+
+    it "tells the page to show a completed purchase only while the feature is on" do
+      get :show
+      expect(inertia.props[:completed_purchase_notice]).to be(false)
+
+      Feature.activate(:checkout_completed_purchase_notice)
+      get :show
+      expect(inertia.props[:completed_purchase_notice]).to be(true)
+    end
+
+    it "offers the action that opens a product's files only while the feature is on" do
+      get :show
+      expect(inertia.props[:open_files_action]).to be(false)
+
+      Feature.activate(:library_open_files)
+      get :show
+      expect(inertia.props[:open_files_action]).to be(true)
+    end
+
+    it "lets an emptied cart lead back to the store only while the feature is on" do
+      get :show
+      expect(inertia.props[:empty_cart_store_link]).to be(false)
+
+      Feature.activate(:checkout_empty_cart_store_link)
+      get :show
+      expect(inertia.props[:empty_cart_store_link]).to be(true)
     end
 
     it "prefills the name and country a link gives" do
@@ -707,7 +735,7 @@ describe CheckoutController, type: :controller, inertia: true do
 
       it "sends no styles when a membership arrival collapses the saved cart's tiers to fit another seller's product" do
         stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
-        membership = create(:membership_product_with_preset_tiered_pricing, user: branded_seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price: 3 } } })
+        membership = create(:membership_product_with_preset_tiered_pricing, user: branded_seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price_cents: 3_00 } } })
         first_tier, second_tier, third_tier = membership.tiers
         cart = cart_with
         create(:cart_product, cart:, product: membership, option: first_tier)
@@ -732,6 +760,56 @@ describe CheckoutController, type: :controller, inertia: true do
         get :show, params: { gift_wishlist_product: wishlist_product.external_id }
 
         expect(inertia.props.dig(:checkout_style, :css)).to eq(branded_seller.seller_profile.custom_styles)
+      end
+
+      describe "with a checkout design of its own" do
+        let(:design) { { enabled: true, font: "Inter", background_color: "#101010", highlight_color: "#00aaff", border_radius: "large", spacing: "spacious" } }
+
+        before do
+          Feature.activate_user(CheckoutDesign::FEATURE, branded_seller)
+          branded_seller.update!(checkout_design: design)
+        end
+
+        it "puts the design over the store theme and leaves the storefront's styles alone" do
+          store_styles = branded_seller.seller_profile.custom_styles
+          cart_with(create(:product, user: branded_seller))
+
+          get :show
+
+          style = inertia.props[:checkout_style]
+          expect(style[:css]).to include("--accent: 0 170 255", "--body-bg: #101010", "--radius: 1rem")
+          expect(style[:theme]).to include(background_color: "#101010", text_color: "#ffffff", border_radius: "1rem", spacing: "0.28rem")
+          expect(style[:theme][:font_family]).to start_with('"Inter"')
+          expect(User.find(branded_seller.id).seller_profile.custom_styles).to eq(store_styles)
+        end
+
+        it "follows a change to the design at once" do
+          cart_with(create(:product, user: branded_seller))
+          get :show
+          branded_seller.update!(checkout_design: design.merge(highlight_color: "#ff0000"))
+
+          get :show
+
+          expect(inertia.props.dig(:checkout_style, :css)).to include("--accent: 255 0 0")
+        end
+
+        it "follows the store theme when the feature is off" do
+          Feature.deactivate_user(CheckoutDesign::FEATURE, branded_seller)
+          cart_with(create(:product, user: branded_seller))
+
+          get :show
+
+          expect(inertia.props.dig(:checkout_style, :css)).to eq(branded_seller.seller_profile.custom_styles)
+          expect(inertia.props.dig(:checkout_style, :theme)).not_to have_key(:spacing)
+        end
+
+        it "sends no styles when another seller's product is in the cart" do
+          cart_with(create(:product, user: branded_seller), create(:product, user: create(:user)))
+
+          get :show
+
+          expect(inertia.props[:checkout_style]).to be_nil
+        end
       end
 
       it "sends no styles when the stored colour contains injected SCSS" do

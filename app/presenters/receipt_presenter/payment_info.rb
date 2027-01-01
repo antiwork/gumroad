@@ -190,7 +190,6 @@ class ReceiptPresenter::PaymentInfo
       # so the note would be wrong.
       return if orderable.card_type.in?([CardType::PAYPAL, CardType::LINK, CardType::UPI, CardType::IDEAL, CardType::BANCONTACT, CardType::PIX, CardType::BLIK, CardType::MULTIBANCO, CardType::MB_WAY, CardType::KLARNA, CardType::ALIPAY])
 
-      # TODO: Update when multiple charges per receipt are supported
       "The charge will be listed as GUMRD.COM* on your credit card statement."
     end
 
