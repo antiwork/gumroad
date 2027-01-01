@@ -126,14 +126,35 @@ class ReceiptPresenter::ItemInfo
     def physical_product_note
       return unless purchase.ships_physical_good? || printed_copy_in_bundle?
       return if purchase.is_gift_sender_purchase
+      # Each of its products has its own note.
+      return if purchase.is_bundle_purchase? && lulu_copies.any?
 
       if purchase.is_preorder_authorization
         "The shipment will occur soon after #{displayable_release_at_date_and_time(
             purchase.link.preorder_link.release_at,
             purchase.link.user.timezone
           )}."
+      elsif (lulu_copy = lulu_copies.find { _1["base_variant_id"].in?(purchase.variant_attributes.map(&:id)) })
+        lulu_note(lulu_copy["quantity"])
       else
         "Your order will ship shortly. The creator will notify you when your package is on its way."
+      end
+    end
+
+    def lulu_note(quantity)
+      copies = "We're having your #{quantity == 1 ? "copy" : "#{quantity} copies"} of #{product.name} printed"
+      # The mail about the parcel goes to the giver.
+      return "#{copies} and sent to you." if purchase.is_gift_receiver_purchase?
+
+      "#{copies}. We'll email you when #{quantity == 1 ? "it ships" : "they ship"}."
+    end
+
+    # Lulu's copies are on the purchase that paid for them: the bundle's for its products, and the giver's for a gift.
+    def lulu_copies
+      @_lulu_copies ||= begin
+        paid_purchase = purchase.is_bundle_product_purchase? ? purchase.bundle_purchase : purchase
+        paid_purchase = paid_purchase.gift_received&.gifter_purchase if paid_purchase&.is_gift_receiver_purchase?
+        paid_purchase&.lulu_copies.to_a
       end
     end
 
