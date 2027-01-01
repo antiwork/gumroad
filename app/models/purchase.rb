@@ -3638,13 +3638,22 @@ class Purchase < ApplicationRecord
     json_data
   end
 
-  # The library keeps the signup after a refund. A transfer can leave the renewal with the previous owner.
+  def is_membership_renewal?
+    subscription_id.present? && !is_original_subscription_purchase? && !is_gift_receiver_purchase? && !is_gift_sender_purchase?
+  end
+
+  # The library keeps the signup after a refund.
   def has_paid_renewal_for_mobile_posts?
-    return false unless subscription&.alive?
+    subscription.present? && subscription.alive? && paid_renewals_for_mobile_posts.exists?
+  end
+
+  # Only renewals of this purchase's owner: a transfer can leave some with the previous owner.
+  def paid_renewals_for_mobile_posts
+    return Purchase.none if subscription.nil? || (purchaser_id.nil? && email.blank?)
 
     renewals = subscription.purchases.successful.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_is_access_revoked
                            .where(link_id:).not_is_original_subscription_purchase.not_is_gift_receiver_purchase
-    purchaser_id ? renewals.exists?(purchaser_id:) : email.present? && renewals.exists?(email:)
+    purchaser_id ? renewals.where(purchaser_id:) : renewals.where(email:)
   end
 
   def mobile_post_recipient

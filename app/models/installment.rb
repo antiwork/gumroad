@@ -1193,12 +1193,23 @@ class Installment < ApplicationRecord
 
   def available_to_mobile_purchase?(purchase)
     return false if purchase.nil? || purchase.seller_id != user.id
+
+    # The library holds a membership by its signup, but a post can be sent to a renewal.
+    if purchase.is_membership_renewal?
+      signup = purchase.subscription.mobile_purchase
+      return false unless signup&.paid_renewals_for_mobile_posts&.exists?(id: purchase.id)
+      purchase = signup
+    end
+
     library = Purchase.for_library.not_rental_expired
     deliveries = CreatorContactingCustomersEmailInfo.where(installment_id: id, state: %w[sent delivered opened])
 
     # The cancellation workflow sends its post after the membership stops granting access.
     if member_cancellation_trigger?
-      return purchase.subscription_id.present? && library.not_fully_refunded.exists?(id: purchase.id) && deliveries.exists?(purchase_id: purchase.id)
+      return false unless purchase.subscription_id.present? && library.exists?(id: purchase.id)
+      renewal_ids = purchase.paid_renewals_for_mobile_posts.ids
+      return false if purchase.stripe_refunded? && renewal_ids.empty?
+      return deliveries.exists?(purchase_id: [purchase.id, *renewal_ids])
     end
 
     return false unless library.can_access_content.exists?(id: purchase.id)
@@ -1210,7 +1221,7 @@ class Installment < ApplicationRecord
     return true if workflow_id.nil? && !behavior_filtered? && eligible_purchase?(purchase)
 
     # A buyer can still open an email after the seller changes the audience.
-    return true if deliveries.exists?(purchase_id: [purchase.id, purchase.subscription&.mobile_purchase&.id].compact)
+    return true if deliveries.exists?(purchase_id: [purchase.id, purchase.subscription&.mobile_purchase&.id, *purchase.paid_renewals_for_mobile_posts.ids].compact)
 
     # The library groups seller posts across purchases at the same address.
     return false unless seller_type? && workflow_id.nil? && !single_recipient_email? && purchase.email.present?

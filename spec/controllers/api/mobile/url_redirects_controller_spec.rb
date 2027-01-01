@@ -189,6 +189,25 @@ describe Api::Mobile::UrlRedirectsController do
       expect(response).to have_http_status(:ok)
     end
 
+    it "opens a saved post link of a paid renewal only for the member who owns it" do
+      membership = create(:membership_product, user: @product.user)
+      signup = create(:membership_purchase, link: membership, purchaser: buyer, email: buyer.email)
+      subscription = signup.subscription
+      subscription.update!(user: buyer)
+      renewal = create(:purchase, link: membership, subscription:, purchaser: buyer, is_original_subscription_purchase: false)
+      post = create(:published_installment, link: membership, created_before: 1.day.ago)
+      redirect = post.generate_url_redirect_for_purchase(renewal)
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: renewal)
+      params = { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:ok)
+
+      renewal.update!(purchaser: create(:user))
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "keeps a sent post link for an imported customer after a filter change" do
       customer = create(:imported_customer, importing_user: @product.user, email: buyer.email, link: @product, purchase_date: 1.month.ago)
       post = create(:published_installment, link: @product, created_after: 1.week.ago)

@@ -206,6 +206,103 @@ describe Api::Mobile::InstallmentsController do
       expect(response).to have_http_status(:ok)
     end
 
+    describe "a post sent to a renewal" do
+      let(:signup) { subscription.original_purchase }
+      let!(:renewal) { create(:purchase, link: product, subscription:, purchaser: reader, is_original_subscription_purchase: false) }
+
+      before do
+        post.update!(created_before: 1.day.ago)
+        create(:creator_contacting_customers_email_info_sent, installment: post, purchase: renewal)
+      end
+
+      it "opens from the membership, the signup and the renewal" do
+        [{ subscription_id: subscription.external_id }, { purchase_id: signup.external_id }, { purchase_id: renewal.external_id }].each do |context|
+          get :show, params: params.merge(context)
+          expect(response).to have_http_status(:ok)
+        end
+        expect(UrlRedirect.where(installment: post, purchase: renewal).count).to eq(1)
+      end
+
+      it "opens from another paid renewal and after the signup is refunded" do
+        later_renewal = create(:purchase, link: product, subscription:, purchaser: reader, is_original_subscription_purchase: false)
+        signup.update!(stripe_refunded: true)
+
+        subscription_params = { subscription_id: subscription.external_id }
+        [subscription_params, { purchase_id: later_renewal.external_id }].each do |context|
+          get :show, params: params.merge(context)
+          expect(response).to have_http_status(:ok)
+        end
+
+        [renewal, later_renewal].each { _1.update!(stripe_refunded: true) }
+        [subscription_params, { purchase_id: renewal.external_id }].each do |context|
+          get :show, params: params.merge(context)
+          expect_no_related_object
+        end
+      end
+
+      it "refuses a refunded, disputed or revoked renewal" do
+        [{ stripe_refunded: true }, { stripe_refunded: false, chargeback_date: Time.current }, { chargeback_date: nil, is_access_revoked: true }].each do |attributes|
+          renewal.update!(attributes)
+          [{ subscription_id: subscription.external_id }, { purchase_id: renewal.external_id }].each do |context|
+            get :show, params: params.merge(context)
+            expect_no_related_object
+          end
+        end
+      end
+
+      it "refuses another account" do
+        get :show, params: params.merge(purchase_id: renewal.external_id, access_token: access_token_for(create(:user)))
+        expect_no_related_object
+      end
+
+      it "refuses the previous owner after a transfer, also for a renewal that stayed with them" do
+        new_owner = create(:user)
+        subscription.update!(user: new_owner)
+        signup.update!(purchaser: new_owner, email: new_owner.email)
+
+        [{ purchase_id: renewal.external_id }, { purchase_id: signup.external_id }, { subscription_id: subscription.external_id }].each do |context|
+          get :show, params: params.merge(context)
+          expect_no_related_object
+        end
+        get :show, params: params.merge(subscription_id: subscription.external_id, access_token: access_token_for(new_owner))
+        expect_no_related_object
+
+        renewal.update!(purchaser: new_owner, email: new_owner.email)
+        get :show, params: params.merge(purchase_id: renewal.external_id, access_token: access_token_for(new_owner))
+        expect(response).to have_http_status(:ok)
+      end
+
+      it "stays closed after cancellation when the membership blocks access" do
+        product.update!(block_access_after_membership_cancellation: true)
+        subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago)
+
+        get :show, params: params.merge(purchase_id: renewal.external_id)
+        expect_no_related_object
+      end
+    end
+
+    it "opens a sent cancellation post after a signup refund only while a renewal is paid" do
+      product.update!(block_access_after_membership_cancellation: true)
+      subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago)
+      signup = subscription.original_purchase
+      workflow = create(:workflow, seller:, link: product, workflow_trigger: Workflow::MEMBER_CANCELLATION_WORKFLOW_TRIGGER)
+      cancellation = create(:published_installment, link: product, workflow:)
+      get_params = params.merge(id: cancellation.external_id, subscription_id: subscription.external_id)
+      renewal = create(:purchase, link: product, subscription:, purchaser: reader, is_original_subscription_purchase: false)
+      signup.update!(stripe_refunded: true)
+
+      get :show, params: get_params
+      expect_no_related_object
+
+      create(:creator_contacting_customers_email_info_sent, installment: cancellation, purchase: signup)
+      get :show, params: get_params
+      expect(response).to have_http_status(:ok)
+
+      renewal.update!(stripe_refunded: true)
+      get :show, params: get_params
+      expect_no_related_object
+    end
+
     it "does not count an unsent email for a member outside the audience" do
       post.update!(created_before: 1.day.ago)
       create(:creator_contacting_customers_email_info, installment: post, purchase: subscription.original_purchase)
@@ -245,6 +342,24 @@ describe Api::Mobile::InstallmentsController do
       get :show, params: params.merge(subscription_id: subscription.external_id, access_token: access_token_for(sender))
       expect_no_related_object
       get :show, params: params.merge(purchase_id: payment.external_id, access_token: access_token_for(sender))
+      expect_no_related_object
+    end
+
+    it "opens a post sent to a renewal only for the person who owns the content and paid for it" do
+      post.update!(created_before: 1.day.ago)
+      recipient_renewal = create(:purchase, link: product, subscription:, purchaser: reader, is_original_subscription_purchase: false)
+      sender_renewal = create(:purchase, link: product, subscription:, purchaser: sender, email: sender.email, is_original_subscription_purchase: false)
+
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: sender_renewal)
+      get :show, params: params.merge(purchase_id: sender_renewal.external_id, access_token: access_token_for(sender))
+      expect_no_related_object
+      get :show, params: params.merge(subscription_id: subscription.external_id)
+      expect_no_related_object
+
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: recipient_renewal)
+      get :show, params: params.merge(purchase_id: recipient_renewal.external_id)
+      expect(response).to have_http_status(:ok)
+      get :show, params: params.merge(purchase_id: sender_renewal.external_id, access_token: access_token_for(sender))
       expect_no_related_object
     end
 
