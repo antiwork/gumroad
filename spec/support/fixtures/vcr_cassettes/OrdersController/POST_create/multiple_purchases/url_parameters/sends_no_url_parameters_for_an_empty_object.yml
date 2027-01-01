@@ -14,15 +14,13 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_hGS8EicKjqgwBN","request_duration_ms":426}}'
+      - '{"last_request_metrics":{"request_id":"req_3jr4PV6BZFwcFX","request_duration_ms":302}}'
       Idempotency-Key:
-      - 6760e1ab-940b-40fc-937f-db53e83ba9b6
+      - 9f57c910-c0fb-4d5a-840f-8ff745e08f9e
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -35,11 +33,11 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:12 GMT
+      - Thu, 31 Dec 2026 23:48:03 GMT
       Content-Type:
       - application/json
       Content-Length:
-      - '1082'
+      - '1123'
       Connection:
       - keep-alive
       Access-Control-Allow-Credentials:
@@ -56,15 +54,24 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
       Idempotency-Key:
-      - 6760e1ab-940b-40fc-937f-db53e83ba9b6
+      - 9f57c910-c0fb-4d5a-840f-8ff745e08f9e
       Original-Request:
-      - req_Z3bbXUdSbIex4c
+      - req_YwPMG8yByZEd13
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_Z3bbXUdSbIex4c
+      - req_YwPMG8yByZEd13
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Should-Retry:
       - 'false'
       Stripe-Version:
@@ -76,14 +83,14 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "pm_1SzH9nIBOqvOFDrfVDjWXXrs",
+          "id": "pm_1Ust4hIBOqvOFDrf2A9l4RO4",
           "object": "payment_method",
           "allow_redisplay": "unspecified",
           "billing_details": {
@@ -109,7 +116,7 @@ http_interactions:
             },
             "country": "US",
             "display_brand": "visa",
-            "exp_month": 2,
+            "exp_month": 12,
             "exp_year": 2027,
             "fingerprint": "hsksJCaNjbEGzjqP",
             "funding": "credit",
@@ -127,20 +134,21 @@ http_interactions:
             },
             "wallet": null
           },
-          "created": 1770730751,
+          "created": 1798760883,
           "customer": null,
           "customer_account": null,
           "livemode": false,
           "metadata": {},
+          "shared_payment_granted_token": null,
           "type": "card"
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:12 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:03 GMT
 - request:
     method: post
     uri: https://api.stripe.com/v1/customers
     body:
       encoding: UTF-8
-      string: payment_method=pm_1SzH9nIBOqvOFDrfVDjWXXrs
+      string: payment_method=pm_1Ust4hIBOqvOFDrf2A9l4RO4
     headers:
       User-Agent:
       - Stripe/v1 RubyBindings/12.5.0
@@ -149,15 +157,13 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_Z3bbXUdSbIex4c","request_duration_ms":325}}'
+      - '{"last_request_metrics":{"request_id":"req_YwPMG8yByZEd13","request_duration_ms":166}}'
       Idempotency-Key:
-      - d9e7bffc-340e-4f06-acd0-7926ec7a70e0
+      - 907376bd-544c-4210-a038-50accd094007
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -170,7 +176,7 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:12 GMT
+      - Thu, 31 Dec 2026 23:48:04 GMT
       Content-Type:
       - application/json
       Content-Length:
@@ -191,15 +197,24 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
       Idempotency-Key:
-      - d9e7bffc-340e-4f06-acd0-7926ec7a70e0
+      - 907376bd-544c-4210-a038-50accd094007
       Original-Request:
-      - req_69cn4NqmU3MvLp
+      - req_2NIzazVzGWHGwQ
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_69cn4NqmU3MvLp
+      - req_2NIzazVzGWHGwQ
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Should-Retry:
       - 'false'
       Stripe-Version:
@@ -211,18 +226,18 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "cus_TxBWxzSUbZYPXs",
+          "id": "cus_VuiVKuLSjXiHFX",
           "object": "customer",
           "address": null,
           "balance": 0,
-          "created": 1770730752,
+          "created": 1798760883,
           "currency": null,
           "customer_account": null,
           "default_source": null,
@@ -230,7 +245,7 @@ http_interactions:
           "description": null,
           "discount": null,
           "email": null,
-          "invoice_prefix": "4HYX4TEB",
+          "invoice_prefix": "16OD4TNN",
           "invoice_settings": {
             "custom_fields": null,
             "default_payment_method": null,
@@ -247,13 +262,13 @@ http_interactions:
           "tax_exempt": "none",
           "test_clock": null
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:12 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:04 GMT
 - request:
     method: post
     uri: https://api.stripe.com/v1/setup_intents
     body:
       encoding: UTF-8
-      string: payment_method=pm_1SzH9nIBOqvOFDrfVDjWXXrs&customer=cus_TxBWxzSUbZYPXs&payment_method_types[0]=card&confirm=true&usage=off_session
+      string: payment_method=pm_1Ust4hIBOqvOFDrf2A9l4RO4&customer=cus_VuiVKuLSjXiHFX&payment_method_types[0]=card&confirm=true&usage=off_session
     headers:
       User-Agent:
       - Stripe/v1 RubyBindings/12.5.0
@@ -262,15 +277,13 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_69cn4NqmU3MvLp","request_duration_ms":719}}'
+      - '{"last_request_metrics":{"request_id":"req_2NIzazVzGWHGwQ","request_duration_ms":526}}'
       Idempotency-Key:
-      - d560d857-20db-4e8f-b8ed-a1e42265f0f6
+      - 4bb0c83a-4f92-42ac-9cff-c9e238384a74
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -283,11 +296,11 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:13 GMT
+      - Thu, 31 Dec 2026 23:48:04 GMT
       Content-Type:
       - application/json
       Content-Length:
-      - '998'
+      - '1088'
       Connection:
       - keep-alive
       Access-Control-Allow-Credentials:
@@ -304,15 +317,24 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
       Idempotency-Key:
-      - d560d857-20db-4e8f-b8ed-a1e42265f0f6
+      - 4bb0c83a-4f92-42ac-9cff-c9e238384a74
       Original-Request:
-      - req_KinD9bPsxngNmv
+      - req_wkE6tvwfPOB8pM
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_KinD9bPsxngNmv
+      - req_wkE6tvwfPOB8pM
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Should-Retry:
       - 'false'
       Stripe-Version:
@@ -324,33 +346,37 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "seti_1SzH9oIBOqvOFDrf515O4Q0H",
+          "id": "seti_1Ust4iIBOqvOFDrfWdkjMos8",
           "object": "setup_intent",
+          "allowed_payment_method_types": null,
           "application": null,
           "automatic_payment_methods": null,
           "cancellation_reason": null,
-          "client_secret": "seti_1SzH9oIBOqvOFDrf515O4Q0H_secret_TxBWDImobAKsJcNGnT22Zdgr2T8LHwh",
-          "created": 1770730752,
-          "customer": "cus_TxBWxzSUbZYPXs",
+          "client_secret": "seti_1Ust4iIBOqvOFDrfWdkjMos8_secret_VuiVkyn0luJ546jlvICfyfFyfvuwhDh",
+          "created": 1798760884,
+          "customer": "cus_VuiVKuLSjXiHFX",
           "customer_account": null,
           "description": null,
           "excluded_payment_method_types": null,
           "flow_directions": null,
           "last_setup_error": null,
-          "latest_attempt": "setatt_1SzH9oIBOqvOFDrfAfBzFhLb",
+          "latest_attempt": "setatt_1Ust4iIBOqvOFDrfXY9yasmR",
           "livemode": false,
+          "managed_payments": {
+            "enabled": false
+          },
           "mandate": null,
           "metadata": {},
           "next_action": null,
           "on_behalf_of": null,
-          "payment_method": "pm_1SzH9nIBOqvOFDrfVDjWXXrs",
+          "payment_method": "pm_1Ust4hIBOqvOFDrf2A9l4RO4",
           "payment_method_configuration_details": null,
           "payment_method_options": {
             "card": {
@@ -366,10 +392,10 @@ http_interactions:
           "status": "succeeded",
           "usage": "off_session"
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:13 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:04 GMT
 - request:
     method: get
-    uri: https://api.stripe.com/v1/payment_methods/pm_1SzH9nIBOqvOFDrfVDjWXXrs
+    uri: https://api.stripe.com/v1/payment_methods/pm_1Ust4hIBOqvOFDrf2A9l4RO4
     body:
       encoding: US-ASCII
       string: ''
@@ -381,13 +407,11 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_KinD9bPsxngNmv","request_duration_ms":749}}'
+      - '{"last_request_metrics":{"request_id":"req_wkE6tvwfPOB8pM","request_duration_ms":532}}'
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -400,11 +424,11 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:14 GMT
+      - Thu, 31 Dec 2026 23:48:05 GMT
       Content-Type:
       - application/json
       Content-Length:
-      - '1093'
+      - '1134'
       Connection:
       - keep-alive
       Access-Control-Allow-Credentials:
@@ -421,11 +445,20 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_I982ETN5GHVQmZ
+      - req_4qvxeFbsgnarUj
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Version:
       - '2023-10-16'
       Vary:
@@ -435,14 +468,14 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "pm_1SzH9nIBOqvOFDrfVDjWXXrs",
+          "id": "pm_1Ust4hIBOqvOFDrf2A9l4RO4",
           "object": "payment_method",
           "allow_redisplay": "unspecified",
           "billing_details": {
@@ -468,7 +501,7 @@ http_interactions:
             },
             "country": "US",
             "display_brand": "visa",
-            "exp_month": 2,
+            "exp_month": 12,
             "exp_year": 2027,
             "fingerprint": "hsksJCaNjbEGzjqP",
             "funding": "credit",
@@ -486,20 +519,21 @@ http_interactions:
             },
             "wallet": null
           },
-          "created": 1770730751,
-          "customer": "cus_TxBWxzSUbZYPXs",
+          "created": 1798760883,
+          "customer": "cus_VuiVKuLSjXiHFX",
           "customer_account": null,
           "livemode": false,
           "metadata": {},
+          "shared_payment_granted_token": null,
           "type": "card"
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:14 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:05 GMT
 - request:
     method: post
     uri: https://api.stripe.com/v1/payment_intents
     body:
       encoding: UTF-8
-      string: amount=500&currency=usd&description=Gumroad+Charge+7awQTlarIPE9qDqHlqqUOA%3D%3D&metadata[purchases%7B0%7D]=qW2qmXVy4zHHqLDxaikc8g%3D%3D&transfer_group=CH-844&payment_method_types[0]=card&off_session=false&customer=cus_TxBWxzSUbZYPXs&payment_method=pm_1SzH9nIBOqvOFDrfVDjWXXrs&statement_descriptor_suffix=edgar03b571c1141
+      string: amount=500&currency=usd&description=Gumroad+Charge+Dpy_wNcsAa0jANXMy2eF3w%3D%3D&metadata[purchases%7B0%7D]=99xAu12m24YYF71OHDNg3g%3D%3D&transfer_group=CH-3&payment_method_types[0]=card&off_session=false&customer=cus_VuiVKuLSjXiHFX&payment_method=pm_1Ust4hIBOqvOFDrf2A9l4RO4&statement_descriptor_suffix=edgar4e64b9548
     headers:
       User-Agent:
       - Stripe/v1 RubyBindings/12.5.0
@@ -508,15 +542,13 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_I982ETN5GHVQmZ","request_duration_ms":227}}'
+      - '{"last_request_metrics":{"request_id":"req_4qvxeFbsgnarUj","request_duration_ms":128}}'
       Idempotency-Key:
-      - 8a0bd76d-15a2-445e-bfce-134e2cc2ab80
+      - 5e99bb74-e6b2-4b42-8a79-3504b948676d
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -529,11 +561,11 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:14 GMT
+      - Thu, 31 Dec 2026 23:48:05 GMT
       Content-Type:
       - application/json
       Content-Length:
-      - '1536'
+      - '1688'
       Connection:
       - keep-alive
       Access-Control-Allow-Credentials:
@@ -550,15 +582,24 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
       Idempotency-Key:
-      - 8a0bd76d-15a2-445e-bfce-134e2cc2ab80
+      - 5e99bb74-e6b2-4b42-8a79-3504b948676d
       Original-Request:
-      - req_sgIS3snsfBpCwA
+      - req_7kooJ1zNXMFqMJ
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_sgIS3snsfBpCwA
+      - req_7kooJ1zNXMFqMJ
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Should-Retry:
       - 'false'
       Stripe-Version:
@@ -570,15 +611,16 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "pi_3SzH9qIBOqvOFDrf0doeHvyK",
+          "id": "pi_3Ust4jIBOqvOFDrf1Usm58LX",
           "object": "payment_intent",
+          "allowed_payment_method_types": null,
           "amount": 500,
           "amount_capturable": 0,
           "amount_details": {
@@ -591,24 +633,27 @@ http_interactions:
           "canceled_at": null,
           "cancellation_reason": null,
           "capture_method": "automatic",
-          "client_secret": "pi_3SzH9qIBOqvOFDrf0doeHvyK_secret_ibcvPpoBdc1tI7DnsZ4UjAbJ5",
+          "client_secret": "pi_3Ust4jIBOqvOFDrf1Usm58LX_secret_n2g1cVQTcX5Yr1JOQ1HAV9lYt",
           "confirmation_method": "automatic",
-          "created": 1770730754,
+          "created": 1798760885,
           "currency": "usd",
-          "customer": "cus_TxBWxzSUbZYPXs",
+          "customer": "cus_VuiVKuLSjXiHFX",
           "customer_account": null,
-          "description": "Gumroad Charge 7awQTlarIPE9qDqHlqqUOA==",
+          "description": "Gumroad Charge Dpy_wNcsAa0jANXMy2eF3w==",
           "excluded_payment_method_types": null,
           "invoice": null,
           "last_payment_error": null,
           "latest_charge": null,
           "livemode": false,
+          "managed_payments": {
+            "enabled": false
+          },
           "metadata": {
-            "purchases{0}": "qW2qmXVy4zHHqLDxaikc8g=="
+            "purchases{0}": "99xAu12m24YYF71OHDNg3g=="
           },
           "next_action": null,
           "on_behalf_of": null,
-          "payment_method": "pm_1SzH9nIBOqvOFDrfVDjWXXrs",
+          "payment_method": "pm_1Ust4hIBOqvOFDrf2A9l4RO4",
           "payment_method_configuration_details": null,
           "payment_method_options": {
             "card": {
@@ -621,22 +666,24 @@ http_interactions:
           "payment_method_types": [
             "card"
           ],
+          "payment_record": null,
           "processing": null,
           "receipt_email": null,
           "review": null,
           "setup_future_usage": null,
+          "shared_payment_granted_token": null,
           "shipping": null,
           "source": null,
           "statement_descriptor": null,
-          "statement_descriptor_suffix": "edgar03b571c1141",
+          "statement_descriptor_suffix": "edgar4e64b9548",
           "status": "requires_confirmation",
           "transfer_data": null,
-          "transfer_group": "CH-844"
+          "transfer_group": "CH-3"
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:14 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:05 GMT
 - request:
     method: post
-    uri: https://api.stripe.com/v1/payment_intents/pi_3SzH9qIBOqvOFDrf0doeHvyK/confirm
+    uri: https://api.stripe.com/v1/payment_intents/pi_3Ust4jIBOqvOFDrf1Usm58LX/confirm
     body:
       encoding: US-ASCII
       string: ''
@@ -648,15 +695,13 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_sgIS3snsfBpCwA","request_duration_ms":349}}'
+      - '{"last_request_metrics":{"request_id":"req_7kooJ1zNXMFqMJ","request_duration_ms":202}}'
       Idempotency-Key:
-      - 99480991-57e5-4641-8883-7159a98a113b
+      - 0d02c6ac-1fef-44b8-b385-ed896e0d354e
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -669,11 +714,11 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:15 GMT
+      - Thu, 31 Dec 2026 23:48:06 GMT
       Content-Type:
       - application/json
       Content-Length:
-      - '1551'
+      - '1703'
       Connection:
       - keep-alive
       Access-Control-Allow-Credentials:
@@ -690,15 +735,24 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
       Idempotency-Key:
-      - 99480991-57e5-4641-8883-7159a98a113b
+      - 0d02c6ac-1fef-44b8-b385-ed896e0d354e
       Original-Request:
-      - req_3yJv2uPKXiLSog
+      - req_C0YGXXJtl4Jb6D
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_3yJv2uPKXiLSog
+      - req_C0YGXXJtl4Jb6D
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Should-Retry:
       - 'false'
       Stripe-Version:
@@ -710,15 +764,16 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "pi_3SzH9qIBOqvOFDrf0doeHvyK",
+          "id": "pi_3Ust4jIBOqvOFDrf1Usm58LX",
           "object": "payment_intent",
+          "allowed_payment_method_types": null,
           "amount": 500,
           "amount_capturable": 0,
           "amount_details": {
@@ -731,24 +786,27 @@ http_interactions:
           "canceled_at": null,
           "cancellation_reason": null,
           "capture_method": "automatic",
-          "client_secret": "pi_3SzH9qIBOqvOFDrf0doeHvyK_secret_ibcvPpoBdc1tI7DnsZ4UjAbJ5",
+          "client_secret": "pi_3Ust4jIBOqvOFDrf1Usm58LX_secret_n2g1cVQTcX5Yr1JOQ1HAV9lYt",
           "confirmation_method": "automatic",
-          "created": 1770730754,
+          "created": 1798760885,
           "currency": "usd",
-          "customer": "cus_TxBWxzSUbZYPXs",
+          "customer": "cus_VuiVKuLSjXiHFX",
           "customer_account": null,
-          "description": "Gumroad Charge 7awQTlarIPE9qDqHlqqUOA==",
+          "description": "Gumroad Charge Dpy_wNcsAa0jANXMy2eF3w==",
           "excluded_payment_method_types": null,
           "invoice": null,
           "last_payment_error": null,
-          "latest_charge": "ch_3SzH9qIBOqvOFDrf057O3B22",
+          "latest_charge": "ch_3Ust4jIBOqvOFDrf1HBZiNhA",
           "livemode": false,
+          "managed_payments": {
+            "enabled": false
+          },
           "metadata": {
-            "purchases{0}": "qW2qmXVy4zHHqLDxaikc8g=="
+            "purchases{0}": "99xAu12m24YYF71OHDNg3g=="
           },
           "next_action": null,
           "on_behalf_of": null,
-          "payment_method": "pm_1SzH9nIBOqvOFDrfVDjWXXrs",
+          "payment_method": "pm_1Ust4hIBOqvOFDrf2A9l4RO4",
           "payment_method_configuration_details": null,
           "payment_method_options": {
             "card": {
@@ -761,22 +819,24 @@ http_interactions:
           "payment_method_types": [
             "card"
           ],
+          "payment_record": null,
           "processing": null,
           "receipt_email": null,
           "review": null,
           "setup_future_usage": null,
+          "shared_payment_granted_token": null,
           "shipping": null,
           "source": null,
           "statement_descriptor": null,
-          "statement_descriptor_suffix": "edgar03b571c1141",
+          "statement_descriptor_suffix": "edgar4e64b9548",
           "status": "succeeded",
           "transfer_data": null,
-          "transfer_group": "CH-844"
+          "transfer_group": "CH-3"
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:15 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:06 GMT
 - request:
     method: get
-    uri: https://api.stripe.com/v1/charges/ch_3SzH9qIBOqvOFDrf057O3B22?expand%5B%5D=application_fee.balance_transaction&expand%5B%5D=balance_transaction
+    uri: https://api.stripe.com/v1/charges/ch_3Ust4jIBOqvOFDrf1HBZiNhA?expand%5B%5D=application_fee.balance_transaction&expand%5B%5D=balance_transaction
     body:
       encoding: US-ASCII
       string: ''
@@ -788,13 +848,11 @@ http_interactions:
       Content-Type:
       - application/x-www-form-urlencoded
       X-Stripe-Client-Telemetry:
-      - '{"last_request_metrics":{"request_id":"req_3yJv2uPKXiLSog","request_duration_ms":1173}}'
+      - '{"last_request_metrics":{"request_id":"req_C0YGXXJtl4Jb6D","request_duration_ms":818}}'
       Stripe-Version:
       - '2023-10-16'
       X-Stripe-Client-User-Agent:
-      - '{"bindings_version":"12.5.0","lang":"ruby","lang_version":"3.4.3 p32 (2025-04-14)","platform":"arm64-darwin24","engine":"ruby","publisher":"stripe","uname":"Darwin
-        Emmanuels-MacBook-Pro.local 24.5.0 Darwin Kernel Version 24.5.0: Tue Apr 22
-        19:54:49 PDT 2025; root:xnu-11417.121.6~2/RELEASE_ARM64_T6000 arm64","hostname":"Emmanuels-MacBook-Pro.local"}'
+      - "<STRIPE_CLIENT_USER_AGENT>"
       Accept-Encoding:
       - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
       Accept:
@@ -807,11 +865,11 @@ http_interactions:
       Server:
       - nginx
       Date:
-      - Tue, 10 Feb 2026 13:39:15 GMT
+      - Thu, 31 Dec 2026 23:48:06 GMT
       Content-Type:
       - application/json
       Content-Length:
-      - '3706'
+      - '3783'
       Connection:
       - keep-alive
       Access-Control-Allow-Credentials:
@@ -828,11 +886,20 @@ http_interactions:
       Cache-Control:
       - no-cache, no-store
       Content-Security-Policy:
-      - base-uri 'none'; default-src 'none'; form-action 'none'; frame-ancestors 'none';
-        img-src 'self'; script-src 'self' 'report-sample'; style-src 'self'; worker-src
-        'none'; upgrade-insecure-requests; report-uri https://q.stripe.com/csp-violation?q=PSjWq9O0kI-PSUGQGlaBSDDw-Vh--cl8RVQy0V8eSGSarCEEk7H00Hl2RmlpJjnL2zMFgc31HHZAW9h3
+      - base-uri 'none'; connect-src https://r.stripe.com; default-src 'none'; form-action
+        'none'; frame-ancestors 'none'; img-src 'self'; script-src 'self' 'report-sample';
+        style-src 'self'; worker-src 'none'; upgrade-insecure-requests; report-uri
+        https://q.stripe.com/csp-violation?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM;
+        report-to csp
+      Report-To:
+      - '{"group":"csp","max_age":8640,"endpoints":[{"url":"https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"}],"include_subdomains":true}'
+      Reporting-Endpoints:
+      - csp="https://q.stripe.com/csp-report-v2?q=1hDz0AAq7dzTCK6J4KnbDsiLwAZKleq4oIyH-lzvoGqdb4bAziaACpnlnTAqVIeIABB8CzEnlMynhKjM&t=1"
       Request-Id:
-      - req_yP7T39YE59PgZT
+      - req_e1UsmiQ3GLsWT6
+      Stripe-Notice:
+      - You are using an outdated API version (2023-10-16). We recommend upgrading
+        to the latest API version, 2026-12-16.endive. See https://docs.stripe.com/upgrades
       Stripe-Version:
       - '2023-10-16'
       Vary:
@@ -842,14 +909,14 @@ http_interactions:
       X-Stripe-Routing-Context-Priority-Tier:
       - api-testmode
       X-Wc:
-      - ABGHIJ
+      - 3c3
       Strict-Transport-Security:
       - max-age=63072000; includeSubDomains; preload
     body:
       encoding: UTF-8
       string: |-
         {
-          "id": "ch_3SzH9qIBOqvOFDrf057O3B22",
+          "id": "ch_3Ust4jIBOqvOFDrf1HBZiNhA",
           "object": "charge",
           "amount": 500,
           "amount_captured": 500,
@@ -858,14 +925,14 @@ http_interactions:
           "application_fee": null,
           "application_fee_amount": null,
           "balance_transaction": {
-            "id": "txn_3SzH9qIBOqvOFDrf0pOm72wK",
+            "id": "txn_3Ust4jIBOqvOFDrf1YvgQAaW",
             "object": "balance_transaction",
             "amount": 500,
-            "available_on": 1771286400,
+            "available_on": 1799280000,
             "balance_type": "payments",
-            "created": 1770730754,
+            "created": 1798760886,
             "currency": "usd",
-            "description": "Gumroad Charge 7awQTlarIPE9qDqHlqqUOA==",
+            "description": "Gumroad Charge Dpy_wNcsAa0jANXMy2eF3w==",
             "exchange_rate": null,
             "fee": 45,
             "fee_details": [
@@ -879,7 +946,7 @@ http_interactions:
             ],
             "net": 455,
             "reporting_category": "charge",
-            "source": "ch_3SzH9qIBOqvOFDrf057O3B22",
+            "source": "ch_3Ust4jIBOqvOFDrf1HBZiNhA",
             "status": "pending",
             "type": "charge"
           },
@@ -897,12 +964,12 @@ http_interactions:
             "phone": null,
             "tax_id": null
           },
-          "calculated_statement_descriptor": "STRIPE* EDGAR03B571C11",
+          "calculated_statement_descriptor": "STRIPE* EDGAR4E64B9548",
           "captured": true,
-          "created": 1770730754,
+          "created": 1798760886,
           "currency": "usd",
-          "customer": "cus_TxBWxzSUbZYPXs",
-          "description": "Gumroad Charge 7awQTlarIPE9qDqHlqqUOA==",
+          "customer": "cus_VuiVKuLSjXiHFX",
+          "description": "Gumroad Charge Dpy_wNcsAa0jANXMy2eF3w==",
           "destination": null,
           "dispute": null,
           "disputed": false,
@@ -913,7 +980,7 @@ http_interactions:
           "invoice": null,
           "livemode": false,
           "metadata": {
-            "purchases{0}": "qW2qmXVy4zHHqLDxaikc8g=="
+            "purchases{0}": "99xAu12m24YYF71OHDNg3g=="
           },
           "on_behalf_of": null,
           "order": null,
@@ -924,17 +991,17 @@ http_interactions:
             "network_status": "approved_by_network",
             "reason": null,
             "risk_level": "normal",
-            "risk_score": 63,
+            "risk_score": 62,
             "seller_message": "Payment complete.",
             "type": "authorized"
           },
           "paid": true,
-          "payment_intent": "pi_3SzH9qIBOqvOFDrf0doeHvyK",
-          "payment_method": "pm_1SzH9nIBOqvOFDrfVDjWXXrs",
+          "payment_intent": "pi_3Ust4jIBOqvOFDrf1Usm58LX",
+          "payment_method": "pm_1Ust4hIBOqvOFDrf2A9l4RO4",
           "payment_method_details": {
             "card": {
               "amount_authorized": 500,
-              "authorization_code": "946256",
+              "authorization_code": "691815",
               "brand": "visa",
               "checks": {
                 "address_line1_check": null,
@@ -942,7 +1009,8 @@ http_interactions:
                 "cvc_check": "pass"
               },
               "country": "US",
-              "exp_month": 2,
+              "electronic_commerce_indicator": "07",
+              "exp_month": 12,
               "exp_year": 2027,
               "extended_authorization": {
                 "status": "disabled"
@@ -969,6 +1037,7 @@ http_interactions:
               },
               "regulated_status": "unregulated",
               "three_d_secure": null,
+              "transaction_link_id": null,
               "wallet": null
             },
             "type": "card"
@@ -976,17 +1045,17 @@ http_interactions:
           "radar_options": {},
           "receipt_email": null,
           "receipt_number": null,
-          "receipt_url": "https://pay.stripe.com/receipts/payment/CAcaFwoVYWNjdF8xU05FZ3NJQk9xdk9GRHJmKIPqrMwGMgaqFaP7Esc6LBbIb3dvVVltE1qeLb0vmTb1McIDrsYfMmwbwhOxWgEEXT00JSduRSSyHbfz",
+          "receipt_url": "https://pay.stripe.com/receipts/payment/CAcaFwoVYWNjdF8xU05FZ3NJQk9xdk9GRHJmKLbT29kGMgYX-FyoEz06LBYnB0HTS2z9ceSbM6v1pUUNnEaMirKmOMHaLzIFFH-2lI7cby5p00npbVhq",
           "refunded": false,
           "review": null,
           "shipping": null,
           "source": null,
           "source_transfer": null,
           "statement_descriptor": null,
-          "statement_descriptor_suffix": "edgar03b571c1141",
+          "statement_descriptor_suffix": "edgar4e64b9548",
           "status": "succeeded",
           "transfer_data": null,
-          "transfer_group": "CH-844"
+          "transfer_group": "CH-3"
         }
-  recorded_at: Tue, 10 Feb 2026 13:39:15 GMT
+  recorded_at: Thu, 31 Dec 2026 23:48:06 GMT
 recorded_with: VCR 6.2.0

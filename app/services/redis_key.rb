@@ -197,5 +197,9 @@ class RedisKey
     def search_migration_parallel_copies = "search_migration:parallel_copies"
     def search_migration_writes_on = "search_migration:writes_on"
     def search_migration_copies_from = "search_migration:copies_from"
+    def indexnow_seller_submission(id) = "indexnow:seller_submission:#{id}"
+    def indexnow_submitted(id) = "indexnow:submitted:#{id}"
+    def indexnow_rate_limited(host) = "indexnow:rate_limited:#{host}"
+    def indexnow_quota_exhausted = "indexnow:quota_exhausted"
   end
 end

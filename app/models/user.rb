@@ -693,6 +693,10 @@ class User < ApplicationRecord
   after_update :update_alive_cart_email, if: :saved_change_to_email?
   # Inside the save, so an account change that moves a newsletter follow's outcome is ordered against retire!.
   after_save :fence_newsletter_cutover, if: :newsletter_eligibility_changed?
+  # The transition saves again to enable refunds, which replaces saved_changes before commit.
+  after_update if: -> { saved_change_to_user_risk_state?(to: "compliant") } do
+    AfterCommitEverywhere.after_commit { submit_newly_indexable_products if compliant? }
+  end
   after_commit :move_purchases_to_new_email, on: :update, if: :email_previously_changed?
   after_commit :make_affiliate_of_the_matching_approved_affiliate_requests, on: [:create, :update], if: ->(user) { user.confirmed_at_previously_changed? && user.confirmed? }
   after_commit :generate_subscribe_preview, on: [:create, :update], if: :should_subscribe_preview_be_regenerated?
@@ -1067,6 +1071,18 @@ class User < ApplicationRecord
 
   def account_active?
     alive? && !suspended?
+  end
+
+  # Spam accounts create pages in bulk and Google flags the whole domain for them, so a seller's
+  # pages stay out of search results until a human marks them compliant or they make a non-free sale.
+  def search_indexable?
+    compliant? || sales.successful.non_free.exists?
+  end
+
+  def submit_newly_indexable_products
+    SubmitSellerToIndexnowJob.perform_async(id) unless sales.successful.non_free.exists?
+  rescue => e
+    SubmitSellerToIndexnowJob.report_enqueue_failure(e, seller_id: id)
   end
 
   def is_name_invalid_for_email_delivery?
@@ -1612,7 +1628,7 @@ class User < ApplicationRecord
     end_time = DateTime.new(2024, 4, 5, 0, 0, 0, timezone_offset)
 
     sales_volume_on_gumroad_day = sales.non_free
-                                      .not_recurring_charge
+                                      .not_subscription_or_original_purchase
                                       .where(purchase_state: Purchase::NON_GIFT_SUCCESS_STATES)
                                       .where("purchases.created_at >= ? AND purchases.created_at < ?", start_time, end_time)
                                       .sum(:price_cents)

@@ -210,46 +210,46 @@ class PurchaseTest < ActiveSupport::TestCase
     assert_not_includes Purchase.not_additional_contribution, additional_contribution
   end
 
-  # --- not_recurring_charge ---
-  test "scopes not_recurring_charge does not return purchases that are subscriptions and not original_subscription_purchase" do
+  # --- not_subscription_or_original_purchase ---
+  test "scopes not_subscription_or_original_purchase does not return purchases that are subscriptions and not original_subscription_purchase" do
     subscription = create_subscription
     # A recurring charge derives its price from the subscription's original purchase,
     # so create that first (mirrors the RSpec shared `before`).
     create_purchase(subscription:, is_original_subscription_purchase: true)
     recurring_purchase = create_purchase(subscription:, is_original_subscription_purchase: false)
-    assert_not_includes Purchase.not_recurring_charge, recurring_purchase
+    assert_not_includes Purchase.not_subscription_or_original_purchase, recurring_purchase
   end
 
-  test "scopes not_recurring_charge returns purchases that are original_subscription_purchase" do
+  test "scopes not_subscription_or_original_purchase returns purchases that are original_subscription_purchase" do
     subscription = create_subscription
     original_subscription_purchase = create_purchase(subscription:, is_original_subscription_purchase: true)
-    assert_includes Purchase.not_recurring_charge, original_subscription_purchase
+    assert_includes Purchase.not_subscription_or_original_purchase, original_subscription_purchase
   end
 
-  test "scopes not_recurring_charge returns normal purchases" do
+  test "scopes not_subscription_or_original_purchase returns normal purchases" do
     normal_purchase = create_purchase
-    assert_includes Purchase.not_recurring_charge, normal_purchase
+    assert_includes Purchase.not_subscription_or_original_purchase, normal_purchase
   end
 
-  # --- recurring_charge ---
-  test "scopes recurring_charge does not return purchases that are original_subscription_purchase" do
+  # --- non_original_subscription_purchase ---
+  test "scopes non_original_subscription_purchase does not return purchases that are original_subscription_purchase" do
     subscription = create_subscription
     original_subscription_purchase = create_purchase(subscription:, is_original_subscription_purchase: true)
-    assert_not_includes Purchase.recurring_charge, original_subscription_purchase
+    assert_not_includes Purchase.non_original_subscription_purchase, original_subscription_purchase
   end
 
-  test "scopes recurring_charge returns purchases that are original_subscription_purchase" do
+  test "scopes non_original_subscription_purchase returns purchases that are subscriptions and not original_subscription_purchase" do
     subscription = create_subscription
     # A recurring charge derives its price from the subscription's original purchase,
     # so create that first (mirrors the RSpec shared `before`).
     create_purchase(subscription:, is_original_subscription_purchase: true)
     recurring_purchase = create_purchase(subscription:, is_original_subscription_purchase: false)
-    assert_includes Purchase.recurring_charge, recurring_purchase
+    assert_includes Purchase.non_original_subscription_purchase, recurring_purchase
   end
 
-  test "scopes recurring_charge does not return normal purchases" do
+  test "scopes non_original_subscription_purchase does not return normal purchases" do
     normal_purchase = create_purchase
-    assert_not_includes Purchase.recurring_charge, normal_purchase
+    assert_not_includes Purchase.non_original_subscription_purchase, normal_purchase
   end
 
   # --- .paypal_orders ---

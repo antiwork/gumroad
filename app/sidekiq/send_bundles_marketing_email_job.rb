@@ -2,9 +2,10 @@
 
 class SendBundlesMarketingEmailJob
   MINIMUM_PRODUCTS_PER_BUNDLE = 2
-  LAST_YEAR = 1.year.ago.year
 
   def perform
+    last_year = 1.year.ago.year
+
     User.not_suspended
         .where(deleted_at: nil)
         .joins(:payments)
@@ -34,7 +35,7 @@ class SendBundlesMarketingEmailJob
                                   .records.records
                                   .filter { _1.price_currency_type == currency_type }
 
-        year_products = everything_products.filter { _1.created_at.year == LAST_YEAR }
+        year_products = everything_products.filter { _1.created_at.year == last_year }
 
         bundles = []
 

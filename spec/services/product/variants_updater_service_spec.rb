@@ -11,36 +11,36 @@ describe Product::VariantsUpdaterService do
         @small = create(:variant, variant_category: @size_category, name: "Small")
         @large = create(:variant, variant_category: @size_category, name: "Large")
 
-        @variants_params = {
-          "0" => {
+        @variants_params = [
+          {
             name: "SIZE",
             id: @size_category.external_id,
-            options: {
-              "0" => {
+            options: [
+              {
                 name: @small.name,
                 id: @small.external_id,
               },
-              "1" => {
+              {
                 name: "LARGE",
                 id: @large.external_id
               }
-            }
+            ]
           },
-          "1" => {
+          {
             name: "Color",
             id: nil,
-            options: {
-              "0" => {
+            options: [
+              {
                 name: "Red",
                 id: nil
               },
-              "1" => {
+              {
                 name: "Blue",
                 id: nil
               }
-            }
+            ]
           }
-        }
+        ]
       end
 
       it "updates the variants and variant categories" do
@@ -63,12 +63,12 @@ describe Product::VariantsUpdaterService do
       it "records scoped rich-content id mappings without an injected id_mappings accumulator" do
         service = Product::VariantsUpdaterService.new(
           product: @product,
-          variants_params: {
-            "0" => {
+          variants_params: [
+            {
               name: "Size",
               id: @size_category.external_id,
-              options: {
-                "0" => {
+              options: [
+                {
                   name: @small.name,
                   id: @small.external_id,
                   # The controller unwraps the submitted doc to its content
@@ -82,13 +82,13 @@ describe Product::VariantsUpdaterService do
                     }
                   ],
                 },
-                "1" => {
+                {
                   name: @large.name,
                   id: @large.external_id,
                 },
-              },
+              ],
             },
-          }
+          ]
         )
         service.perform
 
@@ -99,7 +99,7 @@ describe Product::VariantsUpdaterService do
 
       context "missing category name" do
         it "sets the category title to nil" do
-          @variants_params["0"].delete(:name)
+          @variants_params.first.delete(:name)
 
           Product::VariantsUpdaterService.new(
             product: @product,
@@ -114,7 +114,7 @@ describe Product::VariantsUpdaterService do
         it "deletes all categories" do
           Product::VariantsUpdaterService.new(
             product: @product,
-            variants_params: {}
+            variants_params: []
           ).perform
 
           expect(@product.reload.variant_categories_alive).to be_empty
@@ -128,12 +128,12 @@ describe Product::VariantsUpdaterService do
         tier_category = product.variant_categories.first
         effective_date = 7.days.from_now.to_date
 
-        variant_categories = {
-          "0" => {
+        variant_categories = [
+          {
             name: tier_category.title,
             id: tier_category.external_id,
-            options: {
-              "0" => {
+            options: [
+              {
                 name: "First Tier",
                 # Update the auto-created default tier in place — it carries a
                 # recurring price, so blindly omitting its id would now trip
@@ -147,12 +147,12 @@ describe Product::VariantsUpdaterService do
                   },
                 },
               },
-              "1" => {
+              {
                 name: "Second Tier"
               }
-            }
+            ]
           }
-        }
+        ]
 
         Product::VariantsUpdaterService.new(
           product:,
@@ -184,26 +184,26 @@ describe Product::VariantsUpdaterService do
         small_variant = create(:variant, variant_category: category, skus: [@small_sku], name: "Small")
         create(:variant, variant_category: category, skus: [@xs_sku], name: "Small")
 
-        @variants_params = {
-          "0" => {
+        @variants_params = [
+          {
             id: category.external_id,
             title: category.title,
-            options: {
-              "0" => {
+            options: [
+              {
                 id: large_variant.external_id,
                 name: large_variant.name,
               },
-              "1" => {
+              {
                 id: medium_variant.external_id,
                 name: medium_variant.name,
               },
-              "2" => {
+              {
                 id: small_variant.external_id,
                 name: small_variant.name,
               }
-            }
+            ]
           }
-        }
+        ]
 
         @skus_params = {
           "0" => {
@@ -259,18 +259,18 @@ describe Product::VariantsUpdaterService do
         @size_category = create(:variant_category, link: @product, title: "Size")
         @color_category = create(:variant_category, link: @product, title: "Color")
 
-        @variant_categories = {
-          "0" => {
+        @variant_categories = [
+          {
             name: @color_category.title,
             id: @color_category.external_id,
-            options: {
-              "0" => {
+            options: [
+              {
                 id: nil,
                 name: "green"
               }
-            }
+            ]
           }
-        }
+        ]
       end
 
       it "marks a category deleted if not included in variant_category_params" do

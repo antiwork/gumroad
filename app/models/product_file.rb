@@ -151,8 +151,6 @@ class ProductFile < ApplicationRecord
 
     url_for_thumbnail = thumbnail_url
     {
-      # TODO (product_edit_react) remove duplicate attribute
-      file_name: name_displayable,
       display_name: name_displayable,
       description:,
       extension: display_extension,
