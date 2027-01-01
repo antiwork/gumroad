@@ -91,8 +91,8 @@ describe "Product page wishlist selector", js: true, type: :system do
     context "for a membership product" do
       let(:product) do
         create(:membership_product_with_preset_tiered_pricing, user:, recurrence_price_values: [
-                 { "monthly": { enabled: true, price: 3 }, "yearly": { enabled: true, price: 30 } },
-                 { "monthly": { enabled: true, price: 5 }, "yearly": { enabled: true, price: 50 } }
+                 { "monthly": { enabled: true, price_cents: 3_00 }, "yearly": { enabled: true, price_cents: 30_00 } },
+                 { "monthly": { enabled: true, price_cents: 5_00 }, "yearly": { enabled: true, price_cents: 50_00 } }
                ])
       end
 

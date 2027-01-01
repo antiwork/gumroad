@@ -72,6 +72,8 @@ module RenderingExtension
         # What is kept of the top bar trial, for its sellers: the phone bar (the wordmark, search, a
         # create menu and the menu button) and the one-step "Getting started" guide on Home.
         dashboard_trial: Feature.active?(:dashboard_omnibar, user),
+        # Library and Discover first, for an account that has bought but has no product of its own.
+        buyer_nav: Feature.active?(:buyer_nav, user),
       }
     end
 

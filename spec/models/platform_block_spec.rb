@@ -30,6 +30,12 @@ describe PlatformBlock do
       expect(first.reload.expires_at).to be_within(1.minute).of(6.hours.from_now)
     end
 
+    it "leaves no row behind for a type that cannot be blocked" do
+      expect do
+        expect { PlatformBlock.add!(object_type: "phone_number", object_value: "5551234") }.to raise_error(ActiveRecord::RecordInvalid)
+      end.not_to change { PlatformBlock.count }
+    end
+
     it "returns the hydrated record" do
       record = PlatformBlock.add!(object_type: PlatformBlock::TYPES[:email], object_value: "x@example.com")
       expect(record).to be_a(PlatformBlock)

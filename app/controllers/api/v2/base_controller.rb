@@ -79,8 +79,7 @@ class Api::V2::BaseController < ApplicationController
       end
     end
 
-    # TODO we should return status code 404 Not Found when object is not found and 422 Unprocessable Entity when it's unable to be modified.
-    # There's a (small) chance this will break existing integrations, but should be improved in the next version of the API.
+    # This keeps status 200: existing integrations read `success`, and a 404 or a 422 could break them.
     def error_with_object(object_name, object)
       message = if object.present?
         if object.respond_to?(:errors) && object.errors.present?

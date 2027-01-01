@@ -188,6 +188,14 @@ describe Exports::Payouts::Csv, :vcr do
       expect(parsed_csv.last.last.to_f).to eq((@payout.balances.sum(:amount_cents) - 92) / 100.0)
     end
 
+    it "shows an early payout's fee in usd whatever the payout currency is" do
+      @payout.update!(currency: Currency::GBP, payout_type: Payouts::PAYOUT_TYPE_EARLY, gumroad_fee_cents: 92)
+
+      expect(parsed_csv.find { _1.first == "Payout Fee" }.last(2)).to eq(["0.92", "-0.92"])
+      expect(parsed_csv.map(&:first)).not_to include("Technical Adjustment")
+      expect(parsed_csv.last.last.to_f).to eq((@payout.balances.sum(:amount_cents) - 92) / 100.0)
+    end
+
     it "leaves a non-usd payout fee out of the usd columns" do
       @payout.update!(currency: Currency::GBP, gumroad_fee_cents: 92)
 

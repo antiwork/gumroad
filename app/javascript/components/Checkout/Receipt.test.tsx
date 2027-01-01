@@ -156,7 +156,8 @@ describe("LineItemResultEntry for a failed line item", () => {
     // A paid line is still being charged when the server decides the cart, so a later decline
     // leaves every line failed after the cart is already gone.
     it("offers no way back when every line failed but the server did not keep the cart", () => {
-      const item = (name: string) => cast<CartItem>({ product: { name, is_preorder: false, free_trial: null } });
+      const item = (name: string) =>
+        cast<CartItem>({ product: { name, is_preorder: false, free_trial: null, creator: { id: "seller-1" } } });
       render(
         <DomainSettingsProvider value={domains}>
           <Receipt
@@ -188,7 +189,15 @@ describe("Receipt header", () => {
     vi.unstubAllGlobals();
   });
 
-  const item = (name: string) => cast<CartItem>({ product: { name, is_preorder: false, free_trial: null } });
+  const item = (name: string, seller = "seller-1") =>
+    cast<CartItem>({
+      product: {
+        name,
+        is_preorder: false,
+        free_trial: null,
+        creator: { id: seller, profile_url: `https://${seller}.example.com` },
+      },
+    });
   const succeeded = (overrides: Partial<SuccessfulLineItemResult>) =>
     cast<SuccessfulLineItemResult>({
       success: true,
@@ -259,11 +268,29 @@ describe("Receipt header", () => {
     expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
   });
 
+  it("closes to the store of the only seller", () => {
+    renderReceipt([
+      { item: item("Starter Pack"), result: succeeded({}) },
+      { item: item("Pro Course"), result: failedResult({ error_code: "card_declined" }) },
+    ]);
+
+    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://seller-1.example.com");
+  });
+
+  it("closes to Discover when the order is from several sellers", () => {
+    renderReceipt([
+      { item: item("Starter Pack"), result: succeeded({}) },
+      { item: item("Pro Course", "seller-2"), result: succeeded({ id: "purchase-2", seller_id: "seller-2" }) },
+    ]);
+
+    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://discover.example.com");
+  });
+
   it("leaves the title and the way out to the seller's page in a frame", () => {
     const bought = [{ item: item("Starter Pack"), result: succeeded({ is_free_purchase: false }) }];
     renderReceipt(bought);
     expect(screen.getByText("Checkout")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://discover.example.com");
+    expect(screen.getByRole("link", { name: "Close" })).toBeTruthy();
     cleanup();
 
     renderReceipt(bought, { discoverUrl: null });

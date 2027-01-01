@@ -18,8 +18,6 @@ describe "Coffee Edit", type: :system, js: true do
 
   include_context "with switching account to user as admin for seller"
 
-  before { Feature.activate_user(:product_edit_react, seller) }
-
   it "allows editing coffee products" do
     visit edit_link_path(coffee.unique_permalink)
 

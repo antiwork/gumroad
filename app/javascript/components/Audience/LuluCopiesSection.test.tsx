@@ -45,7 +45,9 @@ afterEach(() => {
 describe("LuluCopiesSection", () => {
   it("offers to cancel only while Lulu waits", () => {
     expect(show([copy()])).toMatch(/Lulu starts printing this copy on Feb 2, .+ To cancel, refund the whole sale/u);
-    expect(show([copy({ prints_at: NOW.toISOString() })])).toContain("It may be too late to cancel.");
+    expect(show([copy({ prints_at: NOW.toISOString() })])).toContain(
+      "Lulu is about to start printing this copy. If you refund the sale now, the buyer may still get it and you may pay for it.",
+    );
     expect(show([copy({ status: "printing" })])).toContain("If you refund the sale now, the buyer still gets it");
     expect(show([copy()], { isRefunded: true })).toContain("We're cancelling this copy.");
   });

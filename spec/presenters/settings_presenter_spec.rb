@@ -193,6 +193,10 @@ describe SettingsPresenter do
       it "returns `user.has_unconfirmed_email` as true" do
         expect(presenter.main_props[:user][:has_unconfirmed_email]).to be(true)
       end
+
+      it "returns the pending address, so that saving the form keeps the change" do
+        expect(presenter.main_props[:user][:email]).to eq("john@example.com")
+      end
     end
 
     context "when user does not have a persisted username" do
@@ -722,6 +726,7 @@ describe SettingsPresenter do
         disable_buyer_local_currency: false,
         buyer_currency_charging_enabled: false,
         disable_buyer_currency_rounding: false,
+        buyer_currency_clean_prices_enabled: false,
         aus_backtax_details: {
           show_au_backtax_prompt: false,
           total_amount_to_au: "$0.00",
@@ -905,6 +910,19 @@ describe SettingsPresenter do
 
     it "returns correct props for a seller who has no compliance info or payout method" do
       expect(presenter.payments_props).to eq(@base_props)
+    end
+
+    # The seller sees the clean prices toggle when they turn local currency back on, before a save.
+    it "says that clean prices are on for a seller who turned local currency off" do
+      [:buyer_local_currency, Checkout::BuyerCurrencyEligibility::FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME].each do |flag|
+        Feature.activate_user(flag, seller)
+      end
+      seller.update!(disable_buyer_local_currency: true)
+
+      expect(presenter.payments_props).to include(
+        disable_buyer_local_currency: true,
+        buyer_currency_clean_prices_enabled: true,
+      )
     end
 
     it "excludes Puerto Rico but keeps the other US outlying areas in the seller compliance country dropdown" do

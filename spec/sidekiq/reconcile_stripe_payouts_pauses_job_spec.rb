@@ -12,6 +12,10 @@ describe ReconcileStripePayoutsPausesJob do
     )
   end
 
+  def queued_seller_ids
+    ReconcileStripePayoutsPauseForSellerJob.jobs.map { |job| job["args"].first }
+  end
+
   it "queues a per-seller re-check for a seller Stripe paused" do
     user = create(:user)
     pause_by_stripe!(user)
@@ -43,5 +47,43 @@ describe ReconcileStripePayoutsPausesJob do
     described_class.new.perform
 
     expect(ReconcileStripePayoutsPauseForSellerJob.jobs).to be_empty
+  end
+
+  it "leaves out a seller whose payouts Stripe does not hold anymore" do
+    resumed = create(:user)
+    pause_by_stripe!(resumed)
+    resumed.update!(payouts_paused_internally: false, payouts_paused_by: nil)
+    paused_by_admin = create(:user)
+    pause_by_stripe!(paused_by_admin)
+    paused_by_admin.update!(payouts_paused_by: create(:admin_user).id)
+
+    described_class.new.perform
+
+    expect(ReconcileStripePayoutsPauseForSellerJob.jobs).to be_empty
+  end
+
+  it "checks sellers with a balance first, then the newest pauses" do
+    stub_const("#{described_class}::BATCH_SIZE", 2)
+    old_with_balance, old, new_with_balance, in_debt, paused_twice = create_list(:user, 5)
+    [paused_twice, old_with_balance, old, new_with_balance, in_debt, paused_twice].each { pause_by_stripe!(_1) }
+    create(:balance, user: old_with_balance, amount_cents: 10_00)
+    create(:balance, user: new_with_balance, amount_cents: 10_00)
+    create(:balance, user: in_debt, amount_cents: -10_00)
+
+    described_class.new.perform
+
+    expect(queued_seller_ids).to eq([new_with_balance, old_with_balance, paused_twice, in_debt, old].map(&:id))
+  end
+
+  it "spreads the checks out" do
+    create_list(:user, 3).each { pause_by_stripe!(_1) }
+
+    freeze_time do
+      described_class.new.perform
+
+      gap = 1.0 / described_class::CHECKS_PER_SECOND
+      expected_times = Array.new(3) { be_within(0.001).of(Time.current.to_f + _1 * gap) }
+      expect(ReconcileStripePayoutsPauseForSellerJob.jobs.map { |job| job["at"] }).to match(expected_times)
+    end
   end
 end

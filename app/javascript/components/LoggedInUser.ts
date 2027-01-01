@@ -105,6 +105,8 @@ export type LoggedInUser = {
    * and a create menu, and the one-step "Getting started" guide on Home.
    */
   dashboardTrial?: boolean;
+  /** Library and Discover lead the nav of an account that only buys (the buyer_nav flag). */
+  buyerNav?: boolean;
   /** AI assistants the user has connected to Gumroad that the search bar can hand a question to. */
   askAgents?: AskAgent[];
 };
@@ -129,6 +131,7 @@ export const parseLoggedInUser = (data: unknown): LoggedInUser | null => {
     lazy_load_offscreen_discover_images: boolean;
     header_nav: boolean;
     dashboard_trial?: boolean;
+    buyer_nav?: boolean;
     ask_agents?: AskAgent[];
   } | null>(data);
   if (parsed == null) return null;
@@ -148,6 +151,7 @@ export const parseLoggedInUser = (data: unknown): LoggedInUser | null => {
     lazyLoadOffscreenDiscoverImages: parsed.lazy_load_offscreen_discover_images,
     headerNav: parsed.header_nav,
     dashboardTrial: parsed.dashboard_trial ?? false,
+    buyerNav: parsed.buyer_nav ?? false,
     askAgents: parsed.ask_agents ?? [],
   };
 };

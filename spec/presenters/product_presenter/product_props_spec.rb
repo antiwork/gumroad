@@ -934,6 +934,24 @@ describe ProductPresenter::ProductProps do
       end
     end
 
+    it "takes a discount from the price it shows in the buyer's currency" do
+      seller.update!(disable_buyer_local_currency: false)
+      product = create(:product, user: seller, price_cents: 10_00)
+      offer_code = create(:percentage_offer_code, user: seller, products: [product], amount_percentage: 10)
+      allow(Feature).to receive(:active?).and_call_original
+      [:buyer_local_currency, Checkout::BuyerCurrencyEligibility::FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME].each do |flag|
+        allow(Feature).to receive(:active?).with(flag, seller).and_return(true)
+      end
+      allow(Checkout::PagePrice).to receive(:stored_rate).with("eur").and_return(BigDecimal("1.17"))
+      allow_any_instance_of(described_class).to receive(:buyer_currency_for_ip).and_return("eur")
+
+      props = described_class.new(product:).props(seller_custom_domain_url: nil, request:, pundit_user: nil, discount_code: offer_code.code)[:product]
+
+      # $10 is €8.55, shown as €9.
+      expect(props[:buyer_local_original_price_cents]).to eq(9_00)
+      expect(props[:buyer_currency_display][:buyer_local_price_cents]).to eq(8_10)
+    end
+
     describe "pwyw default_price_cents" do
       let(:product) { create(:product, user: seller, price_cents: 0, customizable_price: true) }
 
@@ -1108,8 +1126,8 @@ describe ProductPresenter::ProductProps do
     it "weighs each tier on its own price, so the higher tier gets the larger loyalty discount" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller,
                                                                           recurrence_price_values: [
-                                                                            { "monthly" => { enabled: true, price: 10 } },
-                                                                            { "monthly" => { enabled: true, price: 100 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                                           ])
       loyalty_default(membership)
       seller.offer_codes.create!(code: "SHOP5", amount_cents: 500, currency_type: "usd", universal: true, products: [], auto_apply: true, sale_label: "Spring sale")
@@ -1178,7 +1196,7 @@ describe ProductPresenter::ProductProps do
 
     it "computes each code once per scope across options, and keeps a code scoped to one tier off the others" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller,
-                                                                          recurrence_price_values: Array.new(10) { |i| { "monthly" => { enabled: true, price: 10 * (i + 1) } } })
+                                                                          recurrence_price_values: Array.new(10) { |i| { "monthly" => { enabled: true, price_cents: 10_00 * (i + 1) } } })
       tiers = membership.alive_variants.in_order.to_a
       seller.offer_codes.create!(code: "SHOP5", amount_cents: 500, currency_type: "usd", universal: true, products: [], auto_apply: true)
       seller.offer_codes.create!(code: "TOP50", amount_percentage: 50, products: [membership], variants: [tiers.last])

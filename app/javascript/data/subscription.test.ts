@@ -35,6 +35,20 @@ describe("updateSubscription", () => {
     );
   });
 
+  it("distinguishes a CAPTCHA retry from a request for the member's confirmation", async () => {
+    vi.mocked(request)
+      .mockResolvedValueOnce(Response.json({ success: false, recaptcha_required: true, error_message: "Try again." }))
+      .mockResolvedValueOnce(
+        Response.json({ success: false, requires_member_confirmation: true, error_message: "Check your email." }),
+      );
+
+    await expect(updateSubscription(payload("signed"))).resolves.toEqual({ type: "recaptcha-required" });
+    await expect(updateSubscription(payload("signed"))).resolves.toEqual({
+      type: "confirmation_sent",
+      message: "Check your email.",
+    });
+  });
+
   it.each([
     [{ card_refused: true }, true],
     [{}, false],

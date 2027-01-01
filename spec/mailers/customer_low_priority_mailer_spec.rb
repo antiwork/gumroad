@@ -269,24 +269,84 @@ describe CustomerLowPriorityMailer do
     end
   end
 
-  describe "subscription_price_raised" do
-    let(:purchase) { create(:membership_purchase, price_cents: 5_00) }
+  describe "subscription_change_confirmation" do
+    let(:product) { create(:membership_product_with_preset_tiered_pricing, is_multiseat_license: true) }
+    let(:tier) { product.tiers.find_by!(name: "Second Tier") }
+    let(:purchase) { create(:membership_purchase, link: product, tier:, price_cents: 5_00) }
     let(:subscription) { purchase.subscription }
 
-    def mail(previous: { price_cents: 5_00, recurrence: "monthly" }, current: { price_cents: 48_00, recurrence: "yearly" })
-      CustomerLowPriorityMailer.subscription_price_raised(subscription.id, previous:, current:)
+    def mail(price_cents: 48_00, regular_price_cents: price_cents, **requested)
+      CustomerLowPriorityMailer.subscription_change_confirmation(
+        subscription.id, requested: { price_cents:, regular_price_cents:, recurrence: "yearly", quantity: 3, option_id: tier.external_id, restart: false, **requested }
+      )
     end
 
-    it "tells the member both prices, each with its own billing period, and how to undo the change" do
+    def rows(mail) = Nokogiri::HTML(mail.body.encoded).css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }
+
+    it "tells the member what was asked for and links to the page with that plan chosen" do
       expect(mail.to).to eq [subscription.email]
-      expect(mail.subject).to eq "Your membership has a new price"
-      body = mail.body.encoded
-      expect(body).to include purchase.link.name
-      expect(body).to include "$5 a month"
-      expect(body).to include "$48 a year"
-      expect(body).to include subscription.end_time_of_subscription.strftime("%B %e, %Y")
-      expect(body).to include "change it back or cancel your membership"
-      expect(body).to include "/subscriptions/#{subscription.external_id}/manage?token="
+      expect(mail.subject).to eq "Confirm that you want to change your membership"
+      body = Nokogiri::HTML(mail.body.encoded)
+      expect(body.text).to include(product.name, "This happens only if you confirm")
+      expect(rows(mail)).to eq(
+        "Plan" => "Second Tier", "Seats" => "3 (you have 1 now)", "Price if you confirm" => "$48 a year", "Price if you don't confirm" => "$5 a month"
+      )
+      link = URI.parse(body.at_xpath("//a[text()='Review and confirm']")["href"])
+      expect(link.path).to eq "/subscriptions/#{subscription.external_id}/manage"
+      expect(Rack::Utils.parse_query(link.query)).to include(
+        "token" => subscription.reload.token, "option" => tier.external_id, "recurrence" => "yearly", "quantity" => "3", "price" => "4800"
+      )
+    end
+
+    it "names the plan that the member has now beside another plan" do
+      other = product.tiers.find_by!(name: "First Tier")
+      expect(Nokogiri::HTML(mail(option_id: other.external_id).body.encoded).text).to include "First Tier (you have Second Tier now)"
+      expect(Nokogiri::HTML(mail(option_id: other.external_id, restart: true).body.encoded).text).not_to include "you have Second Tier now"
+    end
+
+    it "keeps the link of an earlier email about the same membership" do
+      link = -> { Rack::Utils.parse_query(URI.parse(Nokogiri::HTML(mail.body.encoded).at_xpath("//a[text()='Review and confirm']")["href"]).query)["token"] }
+      expect(link.()).to eq link.()
+    end
+
+    it "asks about a restart in its own words" do
+      restart = mail(restart: true, price_cents: 5_00, recurrence: "monthly")
+      expect(restart.subject).to eq "Confirm that you want to restart your membership"
+      expect(restart.body.encoded).to include("asked to restart your membership")
+      expect(restart.body.encoded).not_to include("Price if")
+    end
+
+    it "asks about keeping the current plan in its own words" do
+      create(:subscription_plan_change, subscription:, tier: product.tiers.find_by!(name: "First Tier"), recurrence: "monthly", perceived_price_cents: 2_50)
+      keep = mail(keeps_plan: true, price_cents: 5_00, recurrence: "monthly", quantity: 1)
+      expect(keep.subject).to eq "Confirm that you want to keep your current plan"
+      body = Nokogiri::HTML(keep.body.encoded)
+      expect(body.text).to include("asked to keep your current plan for #{product.name}. This happens only if you confirm.")
+      expect(rows(keep)).to eq(
+        "Plan" => "Second Tier", "Seats" => "1", "Price if you confirm" => "$5 a month", "Price if you don't confirm" => "$2.50 a month"
+      )
+    end
+
+    it "gives the price after a discount that ends" do
+      offer_code = create(:percentage_offer_code, user: product.user, products: [product], amount_percentage: 50, duration_in_billing_cycles: 3)
+      purchase.update!(offer_code:, displayed_price_cents: 2_50)
+      purchase.create_purchase_offer_code_discount!(offer_code:, offer_code_amount: 50, offer_code_is_percent: true, pre_discount_minimum_price_cents: 5_00, duration_in_billing_cycles: 3)
+      subscription.reload
+      expect(rows(mail(price_cents: 24_00, regular_price_cents: 48_00))).to include(
+        "Price if you confirm" => "$24 a year until your discount ends, then $48 a year",
+        "Price if you don't confirm" => "$2.50 a month until your discount ends, then $5 a month"
+      )
+    end
+
+    it "leaves out the plan and the seats of a membership that has only one of each" do
+      product.update!(is_multiseat_license: false)
+      product.tiers.find_by!(name: "First Tier").mark_deleted!
+      expect(Nokogiri::HTML(mail.body.encoded).css("table.details th").map { _1.text.strip }).to eq ["Price if you confirm", "Price if you don't confirm"]
+    end
+
+    it "shows no recurring price for a membership with a single payment" do
+      subscription.update!(charge_occurrence_count: 1)
+      expect(mail.body.encoded).to include "$48 once"
     end
 
     it "says that taxes come on top" do
@@ -614,6 +674,7 @@ describe CustomerLowPriorityMailer do
 
     before do
       purchase.subscription.user.update!(email: "buyer@example.com")
+      purchase.subscription.user.confirm
     end
 
     it "notifies the buyer" do

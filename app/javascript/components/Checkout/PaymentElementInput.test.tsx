@@ -372,6 +372,20 @@ describe("PaymentElementInput", () => {
     expect(elementsRender.options?.appearance?.rules?.[".AccordionItem"]?.borderRadius).toBe("1rem");
   });
 
+  it("gives Stripe's fields the spacing the seller chose", () => {
+    render(
+      <CheckoutThemeProvider
+        value={{ theme: { ...sellerTheme, spacing: "0.28rem" }, stripe_fonts_css_source: stripeFontsCssSource }}
+      >
+        <PaymentElementInput {...props} flatLayout amount={1_625} mountCurrency="usd" />
+      </CheckoutThemeProvider>,
+    );
+
+    expect(elementsRender.options?.appearance?.variables?.spacingUnit).toBe("0.28rem");
+    expect(elementsRender.options?.appearance?.variables?.gridRowSpacing).toBe("1.12rem");
+    expect(elementsRender.options?.appearance?.rules?.[".Input"]?.padding).toBe("0.84rem 1.12rem");
+  });
+
   it("loads seller fonts before a cart-driven theme change without remounting", () => {
     const { rerender } = render(
       <CheckoutThemeProvider value={{ theme: null, stripe_fonts_css_source: stripeFontsCssSource }}>

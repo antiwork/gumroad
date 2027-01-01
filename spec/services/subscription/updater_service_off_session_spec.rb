@@ -83,6 +83,35 @@ describe Subscription::UpdaterService, "#charge_user! off_session behavior" do
         hash_including(override_params: hash_not_including(:setup_future_charges))
       )
     end
+
+    context "when the bank may ask the buyer to approve a payment" do
+      before { Feature.activate_user(:membership_card_action, seller) }
+      after { Feature.deactivate_user(:membership_card_action, seller) }
+
+      it "asks for a card that needs no mandate, because the bank can ask again at the payment" do
+        card = instance_double(CreditCard, requires_mandate?: false, recurring_upi?: false)
+        allow(subscription).to receive(:credit_card_to_charge).and_return(card)
+        allow(subscription).to receive(:charge!).and_return(successful_purchase)
+
+        build_updater(extra_params: { stripe_setup_intent_id: "seti_123" }).send(:charge_user!)
+
+        expect(subscription).to have_received(:charge!).with(
+          hash_including(off_session: true, override_params: hash_including(ask_buyer_when_bank_requires: true))
+        )
+      end
+
+      it "does not ask for a card that needs a mandate" do
+        mandate_card = instance_double(CreditCard, requires_mandate?: true)
+        allow(subscription).to receive(:credit_card_to_charge).and_return(mandate_card)
+        allow(subscription).to receive(:charge!).and_return(successful_purchase)
+
+        build_updater(extra_params: { stripe_setup_intent_id: "seti_123" }).send(:charge_user!)
+
+        expect(subscription).to have_received(:charge!).with(
+          hash_including(off_session: true, override_params: hash_not_including(:ask_buyer_when_bank_requires))
+        )
+      end
+    end
   end
 
   context "when stripe_setup_intent_id is absent and card requires mandate" do

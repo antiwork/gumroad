@@ -805,7 +805,7 @@ class Order::PreparePaymentIntentService
         canonical_line_items: purchases_to_charge.filter_map do |purchase|
           next if purchase.total_transaction_cents.zero?
 
-          { permalink: purchase.link.unique_permalink, total_cents: purchase.total_transaction_cents }
+          { permalink: purchase.link.unique_permalink, total_cents: purchase.total_transaction_cents, purchase: }
         end,
         later_charge_canonical_line_items: Purchase::FixLaterChargePresentmentService.canonical_line_items_for(purchases_to_charge)
       )

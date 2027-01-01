@@ -915,7 +915,7 @@ class Api::V2::LinksController < Api::V2::BaseController
       policy_attributes[:fine_print] = params[:refund_fine_print] if params.key?(:refund_fine_print)
 
       @product.update!(product_refund_policy_enabled: true) unless @product.product_refund_policy_enabled?
-      @product.find_or_initialize_product_refund_policy.update!(policy_attributes)
+      @product.update_product_refund_policy!(policy_attributes)
     end
 
     def error_with_product(product = nil)

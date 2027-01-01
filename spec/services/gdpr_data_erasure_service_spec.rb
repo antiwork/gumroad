@@ -1022,6 +1022,22 @@ describe GdprDataErasureService do
       expect(result[:summary][:carts_anonymized]).to eq(3)
     end
 
+    it "clears the gifts the account gave, and a recipient's copy of its checkout does not make its device a shared one" do
+      gifts = create_list(:gift, 2, gifter_email: user.email, giftee_email: "recipient@example.com", gift_note: "Happy birthday")
+      gifts.each { create(:free_purchase, :gift_sender, gift_given: _1, purchaser: user, email: user.email, browser_guid: "own-device") }
+      recipient_purchases = gifts.zip([nil, create(:user)]).map do |gift, recipient|
+        create(:free_purchase, :gift_receiver, gift_received: gift, purchaser: recipient, email: "recipient@example.com", browser_guid: "own-device", ip_address: "10.0.0.1")
+      end
+      own_device_guest_cart = create(:cart, :guest, email: nil, browser_guid: "own-device", ip_address: "10.0.0.1")
+
+      result = described_class.new(user, performed_by: admin).perform!
+
+      expect(gifts.each(&:reload)).to all(have_attributes(gifter_email: "deleted-#{user.id}@deleted.gumroad.com", giftee_email: "recipient@example.com", gift_note: nil))
+      expect(recipient_purchases.each(&:reload)).to all(have_attributes(email: "recipient@example.com", ip_address: nil, browser_guid: nil))
+      expect(own_device_guest_cart.reload).to have_attributes(ip_address: nil, browser_guid: nil)
+      expect(result[:summary][:gifts_anonymized]).to eq(2)
+    end
+
     it "redacts the account's earlier PII from its own and its purchases' version history", :versioning do
       user.update!(name: "John Q Doe", bio: "Newer bio", username: "johnqdoe")
       purchase = create(:purchase, purchaser: user, email: user.email, full_name: "John Doe")
