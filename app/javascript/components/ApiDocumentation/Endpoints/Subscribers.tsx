@@ -166,14 +166,14 @@ export const CreateManageSession = () => (
     description={
       <>
         <p>
-          Creates a link that opens the manage page of a membership, for a member who is signed in to your own app.
-          There they can change seats, plan, or card, and cancel. Available with the 'manage_memberships' scope. An
-          application created before December 31, 2026 doesn't have this scope: create a new one.
+          Creates a link to a page where a member can change seats, plan, or card, or cancel. Use it for members who are
+          signed in to your own app. Available with the 'manage_memberships' scope. An application created before
+          December 31, 2026 doesn't have this scope: create a new one.
         </p>
         <p>
-          The link works for one hour. Only give it to the person who pays. When a change makes the membership cost
-          more, or restarts one that was canceled or whose payment failed, we email the member and nothing changes until
-          they confirm.
+          The link works for one hour. Only give it to the person who pays. We ask the member to confirm by email when a
+          change makes the membership cost more. We do the same when a change restarts a membership that was canceled or
+          whose payment failed. Nothing changes until they confirm.
         </p>
         <p>
           You can also{" "}
@@ -197,7 +197,7 @@ export const CreateManageSession = () => (
           type: "object",
           description: "The link",
           children: [
-            { name: "url", type: "string", description: "Address of the manage page" },
+            { name: "url", type: "string", description: "Address of the page" },
             { name: "expires_at", type: "string", description: "ISO 8601 timestamp of when the link stops working" },
           ],
         },
