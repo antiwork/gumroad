@@ -85,7 +85,7 @@ class FeatureAnnouncementDelivery < ApplicationRecord
       end
     end
   rescue StandardError => e
-    if !handing_off || RETRYABLE_ERRORS.any? { e.is_a?(_1) }
+    if !handing_off || RETRYABLE_ERRORS.any? { e.is_a?(_1) } || RescueSmtpErrors.rate_limited?(e)
       self.class.where(id:, state: "claimed").delete_all
       raise
     elsif REJECTED_ERRORS.any? { e.is_a?(_1) }
