@@ -40,10 +40,12 @@ module StripeCurrencyBalancesReport
     end
   end
 
-  # Stripe reports amounts in the currency's minor unit; single-unit currencies (JPY,
-  # KRW, ...) have no minor unit, so their amounts are already whole.
   def self.in_major_units(currency, amount)
-    is_currency_type_single_unit?(currency) ? amount : (amount / 100.0).round(2)
+    case stripe_subunit_to_unit(currency)
+    when 1 then amount
+    when 1000 then (amount / 1000.0).round(3)
+    else (amount / 100.0).round(2)
+    end
   end
 
   # Converts a minor-unit amount to whole US dollars using the hourly-cached rate (safe
@@ -53,7 +55,18 @@ module StripeCurrencyBalancesReport
     rate = cached_usd_rate(currency)
     return nil if rate.nil?
 
-    major_units = is_currency_type_single_unit?(currency) ? amount : amount / 100.0
-    (major_units / rate).round(2)
+    (amount.fdiv(stripe_subunit_to_unit(currency)) / rate).round(2)
+  end
+
+  # How many of Stripe's units make one of the currency. config/currencies.json can't decide
+  # this: it only lists the currencies sellers price in, and Gumroad stores KRW in 1/100 won.
+  def self.stripe_subunit_to_unit(currency)
+    # Stripe keeps UGX amounts in hundredths although the currency no longer has a minor unit.
+    # https://docs.stripe.com/currencies#special-cases
+    return 100 if currency == "ugx"
+    return 1 if StripeChargeProcessor::ZERO_DECIMAL_CURRENCIES.include?(currency)
+    return 1000 if StripeChargeProcessor::THREE_DECIMAL_CURRENCIES.include?(currency)
+
+    100
   end
 end

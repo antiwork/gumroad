@@ -57,6 +57,10 @@ class StripeChargeProcessor
   # https://docs.stripe.com/currencies#zero-decimal
   ZERO_DECIMAL_CURRENCIES = %w[bif clp djf gnf jpy kmf krw mga pyg rwf ugx vnd vuv xaf xof xpf].freeze
 
+  # Currencies Stripe counts in thousandths, not hundredths.
+  # https://docs.stripe.com/currencies#three-decimal
+  THREE_DECIMAL_CURRENCIES = %w[bhd jod kwd omr tnd].freeze
+
   # Currencies Stripe only accepts in amounts evenly divisible by 100 (e.g. NT$310.50 is
   # rejected); unrounded FX-quoted amounts cannot guarantee that.
   # https://docs.stripe.com/currencies#special-cases

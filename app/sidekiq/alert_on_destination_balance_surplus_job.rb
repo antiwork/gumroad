@@ -50,10 +50,6 @@ class AlertOnDestinationBalanceSurplusJob
   # worth a repair each. Above this the gap is a seller's money worth booking.
   MIN_GAP_USD_CENTS = 20_00
 
-  # Stripe counts these in thousandths, not hundredths, so their figures convert to USD at a tenth.
-  # https://docs.stripe.com/currencies#three-decimal
-  STRIPE_THREE_DECIMAL_CURRENCIES = %w[bhd jod kwd omr tnd].freeze
-
   # The bound on Stripe calls per run. Sellers past it are not checked and the report says so.
   MAX_SELLERS_CHECKED = 3_000
 
@@ -217,7 +213,8 @@ class AlertOnDestinationBalanceSurplusJob
         next unless gap_cents.positive?
 
         gap_usd_cents = get_usd_cents(currency, gap_cents)
-        gap_usd_cents /= 10 if STRIPE_THREE_DECIMAL_CURRENCIES.include?(currency)
+        # Stripe counts these in thousandths, not hundredths, so their figures convert at a tenth.
+        gap_usd_cents /= 10 if StripeChargeProcessor::THREE_DECIMAL_CURRENCIES.include?(currency)
         next if gap_usd_cents < MIN_GAP_USD_CENTS
 
         { user:, merchant_account:, currency:, stripe_cents:, ledger_cents:, gap_cents:, gap_usd_cents: }
