@@ -1,4 +1,7 @@
+import { usePage } from "@inertiajs/react";
 import React from "react";
+
+import { cast } from "$app/utils/cast";
 
 import { ApiResource } from "$app/components/ApiDocumentation/ApiResource";
 import { Authentication } from "$app/components/ApiDocumentation/Authentication";
@@ -115,6 +118,9 @@ import { Layout } from "$app/components/Developer/Layout";
 import { Card, CardContent } from "$app/components/ui/Card";
 
 export default function Api() {
+  const { license_device_limit_enabled: deviceLimitEnabled } = cast<{ license_device_limit_enabled: boolean }>(
+    usePage().props,
+  );
   React.useEffect(() => {
     const scrollToHash = () => {
       const id = decodeURIComponent(window.location.hash.slice(1));
@@ -284,7 +290,7 @@ export default function Api() {
 
               <ApiResource name="Sales" id="sales">
                 <GetSales />
-                <GetSale />
+                <GetSale deviceLimitEnabled={deviceLimitEnabled} />
                 <MarkSaleAsShipped />
                 <RefundSale />
                 <RevokeSaleAccess />
@@ -299,7 +305,7 @@ export default function Api() {
               </ApiResource>
 
               <ApiResource name="Licenses" id="licenses">
-                <VerifyLicense />
+                <VerifyLicense deviceLimitEnabled={deviceLimitEnabled} />
                 <EnableLicense />
                 <DisableLicense />
                 <DecrementUsesCount />

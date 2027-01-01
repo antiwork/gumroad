@@ -591,6 +591,79 @@ describe Api::V2::LicensesController do
       end
     end
 
+    describe "the seller's device limit" do
+      def verify(**params)
+        post :verify, params: { product_id: @product.external_id, license_key: @license.serial, **params }
+        response.parsed_body
+      end
+
+      before do
+        @product.update!(license_device_limit: 2)
+        Feature.activate_user(:license_device_limit, @product.user)
+      end
+
+      it "links new devices until the limit, and keeps the linked ones working" do
+        expect(verify(device_id: "laptop", device_name: "Jane's laptop")).to include("success" => true, "device_count" => 1, "device_limit" => 2)
+        expect(verify(device_id: "phone")).to include("success" => true, "device_count" => 2)
+
+        expect { verify(device_id: "tablet") }.not_to change { [@license.reload.uses, LicenseDevice.count] }
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq(
+          "success" => false,
+          "message" => "This license key has reached its limit of 2 devices. Ask the seller to remove a device.",
+          "error_code" => "device_limit_reached"
+        )
+
+        expect(verify(device_id: "laptop")).to include("success" => true, "uses" => 3, "device_count" => 2)
+        expect(@license.license_devices.pluck(:name)).to contain_exactly("Jane's laptop", nil)
+      end
+
+      it "refuses a device that the seller removed" do
+        verify(device_id: "laptop")
+        @license.license_devices.sole.update!(removed_at: Time.current)
+
+        expect { verify(device_id: "laptop") }.not_to change { @license.reload.uses }
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body).to eq(
+          "success" => false,
+          "message" => "The seller removed this device from the license key. Ask the seller to allow it again.",
+          "error_code" => "device_removed"
+        )
+        expect(verify(device_id: "phone")).to include("success" => true, "device_count" => 1)
+      end
+
+      it "links the device also when the call does not count a use" do
+        expect(verify(device_id: "laptop", increment_uses_count: "false")).to include("uses" => 0, "device_count" => 1)
+      end
+
+      it "checks and stores nothing when the app sends no device_id" do
+        create_list(:license_device, 2, license: @license)
+
+        expect { verify }.not_to change { LicenseDevice.count }
+        expect(response.parsed_body).to include("success" => true, "device_count" => 2, "device_limit" => 2)
+        expect(verify(device_id: "")).to include("success" => true)
+      end
+
+      it "changes nothing while the seller set no limit or the feature is off" do
+        @product.update!(license_device_limit: nil)
+        expect(verify(device_id: "laptop")).to include("success" => true)
+        expect(response.parsed_body.keys).to eq(%w[success uses purchase])
+
+        @product.update!(license_device_limit: 1)
+        Feature.deactivate_user(:license_device_limit, @product.user)
+        expect(verify(device_id: "laptop").keys).to eq(%w[success uses purchase])
+        expect(LicenseDevice.count).to eq(0)
+      end
+
+      it "returns a 400 error when a device parameter is not a string" do
+        expect(verify(device_id: { foo: "bar" })).to eq("success" => false, "message" => "The 'device_id' parameter must be a string.")
+        expect(response).to have_http_status(:bad_request)
+
+        expect(verify(device_id: "laptop", device_name: ["bar"])).to eq("success" => false, "message" => "The 'device_name' parameter must be a string.")
+        expect(response).to have_http_status(:bad_request)
+      end
+    end
+
     context "when params contain non-scalar values" do
       it "returns a 400 error when license_key is not a string" do
         post :verify, params: { product_permalink: @product.unique_permalink, license_key: { foo: "bar" } }

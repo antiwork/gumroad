@@ -202,6 +202,7 @@ describe CustomerPresenter do
             enabled: true,
             key: purchase2.license.serial,
             uses: purchase2.license.uses,
+            devices: nil,
           },
           call: nil,
           commission: nil,
@@ -224,6 +225,16 @@ describe CustomerPresenter do
           download_count: 0,
         }
       )
+    end
+
+    it "gives the devices of the license key only where they are asked for" do
+      purchase = create(:purchase, link: create(:product, user: seller, is_licensed: true, license_device_limit: 3))
+      create(:license_device, license: create(:license, link: purchase.link, purchase:))
+      Feature.activate_user(:license_device_limit, seller)
+      presenter = described_class.new(purchase:)
+
+      expect(presenter.customer(pundit_user:)[:license]).to include(devices: nil)
+      expect(presenter.customer(pundit_user:, include_license_devices: true)[:license][:devices]).to include(limit: 3, count: 1)
     end
 
     it "marks the price of a membership that charges only once, on the sale and in the buyer's history" do

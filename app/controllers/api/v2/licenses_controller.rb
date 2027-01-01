@@ -37,6 +37,9 @@ class Api::V2::LicensesController < Api::V2::BaseController
   def verify
     return render json: { success: false, message: "This license key has been disabled." }, status: :not_found if @license.disabled?
 
+    check_device
+    return if performed?
+
     update_license_uses
     success_with_license
   end
@@ -56,6 +59,21 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
     def update_license_uses
       @license.increment!(:uses) if params[:increment_uses_count]
+    end
+
+    # Nothing is checked or stored when the app sends no device_id or the seller set no device limit.
+    def check_device
+      limit = @license.device_limit
+      return if limit.nil? || params[:device_id].blank?
+
+      device = @license.claim_device(params[:device_id], limit:, name: params[:device_name])
+      if device.nil?
+        message = "This license key has reached its limit of #{limit} #{"device".pluralize(limit)}. Ask the seller to remove a device."
+        render json: { success: false, message:, error_code: "device_limit_reached" }, status: :not_found
+      elsif device.removed?
+        message = "The seller removed this device from the license key. Ask the seller to allow it again."
+        render json: { success: false, message:, error_code: "device_removed" }, status: :not_found
+      end
     end
 
     def fetch_valid_license
@@ -93,6 +111,9 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
     def success_with_license
       json = { success: true }.merge(@license.as_json(only: [:uses]))
+      if (device_limit = @license.device_limit)
+        json.merge!(device_count: @license.license_devices.active.count, device_limit:)
+      end
       if @license.purchase.present?
         purchase = @license.purchase
         json[:purchase] = purchase.payload_for_ping_notification.merge(purchase_as_json(purchase))
@@ -103,7 +124,7 @@ class Api::V2::LicensesController < Api::V2::BaseController
     end
 
     def clean_params
-      %i[license_key product_id product_permalink id link_id].each do |key|
+      %i[license_key product_id product_permalink id link_id device_id device_name].each do |key|
         next if params[key].nil?
         next if params[key].is_a?(String)
 

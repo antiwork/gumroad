@@ -975,7 +975,9 @@ Rails.application.routes.draw do
       end
     end
 
-    resources :licenses, only: [:update]
+    resources :licenses, only: [:update] do
+      resources :devices, only: [:index, :update, :destroy], controller: "licenses/devices"
+    end
 
     post "/preorders/:id/charge_preorder", to: "purchases#charge_preorder", as: "charge_preorder"
 

@@ -34,6 +34,17 @@ describe GdprBuyerErasureService, :elasticsearch_wait_for_refresh do
     expect(service.counts).to include(gifts_as_gifter: 1, gift_purchases: 1, checkout_page_views: 1)
   end
 
+  it "deletes the devices on the guest's license keys" do
+    create(:license_device, license: create(:license, purchase: create(:free_purchase, purchaser: nil, email: "guest@example.com")))
+    device_of_another_buyer = create(:license_device)
+
+    service = described_class.new("guest@example.com", performed_by: admin)
+    service.perform!
+
+    expect(LicenseDevice.all).to eq([device_of_another_buyer])
+    expect(service.counts[:license_devices]).to eq(1)
+  end
+
   it "deletes the guest's views on a rerun after the first run could not reach the index" do
     create(:free_purchase, purchaser: nil, email: "guest@example.com", browser_guid: "buyer-rerun-guid")
     EsClient.index(index: CheckoutPageView.index_name, id: SecureRandom.uuid, body: { product_id: 1, seller_id: 2, timestamp: Time.current.iso8601, browser_guid: "buyer-rerun-guid" })

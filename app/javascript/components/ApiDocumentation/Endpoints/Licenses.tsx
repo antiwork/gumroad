@@ -4,14 +4,15 @@ import CodeSnippet from "$app/components/ui/CodeSnippet";
 
 import { ApiEndpoint } from "../ApiEndpoint";
 import { ApiParameter, ApiParameters } from "../ApiParameters";
-import { ApiResponseFields, renderFields } from "../ApiResponseFields";
-import { LICENSE_PURCHASE_FIELDS } from "../responseFieldDefinitions";
+import { ApiResponseFields, FieldDefinition, renderFields } from "../ApiResponseFields";
+import { LICENSE_DEVICE_FIELDS, LICENSE_PURCHASE_FIELDS } from "../responseFieldDefinitions";
 
-const LicenseResponseFields = () => (
+const LicenseResponseFields = ({ extraFields = [] }: { extraFields?: FieldDefinition[] }) => (
   <ApiResponseFields>
     {renderFields([
       { name: "success", type: "boolean", description: "Whether the request succeeded" },
       { name: "uses", type: "number", description: "Current number of times this license has been used" },
+      ...extraFields,
       {
         name: "purchase",
         type: "object",
@@ -22,7 +23,7 @@ const LicenseResponseFields = () => (
   </ApiResponseFields>
 );
 
-export const VerifyLicense = () => (
+export const VerifyLicense = ({ deviceLimitEnabled }: { deviceLimitEnabled: boolean }) => (
   <ApiEndpoint method="post" path="/licenses/verify" description="Verify a license">
     <ApiParameters>
       <ApiParameter
@@ -31,8 +32,20 @@ export const VerifyLicense = () => (
       />
       <ApiParameter name="license_key" description="(the license key provided by your customer)" />
       <ApiParameter name="increment_uses_count" description='("true"/"false", optional, default: "true")' />
+      {deviceLimitEnabled ? (
+        <>
+          <ApiParameter
+            name="device_id"
+            description="(optional) - Text that stays the same on one device, such as a random ID your app saves the first time it runs. Needed to count devices when the product limits them"
+          />
+          <ApiParameter
+            name="device_name"
+            description="(optional) - A name for the device, shown to you in your Sales dashboard. Names over 100 characters are cut"
+          />
+        </>
+      ) : null}
     </ApiParameters>
-    <LicenseResponseFields />
+    <LicenseResponseFields extraFields={deviceLimitEnabled ? LICENSE_DEVICE_FIELDS : []} />
     <CodeSnippet caption="cURL example">
       {`curl https://api.gumroad.com/v2/licenses/verify \\
   -d "product_id=32-nPAicqbLj8B_WswVlMw==" \\
@@ -91,6 +104,15 @@ export const VerifyLicense = () => (
   }
 }`}
     </CodeSnippet>
+    {deviceLimitEnabled ? (
+      <CodeSnippet caption="Example response with status 404 when the license is at its device limit:">
+        {`{
+  "success": false,
+  "message": "This license key has reached its limit of 3 devices. Ask the seller to remove a device.",
+  "error_code": "device_limit_reached"
+}`}
+      </CodeSnippet>
+    ) : null}
   </ApiEndpoint>
 );
 

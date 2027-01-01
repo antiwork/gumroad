@@ -1725,6 +1725,8 @@ export const ContentTab = () => {
     isMultiSeatLicense: product.native_type === "call" ? null : product.is_multiseat_license,
     seats: product.is_multiseat_license ? 5 : null,
     onIsMultiSeatLicenseChange: (value: boolean) => updateProduct({ is_multiseat_license: value }),
+    deviceLimit: product.license_device_limit,
+    onDeviceLimitChange: (value: number | null) => updateProduct({ license_device_limit: value }),
     productId: id,
   };
 

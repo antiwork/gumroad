@@ -7,10 +7,11 @@ import { assertDefined } from "$app/utils/assert";
 
 import { Button } from "$app/components/Button";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
+import { NumberInput } from "$app/components/NumberInput";
 import { Drawer } from "$app/components/SortableList";
 import { NodeActionsMenu, NodeActionsWrapper } from "$app/components/TiptapExtensions/NodeActionsMenu";
 import { createInsertCommand } from "$app/components/TiptapExtensions/utils";
-import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
+import { Fieldset, FieldsetDescription, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { InlineList } from "$app/components/ui/InlineList";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
@@ -70,9 +71,9 @@ const LicenseKeyNodeView = ({ editor, selected, getPos }: NodeViewProps) => {
               </CopyToClipboard>
             ) : null}
           </RowActions>
-          {/* The settings (seat toggle and product ID) are always visible while editing. The product ID is
-              required for the license verification API, and hiding it behind an expand button made it hard
-              for creators to find (see issue #5838). */}
+          {/* The settings are always visible while editing. The product ID is required for the license
+              verification API, and hiding it behind an expand button made it hard for creators to find
+              (see issue #5838). */}
           {editor.isEditable ? (
             <RowDetails asChild>
               <Drawer>
@@ -83,6 +84,7 @@ const LicenseKeyNodeView = ({ editor, selected, getPos }: NodeViewProps) => {
                     label="Allow customers to choose number of seats per license purchased"
                   />
                 ) : null}
+                <DeviceLimitSetting />
                 {productId ? (
                   <Fieldset>
                     <FieldsetTitle>
@@ -108,11 +110,53 @@ const LicenseKeyNodeView = ({ editor, selected, getPos }: NodeViewProps) => {
   );
 };
 
+const DeviceLimitSetting = () => {
+  const { deviceLimit, onDeviceLimitChange, isMultiSeatLicense } = useLicense();
+  const uid = React.useId();
+  const [isOpen, setIsOpen] = React.useState(deviceLimit != null);
+
+  if (deviceLimit === undefined) return null;
+  const changeLimit = assertDefined(onDeviceLimitChange);
+
+  return (
+    <>
+      <Switch
+        checked={isOpen}
+        onChange={(e) => {
+          if (!e.target.checked) changeLimit(null);
+          setIsOpen(e.target.checked);
+        }}
+        label="Limit how many devices can use each license key"
+      />
+      {isOpen ? (
+        <Fieldset>
+          <FieldsetTitle>
+            <Label htmlFor={uid}>{isMultiSeatLicense ? "Devices per seat" : "Devices per license key"}</Label>
+          </FieldsetTitle>
+          <NumberInput value={deviceLimit} onChange={changeLimit}>
+            {(props) => <Input id={uid} placeholder="∞" {...props} />}
+          </NumberInput>
+          <FieldsetDescription>
+            The limit only works if your app sends a <code>device_id</code> when it verifies a key.{" "}
+            {isMultiSeatLicense ? null : "If a customer buys more than one copy, each copy adds this many devices. "}
+            <a href="/help/article/76-license-keys#device-limit" target="_blank" rel="noreferrer">
+              Learn more
+            </a>
+          </FieldsetDescription>
+        </Fieldset>
+      ) : null}
+    </>
+  );
+};
+
 const LicenseContext = React.createContext<{
   licenseKey: string | null;
   isMultiSeatLicense: boolean | null;
   seats: number | null;
   onIsMultiSeatLicenseChange?: (newValue: boolean) => void;
+  // null is no limit. Absent when the seller cannot limit devices.
+  deviceLimit?: number | null | undefined;
+  onDeviceLimitChange?: (newValue: number | null) => void;
   productId?: string;
 } | null>(null);
 export const LicenseProvider = LicenseContext.Provider;

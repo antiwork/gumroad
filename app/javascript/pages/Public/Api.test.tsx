@@ -5,6 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import Api from "$app/pages/Public/Api";
 
+const page = vi.hoisted(() => ({ props: { license_device_limit_enabled: false } }));
+vi.mock("@inertiajs/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inertiajs/react")>()),
+  usePage: () => page,
+}));
 vi.mock("$app/components/Developer/Layout", () => ({
   Layout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
@@ -36,5 +41,20 @@ describe("public API documentation", () => {
     expect(document.querySelector('a[href="#checkout-links"]')?.textContent).toBe("Checkout links");
     const endpoint = document.getElementById("checkout-links")?.querySelector("[id='post-/checkout_links']");
     expect(endpoint?.textContent).toContain("https://api.gumroad.com/v2/checkout_links");
+  });
+
+  it("documents license devices only once sellers can limit them", () => {
+    const documented = () =>
+      ["post-/licenses/verify", "get-/sales/:id"].map((id) => document.getElementById(id)?.textContent ?? "");
+    render(<Api />);
+    for (const text of documented()) expect(text).not.toContain("device");
+    cleanup();
+
+    page.props.license_device_limit_enabled = true;
+    render(<Api />);
+    const [verify, sale] = documented();
+    expect(verify).toContain("device_id (optional)");
+    expect(verify).toContain('"error_code": "device_limit_reached"');
+    expect(sale).toContain("license_devices (array) — Up to 100 devices");
   });
 });

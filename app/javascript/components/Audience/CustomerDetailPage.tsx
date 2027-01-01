@@ -56,6 +56,7 @@ import { asyncVoid } from "$app/utils/promise";
 import { formatRecurrence, RecurrenceId } from "$app/utils/recurringPricing";
 import { assertResponseError, ResponseError } from "$app/utils/request";
 
+import { LicenseDevices } from "$app/components/Audience/LicenseDevices";
 import { SaleStatusPills } from "$app/components/Audience/SaleStatusPills";
 import { Button, NavigationButton, buttonVariants } from "$app/components/Button";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -171,6 +172,11 @@ const CustomerDetailPage = ({
 
   const [customer, setCustomer] = React.useState(initialCustomer);
   const updateCustomer = (update: Partial<Customer>) => setCustomer((prev) => ({ ...prev, ...update }));
+  // From the newest license, so that an answer that comes late can't undo another change.
+  const updateCustomerLicense = (getUpdate: (license: License) => Partial<License>) =>
+    setCustomer((prev) =>
+      prev.license ? { ...prev, license: { ...prev.license, ...getUpdate(prev.license) } } : prev,
+    );
 
   const [loadingId, setLoadingId] = React.useState<string | null>(null);
   const missedPosts = initialMissedPosts ?? [];
@@ -600,11 +606,12 @@ const CustomerDetailPage = ({
           <div className="break-inside-avoid">
             <LicenseSection
               license={license}
+              formatDate={formatDateWithoutTime}
               onSave={(enabled) =>
                 updateLicense(license.id, enabled).then(
                   () => {
                     showAlert("Changes saved!", "success");
-                    updateCustomer({ license: { ...license, enabled } });
+                    updateCustomerLicense(() => ({ enabled }));
                   },
                   (e: unknown) => {
                     assertResponseError(e);
@@ -616,7 +623,7 @@ const CustomerDetailPage = ({
                 setLicenseUses(license.id, uses).then(
                   (updatedUses) => {
                     showAlert("License uses updated", "success");
-                    updateCustomer({ license: { ...license, uses: updatedUses } });
+                    updateCustomerLicense(() => ({ uses: updatedUses }));
                   },
                   (e: unknown) => {
                     assertResponseError(e);
@@ -629,13 +636,16 @@ const CustomerDetailPage = ({
                 adjustLicenseUses(license.id, delta).then(
                   (updatedUses) => {
                     showAlert("License uses updated", "success");
-                    updateCustomer({ license: { ...license, uses: updatedUses } });
+                    updateCustomerLicense(() => ({ uses: updatedUses }));
                   },
                   (e: unknown) => {
                     assertResponseError(e);
                     showAlert(e.message, "error");
                   },
                 )
+              }
+              onDevicesChange={(change) =>
+                updateCustomerLicense(({ devices }) => ({ devices: devices && change(devices) }))
               }
             />
           </div>
@@ -1631,14 +1641,18 @@ const OptionSection = ({
 
 const LicenseSection = ({
   license,
+  formatDate,
   onSave,
   onSetUses,
   onAdjustUses,
+  onDevicesChange,
 }: {
   license: License;
+  formatDate: (date: Date) => string;
   onSave: (enabled: boolean) => Promise<void>;
   onSetUses: (uses: number) => Promise<void>;
   onAdjustUses: (delta: number) => Promise<void>;
+  onDevicesChange: React.ComponentProps<typeof LicenseDevices>["onChange"];
 }) => {
   const [isLoading, setIsLoading] = React.useState(false);
   const [confirmingReset, setConfirmingReset] = React.useState(false);
@@ -1786,6 +1800,14 @@ const LicenseSection = ({
         >
           <p>This sets the usage count for this license back to 0.</p>
         </Modal>
+        {license.devices ? (
+          <LicenseDevices
+            licenseId={license.id}
+            devices={license.devices}
+            onChange={onDevicesChange}
+            formatDate={formatDate}
+          />
+        ) : null}
         <CardContent>
           {license.enabled ? (
             <Button color="danger" disabled={isLoading} onClick={() => void handleSave(false)} className="grow basis-0">

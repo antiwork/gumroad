@@ -132,6 +132,7 @@ class LinkPolicy < ApplicationPolicy
       :rich_content_provenance_version,
       :require_shipping,
       :is_multiseat_license,
+      :license_device_limit,
       :community_chat_enabled,
       :default_offer_code_id,
       refund_policy: [

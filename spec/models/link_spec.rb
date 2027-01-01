@@ -834,6 +834,32 @@ describe Link do
     end
   end
 
+  describe "#license_device_limit" do
+    let(:product) { create(:product) }
+
+    it "accepts a whole number from 1 to the maximum, or nothing" do
+      product.update!(license_device_limit: "3")
+      expect(product.reload.license_device_limit).to eq(3)
+
+      product.update!(license_device_limit: nil)
+      expect(product.reload.license_device_limit).to be_nil
+
+      [0, -1, Link::MAX_LICENSE_DEVICE_LIMIT + 1, "many"].each do |limit|
+        product.license_device_limit = limit
+        expect(product).not_to be_valid
+        expect(product.errors.full_messages).to eq(["License device limit must be between 1 and 1000"])
+      end
+    end
+
+    it "is enforced only while the feature is on" do
+      product.license_device_limit = 3
+      expect(product.enforced_license_device_limit).to be_nil
+
+      Feature.activate_user(:license_device_limit, product.user)
+      expect(product.enforced_license_device_limit).to eq(3)
+    end
+  end
+
   describe "#delete! with a stored price below the currency minimum" do
     it "deletes the product instead of raising a validation error" do
       seller = create(:user)

@@ -336,6 +336,7 @@ class ProductPresenter
           membership_length_choice_enabled: product.membership_length_choice_enabled,
           membership_renews_by_default: product.membership_renews_by_default,
         } : {}),
+        **(Feature.active?(:license_device_limit, product.user) ? { license_device_limit: product.license_device_limit } : {}),
         subscription_duration: product.subscription_duration,
         collaborating_user: collaborator.present? ? UserPresenter.new(user: collaborator).author_byline_props : nil,
         rich_content: product.rich_content_json,

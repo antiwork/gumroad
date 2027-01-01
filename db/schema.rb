@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000014) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_06_000010) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1375,6 +1375,17 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000014) do
     t.datetime "updated_at", null: false
     t.index ["permalink"], name: "index_legacy_permalinks_on_permalink", unique: true
     t.index ["product_id"], name: "index_legacy_permalinks_on_product_id"
+  end
+
+  create_table "license_devices", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.integer "license_id", null: false
+    t.string "device_digest", limit: 64, null: false
+    t.string "name", limit: 100
+    t.datetime "last_seen_at", null: false
+    t.datetime "removed_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["license_id", "device_digest"], name: "index_license_devices_on_license_id_and_device_digest", unique: true
   end
 
   create_table "licenses", id: :integer, charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

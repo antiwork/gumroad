@@ -4,14 +4,14 @@ import CodeSnippet from "$app/components/ui/CodeSnippet";
 
 import { ApiEndpoint } from "../ApiEndpoint";
 import { ApiParameter, ApiParameters } from "../ApiParameters";
-import { ApiResponseFields, renderFields } from "../ApiResponseFields";
-import { SALE_FIELDS } from "../responseFieldDefinitions";
+import { ApiResponseFields, FieldDefinition, renderFields } from "../ApiResponseFields";
+import { SALE_DEVICE_FIELDS, SALE_FIELDS } from "../responseFieldDefinitions";
 
-const SaleResponseFields = () => (
+const SaleResponseFields = ({ extraFields = [] }: { extraFields?: FieldDefinition[] }) => (
   <ApiResponseFields>
     {renderFields([
       { name: "success", type: "boolean", description: "Whether the request succeeded" },
-      { name: "sale", type: "object", description: "The sale object", children: SALE_FIELDS },
+      { name: "sale", type: "object", description: "The sale object", children: [...SALE_FIELDS, ...extraFields] },
     ])}
   </ApiResponseFields>
 );
@@ -155,13 +155,13 @@ export const GetSales = () => (
   </ApiEndpoint>
 );
 
-export const GetSale = () => (
+export const GetSale = ({ deviceLimitEnabled }: { deviceLimitEnabled: boolean }) => (
   <ApiEndpoint
     method="get"
     path="/sales/:id"
     description="Retrieves the details of a sale by this user. Available with the 'view_sales' scope."
   >
-    <SaleResponseFields />
+    <SaleResponseFields extraFields={deviceLimitEnabled ? SALE_DEVICE_FIELDS : []} />
     <CodeSnippet caption="cURL example">
       {`curl https://api.gumroad.com/v2/sales/FO8TXN-dvxYabdavG97Y-Q== \\
   -d "access_token=ACCESS_TOKEN" \\

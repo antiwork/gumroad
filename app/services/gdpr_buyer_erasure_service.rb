@@ -84,6 +84,7 @@ class GdprBuyerErasureService
       charges: -> { anonymize_charges! },
       dispute_evidences: -> { anonymize_dispute_evidences! },
       purchase_custom_fields: -> { anonymize_purchase_custom_fields! },
+      license_devices: -> { delete_license_devices! },
       credit_cards: -> { anonymize_credit_cards! },
     }.each do |step_name, step|
       run_step(step_name, &step)
@@ -421,6 +422,12 @@ class GdprBuyerErasureService
       counts[:purchase_custom_fields] = PurchaseCustomField.where(purchase_id: @purchase_ids).update_all(
         value: ANONYMIZED_VALUE,
       )
+    end
+
+    # Ids first, so the delete doesn't lock the rows of `licenses`.
+    def delete_license_devices!
+      license_ids = License.where(purchase_id: @purchase_ids).ids
+      counts[:license_devices] = LicenseDevice.where(license_id: license_ids).delete_all
     end
 
     def anonymize_credit_cards!

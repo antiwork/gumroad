@@ -22,6 +22,7 @@ class Api::V2::SalesController < Api::V2::BaseController
   # an offset past its 64-bit range. The signed 64-bit ceiling holds on any server version, and the
   # offset's `- 1` is why the page ceiling is one above this quotient.
   MAX_DEPRECATED_PAGE = (2**63 - 1) / RESULTS_PER_PAGE + 1
+  MAX_LICENSE_DEVICES = 100
   # Fallback for the Redis-tunable query timeouts in #index, matching the value both keys were
   # introduced with.
   DEFAULT_SALES_QUERY_TIMEOUT_SECONDS = 15
@@ -183,7 +184,9 @@ class Api::V2::SalesController < Api::V2::BaseController
 
   def show
     purchase = current_resource_owner.sales.find_by_external_id(params[:id])
-    purchase ? success_with_sale(purchase.as_json(SALE_JSON_OPTIONS)) : error_with_sale
+    return error_with_sale unless purchase
+
+    success_with_sale(purchase.as_json(SALE_JSON_OPTIONS).merge(license_devices_json(purchase)))
   end
 
   def export
@@ -323,6 +326,14 @@ class Api::V2::SalesController < Api::V2::BaseController
 
     def success_with_sale(sale = nil)
       success_with_object(:sale, sale)
+    end
+
+    def license_devices_json(purchase)
+      license = purchase.linked_license
+      devices = LicenseDevicesPresenter.new(license).props(per_page: MAX_LICENSE_DEVICES) if license
+      return {} unless devices
+
+      { license_device_limit: devices[:limit], license_device_count: devices[:count], license_devices: devices[:items] }
     end
 
     def sales_json(sales)

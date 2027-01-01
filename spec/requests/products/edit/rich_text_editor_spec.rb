@@ -1179,6 +1179,26 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
       end
     end
 
+    it "saves the device limit of a license key" do
+      Feature.activate_user(:license_device_limit, seller)
+      visit edit_link_path(@product) + "/content"
+
+      within find_embed(name: "6F0E4C97-B72A4E69-A11BF6C4-AF6517E7") do
+        check "Limit how many devices can use each license key"
+        fill_in "Devices per license key", with: "3"
+      end
+      save_change
+      expect(@product.reload.license_device_limit).to eq(3)
+
+      refresh
+      within find_embed(name: "6F0E4C97-B72A4E69-A11BF6C4-AF6517E7") do
+        expect(page).to have_field("Devices per license key", with: "3")
+        uncheck "Limit how many devices can use each license key"
+      end
+      save_change
+      expect(@product.reload.license_device_limit).to be_nil
+    end
+
     describe "moving file embeds to folders" do
       it "does not show 'Move to folder' action for embeds other than file embeds" do
         visit edit_link_path(@product) + "/content"

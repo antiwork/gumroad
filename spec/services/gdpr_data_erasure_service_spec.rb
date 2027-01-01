@@ -1022,6 +1022,17 @@ describe GdprDataErasureService do
       expect(result[:summary][:carts_anonymized]).to eq(3)
     end
 
+    it "deletes the devices on the license keys the account bought, also as a guest" do
+      create(:license_device, license: create(:license, purchase: create(:free_purchase, purchaser: user, email: user.email)))
+      create(:license_device, license: create(:license, purchase: create(:free_purchase, purchaser: nil, email: user.email)))
+      device_of_another_buyer = create(:license_device)
+
+      result = described_class.new(user, performed_by: admin).perform!
+
+      expect(LicenseDevice.all).to eq([device_of_another_buyer])
+      expect(result[:summary][:license_devices_deleted]).to eq(2)
+    end
+
     it "clears the gifts the account gave, and a recipient's copy of its checkout does not make its device a shared one" do
       gifts = create_list(:gift, 2, gifter_email: user.email, giftee_email: "recipient@example.com", gift_note: "Happy birthday")
       gifts.each { create(:free_purchase, :gift_sender, gift_given: _1, purchaser: user, email: user.email, browser_guid: "own-device") }

@@ -24,4 +24,10 @@ describe "filter parameter logging configuration" do
 
     expect(filter.filter(parameters)).to eq(filtered_parameters)
   end
+
+  it "filters the device that a seller's app sends with a license key" do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+
+    expect(filter.filter(device_id: "serial-number", device_name: "Jane's MacBook")).to eq(device_id: "[FILTERED]", device_name: "[FILTERED]")
+  end
 end

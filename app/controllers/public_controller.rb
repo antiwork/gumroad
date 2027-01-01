@@ -99,7 +99,7 @@ class PublicController < ApplicationController
 
   def api
     set_meta_tag(title: "API")
-    render inertia: "Public/Api"
+    render inertia: "Public/Api", props: { license_device_limit_enabled: Feature.active?(:license_device_limit) }
   end
 
   def ping
