@@ -352,11 +352,8 @@ describe "Product with installment plan", type: :system, js: true do
       expect(page).to have_text("Sales tax US$0.55", normalize_ws: true)
       expect(page).to have_text("Total US$10.55", normalize_ws: true)
 
-      # TODO: This is a display-only issue that we include the full tax amount
-      # into "Payment today". Addressing this requires overhualing how taxes is
-      # calculated for display purposes at checkout.
-      expect(page).to have_text("Payment today US$3.89", normalize_ws: true)
-      expect(page).to have_text("Future installments US$6.66", normalize_ws: true)
+      expect(page).to have_text("Payment today US$3.52", normalize_ws: true)
+      expect(page).to have_text("Future installments US$7.03", normalize_ws: true)
 
       click_on "Pay"
 
