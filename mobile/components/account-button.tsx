@@ -13,7 +13,7 @@ export const AccountButton = () => {
       edge="start"
       testID="settings-button"
       accessibilityLabel="Account"
-      className={Platform.OS === "android" ? "pr-4" : undefined}
+      className={Platform.OS === "ios" ? undefined : "pr-4"}
       onPress={() => router.navigate("/settings")}
     >
       <Avatar name={user?.name} url={user?.profile_picture_url} />

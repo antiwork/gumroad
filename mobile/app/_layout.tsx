@@ -1,4 +1,5 @@
 import { ForceUpdateScreen } from "@/components/force-update-screen";
+import { GestureRoot } from "@/components/gesture-root";
 import { HeaderCloseButton } from "@/components/header-close-button";
 import { RouteTeardownBreadcrumb, recordFocusedRoutePattern } from "@/components/route-teardown-breadcrumb";
 import { useMinimumVersion } from "@/components/use-minimum-version";
@@ -8,7 +9,6 @@ import * as ScreenOrientation from "expo-screen-orientation";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { Platform, StyleSheet, View } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useCSSVariable } from "uniwind";
 import { setupPlayer } from "../components/use-audio-player-sync";
 import { usePushNotifications } from "../components/use-push-notifications";
@@ -49,7 +49,7 @@ const RootLayout = () => {
   const navigationTheme = useNavigationTheme();
 
   const settingsOptions = {
-    headerStyle: Platform.OS === "android" ? { backgroundColor: grouped } : undefined,
+    headerStyle: Platform.OS === "ios" ? undefined : { backgroundColor: grouped },
     contentStyle: { backgroundColor: grouped },
   };
 
@@ -71,6 +71,7 @@ const RootLayout = () => {
   }, []);
 
   useEffect(() => {
+    if (Platform.OS === "web") return;
     const orientationRequest =
       Platform.OS === "ios" && Platform.isPad
         ? ScreenOrientation.unlockAsync()
@@ -81,7 +82,7 @@ const RootLayout = () => {
   }, []);
 
   return (
-    <GestureHandlerRootView style={{ flex: 1, backgroundColor: background }}>
+    <GestureRoot style={{ flex: 1, backgroundColor: background }}>
       <QueryProvider>
         <AuthProvider>
           <PushNotificationRegistrar />
@@ -128,7 +129,7 @@ const RootLayout = () => {
           {Platform.OS === "android" ? <StatusBar style="auto" /> : null}
         </AuthProvider>
       </QueryProvider>
-    </GestureHandlerRootView>
+    </GestureRoot>
   );
 };
 

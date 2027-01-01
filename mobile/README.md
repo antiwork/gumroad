@@ -124,6 +124,10 @@ E2E tests use [Maestro](https://maestro.dev). To run the tests:
 
 Unit tests use [Jest](https://jestjs.io). To run the tests, use `npm run test`.
 
+### Browser tests
+
+`npm run test:web` builds the app for the web and opens every page of it in Google Chrome with [Playwright](https://playwright.dev). A small server in `tests/browser/` answers in place of Gumroad, so nothing else has to run.
+
 ## Release QA
 
 Jest gates every PR, but it mocks the native layer (`expo-av`, PDF viewer, WebViews), so release candidates get a Maestro pass over the flows in `.maestro/` — they cover the standing release checklist: audio playback (play, pause/resume, skip, background audio), tab navigation with buyer empty states, library purchased content, creator dashboard, creator analytics, search, settings, payouts WebView, login, and logout.

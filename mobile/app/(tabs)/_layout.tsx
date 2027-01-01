@@ -2,6 +2,7 @@ import { BaseSolidIcon, type SolidIconName } from "@/components/icon";
 import { MiniAudioPlayer } from "@/components/mini-audio-player";
 import { hasLiquidGlass, hasTabBarAccessory } from "@/lib/liquid-glass";
 import { saveLastTab } from "@/lib/tab-preference";
+import { TABS } from "@/lib/tabs";
 import { usePathname } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useEffect } from "react";
@@ -11,34 +12,6 @@ import { useCSSVariable } from "uniwind";
 
 // Used where there is no Liquid Glass.
 const fontIcon = (name: SolidIconName) => <NativeTabs.Trigger.VectorIcon family={BaseSolidIcon} name={name} />;
-
-const TABS = [
-  {
-    name: "dashboard",
-    label: "Dashboard",
-    systemIcon: "house.fill",
-    icon: "home-alt-2",
-  },
-  {
-    name: "products",
-    label: "Products",
-    systemIcon: "shippingbox.fill",
-    icon: "package",
-  },
-  {
-    name: "analytics",
-    label: "Analytics",
-    systemIcon: "chart.bar.fill",
-    icon: "bar-chart-big",
-  },
-  {
-    name: "library",
-    label: "Library",
-    systemIcon: "books.vertical.fill",
-    icon: "book",
-  },
-  { name: "search", label: "Search", systemIcon: "magnifyingglass", icon: "search" },
-] as const;
 
 const iosTabColor = Platform.OS === "ios" ? DynamicColorIOS({ light: "black", dark: "white" }) : undefined;
 

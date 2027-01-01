@@ -32,3 +32,25 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  web:
+    name: mobile web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: mobile/.node-version
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - run: npm ci
+
+      - name: Build for the web and run the browser tests
+        run: npm run test:web

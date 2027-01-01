@@ -1,0 +1,80 @@
+import { expect, type Page, test } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { brotliCompressSync } from "node:zlib";
+
+const LIBRARY_JAVASCRIPT_LIMIT_KB = 500;
+
+const root = path.join(__dirname, "../..");
+const filesIn = (folder: string) => fs.readdirSync(path.join(root, folder), { recursive: true, encoding: "utf8" });
+
+const signedIn = { name: "signed_in", value: "yes", domain: ".gumroad.localhost", path: "/" };
+
+const expectProduct = (page: Page) => expect(page.getByText("A field guide to moss").first()).toBeVisible();
+
+test("the Library of a signed-in buyer shows a product", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/library");
+  await expectProduct(page);
+});
+
+test("a signed-out buyer goes to the login page, which knows the way back", async ({ page }) => {
+  await page.goto("/library");
+  await expect(page).toHaveURL("/login?next=%2Flibrary");
+  await expect(page.getByText("A page of gumroad.com")).toBeVisible();
+});
+
+test("a post shows its text, and a script in it cannot act for the buyer", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/post/1");
+  const post = page.frameLocator("iframe");
+  await expect(post.getByText("It stays green under the snow.")).toBeVisible();
+  await expect(post.getByText("My origin is null")).toBeVisible();
+});
+
+test("the Library stays under its limit of JavaScript", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  const scripts: Promise<Buffer>[] = [];
+  page.on("response", (response) => {
+    if (response.request().resourceType() === "script") scripts.push(response.body());
+  });
+  await page.goto("/library", { waitUntil: "networkidle" });
+  await expectProduct(page);
+  const sizes = (await Promise.all(scripts)).map((script) => brotliCompressSync(script).length / 1024);
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  expect(total).toBeGreaterThan(0);
+  expect(total).toBeLessThanOrEqual(LIBRARY_JAVASCRIPT_LIMIT_KB);
+});
+
+test("the build holds no key of the phone apps", () => {
+  const scripts = filesIn("dist").filter((file) => file.endsWith(".js"));
+  expect(scripts).not.toEqual([]);
+  expect(
+    scripts.filter((file) => fs.readFileSync(path.join(root, "dist", file), "utf8").includes("phone-only")),
+  ).toEqual([]);
+});
+
+const pages = filesIn("app")
+  .filter((file) => file.endsWith(".tsx") && !/_layout|\+|\.web\./.test(file))
+  .map((file) =>
+    `/${file}`
+      .replace(/\/\(.+?\)|(\/index)?\.tsx$/g, "")
+      .replace("[page]", "receipt")
+      .replace(/\[.+?\]/, "1"),
+  );
+
+for (const pathname of pages) {
+  test(`${pathname || "/"} opens without an error`, async ({ context, page }) => {
+    await context.addCookies([signedIn]);
+    const errors: Error[] = [];
+    page.on("pageerror", (error) => {
+      // Chrome starts a video only after a click, and here nobody clicks.
+      if (error.name !== "NotAllowedError") errors.push(error);
+    });
+    await page.goto(`${pathname}?id=1&urlRedirectExternalId=1&title=Moss&uri=%2Fmoss.pdf`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#root > *").first()).toBeAttached();
+    expect(errors).toEqual([]);
+  });
+}

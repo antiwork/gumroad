@@ -1,6 +1,7 @@
 import { env } from "@/lib/env";
 import * as Sentry from "@sentry/react-native";
 import { useQuery, UseQueryOptions } from "@tanstack/react-query";
+import { Platform } from "react-native";
 import { assertDefined } from "./assert";
 import { useAuth } from "./auth-context";
 export class UnauthorizedError extends Error {
@@ -224,7 +225,7 @@ const requestOnce = async <T>(
     // response can put back the web session of the account that was signed in before.
     const response = await fetch(url, {
       ...options,
-      credentials: "omit",
+      credentials: Platform.OS === "web" ? "include" : "omit",
       headers: {
         "Content-Type": "application/json",
         ...options?.headers,
@@ -294,7 +295,7 @@ const requestOnce = async <T>(
 
 export const buildApiUrl = (path: string) => {
   const url = new URL(path, env.EXPO_PUBLIC_GUMROAD_API_URL);
-  url.searchParams.append("mobile_token", env.EXPO_PUBLIC_MOBILE_TOKEN);
+  if (Platform.OS !== "web") url.searchParams.append("mobile_token", env.EXPO_PUBLIC_MOBILE_TOKEN);
   return url.toString();
 };
 
@@ -304,7 +305,10 @@ export const requestAPI = async <T>(
 ) =>
   request<T>(buildApiUrl(path), {
     ...options,
-    headers: { Authorization: `Bearer ${options?.accessToken}`, ...options?.headers },
+    headers: {
+      ...(Platform.OS === "web" ? {} : { Authorization: `Bearer ${options?.accessToken}` }),
+      ...options?.headers,
+    },
   });
 
 export const useAPIRequest = <TResponse, TData = TResponse>(

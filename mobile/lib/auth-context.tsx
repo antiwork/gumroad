@@ -42,7 +42,7 @@ const refreshTokenKey = "gumroad_refresh_token";
 
 WebBrowser.maybeCompleteAuthSession();
 
-interface AuthContextType {
+export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   isCreator: boolean | null;
