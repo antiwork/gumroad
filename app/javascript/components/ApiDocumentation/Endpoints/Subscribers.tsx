@@ -166,9 +166,9 @@ export const CreateManageSession = () => (
     description={
       <>
         <p>
-          Creates a link to a page where a member can change seats, plan, or card, or cancel. Use it for members who are
-          signed in to your own app. Available with the 'manage_memberships' scope. An application created before
-          December 31, 2026 doesn't have this scope: create a new one.
+          Creates a link to a page where a member can cancel or change their seats, plan, or card. Use it for members
+          who are signed in to your own app. Available with the 'manage_memberships' scope. An application created
+          before December 31, 2026 doesn't have this scope: create a new one.
         </p>
         <p>
           The link works for one hour. Only give it to the person who pays. We ask the member to confirm by email when a

@@ -92,11 +92,11 @@ checkout.addEventListener("purchase", (event) =&gt; {
     <li>your browser is up to date and doesn’t block Stripe.</li>
   </ul>
   <h3 id="membership-on-your-website">For developers: memberships in your own app</h3>
-  <p>If you sell a membership to your own app, you can show members a page inside the app where they change seats, plan, or card, or cancel. Your app needs its own sign-in and a server that can call the <a href="https://gumroad.com/api#subscribers">Gumroad API</a>.</p>
+  <p>If you sell a membership to your own app, you can show members a page inside the app where they can cancel or change their seats, plan, or card. Your app needs its own sign-in and a server that can call the <a href="https://gumroad.com/api#subscribers">Gumroad API</a>.</p>
   <ol>
     <li>Go to <a href="https://gumroad.com/settings/advanced">Settings &gt; Advanced</a>. Under “Checkout on your website”, enter the address of your app and save. We only show the page on the addresses in this list.</li>
     <li><a href="280-create-application-api">Create an application</a>, choose Full access, and click “Generate access token”. If you made your application before December 31, 2026, create a new one: the old one can’t manage memberships.</li>
-    <li>When a member opens your billing page, have your server call <code class="inline-code">POST /v2/subscribers/:id/manage_session</code>. The answer has a <code class="inline-code">url</code> that works for one hour.</li>
+    <li>When a member opens your billing page, have your server <a href="https://gumroad.com/api#subscribers">look up their subscriber ID</a>. Then call <code class="inline-code">POST /v2/subscribers/:id/manage_session</code> with that ID. The response has a <code class="inline-code">url</code> that works for one hour.</li>
     <li>Load that URL in an iframe, with <code class="inline-code">&amp;embed=true</code> at the end.</li>
   </ol>
   <pre>&lt;iframe
@@ -113,7 +113,7 @@ checkout.addEventListener("purchase", (event) =&gt; {
   </ul>
   <p>To open the page in a new tab instead, leave out <code class="inline-code">embed=true</code>. <code class="inline-code">step</code>, <code class="inline-code">noun</code>, and <code class="inline-code">#appearance=</code> only work in the iframe.</p>
   <h4 id="membership-confirmation">Members confirm before they pay more</h4>
-  <p>We email the member a link to confirm when a change makes the membership cost more, now or later. We do the same when a change restarts a membership that was canceled or whose payment failed. The membership and the card stay as they are until the member opens the link and confirms on Gumroad. A new card, a cheaper plan, fewer seats, and canceling need no email.</p>
+  <p>We email the member a link to confirm when a change makes the membership cost more, now or later. We do the same when a change restarts a membership that was canceled or whose payment failed. Nothing changes until the member opens the link and confirms on Gumroad. Members with an active membership need no email to change their card, pick a cheaper plan, remove seats, or cancel.</p>
   <h4 id="membership-events">Messages from the iframe</h4>
   <p>The iframe sends <code class="inline-code">loaded</code>, <code class="inline-code">height</code>, <code class="inline-code">ready</code>, and <code class="inline-code">scroll-into-view</code>, like the <a href="#checkout-events">checkout iframe</a>. It also sends:</p>
   <ul>
