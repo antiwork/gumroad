@@ -1075,11 +1075,11 @@ describe PaypalPayoutProcessor do
       stub_paypal(accepted)
       payment = payout
       described_class.perform_payments([payment])
-      expect(described_class.balance_short?).to be(false)
+      expect(described_class.early_payouts_blocked?).to be(false)
 
       described_class.handle_paypal_event("unique_id_0" => payment.id, "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "txn")
 
-      expect(described_class.balance_short?).to be(true)
+      expect(described_class.early_payouts_blocked?).to be(true)
     end
 
     it "records that our own balance was short for every payout in the request" do
@@ -1089,7 +1089,7 @@ describe PaypalPayoutProcessor do
 
       expect(payments.map { _1.reload.attributes.slice("state", "failure_reason") }.uniq)
         .to eq([{ "state" => "failed", "failure_reason" => Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT }])
-      expect(described_class.balance_short?).to be(true)
+      expect(described_class.early_payouts_blocked?).to be(true)
     end
 
     it "records no reason for another refusal" do
@@ -1098,7 +1098,7 @@ describe PaypalPayoutProcessor do
       described_class.perform_payments([payment])
 
       expect(payment.reload).to have_attributes(state: "failed", failure_reason: nil)
-      expect(described_class.balance_short?).to be(false)
+      expect(described_class.early_payouts_blocked?).to be(false)
     end
 
     it "records the short balance for a split payout and sends no further parts" do
@@ -1109,7 +1109,7 @@ describe PaypalPayoutProcessor do
 
       expect(payment.reload).to have_attributes(state: "failed", failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
       expect(request).to have_been_requested.once
-      expect(described_class.balance_short?).to be(true)
+      expect(described_class.early_payouts_blocked?).to be(true)
     end
 
     it "no longer counts the balance as short once PayPal accepts a payout" do
@@ -1118,7 +1118,7 @@ describe PaypalPayoutProcessor do
       stub_paypal(accepted)
       described_class.perform_payments([payout])
 
-      expect(described_class.balance_short?).to be(false)
+      expect(described_class.early_payouts_blocked?).to be(false)
     end
 
     it "leaves an accepted payout processing when Redis fails" do
@@ -1150,7 +1150,7 @@ describe PaypalPayoutProcessor do
       described_class.handle_paypal_event("unique_id_0" => "#{described_class::SPLIT_PAYMENT_UNIQUE_ID_PREFIX}#{payment.id}-1",
                                           "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "txn")
 
-      expect(described_class.balance_short?).to be(true)
+      expect(described_class.early_payouts_blocked?).to be(true)
     ensure
       $redis.del(RedisKey.paypal_payout_balance_short)
     end

@@ -490,9 +490,11 @@ class PaypalPayoutProcessor
     parsed_paypal_response.any? { |key, value| key.start_with?("L_ERRORCODE") && value == INSUFFICIENT_FUNDS_ERROR_CODE }
   end
 
-  # Whether PayPal's latest answer to a payout was that Gumroad's own balance is short.
-  def self.balance_short?
+  def self.early_payouts_blocked?
     $redis.exists?(RedisKey.paypal_payout_balance_short)
+  rescue Redis::BaseError, RedisClient::Error => e
+    ErrorNotifier.notify(e)
+    true
   end
 
   # Runs after PayPal answered, so an error here must not reach the caller: the payouts may be sent.

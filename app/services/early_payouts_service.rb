@@ -62,8 +62,8 @@ class EarlyPayoutsService
     return if unpaid_cents < balances.sum(&:amount_cents)
 
     processor_type = seller.current_payout_processor
-    # PayPal would refuse it, and asking again can't help the seller.
-    return if processor_type == PayoutProcessorType::PAYPAL && PaypalPayoutProcessor.balance_short?
+    # A shortage affects the shared PayPal account. Scheduled payouts still run.
+    return if processor_type == PayoutProcessorType::PAYPAL && PaypalPayoutProcessor.early_payouts_blocked?
 
     early_quote = quote_for(balances, processor_type)
     return if early_quote.nil?
