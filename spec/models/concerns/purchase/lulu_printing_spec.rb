@@ -131,6 +131,15 @@ describe Purchase::LuluPrinting do
       )
     end
 
+    it "asks for a higher amount when the buyer chose the price" do
+      product.update!(price_cents: 1_00, customizable_price: true)
+
+      expect(refusal(perceived_price_cents: 2_00)).to include(
+        error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, error_message: "We can't print and ship #{product.name} at this price. Enter a higher amount."
+      )
+      expect(buy(perceived_price_cents: 30_00).lulu_copies).to be_present
+    end
+
     it "counts the VAT that comes out of a price with tax included" do
       create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false)
       product.shipping_destinations << create(:shipping_destination, country_code: "GB", one_item_rate_cents: 5_00)

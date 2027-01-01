@@ -88,12 +88,15 @@ class Lulu::PrintJobService
       change(status: LuluPrintJob::PENDING)
     end
 
+    # After a refusal the next run tries again, as long as Lulu can still cancel the job.
     def cancel_at_lulu
       answer = api.cancel_print_job(job.lulu_id)
       job.update!(status: answer.fetch("name").downcase, status_message: answer["message"])
     rescue Lulu::Api::InvalidRequest
       save_answer(api.print_job(job.lulu_id))
-      ErrorNotifier.notify("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, status: job.status) if job.status != LuluPrintJob::CANCELED
+      return if job.cancelable_at_lulu? || job.status == LuluPrintJob::CANCELED
+
+      ErrorNotifier.notify("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, status: job.status)
     end
 
     def refuse(reason)

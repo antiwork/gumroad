@@ -27,6 +27,8 @@ module Purchase::LuluPrinting
       else
         next_step = if offer_code
           "Remove the discount to buy the printed copy."
+        elsif link.customizable_price?
+          "Enter a higher amount."
         elsif link.is_bundle?
           "Ask the creator to change the price."
         else

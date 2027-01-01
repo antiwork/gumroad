@@ -192,14 +192,20 @@ describe Lulu::PrintJobService do
       expect(job.reload.status).to eq("canceled")
     end
 
-    it "tells the team when Lulu already prints the copy" do
+    it "tries to cancel until Lulu prints the copy, and then tells the team once" do
       job.update!(lulu_id: "4711", status: "unpaid")
       refund!
       allow(api).to receive(:cancel_print_job).and_raise(Lulu::Api::InvalidRequest)
-      allow(api).to receive(:print_job).with("4711").and_return(created.merge("status" => { "name" => "IN_PRODUCTION", "message" => nil }))
+      allow(api).to receive(:print_job).with("4711").and_return(
+        created.merge("status" => { "name" => "PRODUCTION_DELAYED", "message" => nil }),
+        created.merge("status" => { "name" => "IN_PRODUCTION", "message" => nil }),
+      )
+
+      perform
+      expect(job.reload.status).to eq("production_delayed")
+      expect(ErrorNotifier).not_to have_received(:notify)
 
       2.times { perform }
-
       expect(job.reload.status).to eq("in_production")
       expect(ErrorNotifier).to have_received(:notify).once.with("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, status: "in_production")
     end

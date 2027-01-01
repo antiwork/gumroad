@@ -9,7 +9,7 @@ class LuluPrintJob < ApplicationRecord
   SUBMITTING = "submitting"
   REFUSED = "refused"
   CANCELED = "canceled"
-  # Lulu cancels a job only before it is paid for.
+  # Lulu cancels a job only before it goes to production.
   CANCELABLE_AT_LULU = %w[created unpaid production_delayed].freeze
   # How long Lulu waits before it prints, so that a refund in that time costs nothing. Lulu allows up to 2 days.
   PRODUCTION_DELAY = 1.day
