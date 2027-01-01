@@ -269,6 +269,7 @@ export type Product = {
   shippableCountryCodes: string[];
   // Set by the server for a physical product whose seller excluded every country it covers.
   shipsNowhere?: boolean;
+  luluProductNames?: string[];
   // The checkout can offer another seller's product with this one. Accepting it moves the cart to the
   // server-confirm lane, so the card form has to be created ready for that move.
   offersOtherSellersProduct?: boolean;

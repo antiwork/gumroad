@@ -78,6 +78,7 @@ export type Product = {
     url: string;
     quantity: number;
     variant: { id: string; name: string } | null;
+    printed_by_lulu?: boolean;
     custom_fields: CustomFieldDescriptor[];
   }[];
 };
@@ -394,9 +395,15 @@ export const getShippableCountryCodes = (item: CartItem) =>
 export const itemShipsNowhere = (item: CartItem) =>
   item.product.ships_nowhere === true || (isPrintedEditionItem(item) && getShippableCountryCodes(item).length === 0);
 
+const isPrintedByLulu = ({ product, option_id }: CartItem) =>
+  product.options.some((option) => option.id === option_id && option.printed_by_lulu);
+
+// The books in this line that Lulu prints. The seller sends the other books of a bundle.
+export const getLuluProductNames = (item: CartItem) =>
+  isPrintedByLulu(item)
+    ? [item.product.name]
+    : item.product.bundle_products.filter(({ printed_by_lulu }) => printed_by_lulu).map(({ name }) => name);
+
 // A "native" payment goes to the seller's own PayPal account. Lulu charges us for the copy, so its buyer has to pay us.
-export const getSupportsPaypal = ({ product, option_id }: CartItem) =>
-  product.supports_paypal === "native" &&
-  product.options.some((option) => option.id === option_id && option.printed_by_lulu)
-    ? null
-    : product.supports_paypal;
+export const getSupportsPaypal = (item: CartItem) =>
+  item.product.supports_paypal === "native" && isPrintedByLulu(item) ? null : item.product.supports_paypal;

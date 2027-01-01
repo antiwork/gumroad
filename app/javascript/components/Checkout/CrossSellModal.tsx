@@ -4,7 +4,14 @@ import { formatOrderOfMagnitude } from "$app/utils/formatOrderOfMagnitude";
 import { durationForSelection } from "$app/utils/recurringPricing";
 
 import { Button } from "$app/components/Button";
-import { CartItem, CartState, CrossSell, getDiscountedPrice } from "$app/components/Checkout/cartState";
+import {
+  CartItem,
+  CartState,
+  CrossSell,
+  getDiscountedPrice,
+  getLuluProductNames,
+} from "$app/components/Checkout/cartState";
+import { LuluNotice } from "$app/components/Checkout/LuluNotice";
 import { AuthorByline } from "$app/components/Product/AuthorByline";
 import { PriceTag } from "$app/components/Product/PriceTag";
 import { ProductCard, ProductCardFigure, ProductCardFooter, ProductCardHeader } from "$app/components/ui/ProductCard";
@@ -88,6 +95,7 @@ export const CrossSellModal = ({
             </ProductCardFooter>
           </section>
         </ProductCard>
+        <LuluNotice names={getLuluProductNames(crossSellCartItem)} />
       </div>
       <footer style={{ display: "grid", gap: "var(--spacer-4)", gridTemplateColumns: "1fr 1fr" }}>
         <Button onClick={decline}>

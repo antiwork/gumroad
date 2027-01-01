@@ -1324,18 +1324,21 @@ describe CheckoutPresenter do
         bundle.reload
       end
 
-      it "doesn't offer the seller's own PayPal account when Lulu prints one of the books" do
+      it "names the book that Lulu prints, and then doesn't offer the seller's own PayPal account" do
         create(:merchant_account_paypal, user: bundle.user)
         %i[printed_editions lulu_printing].each { Feature.activate_user(_1, bundle.user) }
         book = create(:product, user: bundle.user)
         book.shipping_destinations << create(:shipping_destination, country_code: "US")
         paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
         create(:bundle_product, bundle:, product: book, variant: paperback)
-        supports_paypal = -> { @instance.checkout_props(params: { product: bundle.unique_permalink }, browser_guid:)[:add_products].first[:product][:supports_paypal] }
+        product_props = -> { @instance.checkout_props(params: { product: bundle.unique_permalink }, browser_guid:)[:add_products].first[:product] }
+        printed_by_lulu = -> { product_props.call[:bundle_products].filter_map { _1[:product_id] if _1[:printed_by_lulu] } }
 
-        expect(supports_paypal.call).to eq("native")
+        expect(product_props.call[:supports_paypal]).to eq("native")
+        expect(printed_by_lulu.call).to eq([])
         create(:lulu_edition, :passed, base_variant: paperback)
-        expect(supports_paypal.call).to be_nil
+        expect(product_props.call[:supports_paypal]).to be_nil
+        expect(printed_by_lulu.call).to eq([book.external_id])
       end
 
       it "includes the bundle products" do

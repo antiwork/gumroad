@@ -14,7 +14,7 @@ const STATEMENT_ORDER = ["immediate_supply", "loss_of_right"] as const;
 
 export const WITHDRAWAL_CONSENT_ERROR = "Confirm this to continue.";
 
-const ProductNames = ({ names }: { names: string[] }) => (
+export const ProductNames = ({ names }: { names: string[] }) => (
   <>
     {names.map((name, index) => (
       <React.Fragment key={`${index}-${name}`}>

@@ -279,6 +279,7 @@ export const LuluEditionEditor = () => {
     upload,
     ...actions
   } = assertDefined(React.useContext(LuluEditionContext));
+  const isCollaborator = useIsCollaborator();
   const uid = React.useId();
   const [confirmingOff, setConfirmingOff] = React.useState(false);
   const [turningOff, setTurningOff] = React.useState(false);
@@ -310,7 +311,7 @@ export const LuluEditionEditor = () => {
       {stripeAccountConnected ? <StripeAccountNotice hasEdition /> : null}
       <Switch
         checked={format !== null}
-        disabled={!options || turningOff}
+        disabled={!options || turningOff || (isCollaborator && !format)}
         onChange={(e) => {
           if (e.target.checked) saveFormat(DEFAULT_FORMAT);
           else if (edition?.interior || edition?.cover || uploading) setConfirmingOff(true);
@@ -319,10 +320,20 @@ export const LuluEditionEditor = () => {
         label="Set up printing with Lulu"
       />
       {stripeAccountConnected ? null : (
-        <small className="text-muted">
-          With this on, buyers can't order this version until Lulu accepts its pages and cover. Orders stop again each
-          time you change the files, binding, ink or page size.
-        </small>
+        <>
+          <p>
+            {isCollaborator
+              ? "Lulu prints and ships each copy, so it gets the name and shipping address on each order. Only the seller can turn this on."
+              : "Lulu prints and ships each copy. By turning this on, you agree that Lulu gets the name and shipping address on each order, starting with the first one."}{" "}
+            <a href="/help/article/110-gumroads-subprocessors#lulu" target="_blank" rel="noreferrer">
+              Learn more
+            </a>
+          </p>
+          <small className="text-muted">
+            With this on, buyers can't order this version until Lulu accepts its pages and cover. Orders stop again each
+            time you change the files, binding, ink or page size.
+          </small>
+        </>
       )}
       {loadFailed ? (
         <p role="alert">
@@ -411,10 +422,14 @@ export const LuluEditionEditor = () => {
   );
 };
 
+const useIsCollaborator = () => {
+  const { seller, currentSellerExternalId } = useProductEditContext();
+  return seller.id !== currentSellerExternalId;
+};
+
 // Its link opens a new tab, so the seller keeps the unsaved changes of the product.
 const StripeAccountNotice = ({ hasEdition }: { hasEdition: boolean }) => {
-  const { seller, currentSellerExternalId } = useProductEditContext();
-  const isCollaborator = seller.id !== currentSellerExternalId;
+  const isCollaborator = useIsCollaborator();
 
   return (
     <Alert variant={hasEdition ? "warning" : "info"} role="status">

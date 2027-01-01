@@ -235,6 +235,7 @@ class CheckoutPresenter
             url: bundle_product.product.long_url,
             quantity: bundle_product.quantity,
             variant: bundle_product.variant.present? ? { id: bundle_product.variant.external_id, name: bundle_product.variant.name } : nil,
+            **(bundle_product.variant&.current_lulu_edition ? { printed_by_lulu: true } : {}),
             custom_fields: bundle_product.product.custom_field_descriptors,
           }
         end,
