@@ -142,6 +142,17 @@ describe Product::Stats do
       expect(print_job.purchase.link.total_fee_cents(created_after: 1.hour.from_now)).to eq(0)
     end
 
+    it "leaves out only the part of Lulu's cost that a refund did not take from the fee" do
+      print_job = create(:lulu_print_job, quoted_cost_cents: 12)
+      sale = print_job.purchase
+      sale.update!(fee_cents: 32, stripe_partially_refunded: true)
+      create(:refund, purchase: sale, amount_cents: sale.price_cents / 4, fee_cents: 8)
+      create(:refund, purchase: sale, amount_cents: sale.price_cents / 4, fee_cents: 8, status: "failed", balance_reversed_on_failure: true)
+      index_model_records(Purchase)
+
+      expect(sale.link.total_fee_cents).to eq(15)
+    end
+
     context "with a created_after option" do
       it "returns the sum of matching net revenue" do
         product = create(:product)

@@ -17,8 +17,17 @@ module Purchase::LuluPrinting
   end
 
   class_methods do
-    # A second attempt at a copy is the same copy.
-    def lulu_cost_cents = joins(:lulu_print_jobs).where(lulu_print_jobs: { attempt: 1 }).sum("lulu_print_jobs.quoted_cost_cents")
+    def lulu_cost_cents = joins_lulu_copies.sum("lulu_print_jobs.quoted_cost_cents")
+
+    # The cost is part of our fee, and a refund gives back its share of the fee.
+    def lulu_cost_cents_after_refunds
+      refunded_cents = joins_lulu_copies.joins(:refunds).merge(Refund.effective).sum("lulu_print_jobs.quoted_cost_cents * refunds.amount_cents / purchases.price_cents")
+      lulu_cost_cents - refunded_cents.round
+    end
+
+    private
+      # A second attempt at a copy is the same copy.
+      def joins_lulu_copies = joins(:lulu_print_jobs).where(lulu_print_jobs: { attempt: 1 })
   end
 
   # What Lulu charges us for the copies of this sale. It is part of our fee, so it comes out of the seller's share.
