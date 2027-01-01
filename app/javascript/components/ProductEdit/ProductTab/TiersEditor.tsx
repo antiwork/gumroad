@@ -179,6 +179,15 @@ const TierEditor = ({
 
   const url = useProductUrl({ option: tier.id });
 
+  // A free tier needs a pay what they want price, so the switch turns on by itself while no amount is
+  // set. An empty amount counts as free too, so once there is an amount the seller's own choice comes
+  // back. Typing a suggested amount is also a choice: that keeps the switch on.
+  const allEnabledPricesAreZero = areAllEnabledPricesZero(tier.recurrence_price_values);
+  const chosenCustomizablePriceRef = React.useRef(allEnabledPricesAreZero ? false : tier.customizable_price);
+  React.useEffect(() => {
+    if (!allEnabledPricesAreZero) chosenCustomizablePriceRef.current = tier.customizable_price;
+  }, [allEnabledPricesAreZero, tier.customizable_price]);
+
   const updateRecurrencePriceValue = (recurrence: RecurrenceId, update: Partial<RecurrencePriceValue>) => {
     const updatedRecurrencePriceValues = {
       ...tier.recurrence_price_values,
@@ -187,7 +196,15 @@ const TierEditor = ({
 
     updateTier({
       recurrence_price_values: updatedRecurrencePriceValues,
-      ...(areAllEnabledPricesZero(updatedRecurrencePriceValues) && { customizable_price: true }),
+      ...(areAllEnabledPricesZero(updatedRecurrencePriceValues)
+        ? { customizable_price: true }
+        : allEnabledPricesAreZero && {
+            customizable_price:
+              chosenCustomizablePriceRef.current ||
+              Object.values(updatedRecurrencePriceValues).some(
+                (value) => value.enabled && !!value.suggested_price_cents,
+              ),
+          }),
     });
   };
 
@@ -217,8 +234,6 @@ const TierEditor = ({
   const integrations = Object.entries(product.integrations)
     .filter(([_, enabled]) => enabled)
     .map(([name]) => name);
-
-  const allEnabledPricesAreZero = areAllEnabledPricesZero(tier.recurrence_price_values);
 
   return (
     <Row role="listitem">
