@@ -12,8 +12,10 @@ consul_put() {
 
 cd /app
 
+# exec so the stop signal from Nomad reaches Sidekiq. Without it bash keeps the signal, and Nomad
+# kills Sidekiq in the middle of its jobs, which leaves their unique locks behind.
 if [ "$1" = "long" ]; then
-  bundle exec sidekiq \
+  exec bundle exec sidekiq \
     -q long
 else
   # `exports` is listed last: with strict queue order a big sales export only uses threads that
@@ -24,7 +26,7 @@ else
   if [[ $BRANCH_DEPLOYMENT == "true" ]]; then
     long_queue=(-q long)
   fi
-  bundle exec sidekiq \
+  exec bundle exec sidekiq \
     -q critical \
     -q default \
     -q low \

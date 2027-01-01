@@ -490,7 +490,7 @@ const AddToLibrary = ({ add_to_library_option, terms_page_url, purchase_id, purc
       ) : (
         <>
           <CardContent asChild>
-            <span>Create an account to access all of your purchases anytime.</span>
+            <span>Create an account (optional) to keep your Gumroad purchases in one library.</span>
           </CardContent>
           <CardContent>
             <form onSubmit={handleSignupAndAddPurchaseToLibrary} className="grid grow gap-4">

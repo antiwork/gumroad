@@ -47,8 +47,6 @@ class SitemapService
       end
 
       RobotsService.new.expire_sitemap_configs_cache
-
-      SitemapGenerator::Sitemap.ping_search_engines if ping_search_engines?
     end
   end
 
@@ -95,10 +93,6 @@ class SitemapService
       remove_wishlist_sitemap_artifact if SitemapGenerator::Sitemap.link_count.zero?
 
       RobotsService.new.expire_sitemap_configs_cache
-
-      if ping_search_engines?
-        SitemapGenerator::Sitemap.ping_search_engines
-      end
     end
   end
 
@@ -154,10 +148,6 @@ class SitemapService
       end
 
       RobotsService.new.expire_sitemap_configs_cache
-
-      if ping_search_engines?
-        SitemapGenerator::Sitemap.ping_search_engines
-      end
     end
 
     # Left to itself, MySQL plans find_each's batch query by intersecting the deleted_at and
@@ -197,10 +187,6 @@ class SitemapService
           aws_region: AWS_DEFAULT_REGION
         )
       end
-    end
-
-    def ping_search_engines?
-      Rails.env.production?
     end
 
     def upload_sitemap_to_s3?

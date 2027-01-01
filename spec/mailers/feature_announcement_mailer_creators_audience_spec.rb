@@ -21,7 +21,7 @@ describe FeatureAnnouncementMailer, "creators audience" do
     expect(ActionMailer::Base.deliveries.map(&:to)).to eq([["creator@example.com"]])
   end
 
-  it "keeps a creator whose products are all deleted, as User#is_buyer? does" do
+  it "keeps a creator whose products are all deleted" do
     seller = create(:product).user
     seller.products.each(&:mark_deleted!)
 

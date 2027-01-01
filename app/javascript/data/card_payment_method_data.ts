@@ -1,5 +1,6 @@
 import { PaymentRequestPaymentMethodEvent, Stripe, StripeCardElement, StripeElements } from "@stripe/stripe-js";
 
+import { type CardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
 import {
   CardPaymentMethodParams,
   ElementCollectedBillingAddress,
@@ -378,6 +379,7 @@ type PrepareFutureChargesRequest<CardParams extends CardPaymentMethodParams | Pa
   email?: string | null;
   billingInfo?: FutureChargesBillingInfo | null;
   mandateReliabilitySetup?: boolean;
+  recaptcha?: CardSetupRecaptcha | null;
 };
 export type FutureChargesBillingInfo = {
   country: string | null;
@@ -401,32 +403,44 @@ export const prepareFutureCharges = async <
   // Keep payment-method context out of the SetupIntent request. The caller sends the effective
   // billing location through the narrow billing_info contract below.
   const {
-    wallet: _wallet,
+    wallet,
     elementBillingAddress: _elementBillingAddress,
     elementBillingFullName: _elementBillingFullName,
     ...setupIntentCardParams
   } = data.cardParams;
-  const response = await request({
-    method: "POST",
-    url: Routes.stripe_setup_intents_path(),
-    accept: "json",
-    data: {
-      ...setupIntentCardParams,
-      email: data.email ?? null,
-      billing_info: data.billingInfo ?? null,
-      ...(data.mandateReliabilitySetup === undefined
-        ? {}
-        : { mandate_reliability_setup: data.mandateReliabilitySetup }),
-      products: data.products.map((product) => ({
-        price: product.price,
-        subscription_id: product.subscription_id,
-        manage_session: product.manage_session,
-        permalink: product.permalink,
-        force_new_subscription: product.forceNewSubscription ?? false,
-        ...product.subscriptionPlan,
-      })),
-    },
-  });
+  // Apple Pay and Google Pay skip the CAPTCHA: the server confirms the wallet with Stripe instead, and
+  // an image challenge could not be answered under the open wallet sheet.
+  const isWallet = !!wallet || data.cardParams.type === "payment-request";
+  const recaptcha = isWallet ? null : data.recaptcha;
+  const send = (recaptchaParams: Record<string, unknown>) =>
+    request({
+      method: "POST",
+      url: Routes.stripe_setup_intents_path(),
+      // Stripe can be unavailable after the server has issued a pass.
+      onServerError: async (response) => {
+        if (recaptcha && response.status === 503) await recaptcha.readPass(response);
+      },
+      accept: "json",
+      data: {
+        ...setupIntentCardParams,
+        ...(wallet ? { wallet_type: wallet.type } : {}),
+        ...recaptchaParams,
+        email: data.email ?? null,
+        billing_info: data.billingInfo ?? null,
+        ...(data.mandateReliabilitySetup === undefined
+          ? {}
+          : { mandate_reliability_setup: data.mandateReliabilitySetup }),
+        products: data.products.map((product) => ({
+          price: product.price,
+          subscription_id: product.subscription_id,
+          manage_session: product.manage_session,
+          permalink: product.permalink,
+          force_new_subscription: product.forceNewSubscription ?? false,
+          ...product.subscriptionPlan,
+        })),
+      },
+    });
+  const response = await (recaptcha ? recaptcha.submit(send) : send({}));
 
   if (response.ok) {
     const responseData = cast<CreateSetupIntentSuccessResponse>(await response.json());

@@ -22,12 +22,19 @@ class EarlyPayoutsService
   UNAVAILABLE_MESSAGE = "An early payout isn't available for your account right now."
   AMOUNT_CHANGED_MESSAGE = "Your balance has changed. Please check the new amount and try again."
   FAILED_MESSAGE = "We couldn't send your early payout. Your money is still in your balance. Please try again."
+  OUR_PROBLEM_MESSAGE = "We couldn't send your early payout because of a problem on our side. Your money is still in your balance. Please try again in a few days."
 
   Quote = Data.define(:amount_cents, :fee_cents, :processor_type) do
     def received_cents = amount_cents - fee_cents
   end
 
   attr_reader :seller
+
+  def self.enabled_for?(seller)
+    Feature.active?(FEATURE, seller)
+  rescue *REDIS_TRANSPORT_ERRORS
+    false
+  end
 
   def self.fee_cents(amount_cents, processor_type)
     fee = (amount_cents * FEE_PERCENT / 100.0).ceil
@@ -46,7 +53,7 @@ class EarlyPayoutsService
 
   # What the seller would be paid now, or nil when they can't ask for an early payout.
   def quote
-    return unless Feature.active?(FEATURE, seller)
+    return unless self.class.enabled_for?(seller)
     return if StripePayoutProcessor.pays_user_via_stripe_connect?(seller)
 
     # The total includes sales still in the holding period. Once it reaches the minimum the money goes out
@@ -61,6 +68,9 @@ class EarlyPayoutsService
     return if unpaid_cents < balances.sum(&:amount_cents)
 
     processor_type = seller.current_payout_processor
+    # A shortage affects the shared PayPal account. Scheduled payouts still run.
+    return if processor_type == PayoutProcessorType::PAYPAL && PaypalPayoutBalance.early_payouts_blocked?
+
     early_quote = quote_for(balances, processor_type)
     return if early_quote.nil?
     return unless Payouts.is_user_payable(seller, period_end_date, processor_type:, payout_type: Payouts::PAYOUT_TYPE_EARLY)
@@ -84,6 +94,7 @@ class EarlyPayoutsService
     return failure(AMOUNT_CHANGED_MESSAGE) if current_quote.amount_cents != expected_amount_cents
 
     payment = create_and_send(current_quote)
+    return failure(OUR_PROBLEM_MESSAGE) if payment&.failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
     return failure(FAILED_MESSAGE) if payment.nil? || payment.failed?
 
     { success: true }

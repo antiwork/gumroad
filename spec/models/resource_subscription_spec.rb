@@ -69,6 +69,20 @@ describe ResourceSubscription do
       expect(ResourceSubscription.valid_post_url?("http://v6-ula.example.com/path")).to eq(false)
     end
 
+    it "rejects the local-use NAT64 prefix, whatever IPv4 address is inside" do
+      stub_resolution("64:ff9b:1::7f00:1", "64:ff9b:1::7f00:1")
+      stub_resolution("nat64.example.com", "64:ff9b:1:5db8:d8:2200::")
+
+      expect(ResourceSubscription.valid_post_url?("http://[64:ff9b:1::7f00:1]/path")).to eq(false)
+      expect(ResourceSubscription.valid_post_url?("http://nat64.example.com/path")).to eq(false)
+    end
+
+    it "allows a public IPv6 address" do
+      stub_resolution("v6.example.com", "2606:2800:220:1:248:1893:25c8:1946")
+
+      expect(ResourceSubscription.valid_post_url?("https://v6.example.com/path")).to eq(true)
+    end
+
     it "rejects a literal IPv6 loopback host" do
       stub_resolution("::1", "::1")
       expect(ResourceSubscription.valid_post_url?("http://[::1]/path")).to eq(false)

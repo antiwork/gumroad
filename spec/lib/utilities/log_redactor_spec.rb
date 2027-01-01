@@ -74,6 +74,14 @@ RSpec.describe LogRedactor do
       end
     end
 
+    context "with PayPal NVP API parameters" do
+      it "redacts the API password and signature" do
+        input = { "USER" => "api-user", "PWD" => "secret", "SIGNATURE" => "secret", "METHOD" => "MassPay" }
+        result = LogRedactor.redact(input)
+        expect(result).to eq({ "USER" => "api-user", "PWD" => "[FILTERED]", "SIGNATURE" => "[FILTERED]", "METHOD" => "MassPay" })
+      end
+    end
+
     context "with Array" do
       it "redacts hashes within arrays" do
         input = [{ "token" => "secret" }, { "name" => "John" }]

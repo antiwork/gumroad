@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class PurchasesController < ApplicationController
-  include CurrencyHelper, PreorderHelper, RecommendationType, ValidateRecaptcha, ProcessRefund, TransferredPurchaseAccess
+  include CurrencyHelper, PreorderHelper, RecommendationType, VerifyCheckoutRecaptcha, ProcessRefund, TransferredPurchaseAccess
   include Order::ResponseHelpers
   include SubscriptionManageAccess
   include OptOutRetry
@@ -494,6 +494,12 @@ class PurchasesController < ApplicationController
       # Verify reCAPTCHA response
       if skip_recaptcha?
         @recaptcha_outcome = "skipped"
+      elsif redeem_new_card_recaptcha_pass?
+        @recaptcha_outcome = "pass"
+      elsif spent_checkout_recaptcha_pass?
+        @recaptcha_outcome = "pass_refused"
+        log_new_card_outcome(card_saved: false, success: false)
+        render_recaptcha_required
       elsif valid_recaptcha_response_and_hostname?(site_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"))
         @recaptcha_outcome = "accepted"
       else
@@ -503,9 +509,18 @@ class PurchasesController < ApplicationController
       end
     end
 
+    # A pass vouches for the new card of a membership, never for a change that keeps the saved card.
+    def redeem_new_card_recaptcha_pass?
+      return false if action_name != "update_subscription" || use_existing_card?
+
+      redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::SUBSCRIPTION, delivers_free_products: false)
+    end
+
     # The [recaptcha_score] line does not say which action or record the CAPTCHA was for.
     # "accepted" includes failing open when Google errors. "skipped" means a wallet payment, or no site key
     # outside production.
+    # "pass" means the CAPTCHA ran at the card setup. "pass_refused" means that pass had expired, was already
+    # used or did not cover this card, so the page runs a new CAPTCHA and submits again.
     def log_new_card_outcome(card_saved:, success:)
       return if use_existing_card?
 
@@ -622,16 +637,6 @@ class PurchasesController < ApplicationController
       return true if valid_wallet_payment?
 
       false
-    end
-
-    def valid_wallet_payment?
-      return false if [params[:wallet_type], params[:stripe_payment_method_id]].any?(&:blank?)
-      payment_method = Stripe::PaymentMethod.retrieve(
-        params[:stripe_payment_method_id]
-      )
-      payment_method&.card&.wallet&.type == params[:wallet_type]
-    rescue Stripe::StripeError
-      render_error("Sorry, something went wrong.")
     end
 
     def set_purchase_analytics_meta_tags
