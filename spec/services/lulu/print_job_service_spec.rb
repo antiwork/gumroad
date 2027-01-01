@@ -185,13 +185,19 @@ describe Lulu::PrintJobService do
     end
 
     it "leaves a bundle to the seller to mark as shipped when the seller sends one of its books" do
-      job.purchase.update!(printed_bundle_variant_ids: [job.base_variant_id, create(:variant).id])
+      other_book = create(:variant)
+      job.purchase.update!(printed_bundle_variant_ids: [job.base_variant_id, other_book.id])
       lulu_says("SHIPPED", tracking_urls: [tracking_url])
 
       expect { perform }.to have_enqueued_mail(CustomerLowPriorityMailer, :printed_copy_shipped).once.with(job.id)
       expect(job.purchase.reload.shipment).to be_nil
 
-      job.purchase.update!(printed_bundle_variant_ids: [job.base_variant_id])
+      other_job = create(:lulu_print_job, purchase: job.purchase, base_variant: other_book, status: "refused")
+      job.update!(status: "in_production")
+      perform
+      expect(job.purchase.reload.shipment).to be_nil
+
+      other_job.try_again!
       job.update!(status: "in_production")
       perform
       expect(job.purchase.reload.shipment).to be_shipped
