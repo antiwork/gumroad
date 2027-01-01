@@ -376,7 +376,9 @@ const CancelStep = ({
   headingRef: React.RefObject<HTMLHeadingElement>;
   onKeep: () => void;
 }) => {
-  const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing } = managed;
+  const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing, offer, acceptOffer, acceptingOffer } =
+    managed;
+  const busy = unsubscribing || acceptingOffer;
 
   return (
     <>
@@ -389,12 +391,18 @@ const CancelStep = ({
             ? "It ends today and you pay nothing more."
             : `You keep ${product.is_multiseat_license ? seats(subscription.quantity) : `your ${subscriptionEntity}`} until ${managed.formattedSubscriptionEndDate} and pay nothing more.`}
         </p>
+        {offer ? <p className="text-sm">{offer.terms}</p> : null}
       </div>
-      <Button color="primary" disabled={unsubscribing} onClick={unsubscribe}>
+      {offer ? (
+        <Button color="primary" disabled={busy} onClick={acceptOffer}>
+          {acceptingOffer ? "Saving..." : offer.label}
+        </Button>
+      ) : null}
+      <Button color={offer ? undefined : "primary"} disabled={busy} onClick={unsubscribe}>
         {unsubscribing ? "Cancelling..." : `Cancel ${subscriptionEntity}`}
       </Button>
-      <Button disabled={unsubscribing} onClick={onKeep}>
-        {`Keep ${subscriptionEntity}`}
+      <Button disabled={busy} onClick={onKeep}>
+        {offer ? "Back" : `Keep ${subscriptionEntity}`}
       </Button>
     </>
   );
@@ -560,12 +568,14 @@ const ManageForm = ({
   startsWithCancel,
   done,
   onDone,
+  onOfferTaken,
 }: {
   quantity: number | null;
   noun: string;
   startsWithCancel: boolean;
   done: string | null;
   onDone: (done: string) => void;
+  onOfferTaken: (done: string) => void;
 }) => {
   const [error, setError] = React.useState<Refusal | null>(null);
   const [asked, setAsked] = React.useState<string | null>(null);
@@ -576,6 +586,7 @@ const ManageForm = ({
       setFinished(true);
       onDone(words.done);
     },
+    onOfferTaken,
     onAsked: (message) => {
       setAsked(message);
       tellParentOfMembership("confirmation_sent");
@@ -670,6 +681,10 @@ export default function EmbeddedManage() {
               onDone={(done) => {
                 tellParentOfMembership("updated");
                 router.reload({ onFinish: () => setChanged(({ times }) => ({ times: times + 1, done })) });
+              }}
+              onOfferTaken={(done) => {
+                tellParentOfMembership("updated");
+                setChanged(({ times }) => ({ times: times + 1, done }));
               }}
             />
           )}

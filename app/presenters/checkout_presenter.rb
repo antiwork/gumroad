@@ -437,6 +437,7 @@ class CheckoutPresenter
         # False when the seller has retired the recurrence this buyer is on; the row is still
         # offered above only because it is theirs.
         current_recurrence_available: current_recurrence_alive,
+        cancellation_offer: cancellation_offer_props(subscription),
       }
     }
   end
@@ -769,6 +770,11 @@ class CheckoutPresenter
       end
 
       options.to_h { |option| [option[:id], (discount if option_ids.nil? || option_ids.include?(option[:id]))] }
+    end
+
+    def cancellation_offer_props(subscription)
+      offer = Subscription::CancellationOffer.new(subscription)
+      { price: offer.price_cents, regular_price: offer.regular_price_cents, payments: offer.payments } if offer.available?
     end
 
     def subscription_discount_for_next_charge(subscription, buyer: logged_in_user)

@@ -1238,6 +1238,7 @@ Rails.application.routes.draw do
       member do
         get :manage
         post :unsubscribe_by_user
+        post :accept_cancellation_offer
         post :unsubscribe_by_seller
         put :update, to: "purchases#update_subscription"
       end

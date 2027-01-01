@@ -1676,6 +1676,19 @@ class Subscription < ApplicationRecord
         new_purchase.offer_code = offer_code
         new_purchase.purchase_offer_code_discount = nil
         new_purchase.is_discount_duration_start = true
+        if offer_code.is_cancellation_discount?
+          # It lowers the price this member pays, which can differ from the tier's price today. That price comes back
+          # once the discount ends.
+          new_purchase.build_purchase_offer_code_discount(
+            offer_code:,
+            pre_discount_minimum_price_cents: renewal_pre_discount_total_cents / original_purchase.quantity,
+            pre_discount_displayed_price_cents: renewal_pre_discount_total_cents,
+            offer_code_amount: offer_code.amount,
+            offer_code_is_percent: offer_code.is_percent?,
+            once_per_cart: false,
+            duration_in_months: offer_code.duration_in_billing_cycles
+          )
+        end
       elsif clear_discount && new_purchase.offer_code == original_purchase.offer_code && !new_purchase.offer_code&.tiered?
         new_purchase.offer_code = nil
         new_purchase.purchase_offer_code_discount = nil
@@ -1892,7 +1905,7 @@ class Subscription < ApplicationRecord
   def current_period_paid_price_cents
     charge = last_successful_charge
     if charge.is_upgrade_purchase? && !charge.stripe_refunded? && !charge.chargedback_not_reversed? && original_purchase.present?
-      original_purchase.displayed_price_cents
+      plan_paid_by(charge).displayed_price_cents
     else
       charge.displayed_price_cents
     end
@@ -2356,6 +2369,12 @@ class Subscription < ApplicationRecord
 
     # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.
     def manage_session_scope = "manage_#{cookie_key}"
+
+    # The plan an upgrade charge bought. The current plan can be newer: taking the seller's cancellation discount
+    # replaces it without a charge.
+    def plan_paid_by(upgrade_charge)
+      purchases.is_original_subscription_purchase.where(id: ...upgrade_charge.id).order(:id).last || original_purchase
+    end
 
     def purchases_for_sales_api_ids
       # Cold-cache path: use the canonical `Purchase.for_sales_api` scope so

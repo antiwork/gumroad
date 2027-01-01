@@ -4,7 +4,12 @@ import * as React from "react";
 
 import { confirmLineItem } from "$app/data/purchase";
 import { updateSubscription } from "$app/data/subscription";
-import { describeScheduledChange, type ScheduledChange } from "$app/pages/Subscriptions/plans";
+import {
+  type CancellationOffer,
+  describeCancellationOffer,
+  describeScheduledChange,
+  type ScheduledChange,
+} from "$app/pages/Subscriptions/plans";
 import {
   applyPlanChangeSelection,
   initialSubscriptionUnitPrice,
@@ -43,13 +48,14 @@ import {
   getTotalPrice,
 } from "$app/components/Checkout/payment";
 import { PaymentForm } from "$app/components/Checkout/PaymentForm";
+import { Modal } from "$app/components/Modal";
 import {
   Option,
   PriceSelection,
   ConfigurationSelector,
   Product as ConfigurationSelectorProduct,
 } from "$app/components/Product/ConfigurationSelector";
-import { showAlert } from "$app/components/server-components/Alert";
+import { type AlertPayload, showAlert } from "$app/components/server-components/Alert";
 import { Alert } from "$app/components/ui/Alert";
 import { Card, CardContent } from "$app/components/ui/Card";
 import { useOnChangeSync } from "$app/components/useOnChange";
@@ -109,6 +115,7 @@ type Props = {
     is_gift: boolean;
     is_installment_plan: boolean;
     current_recurrence_available: boolean;
+    cancellation_offer: CancellationOffer | null;
   };
   contact_info: {
     email: string;
@@ -151,12 +158,15 @@ const getRequestedChange = (
 export const useManagedSubscription = ({
   frame,
   onDone,
+  onOfferTaken,
   onAsked,
   onError,
 }: {
   // What the seller's app asks for: the seats to open with, and its own word for a membership.
   frame?: { quantity: number | null; noun: string };
   onDone: (message: string, next: string | null) => void;
+  // The member stays for the seller's lower price. The page has the new plan already.
+  onOfferTaken: (message: string) => void;
   // The member has an email from Gumroad to agree to the higher price. Nothing changed yet.
   onAsked: (message: string) => void;
   // With `cardRefused`, the card field says the message too.
@@ -260,19 +270,18 @@ export const useManagedSubscription = ({
   if (scheduledChange) currentPriceNote = "";
   else if (nextChargePrice > subscription.price)
     currentPriceNote = ` Your next charge will be ${formatPlanPrice(nextChargePrice)}.`;
+  const period = formatRecurrence(subscription.recurrence, subscription.is_single_charge);
+  const endingDiscount = subscription.remaining_discount?.payments ? subscription.remaining_discount : null;
+  let currentPlanStatus: string | undefined;
+  if (endingDiscount && subscription.price > 0 && !restartable && !scheduledChange)
+    currentPlanStatus = `You pay ${formatPlanPrice(subscription.price)} ${period} for ${endingDiscount.payments === 1 ? "1 more payment" : `${endingDiscount.payments} more payments`}. After that, it's ${formatPlanPrice(endingDiscount.regular_price)} ${period}.`;
+  else if (hasPriceChanged && !isResubscribing)
+    currentPlanStatus = `Your current plan is ${formatPlanPrice(Math.round(currentSubscriptionUnitPrice))} ${period}, ${pricingDiscount && subscriptionPriceIncludesDiscount(pricingDiscount) ? "with your discount" : "based on previous pricing"}.${currentPriceNote}`;
   const configurationSelectorProduct: ConfigurationSelectorProduct = {
     ...product,
     is_single_charge: subscription.is_single_charge,
     options: product.options.map((option) =>
-      option.id === subscription.option_id
-        ? {
-            ...option,
-            status:
-              hasPriceChanged && !isResubscribing
-                ? `Your current plan is ${formatPlanPrice(Math.round(currentSubscriptionUnitPrice))} ${formatRecurrence(subscription.recurrence, subscription.is_single_charge)}, based on previous pricing.${currentPriceNote}`
-                : undefined,
-          }
-        : option,
+      option.id === subscription.option_id ? { ...option, status: currentPlanStatus } : option,
     ),
     recurrences: { default: subscription.recurrence, enabled: product.recurrences },
     is_tiered_membership: product.is_tiered_membership,
@@ -359,7 +368,6 @@ export const useManagedSubscription = ({
   // It also knows when a discount gets smaller over the years, which this page does not.
   const nextTerms = scheduled_change ?? subscription;
   // While a discount lasts, a dearer plan can cost the same or less. So what a payment costs after it counts, too.
-  const endingDiscount = subscription.remaining_discount?.payments ? subscription.remaining_discount : null;
   const regularPrice = !endingDiscount
     ? price
     : samePlanAndPrice
@@ -658,6 +666,35 @@ export const useManagedSubscription = ({
     year: "numeric",
   });
   const isFutureEndDate = parseISO(subscription.end_time_of_subscription) > new Date();
+
+  const offer =
+    subscription.cancellation_offer &&
+    describeCancellationOffer(subscription.cancellation_offer, {
+      seller: product.creator.name,
+      entity: subscriptionEntity,
+      recurrence: subscription.recurrence,
+      date: formattedSubscriptionEndDate,
+      formatPrice: formatPlanPrice,
+    });
+  const offerForm = useForm({ manage_session, ...(frame && { embed: true }) });
+  const acceptOffer = () => {
+    const address = window.location.href;
+    offerForm.transform((data) => ({ ...data, price_cents: subscription.cancellation_offer?.price }));
+    offerForm.post(Routes.accept_cancellation_offer_subscription_path(subscription.id), {
+      preserveScroll: true,
+      // In a tab the page starts again from the new plan, or from the offer as it is now.
+      preserveState: !!frame,
+      ...(frame && { replace: true }),
+      onSuccess: (page) => {
+        if (frame) router.replace({ url: address, preserveScroll: true, preserveState: true });
+        // A refusal comes as a message of the layout. An expired session has no subscription.
+        const { flash, subscription } = cast<{ flash?: AlertPayload | null; subscription?: unknown }>(page.props);
+        if (offer && subscription && !flash) onOfferTaken(offer.done);
+      },
+      onError: () => showAlert("Sorry, something went wrong.", "error"),
+    });
+  };
+
   const scheduledNotice =
     scheduledChange &&
     describeScheduledChange(scheduledChange, {
@@ -737,6 +774,9 @@ export const useManagedSubscription = ({
     isFutureEndDate,
     unsubscribe,
     unsubscribing: cancelForm.processing,
+    offer,
+    acceptOffer,
+    acceptingOffer: offerForm.processing,
   };
 };
 
@@ -772,8 +812,12 @@ export default function SubscriptionsManage() {
     isFutureEndDate,
     unsubscribe,
     unsubscribing,
+    offer,
+    acceptOffer,
+    acceptingOffer,
   } = useManagedSubscription({
     onAsked: (message) => showAlert(message, "success"),
+    onOfferTaken: (message) => showAlert(message, "success"),
     onDone: (message, next) => {
       showAlert(message, "success");
       if (next != null) {
@@ -785,6 +829,9 @@ export default function SubscriptionsManage() {
     onError: (message, { html = false } = {}) => showAlert(message, "error", { html }),
   });
   const [state] = reducer;
+  const [showsOffer, setShowsOffer] = React.useState(false);
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
+  const busy = unsubscribing || acceptingOffer;
 
   const hasSavedPaymentMethod = used_card != null || !!used_paypal?.usable;
   const isPendingFirstGifteePayment = subscription.is_gift && subscription.successful_purchases_count === 1;
@@ -890,9 +937,41 @@ export default function SubscriptionsManage() {
 
       {!restartable && !subscription.is_installment_plan ? (
         <CardContent>
-          <Button color="danger" outline onClick={unsubscribe} disabled={unsubscribing} className="grow basis-0">
+          <Button
+            ref={cancelRef}
+            color="danger"
+            outline
+            onClick={offer ? () => setShowsOffer(true) : unsubscribe}
+            disabled={unsubscribing}
+            className="grow basis-0"
+          >
             {`Cancel ${subscriptionEntity}`}
           </Button>
+          {offer ? (
+            <Modal
+              open={showsOffer}
+              allowClose={!busy}
+              onClose={() => setShowsOffer(false)}
+              // Modal has no Dialog.Trigger, so Radix would drop focus to the body on close.
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                cancelRef.current?.focus();
+              }}
+              title={offer.title}
+              footer={
+                <>
+                  <Button color="danger" outline disabled={busy} onClick={unsubscribe}>
+                    {unsubscribing ? "Cancelling..." : `Cancel ${subscriptionEntity}`}
+                  </Button>
+                  <Button color="primary" disabled={busy} onClick={acceptOffer}>
+                    {acceptingOffer ? "Saving..." : offer.label}
+                  </Button>
+                </>
+              }
+            >
+              <p>{offer.terms}</p>
+            </Modal>
+          ) : null}
         </CardContent>
       ) : null}
     </Card>

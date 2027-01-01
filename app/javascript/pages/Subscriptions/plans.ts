@@ -39,6 +39,42 @@ export const getOnlyDifference = (plan: Plan, other: Plan) => {
   return others.length > 0 ? undefined : difference;
 };
 
+// The seller's lower price for a member who is about to cancel. `payments`: how many get it, or null for all.
+export type CancellationOffer = { price: number; regular_price: number; payments: number | null };
+
+/** What the member pays if they stay: on the button, in full, and what the page says once they took it. */
+export const describeCancellationOffer = (
+  { price, regular_price, payments }: CancellationOffer,
+  {
+    seller,
+    entity,
+    recurrence,
+    date,
+    formatPrice,
+  }: { seller: string; entity: string; recurrence: RecurrenceId; date: string; formatPrice: (cents: number) => string },
+) => {
+  const period = recurrenceLabels[recurrence];
+  const regular = formatPrice(regular_price);
+  // "$8 a month" would promise more than one payment.
+  const lower = price === 0 ? "free" : payments === 1 ? formatPrice(price) : `${formatPrice(price)} ${period}`;
+  let terms = `From ${date}, you pay ${price === 0 ? "nothing" : `${lower} instead of ${regular}`}.`;
+  if (payments !== null) {
+    const which =
+      payments === 1 ? `Your next payment, on ${date}, is` : `Your next ${payments} payments, from ${date}, are`;
+    terms = `${which} ${formatPrice(price)} instead of ${regular}. After that, you pay ${regular} ${period} again.`;
+  }
+
+  return {
+    title: `Keep your ${entity} for ${lower}?`,
+    terms: `${seller} offers you a lower price. ${terms}`,
+    label: `Keep it for ${lower}`,
+    done:
+      price === 0
+        ? `Saved. Your ${entity} is free from ${date}.`
+        : `Saved. Your next payment, on ${date}, is ${formatPrice(price)}.`,
+  };
+};
+
 /** What waits for the next renewal and, where the page still offers that plan too, how to keep the current one. */
 export const describeScheduledChange = (
   change: ScheduledChange,

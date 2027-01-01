@@ -7,13 +7,13 @@ class SubscriptionsController < ApplicationController
 
   enable_mobile_app_web_view only: :manage
 
-  PUBLIC_ACTIONS = %i[manage unsubscribe_by_user].freeze
+  PUBLIC_ACTIONS = %i[manage unsubscribe_by_user accept_cancellation_offer].freeze
   before_action :authenticate_user!, except: PUBLIC_ACTIONS
   after_action :verify_authorized, except: PUBLIC_ACTIONS
 
-  before_action :fetch_subscription, only: %i[unsubscribe_by_seller unsubscribe_by_user]
+  before_action :fetch_subscription, only: %i[unsubscribe_by_seller unsubscribe_by_user accept_cancellation_offer]
   before_action :set_noindex_header, only: [:manage]
-  before_action :check_can_manage, only: [:manage, :unsubscribe_by_user]
+  before_action :check_can_manage, only: [:manage, :unsubscribe_by_user, :accept_cancellation_offer]
 
   layout "inertia", only: [:manage]
 
@@ -33,6 +33,12 @@ class SubscriptionsController < ApplicationController
     redirect_to manage_page_path, notice: ("Your #{subscription_entity} has been cancelled." unless embedded?)
   rescue ActiveRecord::RecordInvalid => e
     redirect_to manage_page_path, alert: e.message
+  end
+
+  # The page says it itself when the offer is taken, with the price, so only a refusal has a message.
+  def accept_cancellation_offer
+    result = Subscription::AcceptCancellationOfferService.new(subscription: @subscription, price_cents: params[:price_cents].to_i).perform
+    redirect_to manage_page_path, alert: result[:error_message]
   end
 
   def manage
