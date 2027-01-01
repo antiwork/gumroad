@@ -22,7 +22,6 @@ class PaypalPayoutProcessor
   TOPUP_SEARCH_PAGE_LIMIT = 100
   # MassPay error for a request that Gumroad's own PayPal balance cannot cover.
   INSUFFICIENT_FUNDS_ERROR_CODE = "10321"
-  # How long one such refusal counts when no accepted payout clears it first.
   BALANCE_SHORT_TTL = 1.day
 
   # Countries where a PayPal account registered there can RECEIVE a payout from us.
@@ -358,7 +357,6 @@ class PaypalPayoutProcessor
     end
 
     Rails.logger.info("PayPal payouts: posting #{LogRedactor.redact(mass_pay_params)} to #{PAYPAL_ENDPOINT} for user IDs #{user_ids}")
-    requested_at = Time.current
     paypal_response = HTTParty.post(PAYPAL_ENDPOINT, body: mass_pay_params)
     Rails.logger.info("PayPal payouts: received #{paypal_response} from #{PAYPAL_ENDPOINT} for user IDs #{user_ids}")
 
@@ -371,8 +369,8 @@ class PaypalPayoutProcessor
     unless transaction_succeeded
       failure_reason = failure_reason_for_parsed_paypal_response(parsed_paypal_response)
       payments.each { |payment| payment.mark_failed!(failure_reason) }
+      mark_balance_short if failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
     end
-    record_balance_short(parsed_paypal_response, transaction_succeeded:, requested_at:)
 
     errors = errors_for_parsed_paypal_response(parsed_paypal_response) if ack_status != "Success"
     Rails.logger.info("PayPal payouts: Payout errors for user IDs #{user_ids}: #{errors.inspect}") if errors.present?
@@ -404,7 +402,6 @@ class PaypalPayoutProcessor
       params["L_NOTE0"] = note_for_paypal_payment(payment)
 
       Rails.logger.info("PayPal payouts: posting #{LogRedactor.redact(params)} to #{PAYPAL_ENDPOINT} for user ID #{payment.user.id}")
-      requested_at = Time.current
       paypal_response = HTTParty.post(PAYPAL_ENDPOINT, body: params)
       Rails.logger.info("PayPal payouts: received #{paypal_response} from #{PAYPAL_ENDPOINT} for user ID #{payment.user.id}")
       paid_so_far_amount_cents += split_payment_amount_cents
@@ -427,7 +424,7 @@ class PaypalPayoutProcessor
       # Mark it as failed and stop the payments only if the first transaction failed.
       first_part_refused = !transaction_succeeded && payout_number == 1
       payment.mark_failed!(failure_reason_for_parsed_paypal_response(parsed_paypal_response)) if first_part_refused
-      record_balance_short(parsed_paypal_response, transaction_succeeded:, requested_at:)
+      mark_balance_short if !transaction_succeeded && insufficient_funds_response?(parsed_paypal_response)
       break if first_part_refused
     end
 
@@ -508,19 +505,15 @@ class PaypalPayoutProcessor
   LUA
   private_constant :CLEAR_OLDER_SHORTAGE
 
-  def self.record_balance_short(parsed_paypal_response, transaction_succeeded:, requested_at:)
-    if transaction_succeeded
-      $redis.eval(CLEAR_OLDER_SHORTAGE, keys: [RedisKey.paypal_payout_balance_short], argv: [requested_at.to_f.to_s])
-    elsif insufficient_funds_response?(parsed_paypal_response)
-      mark_balance_short
-    end
+  def self.clear_shortage_before(created_at)
+    $redis.eval(CLEAR_OLDER_SHORTAGE, keys: [RedisKey.paypal_payout_balance_short], argv: [created_at.to_i])
   rescue => e
     ErrorNotifier.notify(e)
   end
 
   # PayPal has answered. Only retry the Redis write, never the payout.
   def self.mark_balance_short
-    $redis.set(RedisKey.paypal_payout_balance_short, Time.current.to_f.to_s, ex: BALANCE_SHORT_TTL.to_i)
+    $redis.set(RedisKey.paypal_payout_balance_short, Time.current.to_i, ex: BALANCE_SHORT_TTL.to_i)
   rescue Redis::BaseError, RedisClient::Error => e
     attempts ||= 0
     attempts += 1

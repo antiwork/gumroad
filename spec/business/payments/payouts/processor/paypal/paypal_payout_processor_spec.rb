@@ -1112,15 +1112,19 @@ describe PaypalPayoutProcessor do
       expect(described_class.early_payouts_blocked?).to be(true)
     end
 
-    it "keeps a newer shortage when an earlier request finishes last" do
-      older_payment = payout
-      newer_payment = payout(correlation_id: "newer")
-      WebMock.stub_request(:post, PAYPAL_ENDPOINT).to_return do
-        described_class.handle_paypal_event("unique_id_0" => newer_payment.id, "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "txn")
-        { body: accepted }
-      end
+    def complete(payment)
+      described_class.handle_paypal_event("unique_id_0" => payment.id, "status_0" => "Completed", "masspay_txn_id_0" => "txn", "mc_fee_0" => "0.25")
+      expect(payment.reload).to be_completed
+    end
 
+    it "keeps a newer shortage when an earlier payout completes last" do
+      older_payment = payout(created_at: 1.hour.ago)
+      stub_paypal(accepted)
       described_class.perform_payments([older_payment])
+      stub_paypal(short_balance)
+      described_class.perform_payments([payout])
+
+      complete(older_payment)
 
       expect(described_class.early_payouts_blocked?).to be(true)
     end
@@ -1156,25 +1160,42 @@ describe PaypalPayoutProcessor do
       expect(payment.reload).to have_attributes(state: "failed", failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
     end
 
-    it "no longer counts the balance as short once PayPal accepts a payout" do
+    it "waits for a newer payout to complete before offering early payouts again" do
       stub_paypal(short_balance)
       described_class.perform_payments([payout])
-      stub_paypal(accepted)
-      described_class.perform_payments([payout])
+      travel 1.minute do
+        stub_paypal(accepted)
+        payment = payout
+        described_class.perform_payments([payment])
+        expect(described_class.early_payouts_blocked?).to be(true)
 
-      expect(described_class.early_payouts_blocked?).to be(false)
+        complete(payment)
+        expect(described_class.early_payouts_blocked?).to be(false)
+      end
     end
 
-    it "leaves an accepted payout processing when Redis fails" do
+    it "keeps a payout complete when Redis fails" do
       stub_paypal(accepted)
-      allow($redis).to receive(:eval).and_raise(Redis::CannotConnectError)
-      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
       payment = payout
-
-      expect { described_class.perform_payments([payment]) }.not_to raise_error
-      expect(payment.reload.state).to eq("processing")
-    ensure
+      described_class.perform_payments([payment])
       allow($redis).to receive(:eval).and_call_original
+      expect($redis).to receive(:eval).with(anything, keys: [RedisKey.paypal_payout_balance_short], argv: anything).and_raise(Redis::CannotConnectError)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
+
+      complete(payment)
+    end
+
+    it "does not clear the shortage on a rolled back completion" do
+      described_class.mark_balance_short
+      travel 1.minute do
+        payment = payout(correlation_id: "paid", txn_id: "txn", processor_fee_cents: 25)
+        Payment.transaction(requires_new: true) do
+          payment.mark_completed!
+          raise ActiveRecord::Rollback
+        end
+        expect(payment.reload).to be_processing
+        expect(described_class.early_payouts_blocked?).to be(true)
+      end
     end
   end
 
@@ -1185,6 +1206,25 @@ describe PaypalPayoutProcessor do
       @balance1_2 = create(:balance, user: @creator, amount_cents: 1_000_00, date: Date.today - 10)
       WebMock.stub_request(:post, PAYPAL_ENDPOINT)
              .to_return(body: "TIMESTAMP=2012%2d10%2d26T20%3a29%3a14Z&CORRELATIONID=c51c5e0cecbce&ACK=Success&VERSION=90%2e0&BUILD=4072860")
+    end
+
+    it "keeps early payouts blocked until every part of a newer payout completes" do
+      described_class.mark_balance_short
+      travel 1.minute do
+        Payouts.create_payments_for_balances_up_to_date_for_users(Date.yesterday, PayoutProcessorType::PAYPAL, [@creator])
+        payment = @creator.payments.last
+        expect(payment.split_payments_info.size).to eq(2)
+        prefix = "#{described_class::SPLIT_PAYMENT_UNIQUE_ID_PREFIX}#{payment.id}"
+
+        described_class.handle_paypal_event("unique_id_0" => "#{prefix}-1", "status_0" => "Completed", "masspay_txn_id_0" => "txn1")
+        expect(described_class.early_payouts_blocked?).to be(true)
+        described_class.handle_paypal_event("unique_id_0" => "#{prefix}-2", "status_0" => "Completed", "masspay_txn_id_0" => "txn2")
+
+        expect(payment.reload).to be_completed
+        expect(described_class.early_payouts_blocked?).to be(false)
+      end
+    ensure
+      $redis.del(RedisKey.paypal_payout_balance_short)
     end
 
     it "remembers a shortage reported for one part of a payout" do
