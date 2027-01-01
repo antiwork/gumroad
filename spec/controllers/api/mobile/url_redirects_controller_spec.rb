@@ -66,15 +66,18 @@ describe Api::Mobile::UrlRedirectsController do
       expect(response.parsed_body[:product][:file_data][2]).to include(name_displayable: "test", description: "A picture")
     end
 
-    it "correctly marks if the url_redirect's purchase is invalid" do
+    it "returns no content link for a failed purchase" do
       create(:purchase, purchaser: buyer, url_redirect: @url_redirect, purchase_state: "failed", link: @product)
       get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
-      assert_response 200
-      expect(response.parsed_body).to eq({ success: true, product: @url_redirect.product_json_data, purchase_valid: false }.as_json)
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to eq({ success: false, message: "Could not find url redirect" }.as_json)
+      expect(response.body).not_to include(@url_redirect.token)
     end
 
     it "returns success when the url redirect has no associated product" do
-      url_redirect = create(:installment_url_redirect, installment: create(:audience_post, seller: create(:named_user)))
+      seller = create(:named_user)
+      create(:active_follower, user: seller, email: buyer.email)
+      url_redirect = create(:installment_url_redirect, installment: create(:audience_post, :published, seller:))
       get :url_redirect_attributes, params: { id: url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response.parsed_body[:success]).to be true
@@ -156,6 +159,57 @@ describe Api::Mobile::UrlRedirectsController do
 
       get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
 
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "requires the reader to qualify for a shared follower link" do
+      post = create(:follower_post, :published, seller: @product.user)
+      redirect = post.generate_url_redirect_for_follower
+      get_params = { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      get :url_redirect_attributes, params: get_params
+      expect(response).to have_http_status(:not_found)
+
+      create(:active_follower, user: @product.user, email: buyer.email)
+      get :url_redirect_attributes, params: get_params
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "applies the post filters to an existing purchase link" do
+      post = create(:published_installment, link: @product, created_before: 1.day.ago)
+      purchase = create(:purchase, purchaser: buyer, link: @product)
+      redirect = post.generate_url_redirect_for_purchase(purchase)
+      params = { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:not_found)
+
+      create(:creator_contacting_customers_email_info_delivered, installment: post, purchase:)
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "keeps a sent post link for an imported customer after a filter change" do
+      customer = create(:imported_customer, importing_user: @product.user, email: buyer.email, link: @product, purchase_date: 1.month.ago)
+      post = create(:published_installment, link: @product, created_after: 1.week.ago)
+      redirect = post.generate_url_redirect_for_imported_customer(customer)
+      params = { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:not_found)
+
+      create(:sent_post_email, post:, email: buyer.email)
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "checks the imported product on an existing post link" do
+      seller = @product.user
+      customer = create(:imported_customer, importing_user: seller, email: buyer.email, link: @product)
+      post = create(:published_installment, link: create(:product, user: seller))
+      redirect = post.generate_url_redirect_for_imported_customer(customer)
+
+      get :url_redirect_attributes, params: { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       expect(response).to have_http_status(:not_found)
     end
 

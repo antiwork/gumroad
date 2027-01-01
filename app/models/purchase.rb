@@ -3635,6 +3635,19 @@ class Purchase < ApplicationRecord
     json_data
   end
 
+  # The library keeps the signup after a refund. A transfer can leave the renewal with the previous owner.
+  def has_paid_renewal_for_mobile_posts?
+    return false unless subscription&.alive?
+
+    renewals = subscription.purchases.successful.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_is_access_revoked
+                           .where(link_id:).not_is_original_subscription_purchase.not_is_gift_receiver_purchase
+    purchaser_id ? renewals.exists?(purchaser_id:) : email.present? && renewals.exists?(email:)
+  end
+
+  def mobile_post_recipient
+    is_gift_receiver_purchase? ? self : original_purchase
+  end
+
   def update_json_data_for_mobile
     return @cached_product_updates_data if defined?(@cached_product_updates_data)
 
@@ -3652,10 +3665,7 @@ class Purchase < ApplicationRecord
     purchases_array = purchases.to_a
     return if purchases_array.empty?
 
-    # Preload subscription -> original_purchase up front. We need it both for the
-    # blocked-subscription guard (subscription.alive?) and to key email_infos on
-    # original_purchase.id below (Installment#action_at_for_purchase uses
-    # original_purchase.id, so renewals would otherwise miss email_info rows).
+    # Renewals use the original purchase for delivery times. Gift recipients have their own purchase.
     ActiveRecord::Associations::Preloader.new(
       records: purchases_array,
       associations: { subscription: :original_purchase }
@@ -3706,10 +3716,7 @@ class Purchase < ApplicationRecord
     end
 
     purchase_ids = purchases_array.map(&:id)
-    # filter_map skips purchases whose scoped has_one original_purchase is nil
-    # (e.g. archived). The blocked-subscription guard below catches those before
-    # the email_info lookup, so omitting nils from the WHERE clause is safe.
-    original_purchase_ids = purchases_array.filter_map { |p| p.original_purchase&.id }.uniq
+    recipient_ids = purchases_array.filter_map { |purchase| purchase.mobile_post_recipient&.id }.uniq
     installment_ids = uniq_installments.map(&:id)
     if installment_ids.any?
       # `.order(:id)` + reverse_each + assignment keeps the lowest-id record per
@@ -3722,12 +3729,9 @@ class Purchase < ApplicationRecord
                                       .reverse_each
                                       .index_by { |ur| [ur.purchase_id, ur.installment_id] }
 
-      # Key email_infos on original_purchase.id to match action_at_for_purchase's
-      # behavior — otherwise renewal purchases get post.published_at instead of the
-      # actual sent_at/delivered_at timestamp. action_at_for_purchases uses `.last`
-      # ordering by id, so we mirror that by overwriting earlier ids with later ones.
+      # Keep the last email per post and recipient, as action_at_for_purchases does.
       email_infos = CreatorContactingCustomersEmailInfo
-                      .where(installment_id: installment_ids, purchase_id: original_purchase_ids)
+                      .where(installment_id: installment_ids, purchase_id: recipient_ids)
                       .order(:id)
                       .index_by { |ei| [ei.installment_id, ei.purchase_id] }
     else
@@ -3741,7 +3745,7 @@ class Purchase < ApplicationRecord
         next
       end
 
-      original_purchase_id = purchase.original_purchase&.id
+      recipient_id = purchase.mobile_post_recipient&.id
       posts = purchase_to_posts[purchase.id] || []
 
       updates_data = posts.map do |post|
@@ -3759,7 +3763,7 @@ class Purchase < ApplicationRecord
         post.installment_mobile_json_data(
           purchase: purchase,
           preloaded_purchase_url_redirect: url_redirect,
-          preloaded_purchase_email_info: email_infos[[post.id, original_purchase_id]]
+          preloaded_purchase_email_info: email_infos[[post.id, recipient_id]]
         )
       end.compact
 

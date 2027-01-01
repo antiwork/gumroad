@@ -57,8 +57,11 @@ describe Api::Mobile::SubscriptionsController, :vcr do
       gift = create(:gift, link: @product, gifter_email: sender.email, giftee_email: recipient.email)
       create(:purchase, :gift_sender, is_original_subscription_purchase: true, link: @product, subscription:, purchaser: sender, email: sender.email, gift_given: gift)
 
+      receipt = create(:purchase, :gift_receiver, link: @product, subscription:, purchaser: recipient, email: recipient.email, gift_received: gift)
+
       get :subscription_attributes, params: @params.merge(id: subscription.external_id, access_token: access_token_for(recipient))
       expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.fetch("subscription")).to include("purchase_id" => receipt.external_id, "user_id" => recipient.external_id)
 
       get :subscription_attributes, params: @params.merge(id: subscription.external_id, access_token: access_token_for(sender))
       expect(response).to have_http_status(:not_found)
