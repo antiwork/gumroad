@@ -283,12 +283,45 @@ describe Stripe::SetupIntentsController, :vcr do
         expect(CardParamsHelper).not_to have_received(:build_chargeable)
       end
 
-      it "ignores a subscription named after the first product when choosing how strictly to check" do
+      context "when the card is for a membership" do
+        let(:membership_card_params) { card_params.merge("g-recaptcha-response" => "token", products: [{ permalink: "a", subscription_id: "sub" }]) }
+
+        before do
+          enforce
+          allow(controller).to receive(:authenticated_subscription).and_return(nil)
+        end
+
+        it "checks it on the score key, as the checkout does" do
+          refuse_on_score_only
+          expect(controller).to receive(:valid_recaptcha_response_and_hostname?).with(hash_including(site_key: "score_key", surface: :checkout_score)).and_return(true)
+
+          post :create, params: membership_card_params
+
+          pass = CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], purpose: "subscription")
+          expect(pass).to be_present
+        end
+
+        it "offers the image challenge when the score alone refused the buyer, and accepts its answer" do
+          refuse_on_score_only
+          post :create, params: membership_card_params
+
+          offer = response.parsed_body["recaptcha_challenge_offer"]
+          expect(offer).to be_present
+
+          expect(controller).to receive(:valid_recaptcha_response_and_hostname?).with(hash_including(site_key: "money_site_key", surface: :checkout)).and_return(true)
+          post :create, params: membership_card_params.merge(recaptcha_challenge_offer: offer)
+
+          expect(response.parsed_body["checkout_recaptcha_pass"]).to be_present
+        end
+      end
+
+      it "gives a checkout pass when only a later product names a subscription" do
         enforce
-        allow(CheckoutRecaptcha).to receive(:surface).and_return(:checkout_score)
-        expect(controller).to receive(:valid_recaptcha_response_and_hostname?).with(hash_including(surface: :checkout_score)).and_return(true)
+        stub_recaptcha(true)
 
         post :create, params: card_params.merge("g-recaptcha-response" => "token", products: [{ permalink: "a" }, { permalink: "b", subscription_id: "junk" }])
+
+        expect(CheckoutRecaptchaPass.find(response.parsed_body["checkout_recaptcha_pass"], purpose: "checkout")).to be_present
       end
 
       it "skips the CAPTCHA only when Stripe confirms the wallet" do
