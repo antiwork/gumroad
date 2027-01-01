@@ -24,6 +24,17 @@ describe HelpCenterPresenter do
   describe "#article_props" do
     let(:article) { HelpCenter::Article.first }
 
+    it "shows early payout help only to the seller who has access during a rollout" do
+      seller = create(:user)
+      Feature.activate_user(:early_payouts, seller)
+      article = HelpCenter::Article.find_by!(slug: "13-getting-paid")
+
+      expect(presenter.article_props(article, seller:)[:article][:content]).to include('id="early-payouts"')
+      expect(HelpCenter::ArticleText.plain_text(article)).not_to include("Early payouts")
+
+      expect(presenter.article_props(article)[:article][:content]).not_to include('id="early-payouts"')
+    end
+
     it "returns article data with category and content" do
       props = presenter.article_props(article)
 
