@@ -289,8 +289,8 @@ export const CreateAccountForm = ({
       ) : (
         <>
           <div className="space-y-1">
-            <h3>Keep everything in one place</h3>
-            <p className="text-muted">Create an account to access all of your purchases anytime.</p>
+            <h3>Create an account (optional)</h3>
+            <p className="text-muted">Keep your Gumroad purchases in one library.</p>
           </div>
           <Fieldset>
             <FieldsetTitle>
