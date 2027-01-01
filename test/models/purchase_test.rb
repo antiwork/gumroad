@@ -7707,12 +7707,12 @@ class PurchaseTest < ActiveSupport::TestCase
       user = create_user
       recurrence_price_values = [
         {
-          BasePrice::Recurrence::MONTHLY => { enabled: true, price: 10 },
-          BasePrice::Recurrence::YEARLY => { enabled: true, price: 100 }
+          BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 10_00 },
+          BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 100_00 }
         },
         {
-          BasePrice::Recurrence::MONTHLY => { enabled: true, price: 2 },
-          BasePrice::Recurrence::YEARLY => { enabled: true, price: 2 }
+          BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 2_00 },
+          BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 2_00 }
         }
       ]
       product = create_membership_product_with_preset_tiered_pricing(recurrence_price_values:)
@@ -7858,8 +7858,8 @@ class PurchaseTest < ActiveSupport::TestCase
 
     def setup_variant_extra_cost_tiered
       recurrence_price_values = [
-        { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 10 }, BasePrice::Recurrence::YEARLY => { enabled: true, price: 100 } },
-        { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 5 }, BasePrice::Recurrence::YEARLY => { enabled: true, price: 50 } }
+        { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 10_00 }, BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 100_00 } },
+        { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 5_00 }, BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 50_00 } }
       ]
       product = create_membership_product_with_preset_tiered_pricing(recurrence_price_values:)
       @yearly_price = product.prices.alive.find_by!(recurrence: BasePrice::Recurrence::YEARLY)

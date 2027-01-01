@@ -24,7 +24,7 @@ describe("Offer-code usage from product page for tiered membership", type: :syst
     before do
       tier_category = product.tier_category
       @first_tier = tier_category.variants.first
-      @first_tier.save_recurring_prices!("monthly" => { enabled: true, price: 2 }, "yearly" => { enabled: true, price: 10 })
+      @first_tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: 2_00 }, "yearly" => { enabled: true, price_cents: 10_00 })
       @second_tier = tier_category.variants.last
       @second_tier.mark_deleted
     end

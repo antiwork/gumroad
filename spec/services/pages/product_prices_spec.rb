@@ -222,10 +222,10 @@ describe Pages::ProductPrices do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller,
                                                                           subscription_duration: :yearly,
                                                                           recurrence_price_values: [
-                                                                            { monthly: { enabled: true, price: 4 },
-                                                                              yearly: { enabled: true, price: 40 } },
-                                                                            { monthly: { enabled: true, price: 9 },
-                                                                              yearly: { enabled: true, price: 90 } },
+                                                                            { monthly: { enabled: true, price_cents: 4_00 },
+                                                                              yearly: { enabled: true, price_cents: 40_00 } },
+                                                                            { monthly: { enabled: true, price_cents: 9_00 },
+                                                                              yearly: { enabled: true, price_cents: 90_00 } },
                                                                           ])
 
       entry = described_class.build(seller, ip: nil)[membership.general_permalink]
@@ -512,8 +512,8 @@ describe Pages::ProductPrices do
     describe "options" do
       let(:tier_prices) do
         [
-          { monthly: { enabled: true, price: 4 }, yearly: { enabled: true, price: 40 } },
-          { monthly: { enabled: true, price: 9 }, yearly: { enabled: true, price: 90 } },
+          { monthly: { enabled: true, price_cents: 4_00 }, yearly: { enabled: true, price_cents: 40_00 } },
+          { monthly: { enabled: true, price_cents: 9_00 }, yearly: { enabled: true, price_cents: 90_00 } },
         ]
       end
 
@@ -726,8 +726,8 @@ describe Pages::ProductPrices do
     it "quotes a multi-tier membership at its cheapest tier, as the native card does, when the first tier is dearer" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller, subscription_duration: :monthly,
                                                                           recurrence_price_values: [
-                                                                            { monthly: { enabled: true, price: 99 } },
-                                                                            { monthly: { enabled: true, price: 29 } },
+                                                                            { monthly: { enabled: true, price_cents: 99_00 } },
+                                                                            { monthly: { enabled: true, price_cents: 29_00 } },
                                                                           ])
 
       entry = described_class.build(seller, ip: nil)[membership.general_permalink]

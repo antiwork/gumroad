@@ -2953,21 +2953,21 @@ describe Purchase::CreateService, :vcr do
         tier.save_recurring_prices!({
                                       BasePrice::Recurrence::YEARLY => {
                                         enabled: true,
-                                        price: "100"
+                                        price_cents: 100_00
                                       },
                                       BasePrice::Recurrence::MONTHLY => {
                                         enabled: true,
-                                        price: "10"
+                                        price_cents: 10_00
                                       }
                                     })
         second_tier.save_recurring_prices!(
           BasePrice::Recurrence::YEARLY => {
             enabled: true,
-            price: "120"
+            price_cents: 120_00
           },
           BasePrice::Recurrence::MONTHLY => {
             enabled: true,
-            price: "12"
+            price_cents: 12_00
           }
         )
         @yearly_price = product.prices.alive.find_by!(recurrence: BasePrice::Recurrence::YEARLY)
@@ -3001,13 +3001,13 @@ describe Purchase::CreateService, :vcr do
           tier.save_recurring_prices!({
                                         BasePrice::Recurrence::YEARLY => {
                                           enabled: true,
-                                          price: "100",
-                                          suggested_price: "120"
+                                          price_cents: 100_00,
+                                          suggested_price_cents: 120_00
                                         },
                                         BasePrice::Recurrence::MONTHLY => {
                                           enabled: true,
-                                          price: "10",
-                                          suggested_price: "12"
+                                          price_cents: 10_00,
+                                          suggested_price_cents: 12_00
                                         }
                                       })
           tier.update!(customizable_price: true)
