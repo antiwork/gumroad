@@ -217,6 +217,15 @@ describe HelpCenter::ArticleText do
     end
   end
 
+  it "refreshes the cached payment article when early payouts change" do
+    article = HelpCenter::Article.find_by!(slug: "13-getting-paid")
+    expect(described_class.plain_text(article)).not_to include("Early payouts")
+
+    Feature.activate(:early_payouts)
+
+    expect(described_class.plain_text(article)).to include("Early payouts")
+  end
+
   describe "payout minimums" do
     let(:slugs) { %w[13-getting-paid 160-suspension 249-affiliate-faq 281-payout-delays 357-sell-an-ebook 360-artstation-migration 362-sell-an-online-course] }
     let(:minimum_claims) { /\$100 USD (?:balance|or more|to receive)|\$100 minimum|reaches \$100|balance over \$100|a \$100 balance|minimum is \$100 USD\. Some/ }
