@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 class Subscription::RestartAtCheckoutService
+  # Checkout sends one of these when the buyer pays with anything but the saved card it shows.
+  NEW_PAYMENT_METHOD_PARAMS = %i[
+    stripe_payment_method_id stripe_customer_id stripe_setup_intent_id paypal_order_id billing_agreement_id
+    braintree_transient_customer_store_key stripe_error
+  ].freeze
+
   attr_reader :subscription, :product, :params, :buyer, :manage_cookie_verified
 
   def initialize(subscription:, product:, params:, buyer: nil, manage_cookie_verified: false)
@@ -59,11 +65,18 @@ class Subscription::RestartAtCheckoutService
         perceived_upgrade_price_cents: perceived_price_cents,
         quantity: requested_quantity || subscription.original_purchase.quantity,
         use_existing_card: use_existing_card?,
+        account_card:,
         card_data_handling_mode: params[:card_data_handling_mode],
         stripe_payment_method_id: params[:stripe_payment_method_id],
         paypal_order_id: params[:paypal_order_id],
+        billing_agreement_id: params[:billing_agreement_id],
+        visual: params[:visual],
+        card_country: params[:card_country],
+        braintree_transient_customer_store_key: params[:braintree_transient_customer_store_key],
+        braintree_device_data: params[:braintree_device_data],
         stripe_customer_id: params[:stripe_customer_id],
         stripe_setup_intent_id: params[:stripe_setup_intent_id],
+        stripe_error: params[:stripe_error],
         contact_info:,
         offer_code: new_offer_code,
         clear_discount: original_discount.present? && new_offer_code.blank?,
@@ -169,10 +182,15 @@ class Subscription::RestartAtCheckoutService
     end
 
     def new_payment_method_params_present?
-      params[:stripe_payment_method_id].present? ||
-        params[:stripe_customer_id].present? ||
-        params[:stripe_setup_intent_id].present? ||
-        params[:paypal_order_id].present?
+      NEW_PAYMENT_METHOD_PARAMS.any? { !params[_1].nil? }
+    end
+
+    # Checkout shows the card of the buyer's account. The membership can still have another one.
+    def account_card
+      return unless use_existing_card? && params[:payment_details_source] == PurchasePaymentFlow::SAVED_PAYMENT_METHOD
+
+      card = buyer&.credit_card
+      card unless card.nil? || card.same_card?(subscription.credit_card_to_charge)
     end
 
     def adapt_result(result)

@@ -5643,6 +5643,17 @@ describe Purchase::CreateService, :vcr do
         end
       end
 
+      it "refuses a payment that the browser still has to confirm, because the restart would charge the saved card", vcr: { cassette_name: setup_cassette } do
+        travel 2.months
+        expect(Subscription::RestartAtCheckoutService).not_to receive(:new)
+
+        purchase, error = described_class.new(product: membership_product, params: restart_params.merge(confirmation_token: "ctoken_123"), buyer:).perform
+
+        expect(purchase).to be_nil
+        expect(error).to eq("You weren't charged for this membership. To restart it, open an earlier receipt for it and select Manage membership.")
+        expect(subscription.reload).not_to be_alive
+      end
+
       it "restarts the subscription and returns the original purchase" do
         updater_service = instance_double(Subscription::UpdaterService)
         allow(Subscription::UpdaterService).to receive(:new).and_return(updater_service)

@@ -52,6 +52,12 @@ class CreditCard < ApplicationRecord
     expiry_month.to_s.rjust(2, "0") + "/" + expiry_year.to_s[-2, 2]
   end
 
+  # Typing a card again stores it as a new row.
+  def same_card?(other)
+    self == other ||
+      (stripe_fingerprint.present? && stripe_fingerprint == other&.stripe_fingerprint && expiry_visual == other.expiry_visual)
+  end
+
   def self.create(chargeable, card_data_handling_mode = nil, user = nil)
     credit_card = CreditCard.new
     credit_card.card_data_handling_mode = card_data_handling_mode

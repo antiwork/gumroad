@@ -231,6 +231,20 @@ describe "Subscription restart at checkout", :js, type: :system do
     end
   end
 
+  it "charges the saved card that checkout shows, and not the refused card of the membership" do
+    refused_card = create(:credit_card, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_charge_decline))
+    @subscription.update!(credit_card: refused_card)
+    @subscription.original_purchase.update!(succeeded_at: 2.months.ago)
+    login_as @buyer
+    visit "/checkout?product=#{@product.unique_permalink}&option=#{@tier.external_id}&quantity=1"
+    fill_checkout_form(@product, logged_in_user: @buyer, email: @buyer.email)
+    click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+
+    expect(page).to have_text("Your purchase was successful!", wait: 60)
+    expect(@subscription.reload).to be_alive
+    expect(@subscription.credit_card).to eq(@credit_card)
+  end
+
   context "when the cancelled membership is offered as a cross-sell on another product" do
     let(:other_product) { create(:product, user: @seller, name: "Sketching bundle", price_cents: 300) }
     let(:updater_double) { instance_double(Subscription::UpdaterService) }

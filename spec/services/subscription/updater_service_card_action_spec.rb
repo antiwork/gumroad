@@ -887,5 +887,41 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
       expect(@subscription).not_to be_alive
     end
+
+    context "when a restart pays with the card of the buyer's account",
+            vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/takes_back_the_plan_of_a_refused_restart_and_ends_the_membership_again" } do
+      let(:former_card) { create(:indian_stripe_credit_card, card_country: "US") }
+      let!(:account_card) { @subscription.credit_card }
+
+      before do
+        @subscription.update!(credit_card: former_card)
+        travel_to(@originally_subscribed_at + 4.months)
+        @subscription.cancel_effective_immediately!(by_buyer: true)
+      end
+
+      def restart_on_account_card
+        result = change_plan(upgrade_price: @new_tier_quarterly_price.price_cents, card: { use_existing_card: true, account_card: })
+
+        expect(result).to include(requires_card_action: true)
+        expect(pending_purchase.credit_card).to eq(account_card)
+        expect(@subscription.credit_card).to eq(former_card)
+      end
+
+      it "moves the membership to that card when the bank approves" do
+        restart_on_account_card
+
+        approve_in_browser
+
+        expect(@subscription.reload.credit_card).to eq(account_card)
+      end
+
+      it "keeps the former card when the bank refuses" do
+        restart_on_account_card
+
+        refuse_in_browser
+
+        expect(@subscription.reload).to have_attributes(credit_card: former_card, alive?: false)
+      end
+    end
   end
 end

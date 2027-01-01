@@ -125,10 +125,11 @@ class Subscription::UpdaterService
       params[:offer_code].present?
     end
     mandate_billing_info_changed = mandate_billing_info_changed?
+    saved_card = params[:account_card] || subscription.credit_card_to_charge
     check_saved_card_mandate_terms_after_update = (plan_or_price_changed || discount_changed || mandate_billing_info_changed) && use_existing_card? &&
       subscription.india_card_mandate_reliability_enabled? &&
-      subscription.credit_card_to_charge&.stripe_charge_processor? &&
-      subscription.credit_card_to_charge.requires_mandate?
+      saved_card&.stripe_charge_processor? &&
+      saved_card.requires_mandate?
     mandate_terms_before_update = if check_saved_card_mandate_terms_after_update
       subscription.indian_card_mandate_terms(
         billing_info: original_purchase.slice(:country, :state, :zip_code),
@@ -159,11 +160,15 @@ class Subscription::UpdaterService
         end
 
         # Update card if necessary
-        unless use_existing_card?
+        if params[:account_card] || !use_existing_card?
           had_saved_card = subscription.credit_card.present?
           former_card = subscription.slice(*Subscription::RENEWAL_CARD_ATTRIBUTES)
           former_account_card_id = subscription.user&.credit_card_id
+        end
 
+        if params[:account_card]
+          update_subscription_credit_card!(params[:account_card], clear_mandate_stop: true)
+        elsif !use_existing_card?
           # (a) Get chargeable. Return if error
           error_message = get_chargeable
           if error_message.present?

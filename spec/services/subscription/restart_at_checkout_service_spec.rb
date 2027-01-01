@@ -264,6 +264,20 @@ describe Subscription::RestartAtCheckoutService do
         expect(transformed_params[:use_existing_card]).to be false
       end
 
+      [
+        { billing_agreement_id: "B-123", visual: "buyer@example.com", card_country: "US" },
+        { braintree_transient_customer_store_key: "store-key", braintree_device_data: "{}" },
+        { braintree_transient_customer_store_key: "" },
+        { stripe_error: { "type" => "card_error", "code" => "card_declined" } },
+      ].each do |payment_params|
+        it "does not charge a saved card when checkout sends #{payment_params.inspect}" do
+          params = base_params.merge(payment_params)
+
+          expect(described_class.new(subscription:, product:, params:, buyer:).send(:updater_service_params))
+            .to include(use_existing_card: false, **payment_params)
+        end
+      end
+
       it "uses default variants when not provided in params" do
         params_without_variants = base_params.except(:variants)
 
@@ -699,6 +713,18 @@ describe Subscription::RestartAtCheckoutService do
     # Integration tests - verify error handling works correctly
     # Success cases are covered by UpdaterService specs; we just verify delegation
     describe "integration behavior" do
+      def restart_charge
+        charge = nil
+        allow(subscription).to receive(:process_purchase!) do |purchase|
+          purchase.skip_preparing_for_charge = true
+          purchase.prepare_for_charge!
+          allow(purchase).to receive(:successful?).and_return(true)
+          charge = purchase
+        end
+        expect(yield).to include(success: true)
+        charge
+      end
+
       context "when subscription is cancelled by seller" do
         let!(:subscription) do
           create_subscription_for_product(
@@ -834,18 +860,6 @@ describe Subscription::RestartAtCheckoutService do
           create(:zip_tax_rate, country: "DE", zip_code: nil, state: nil, combined_rate: 0.2, is_seller_responsible: false)
         end
 
-        def restart_charge
-          charge = nil
-          allow(subscription).to receive(:process_purchase!) do |purchase|
-            purchase.skip_preparing_for_charge = true
-            purchase.prepare_for_charge!
-            allow(purchase).to receive(:successful?).and_return(true)
-            charge = purchase
-          end
-          expect(yield).to include(success: true)
-          charge
-        end
-
         def restart_at_checkout
           params = base_params.deep_merge(purchase: { perceived_price_cents: 1_000 })
           described_class.new(subscription:, product:, params:, buyer:).perform
@@ -920,6 +934,62 @@ describe Subscription::RestartAtCheckoutService do
 
             expect(subscription.reload.original_purchase).not_to be_was_priced_tax_inclusive
           end
+        end
+      end
+
+      context "when the buyer's account has another card than the membership" do
+        let(:product) { create(:membership_product, user: seller, price_cents: 1_000) }
+        let(:membership_card) { create(:indian_stripe_credit_card, card_country: "US", stripe_fingerprint: "membership_card") }
+        let(:account_card) { create(:indian_stripe_credit_card, card_country: "US", stripe_fingerprint: "account_card") }
+        let!(:subscription) do
+          travel_to(3.months.ago) do
+            create(:subscription, link: product, user: buyer, credit_card: membership_card).tap do |subscription|
+              create(:purchase, link: product, purchaser: buyer, email:, subscription:, is_original_subscription_purchase: true,
+                                credit_card: membership_card, price_cents: 1_000, variant_attributes: product.tiers.to_a)
+            end
+          end.tap { _1.update!(cancelled_at: 1.month.ago, cancelled_by_buyer: true, deactivated_at: 1.month.ago) }
+        end
+
+        before { buyer.update!(credit_card: account_card) }
+
+        def restart_at_checkout(payment_params = { payment_details_source: PurchasePaymentFlow::SAVED_PAYMENT_METHOD })
+          params = base_params.deep_merge(purchase: { perceived_price_cents: 1_000 }).merge(payment_params)
+          described_class.new(subscription:, product:, params:, buyer:).perform
+        end
+
+        it "charges the account's card, which checkout shows, and keeps it for renewals" do
+          charge = restart_charge { restart_at_checkout }
+
+          expect(charge.credit_card).to eq(account_card)
+          expect(subscription.reload.credit_card).to eq(account_card)
+        end
+
+        it "keeps the membership's card when the payment fails" do
+          allow(subscription).to receive(:process_purchase!) { |purchase| purchase.tap { _1.errors.add(:base, "Your card was declined.") } }
+
+          expect(restart_at_checkout).to include(success: false, error_message: "Your card was declined.")
+          expect(subscription.reload).to have_attributes(credit_card: membership_card, alive?: false)
+        end
+
+        it "keeps the membership's card when the account has the same card" do
+          account_card.update!(stripe_fingerprint: membership_card.stripe_fingerprint)
+
+          charge = restart_charge { restart_at_checkout }
+
+          expect(charge.credit_card).to eq(membership_card)
+          expect(subscription.reload.credit_card).to eq(membership_card)
+        end
+
+        it "charges no saved card when the card that the buyer typed is refused in the browser" do
+          expect(subscription).not_to receive(:process_purchase!)
+
+          result = restart_at_checkout(
+            payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+            stripe_error: { type: "card_error", message: "Your card number is incorrect.", code: "incorrect_number" }
+          )
+
+          expect(result).to include(success: false)
+          expect(subscription.reload).to have_attributes(credit_card: membership_card, alive?: false)
         end
       end
 
