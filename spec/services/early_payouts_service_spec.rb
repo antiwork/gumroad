@@ -99,9 +99,17 @@ describe EarlyPayoutsService do
         expect(service.quote).to be_nil
       end
 
+      it "hides the offer when the fallback Redis is unavailable" do
+        add_balance(40_00)
+        allow(Sidekiq).to receive(:redis).and_raise(RedisClient::CannotConnectError)
+        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(RedisClient::CannotConnectError))
+
+        expect(service.quote).to be_nil
+      end
+
       it "is nil while PayPal refuses payouts because our own balance is short" do
         add_balance(40_00)
-        allow(PaypalPayoutProcessor).to receive(:early_payouts_blocked?).and_return(true)
+        allow(PaypalPayoutBalance).to receive(:early_payouts_blocked?).and_return(true)
 
         expect(service.quote).to be_nil
       end

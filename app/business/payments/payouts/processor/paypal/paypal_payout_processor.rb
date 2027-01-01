@@ -368,7 +368,7 @@ class PaypalPayoutProcessor
     unless transaction_succeeded
       failure_reason = failure_reason_for_parsed_paypal_response(parsed_paypal_response)
       payments.each { |payment| payment.mark_failed!(failure_reason) }
-      RecordPaypalPayoutResultJob.record(payments.map(&:id).max, "short") if failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
+      PaypalPayoutBalance.record(payments.map(&:id).max, "short") if failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
     end
 
     errors = errors_for_parsed_paypal_response(parsed_paypal_response) if ack_status != "Success"
@@ -423,7 +423,7 @@ class PaypalPayoutProcessor
       # Mark it as failed and stop the payments only if the first transaction failed.
       first_part_refused = !transaction_succeeded && payout_number == 1
       payment.mark_failed!(failure_reason_for_parsed_paypal_response(parsed_paypal_response)) if first_part_refused
-      RecordPaypalPayoutResultJob.record(payment.id, "short") if !transaction_succeeded && insufficient_funds_response?(parsed_paypal_response)
+      PaypalPayoutBalance.record(payment.id, "short") if !transaction_succeeded && insufficient_funds_response?(parsed_paypal_response)
       break if first_part_refused
     end
 
@@ -488,15 +488,6 @@ class PaypalPayoutProcessor
     parsed_paypal_response.any? { |key, value| key.start_with?("L_ERRORCODE") && value == INSUFFICIENT_FUNDS_ERROR_CODE }
   end
 
-  def self.early_payouts_blocked?
-    key = RedisKey.paypal_payout_balance_short
-    payment_id, blocked_until = $redis.hmget(key, "payment_id", "blocked_until")
-    blocked_until.to_i > Time.current.to_i || Rails.cache.read(key).to_i > payment_id.to_i
-  rescue Redis::BaseError, RedisClient::Error => e
-    ErrorNotifier.notify(e)
-    true
-  end
-
   def self.errors_for_parsed_paypal_response(parsed_paypal_response)
     errors = []
     error_index = 0
@@ -540,7 +531,7 @@ class PaypalPayoutProcessor
         if new_payment_state == "failed"
           failure_reason = paypal_event["reason_code"].present? ? "PAYPAL #{paypal_event["reason_code"]}" : Payment::FailureReason::PAYPAL_PAYOUT_FAILED
           payment.mark_failed!(failure_reason)
-          RecordPaypalPayoutResultJob.record(payment.id, "short") if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
+          PaypalPayoutBalance.record(payment.id, "short") if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
         else
           payment.mark!(new_payment_state)
         end
@@ -571,7 +562,7 @@ class PaypalPayoutProcessor
       # forever (gumroad-private#1478).
       split_payment_info["reason_code"] = paypal_event["reason_code"] if paypal_event["reason_code"].present?
       if split_payment_info["state"] == "failed" && "PAYPAL #{paypal_event["reason_code"]}" == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
-        RecordPaypalPayoutResultJob.record(payment.id, "short")
+        PaypalPayoutBalance.record(payment.id, "short")
       end
       payment.processor_fee_cents += 100 * paypal_event["mc_fee"].to_f if paypal_event["mc_fee"]
       payment.save!

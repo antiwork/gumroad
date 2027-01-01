@@ -63,7 +63,7 @@ class EarlyPayoutsService
 
     processor_type = seller.current_payout_processor
     # A shortage affects the shared PayPal account. Scheduled payouts still run.
-    return if processor_type == PayoutProcessorType::PAYPAL && PaypalPayoutProcessor.early_payouts_blocked?
+    return if processor_type == PayoutProcessorType::PAYPAL && PaypalPayoutBalance.early_payouts_blocked?
 
     early_quote = quote_for(balances, processor_type)
     return if early_quote.nil?
