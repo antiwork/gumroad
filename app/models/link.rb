@@ -2723,8 +2723,7 @@ class Link < ApplicationRecord
 
     def description_scrubber
       unless Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.include?("position")
-        # TODO (vishal): media embeds position their frame with a "position" style, which is not allowed by default.
-        # We should be able to remove this once https://github.com/flavorjones/loofah/pull/258 is merged.
+        # Media embeds position their frame with a "position" style, which Loofah does not allow by default.
         Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.add("position")
       end
 
