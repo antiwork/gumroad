@@ -101,15 +101,20 @@ class BankAccount < ApplicationRecord
     end
   end
 
-  # Skips example account numbers: sellers who typed the same example share a fingerprint, not a bank account.
+  # Skips shared account numbers: sellers who typed the same one share a fingerprint, not a bank account.
   def self.identifying_stripe_fingerprints
-    where.not(stripe_fingerprint: [nil, ""]).reject(&:example_account_number?).map(&:stripe_fingerprint).uniq
+    where.not(stripe_fingerprint: [nil, ""]).reject(&:shared_account_number?).map(&:stripe_fingerprint).uniq
   end
 
   # Filters the matching side too: a number can share its Stripe fingerprint with an example it is not equal to
   # (El Salvador pads both to the same IBAN).
   def self.user_ids_identified_by(fingerprints)
-    where(stripe_fingerprint: fingerprints).reject(&:example_account_number?).map(&:user_id).uniq
+    where(stripe_fingerprint: fingerprints).reject(&:shared_account_number?).map(&:user_id).uniq
+  end
+
+  # True for a number that unrelated sellers type and that never identifies a person. Countries can add their own.
+  def shared_account_number?
+    example_account_number?
   end
 
   # Reads the column, because CardBankAccount#account_number returns the card's masked number.
