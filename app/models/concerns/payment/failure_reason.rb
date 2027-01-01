@@ -24,9 +24,10 @@ module Payment::FailureReason
   TRANSACTION_NOT_FOUND = "Transaction not found"
   UNREVERSED_INTERNAL_TRANSFER = "unreversed_internal_transfer"
   PAYOUT_OUTCOME_UNKNOWN = "payout_outcome_unknown"
+  STRIPE_DEBT_PENDING = "stripe_debt_pending"
   # Failures where PayPal never assigned a correlation id, so requiring one on `failed` would
   # leave the row in `processing` and block the next payout. Completed/unclaimed still need one.
-  NEVER_DISPATCHED_REASONS = [TRANSACTION_NOT_FOUND, PROCESSOR_UNAVAILABLE].freeze
+  NEVER_DISPATCHED_REASONS = [STRIPE_DEBT_PENDING, TRANSACTION_NOT_FOUND, PROCESSOR_UNAVAILABLE].freeze
   DESTINATION_LEDGER_NEGATIVE = "destination_ledger_negative"
   DESTINATION_ACCOUNT_RETIRED = "destination_account_retired"
   PAYPAL_PAYOUT_FAILED = "PAYPAL payout failed"
@@ -34,7 +35,7 @@ module Payment::FailureReason
   # Failures caused by us or by the processor being unreachable, never by the seller's payout
   # details. They must not count toward MAX_CONSECUTIVE_FAILED_PAYOUTS, and they get no
   # STRIPE_FAILURE_SOLUTIONS entry, because there is nothing for the seller to fix.
-  TRANSIENT_REASONS = [PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, UNREVERSED_INTERNAL_TRANSFER,
+  TRANSIENT_REASONS = [STRIPE_DEBT_PENDING, PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, UNREVERSED_INTERNAL_TRANSFER,
                        PAYOUT_OUTCOME_UNKNOWN, TRANSACTION_NOT_FOUND, GUMROAD_PAYPAL_BALANCE_SHORT,
                        PAYPAL_SENDER_INSUFFICIENT_FUNDS].freeze
 
