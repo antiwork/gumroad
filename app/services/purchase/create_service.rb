@@ -792,11 +792,11 @@ class Purchase::CreateService < Purchase::BaseService
       end
     end
 
-    def parse_url_parameters(url_parameters_string)
-      return nil if url_parameters_string.blank?
+    def parse_url_parameters(url_parameters)
+      return url_parameters.presence unless url_parameters.is_a?(String)
 
-      url_parameters_string.tr!("'", "\"") if /{ *'/.match?(url_parameters_string)
-      JSON.parse(url_parameters_string)
+      url_parameters.tr!("'", "\"") if /{ *'/.match?(url_parameters)
+      JSON.parse(url_parameters)
     rescue JSON::ParserError
       nil
     end
