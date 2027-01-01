@@ -57,6 +57,7 @@ import { formatRecurrence, RecurrenceId } from "$app/utils/recurringPricing";
 import { assertResponseError, ResponseError } from "$app/utils/request";
 
 import { LicenseDevices } from "$app/components/Audience/LicenseDevices";
+import { LuluCopiesSection, luluAddressNote } from "$app/components/Audience/LuluCopiesSection";
 import { SaleStatusPills } from "$app/components/Audience/SaleStatusPills";
 import { Button, NavigationButton, buttonVariants } from "$app/components/Button";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
@@ -205,6 +206,15 @@ const CustomerDetailPage = ({
   const [shownPurchases, setShownPurchases] = React.useState(PAGE_SIZE);
 
   const { subscription, commission, license, shipping } = customer;
+
+  const isRefunded = customer.refunded || customer.chargedback;
+  const luluCopies = shipping?.lulu_copies ?? [];
+  // Right after a refund on this page, the tracking form of a copy that Lulu did not print is still in the props.
+  const tracking =
+    isRefunded && luluCopies.length > 0 && !customer.is_bundle_purchase ? null : (shipping?.tracking ?? null);
+  const isSentByLulu = luluCopies.length > 0 && !tracking;
+  const sellerShipsRestOfBundle =
+    luluCopies.length > 0 && !isRefunded && luluCopies.every(({ status }) => status !== "not_printed");
 
   const showCharges = subscription || commission;
   const [charges, setCharges] = React.useState<Charge[]>(initialCharges);
@@ -563,6 +573,7 @@ const CustomerDetailPage = ({
           <div className="break-inside-avoid">
             <OptionSection
               option={customer.option}
+              canEdit={customer.can_edit_option}
               onChange={(option) => updateCustomer({ option })}
               purchaseId={customer.id}
               productPermalink={customer.product.permalink}
@@ -671,10 +682,14 @@ const CustomerDetailPage = ({
         ) : null}
         {shipping ? (
           <Card className="break-inside-avoid">
-            {shipping.tracking ? (
+            {luluCopies.length > 0 ? (
+              <LuluCopiesSection copies={luluCopies} isRefunded={isRefunded} isMarkedAsShipped={!!tracking?.shipped} />
+            ) : null}
+            {tracking ? (
               <CardContent>
                 <TrackingSection
-                  tracking={shipping.tracking}
+                  tracking={tracking}
+                  note={sellerShipsRestOfBundle ? "Ship the rest of this bundle yourself." : null}
                   onMarkShipped={(url) =>
                     markShipped(customer.id, url).then(
                       () => {
@@ -694,6 +709,8 @@ const CustomerDetailPage = ({
               <AddressSection
                 address={shipping.address}
                 price={shipping.price}
+                canEdit={!isSentByLulu}
+                note={luluAddressNote(luluCopies, { isRefunded, canEdit: !isSentByLulu })}
                 onSave={(address) =>
                   updatePurchase(customer.id, address).then(
                     () => {
@@ -1087,11 +1104,15 @@ const UtmLinkCard = ({ link }: { link: Customer["utm_link"] }) => {
 const AddressSection = ({
   address: currentAddress,
   price,
+  canEdit,
+  note,
   onSave,
   countries,
 }: {
   address: Address;
   price: string;
+  canEdit: boolean;
+  note: string | null;
   onSave: (address: Address) => Promise<void>;
   countries: string[];
 }) => {
@@ -1112,7 +1133,7 @@ const AddressSection = ({
     <section className="grow">
       <div className="mb-4 flex items-center gap-2">
         <h3 className="grow">Shipping address</h3>
-        {!isEditing ? (
+        {canEdit && !isEditing ? (
           <LinkButton className="text-sm" onClick={() => setIsEditing(true)}>
             Edit
           </LinkButton>
@@ -1212,6 +1233,7 @@ const AddressSection = ({
             {currentAddress.country}
           </p>
           <p className="mt-2 text-sm text-muted">Shipping charged {price}</p>
+          {note ? <p className="mt-4">{note}</p> : null}
         </div>
       )}
     </section>
@@ -1220,9 +1242,11 @@ const AddressSection = ({
 
 const TrackingSection = ({
   tracking,
+  note,
   onMarkShipped,
 }: {
   tracking: Tracking;
+  note: string | null;
   onMarkShipped: (url: string) => Promise<void>;
 }) => {
   const [url, setUrl] = React.useState((tracking.shipped ? tracking.url : "") ?? "");
@@ -1237,6 +1261,7 @@ const TrackingSection = ({
   return (
     <section className="grow">
       <h3 className="mb-4">Tracking information</h3>
+      {note && !tracking.shipped ? <p className="mb-4">{note}</p> : null}
       {tracking.shipped ? (
         tracking.url ? (
           <NavigationButton color="primary" href={tracking.url} target="_blank" className="w-full">
@@ -1543,6 +1568,7 @@ const ReviewSection = ({
 
 const OptionSection = ({
   option,
+  canEdit,
   onChange,
   purchaseId,
   productPermalink,
@@ -1550,6 +1576,7 @@ const OptionSection = ({
   quantity,
 }: {
   option: Option | null;
+  canEdit: boolean;
   onChange: (option: Option) => void;
   purchaseId: string;
   productPermalink: string;
@@ -1629,7 +1656,7 @@ const OptionSection = ({
             ) : (
               <>
                 <h5>{option?.name ?? "None selected"}</h5>
-                <LinkButton onClick={() => setIsEditing(true)}>Edit</LinkButton>
+                {canEdit ? <LinkButton onClick={() => setIsEditing(true)}>Edit</LinkButton> : null}
               </>
             )}
           </section>

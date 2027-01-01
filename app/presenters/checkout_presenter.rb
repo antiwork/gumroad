@@ -7,6 +7,7 @@ class CheckoutPresenter
   BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  EMPTY_CART_STORE_LINK_FEATURE = :checkout_empty_cart_store_link
   PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
   # What a link that lists several products can set for each one. `variant` is a version's name, as on
   # a product link; `option` is its ID.

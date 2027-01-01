@@ -123,6 +123,7 @@ describe CustomerPresenter do
             address: purchase1.shipping_information,
             price: "$0",
             tracking: { shipped: false },
+            lulu_copies: [],
           },
           physical: {
             order_number: purchase1.external_id_numeric.to_s,
@@ -147,6 +148,7 @@ describe CustomerPresenter do
           chargedback: false,
           has_options: true,
           option: purchase1.variant_attributes.first.to_option,
+          can_edit_option: true,
           utm_link: nil,
           download_count: nil,
         }
@@ -221,6 +223,7 @@ describe CustomerPresenter do
           chargedback: true,
           has_options: true,
           option: purchase2.variant_attributes.first.to_option,
+          can_edit_option: true,
           utm_link: nil,
           download_count: 0,
         }
@@ -269,6 +272,28 @@ describe CustomerPresenter do
 
         expect(props[:shipping][:address]).to eq(digital_purchase.shipping_information)
         expect(props[:shipping][:tracking]).to be_nil
+      end
+    end
+
+    context "when Lulu prints and ships the copy" do
+      let(:paperback) { create(:variant, variant_category: create(:variant_category, link: create(:product, user: seller)), is_printed_edition: true) }
+      let(:print_job) { create(:lulu_print_job, :sent, edition: create(:lulu_edition, :passed, base_variant: paperback)) }
+
+      before { print_job.purchase.variant_attributes << paperback }
+
+      def customer = described_class.new(purchase: print_job.purchase.reload).customer(pundit_user:)
+
+      it "shows how far the copy is, and leaves the seller nothing to ship or to change" do
+        expect(customer[:shipping]).to include(tracking: nil, lulu_copies: [LuluPrintJobPresenter.new(print_job).props])
+        expect(customer[:can_edit_option]).to eq(false)
+      end
+
+      it "asks the seller to ship it when Lulu can't print it" do
+        stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
+        print_job.update!(status: "refused")
+
+        expect(customer[:shipping]).to include(tracking: { shipped: false }, lulu_copies: [include(status: "not_printed")])
+        expect(customer[:can_edit_option]).to eq(true)
       end
     end
 

@@ -47,13 +47,14 @@ class CustomerPresenter
         {
           address: purchase.shipping_information,
           price: purchase.formatted_shipping_amount,
-          # A digital product can ask for an address too; only a parcel has tracking.
-          tracking: purchase.ships_physical_good? ?
+          # A digital product can ask for an address too; only a parcel that the seller sends has tracking.
+          tracking: purchase.ships_physical_good? && !purchase.shipped_by_lulu? ?
             purchase.shipment.present? ?
               {
                 shipped: purchase.shipment.shipped?,
                 url: purchase.shipment.calculated_tracking_url,
               } : { shipped: false } : nil,
+          lulu_copies: purchase.latest_lulu_print_jobs.map { LuluPrintJobPresenter.new(_1).props },
         } : nil,
       is_bundle_purchase: purchase.is_bundle_purchase,
       is_existing_user: purchase.purchaser.present?,
@@ -151,6 +152,7 @@ class CustomerPresenter
       option: variant.present? ?
         (variant.is_a?(Sku) ? variant.to_option_for_product : variant.to_option) :
         nil,
+      can_edit_option: !purchase.version_printed_by_lulu?,
       utm_link: utm_link.present? ? {
         title: utm_link.title,
         utm_url: utm_link.utm_url,

@@ -40,6 +40,7 @@ const customer: Customer = {
   can_contact: true,
   name: "Buyer",
   is_bundle_purchase: false,
+  can_edit_option: false,
   product: { name: "App", permalink: "app", native_type: "digital" },
   physical: null,
   shipping: null,

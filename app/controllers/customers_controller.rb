@@ -237,6 +237,7 @@ class CustomersController < Sellers::BaseController
         .includes(
           :call,
           :license,
+          :lulu_print_jobs,
           :merchant_account,
           :offer_code,
           :preorder,

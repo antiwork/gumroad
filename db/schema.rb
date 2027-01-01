@@ -1943,6 +1943,11 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_06_000010) do
     t.index ["payment_id"], name: "index_payments_balances_on_payment_id"
   end
 
+  create_table "paypal_payout_fallbacks", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "payment_id", null: false
+    t.bigint "blocked_until", null: false
+  end
+
 create_table "ping_deliveries", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.integer "attempt", default: 1, null: false
     t.datetime "created_at", null: false

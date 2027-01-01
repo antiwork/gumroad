@@ -28,4 +28,14 @@ describe DispatchPendingPartnerMigrationNotificationsJob do
     expect(ActionMailer::Base.deliveries.sole.subject).to eq("Some products did not import")
     expect(pending.reload.notified_at).to be_present
   end
+
+  it "does not retry a rejected confirmed address because another one is pending" do
+    rejected = create_migration(status: PartnerMigration::STATUS_COMPLETED, completed_at: 20.minutes.ago)
+    rejected.update!(notification_failed_email: rejected.user.email)
+    rejected.user.update_columns(unconfirmed_email: "pending@example.com")
+
+    described_class.new.perform
+
+    expect(PartnerMigrationNotificationJob.jobs).to be_empty
+  end
 end

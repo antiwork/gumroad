@@ -102,4 +102,11 @@ describe RefreshSitemapMonthlyWorker do
       expect(Rails.logger).to have_received(:error).with(/gave up on the categories sitemap/)
     end
   end
+
+  it "is scheduled weekly to rebuild only the categories sitemap" do
+    entry = YAML.load_file(Rails.root.join("config/sidekiq_schedule.yml")).fetch("sitemap_refresh_categories_weekly")
+
+    expect(entry["class"]).to eq(described_class.name)
+    expect(entry["args"]).to eq([described_class::CATEGORIES_ONLY])
+  end
 end

@@ -33,6 +33,24 @@ module Purchase::LuluPrinting
   # What Lulu charges us for the copies of this sale. It is part of our fee, so it comes out of the seller's share.
   def lulu_cost_cents = lulu_copies.to_a.sum { _1["quoted_cost_cents"] }
 
+  # One for each copy. A copy that Lulu rejected once has a second job.
+  def latest_lulu_print_jobs = lulu_print_jobs.sort_by(&:attempt).index_by(&:base_variant_id).values
+
+  # Whether Lulu sends every printed copy of this sale. The seller sends the other books of a bundle, and a copy that
+  # Lulu could not print. Nobody sends a copy after a refund.
+  def shipped_by_lulu?
+    copies = printed_bundle_variant_ids || lulu_print_jobs.map(&:base_variant_id)
+    from_lulu = lulu_print_jobs.reject { _1.not_printed? && !chargedback_not_reversed_or_refunded? }.map(&:base_variant_id)
+    copies.any? && (copies - from_lulu).empty?
+  end
+
+  # Whether Lulu prints the version that was sold. The copies of a bundle's books are on the bundle's purchase.
+  def version_printed_by_lulu?
+    paid_purchase = is_bundle_product_purchase? ? bundle_purchase : self
+    print_jobs = paid_purchase&.lulu_print_jobs.to_a.reject(&:not_printed?)
+    print_jobs.any? { _1.base_variant_id.in?(variant_attribute_ids) }
+  end
+
   # Runs again when the payment account is known, because our fee and the seller's account depend on it.
   def validate_lulu_copies_are_paid_for
     return if lulu_copies.blank? || errors.present?
