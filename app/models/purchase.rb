@@ -464,6 +464,11 @@ class Purchase < ApplicationRecord
   after_save :fence_lifted_buyer_opt_out, if: :lifted_buyer_opt_out?
   after_save :mirror_buyer_opt_out, if: :new_buyer_opt_out?
 
+  # A bundle creates its artifacts with another save before commit.
+  after_save if: -> { saved_change_to_purchase_state?(to: "successful") && price_cents.to_i.positive? } do
+    AfterCommitEverywhere.after_commit { submit_products_after_first_sale }
+  end
+
   after_commit :enqueue_update_sales_related_products_infos_job, if: -> (purchase) {
     purchase.purchase_state_previously_changed? && purchase.purchase_state == "successful"
   }
@@ -800,7 +805,7 @@ class Purchase < ApplicationRecord
   # after that lease expires.
   scope :active_once_per_cart_offer_code_reservations, lambda {
     in_progress
-      .not_recurring_charge
+      .not_subscription_or_original_purchase
       .not_is_additional_contribution
       .not_is_gift_receiver_purchase
       .not_is_archived_original_subscription_purchase
@@ -979,9 +984,8 @@ class Purchase < ApplicationRecord
           Purchase.flag_mapping["flags"][:is_original_subscription_purchase], Purchase.flag_mapping["flags"][:is_original_subscription_purchase],
           Purchase.flag_mapping["flags"][:is_gift_receiver_purchase], Purchase.flag_mapping["flags"][:is_gift_receiver_purchase])
   }
-  # TODO: since Memberships, `not_recurring_charge` & `recurring_charge` are not an accurate names for what the scopes filter, and they should be renamed.
-  scope :not_recurring_charge, lambda { not_subscription_or_original_purchase }
-  scope :recurring_charge, -> { where("purchases.subscription_id IS NOT NULL AND purchases.flags & ? = 0", Purchase.flag_mapping["flags"][:is_original_subscription_purchase]) }
+  # Renewals, but also upgrade charges and the gift receiver's own purchase.
+  scope :non_original_subscription_purchase, -> { where("purchases.subscription_id IS NOT NULL AND purchases.flags & ? = 0", Purchase.flag_mapping["flags"][:is_original_subscription_purchase]) }
   scope :has_active_subscription, lambda {
     without_purchase_state(:test_successful).joins("INNER JOIN subscriptions ON subscriptions.id = purchases.subscription_id")
       .where("subscriptions.failed_at IS NULL AND subscriptions.ended_at IS NULL AND (subscriptions.cancelled_at IS NULL OR subscriptions.cancelled_at > ?)", Time.current)
@@ -1008,7 +1012,7 @@ class Purchase < ApplicationRecord
   }
   scope :offer_code_statistics, lambda {
     where(purchase_state: NON_GIFT_SUCCESS_STATES)
-      .not_recurring_charge
+      .not_subscription_or_original_purchase
       .not_is_archived_original_subscription_purchase
   }
   scope :counts_towards_offer_code_uses, lambda {
@@ -1039,7 +1043,7 @@ class Purchase < ApplicationRecord
     all_success_states
     .not_is_deleted_by_buyer
     .not_is_additional_contribution
-    .not_recurring_charge
+    .not_subscription_or_original_purchase
     .not_is_gift_sender_purchase
     .not_refunded_except_subscriptions
     .not_chargedback_or_chargedback_reversed
@@ -1053,7 +1057,7 @@ class Purchase < ApplicationRecord
   scope :granting_access, lambda {
     all_success_states
       .not_is_additional_contribution
-      .not_recurring_charge
+      .not_subscription_or_original_purchase
       .not_refunded_except_subscriptions
       .not_chargedback_or_chargedback_reversed
       .not_is_archived_original_subscription_purchase
@@ -3512,9 +3516,7 @@ class Purchase < ApplicationRecord
   end
 
   def gifter_full_name
-    # TODO: don't check require_shipping; this is really hacky.
-    # we check require_shipping here because if the buyer entered shipping info,
-    # the full name will be the giftee's name, not the gifter's.
+    # With shipping info, `full_name` is the giftee's name, and checkout does not ask for the gifter's.
     full_name.present? && !require_shipping? ? full_name : nil
   end
 
@@ -4465,6 +4467,12 @@ class Purchase < ApplicationRecord
 
   def is_direct_to_australian_customer?
     ships_physical_good? && country == Compliance::Countries::AUS.common_name
+  end
+
+  def submit_products_after_first_sale
+    SubmitSellerToIndexnowJob.perform_async(seller_id, id) if seller_id
+  rescue => e
+    SubmitSellerToIndexnowJob.report_enqueue_failure(e, seller_id:)
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)

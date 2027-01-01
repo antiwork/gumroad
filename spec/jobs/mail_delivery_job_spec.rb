@@ -3,6 +3,8 @@
 require "spec_helper"
 
 describe MailDeliveryJob do
+  include ActiveJob::TestHelper
+
   it "is configured as the delivery job for deliver_later" do
     expect(ActionMailer::Base.delivery_job).to eq(described_class)
   end
@@ -46,6 +48,22 @@ describe MailDeliveryJob do
 
       expect(job).not_to receive(:retry_job)
       expect { job.perform_now }.to raise_error(SendGridApiResponseError)
+    end
+
+    it "sends the email later when Resend refuses it for the rate limit" do
+      user = create(:user)
+      attempts = 0
+      allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_wrap_original do |original, mail|
+        attempts += 1
+        raise Net::SMTPFatalError.new(Net::SMTP::Response.parse("550 Too many requests. You can only make 250 requests per second.")) if attempts == 1
+
+        original.call(mail)
+      end
+
+      perform_enqueued_jobs { OneOffMailer.email(user_id: user.id, subject: "Rate limited", body: "Hi").deliver_later }
+
+      expect(attempts).to eq(2)
+      expect(ActionMailer::Base.deliveries.map(&:subject)).to include("Rate limited")
     end
 
     it "does not retry permanent SMTP failures (5xx)" do

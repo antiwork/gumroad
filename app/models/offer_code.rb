@@ -605,7 +605,7 @@ class OfferCode < ApplicationRecord
       Purchase
         .all_success_states
         .not_is_additional_contribution
-        .not_recurring_charge
+        .not_subscription_or_original_purchase
         .not_is_gift_sender_purchase
         .not_fully_refunded
         .not_chargedback_or_chargedback_reversed

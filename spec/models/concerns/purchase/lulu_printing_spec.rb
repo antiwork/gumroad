@@ -96,7 +96,7 @@ describe Purchase::LuluPrinting do
 
       bundle.update!(price_cents: 20_00)
       expect(refusal(link: bundle, variant: nil, bundle_products:)).to include(
-        error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, error_message: "We can't print and ship #{bundle.name} at this price. Ask the creator to change the price."
+        error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, error_message: "We can't print and ship #{bundle.name} at this price. Ask the creator to raise it."
       )
 
       edition.update!(cover_status: "checking")
@@ -239,10 +239,11 @@ describe Purchase::LuluPrinting do
     print_job_id = purchase.lulu_print_jobs.sole.id
     ProcessLuluPrintJobJob.clear
 
-    purchase.update!(stripe_partially_refunded: true)
+    refund = ->(cents) { purchase.refund_purchase!(FlowOfFunds.build_simple_flow_of_funds(Currency::USD, cents), seller.id) }
+    refund.(10_00)
     expect(ProcessLuluPrintJobJob.jobs).to be_empty
 
-    purchase.update!(stripe_refunded: true)
+    refund.(purchase.total_transaction_cents - 10_00)
     purchase.update!(chargeback_date: Time.current)
     expect(ProcessLuluPrintJobJob.jobs.map { _1["args"] }).to eq([[print_job_id]] * 2)
   end

@@ -389,6 +389,17 @@ jobs:
       - name: Self-test the checker
         run: ruby spec/bin/check_migration_versions_test.rb
 
+      # A column removed while the base release still lists it errors every
+      # query against that table until the new release takes over. Source text
+      # only, no bundle, like the version check above.
+      - name: Check that new migrations do not drop columns the base release reads
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.ref || 'main' }}
+        run: ruby bin/check-migration-column-drops "origin/$BASE_REF" HEAD
+
+      - name: Self-test the column-drop checker
+        run: ruby spec/bin/check_migration_column_drops_test.rb
+
       # Hosted here, not in relevant_specs: run-all-specs skips that job, and
       # every PR that edits the selector must carry the label, so a self-test
       # there would never run on the PRs that change what it tests. This job

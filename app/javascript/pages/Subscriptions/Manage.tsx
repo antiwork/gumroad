@@ -501,6 +501,8 @@ export const useManagedSubscription = ({
     state.surcharges.type === "loaded"
       ? state.surcharges.result.tax_cents + state.surcharges.result.tax_included_cents
       : 0;
+  // False when the price already has the tax inside it.
+  const addsTaxToPrice = state.surcharges.type === "loaded" && state.surcharges.result.tax_cents > 0;
 
   async function pay() {
     if (state.status.type !== "finished") return;
@@ -668,6 +670,7 @@ export const useManagedSubscription = ({
     reducer,
     totalPrice,
     vat,
+    addsTaxToPrice,
     formatPlanPrice,
     formattedSubscriptionEndDate,
     isFutureEndDate,

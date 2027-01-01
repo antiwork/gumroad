@@ -1619,7 +1619,6 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
   );
 };
 
-//TODO inline this once all the crazy providers are gone
 export const ContentTab = () => {
   const { id, awsKey, s3Url, currentSellerExternalId, product, updateProduct, uniquePermalink, variantIdMappings } =
     useProductEditContext();

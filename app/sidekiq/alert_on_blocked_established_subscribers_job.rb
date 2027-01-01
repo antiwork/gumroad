@@ -118,7 +118,7 @@ class AlertOnBlockedEstablishedSubscribersJob
     # Renewals only, which is what the report claims is failing. Both queries below select from
     # here so they cannot disagree about what a renewal is.
     #
-    # `recurring_charge` alone is not that predicate. It excludes the original subscription purchase
+    # `non_original_subscription_purchase` alone is not that predicate. It excludes the original subscription purchase
     # — a plan change builds one, carries a subscription_id and runs the same fraud checks, so
     # without it every plan-change block on a long-tenured member became a false "blocked from
     # renewing" row. But it still admits the gift-receiver purchase, which is the OPENING purchase
@@ -127,7 +127,7 @@ class AlertOnBlockedEstablishedSubscribersJob
     # makes this scope that predicate.
     def blocked_renewal_failures
       Purchase.failed
-              .recurring_charge
+              .non_original_subscription_purchase
               .not_is_gift_receiver_purchase
               .where(error_code: BLOCK_ERROR_CODES, created_at: FAILURE_LOOKBACK.ago..)
     end
@@ -178,7 +178,7 @@ class AlertOnBlockedEstablishedSubscribersJob
       return failures if failures.empty?
 
       newest_success = Purchase.successful
-                               .recurring_charge
+                               .non_original_subscription_purchase
                                .not_is_gift_receiver_purchase
                                .where(subscription_id: failures.map(&:subscription_id))
                                .group(:subscription_id)

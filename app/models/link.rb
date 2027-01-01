@@ -324,7 +324,12 @@ class Link < ApplicationRecord
   after_update :create_licenses_for_existing_customers,
                if: ->(link) { link.saved_change_to_is_licensed? && link.is_licensed? }
   after_update :delete_unused_prices, if: :saved_change_to_purchase_type?
-  after_commit :submit_to_indexnow, on: :update, if: :indexnow_submission_needed?
+  after_update if: :indexnow_submission_needed? do
+    @indexnow_pending ||= :update
+    @indexnow_pending = :search_change if search_exclusion_changed?
+  end
+  after_commit :submit_to_indexnow, if: -> { @indexnow_pending }
+  after_rollback -> { @indexnow_pending = nil }
   # Noted at save time: a later save in the same transaction resets saved_changes before commit.
   after_save -> { @watched_price_points_check_pending = true }, if: :watched_price_points_check_needed?
   after_commit :check_watched_price_points, if: -> { @watched_price_points_check_pending }
@@ -2506,7 +2511,7 @@ class Link < ApplicationRecord
     # Publish/unpublish flips these columns; content edits to a live listing also
     # warrant a ping so search engines re-crawl the updated page.
     def indexnow_submission_needed?
-      saved_change_to_purchase_disabled_at? || saved_change_to_deleted_at? || saved_change_to_draft? ||
+      saved_change_to_purchase_disabled_at? || saved_change_to_deleted_at? || saved_change_to_draft? || search_exclusion_changed? ||
         (published? && (saved_change_to_name? || saved_change_to_description? || saved_change_to_custom_permalink?))
     end
 
@@ -2522,8 +2527,18 @@ class Link < ApplicationRecord
       CheckWatchedPricePointsJob.enqueue_for(user_id)
     end
 
+    def search_exclusion_changed?
+      saved_change_to_flags? && (flags_before_last_save.to_i ^ flags.to_i).anybits?(Link.flag_mapping["flags"][:exclude_from_search])
+    end
+
     def submit_to_indexnow
-      SubmitToIndexnowJob.perform_async([id])
+      search_changed = @indexnow_pending == :search_change
+      @indexnow_pending = nil
+      if search_changed && exclude_from_search?
+        SubmitToIndexnowJob.perform_async([id], true)
+      else
+        SubmitToIndexnowJob.perform_async([id])
+      end
     end
 
     # Looks up a purchase of this product by external id and verifies the caller also

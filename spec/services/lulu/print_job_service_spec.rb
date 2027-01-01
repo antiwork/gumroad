@@ -183,6 +183,19 @@ describe Lulu::PrintJobService do
       expect { perform }.not_to have_enqueued_mail(CustomerLowPriorityMailer, :printed_copy_shipped)
     end
 
+    it "leaves a bundle to the seller to mark as shipped when the seller sends one of its books" do
+      job.purchase.update!(printed_bundle_variant_ids: [job.base_variant_id, create(:variant).id])
+      lulu_says("SHIPPED", tracking_urls: [tracking_url])
+
+      expect { perform }.to have_enqueued_mail(CustomerLowPriorityMailer, :printed_copy_shipped).once.with(job.id)
+      expect(job.purchase.reload.shipment).to be_nil
+
+      job.purchase.update!(printed_bundle_variant_ids: [job.base_variant_id])
+      job.update!(status: "in_production")
+      perform
+      expect(job.purchase.reload.shipment).to be_shipped
+    end
+
     it "keeps the tracking link of the seller, and leaves out a link that is missing or not safe" do
       shipment = create(:shipment, purchase: job.purchase, tracking_url: "https://seller.example/parcel")
       [nil, [], ["javascript:alert(1)"]].each do |tracking_urls|

@@ -122,14 +122,23 @@ class Lulu::PrintJobService
       end
     end
 
-    # The first parcel marks the sale as shipped. A bundle can have more parcels, so the buyer gets a mail for each one.
+    # A bundle can have more parcels, so the buyer gets a mail for each one.
     def announce_parcel(tracking_url)
       job.update!(tracking_url:) if Shipment.display_safe_tracking_link(tracking_url)
-      shipment = job.purchase.shipment || Shipment.new(purchase: job.purchase)
-      shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      mark_sale_as_shipped unless seller_has_copies_to_send?
       SentEmailInfo.ensure_mailer_uniqueness("CustomerLowPriorityMailer", "printed_copy_shipped", job.id) do
         CustomerLowPriorityMailer.printed_copy_shipped(job.id).deliver_later(queue: "low")
       end
+    end
+
+    def mark_sale_as_shipped
+      shipment = job.purchase.shipment || Shipment.new(purchase: job.purchase)
+      shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+    end
+
+    # The seller sends the books of a bundle that are not set up with Lulu, and then marks the sale as shipped.
+    def seller_has_copies_to_send?
+      (job.purchase.printed_bundle_variant_ids.to_a - job.purchase.lulu_print_jobs.pluck(:base_variant_id)).any?
     end
 
     # Lulu rejects a job before it charges for it, for example when it could not get a file. A new job has new links to the files.

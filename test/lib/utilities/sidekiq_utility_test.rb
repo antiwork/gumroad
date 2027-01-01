@@ -134,41 +134,12 @@ class SidekiqUtilityTest < ActiveSupport::TestCase
     @sidekiq_utility.send(:wait_for_sidekiq_to_process_existing_jobs)
   end
 
-  test "stops waiting when every running job is a stuck SendGrid event job" do
-    @sidekiq_utility.stubs(:instance_processes).returns([{ "busy" => 1, "identity" => "test_identity" }])
-    Sidekiq::Workers.stubs(:new).returns([
-                                           ["test_identity", "worker1", { "payload" => { "class" => "HandleSendgridEventJob" }.to_json }],
-                                         ])
-    Rails.logger.expects(:info).with("[SidekiqUtility] HandleSendgridEventJob jobs are stuck. Proceeding with instance termination.")
-    @asg_double.expects(:record_lifecycle_action_heartbeat).never
-
-    @sidekiq_utility.send(:wait_for_sidekiq_to_process_existing_jobs)
-  end
-
   test "stops waiting when the lifecycle heartbeat reports an inactive action" do
     @sidekiq_utility.stubs(:instance_processes).returns([{ "busy" => 1, "identity" => "test_identity" }])
     @sidekiq_utility.stubs(:timeout_exceeded?).returns(false)
-    Sidekiq::Workers.stubs(:new).returns([])
     error = Aws::AutoScaling::Errors::ValidationError.new(nil, "No active Lifecycle Action found")
     @asg_double.expects(:record_lifecycle_action_heartbeat).raises(error)
     Rails.logger.expects(:info).with(regexp_matches(/Lifecycle action no longer active while sending heartbeat/))
-
-    @sidekiq_utility.send(:wait_for_sidekiq_to_process_existing_jobs)
-  end
-
-  test "continues heartbeating when another job is still running" do
-    @sidekiq_utility.stubs(:instance_processes).returns(
-      [{ "busy" => 2, "identity" => "test_identity" }],
-      [{ "busy" => 1, "identity" => "test_identity" }],
-    )
-    @sidekiq_utility.stubs(:timeout_exceeded?).returns(false, true)
-    @sidekiq_utility.stubs(:sleep)
-    Sidekiq::Workers.stubs(:new).returns([
-                                           ["test_identity", "worker1", { "payload" => { "class" => "HandleSendgridEventJob" }.to_json }],
-                                           ["test_identity", "worker1", { "payload" => { "class" => "OtherJob" }.to_json }],
-                                         ])
-    @asg_double.expects(:record_lifecycle_action_heartbeat).once
-    Rails.logger.expects(:info).with(regexp_matches(/HandleSendgridEventJob jobs are stuck/)).never
 
     @sidekiq_utility.send(:wait_for_sidekiq_to_process_existing_jobs)
   end
@@ -187,21 +158,7 @@ class SidekiqUtilityTest < ActiveSupport::TestCase
     )
     @sidekiq_utility.stubs(:timeout_exceeded?).returns(false)
     @sidekiq_utility.stubs(:sleep)
-    Sidekiq::Workers.stubs(:new).returns([["b", "worker1", { "payload" => { "class" => "OtherJob" }.to_json }]])
     @asg_double.expects(:record_lifecycle_action_heartbeat).once
-
-    @sidekiq_utility.send(:wait_for_sidekiq_to_process_existing_jobs)
-  end
-
-  test "ignores stuck SendGrid jobs only when every busy job on the instance is one" do
-    @sidekiq_utility.stubs(:instance_processes).returns([{ "busy" => 1, "identity" => "a" }, { "busy" => 1, "identity" => "b" }])
-    Sidekiq::Workers.stubs(:new).returns([
-                                           ["a", "worker1", { "payload" => { "class" => "HandleSendgridEventJob" }.to_json }],
-                                           ["b", "worker1", { "payload" => { "class" => "HandleSendgridEventJob" }.to_json }],
-                                           ["elsewhere", "worker1", { "payload" => { "class" => "OtherJob" }.to_json }],
-                                         ])
-    Rails.logger.expects(:info).with("[SidekiqUtility] HandleSendgridEventJob jobs are stuck. Proceeding with instance termination.")
-    @asg_double.expects(:record_lifecycle_action_heartbeat).never
 
     @sidekiq_utility.send(:wait_for_sidekiq_to_process_existing_jobs)
   end

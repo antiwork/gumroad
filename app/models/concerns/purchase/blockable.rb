@@ -1069,7 +1069,7 @@ module Purchase::Blockable
 
       countable_failures = link.sales
                                .failed
-                               .not_recurring_charge
+                               .not_subscription_or_original_purchase
                                .where("price_cents > 0")
                                .where("error_code NOT IN (?) OR error_code IS NULL", IGNORED_ERROR_CODES)
       failed_purchase_attempts_count = countable_failures.where(created_at: card_testing_product_watch_minutes.minutes.ago..).count
@@ -1116,7 +1116,7 @@ module Purchase::Blockable
       # a row — a guest checkout's typed-in email does not prove ownership.
       recent_free_purchases_of_same_product = link.sales
                                                   .successful
-                                                  .not_recurring_charge
+                                                  .not_subscription_or_original_purchase
                                                   .where(total_transaction_cents: 0)
                                                   .where(ip_address:)
                                                   .where(created_at: free_purchases_watch_hours.hours.ago..)

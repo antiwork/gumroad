@@ -44,13 +44,13 @@ class CustomerMailerPreview < ActionMailer::Preview
   end
 
   def receipt
-    purchase = Purchase.not_recurring_charge.not_is_gift_sender_purchase.last
+    purchase = Purchase.not_subscription_or_original_purchase.not_is_gift_sender_purchase.last
     CustomerMailer.receipt(purchase&.id)
   end
 
   # Turns the flag on for the seller it picks, so the preview shows their header and accent.
   def receipt_seller_branded
-    purchase = Purchase.successful.not_recurring_charge.not_is_gift_sender_purchase.joins(seller: :avatar_attachment).last
+    purchase = Purchase.successful.not_subscription_or_original_purchase.not_is_gift_sender_purchase.joins(seller: :avatar_attachment).last
     Feature.activate_user(:seller_branded_receipt, purchase.seller) if purchase
     CustomerMailer.receipt(purchase&.id)
   end
@@ -89,7 +89,7 @@ class CustomerMailerPreview < ActionMailer::Preview
   end
 
   def receipt_subscription_recurring_charge
-    CustomerMailer.receipt(Purchase.recurring_charge.last&.id)
+    CustomerMailer.receipt(Purchase.non_original_subscription_purchase.last&.id)
   end
 
   def paypal_purchase_failed
