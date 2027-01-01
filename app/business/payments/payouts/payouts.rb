@@ -44,6 +44,8 @@ class Payouts
   def self.is_user_payable(user, date, processor_type: nil, add_comment: false, from_admin: false, bypass_minimum_payout: false, payout_type: Payouts::PAYOUT_TYPE_STANDARD)
     payout_date = Time.current.to_fs(:formatted_date_full_month)
 
+    return false if user.payments.stripe_debt_unresolved.exists?
+
     amount_payable = user.unpaid_balance_cents_up_to_date(date)
     account_balance = amount_payable + user.paid_payments_cents_for_date(date)
     minimum_payout_amount_cents = payout_minimum_cents(user, payout_type)
@@ -730,7 +732,7 @@ class Payouts
       # an admin or Stripe pause lands after eligibility: it overwrites payouts_paused_by, so
       # the chargeback predicate goes false and the stronger pause would claim everything,
       # reserve included. An admin who wants to pay a paused seller lifts the pause first.
-      if !under_reserve && user.payouts_paused?
+      if user.payments.stripe_debt_unresolved.exists? || (!under_reserve && user.payouts_paused?)
         record_batch_skip(user, date, processor_type, "payouts paused at claim") if payout_type == PAYOUT_TYPE_STANDARD
         next [[], false]
       end

@@ -316,8 +316,14 @@ class PaypalPayoutProcessor
   def self.process_payments(payments)
     regular_payments = []
     split_mode_payments = []
+    blocked_sellers = Payment.stripe_debt_unresolved.where(user_id: payments.map(&:user_id)).distinct.pluck(:user_id).to_set
 
     payments.each do |payment|
+      if blocked_sellers.include?(payment.user_id)
+        payment.mark_failed!(Payment::FailureReason::STRIPE_DEBT_PENDING) unless payment.correlation_id.present? || payment.was_created_in_split_mode?
+        next
+      end
+
       user = payment.user
 
       if user.should_paypal_payout_be_split? && payment.amount_cents > split_payment_by_cents(user)
