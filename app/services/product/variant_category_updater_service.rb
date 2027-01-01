@@ -511,8 +511,7 @@ class Product::VariantCategoryUpdaterService
         # — so establish the shape before reading it rather than rescuing after.
         submitted = option[:integrations]
         enabled = submitted.respond_to?(:dig) ? submitted.dig(name) : nil
-        # TODO: :product_edit_react cleanup
-        if (enabled == "1" || enabled == true) && integration.present?
+        if enabled == true && integration.present?
           enabled_integrations << integration
         end
       end

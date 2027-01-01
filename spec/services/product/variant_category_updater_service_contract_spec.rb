@@ -103,6 +103,16 @@ describe Product::VariantCategoryUpdaterService, "version-level save contract" d
       expect(version.reload.active_integrations).not_to include(integration)
     end
 
+    it "connects only the integrations the submitted map turns on for this version" do
+      discord_integration = create(:discord_integration)
+      calendar_integration = create(:google_calendar_integration)
+      product.active_integrations << [discord_integration, calendar_integration]
+
+      save(option_without_nested.merge(integrations: { "discord" => true, "google_calendar" => false }), contract: contract)
+
+      expect(version.reload.active_integrations).to match_array([integration, discord_integration])
+    end
+
     it "does not raise when the nested collections are malformed" do
       expect do
         save(option_without_nested.merge(rich_content: "not-a-list", integrations: "not-a-hash"), contract: contract)
