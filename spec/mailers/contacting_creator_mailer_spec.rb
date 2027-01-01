@@ -4486,6 +4486,26 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "#follow_form_reopened" do
+    let(:seller) { create(:user) }
+
+    it "tells the seller the form is open again, without the gate's numbers" do
+      mail = ContactingCreatorMailer.follow_form_reopened(seller.id)
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("The follow form on your Gumroad profile is open again")
+      expect(mail.body.encoded).to include("It is open again", "You don't need to do anything")
+      text = Nokogiri::HTML(mail.body.encoded).at("body").text
+      expect(text).not_to match(/\d+(\.\d+)?%|\d+ of \d+/)
+    end
+
+    it "does not send to a suspended seller" do
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(ContactingCreatorMailer.follow_form_reopened(seller.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
   describe "#payout_setup_retry_exhausted" do
     let(:seller) { create(:user) }
 
