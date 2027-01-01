@@ -21,6 +21,7 @@ describe "Buying a copy that Lulu prints", type: :system, js: true do
   it "charges Lulu's shipping and queues one print job for all copies" do
     visit product.long_url
     add_to_cart(product, option: "Paperback", quantity: 2)
+    expect(page).to have_text("Lulu prints and ships #{product.name}, so it gets the name and shipping address on your order.")
     check_out(product, address: { city: "San Francisco" })
 
     purchase = Purchase.last
@@ -51,6 +52,7 @@ describe "Buying a copy that Lulu prints", type: :system, js: true do
     add_to_cart(product, option: "Ebook")
     expect(page).to have_field("ZIP code")
     expect(page).to_not have_field("Street address")
+    expect(page).to_not have_text("Lulu")
     check_out(product)
 
     expect(Purchase.last).to have_attributes(purchase_state: "successful", price_cents: 30_00, lulu_print_jobs: [])

@@ -12,6 +12,8 @@ class Products::LuluEditionsController < Sellers::BaseController
     return render_error("Save the product as a printed edition before setting up Lulu.") unless @version.is_printed_edition?
     # Lulu charges us, so the buyer has to pay us and not the seller.
     return render_error("Lulu can't print this version, because its payments go straight to a connected Stripe account. Reload this page to see what to do.") if stripe_account_connected?
+    # By turning Lulu on, the seller agrees that it gets each buyer's name and address. A collaborator can't agree for them.
+    return render_error("Only the seller can turn on printing with Lulu.") unless @version.lulu_edition || current_seller == @product.user
 
     book_format = Lulu::BookFormat.new(size: params[:size], ink: params[:ink], binding: params[:binding])
     return render_error("Lulu can't print these choices. Choose another binding, ink or page size.") unless book_format.valid?

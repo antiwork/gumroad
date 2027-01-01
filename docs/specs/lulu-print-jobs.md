@@ -92,7 +92,7 @@ From Lulu's docs, not tried:
 | `tracking_url`                                                                | Lulu's link for this parcel. A bundle can have one parcel for each book.                                    |
 | `returned_cost_cents`                                                         | What the seller got back because Lulu did not print the copy, so that nobody gets it twice.                 |
 
-The row has no name, address or phone number. They stay on the purchase, where the erasure of a buyer's data already finds them. Lulu has its own copy, so an erasure must also reach Lulu. That is not built.
+The row has no name, address or phone number. They stay on the purchase, where the erasure of a buyer's data already finds them. Lulu has its own copy, and its API can't delete it. So the erasure of a buyer's data names the print jobs that Lulu has, and a person asks Lulu by mail to delete them.
 
 One job holds every copy of its purchase (`quantity`). Two different books in one cart are two purchases, so they are two jobs and two parcels, and the buyer pays shipping for both.
 
@@ -181,6 +181,13 @@ A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on 
 - `street_address` is one field at checkout and has no limit of 60 characters. `Lulu::Address` splits it at a space into two lines of 30. Checkout refuses a street or a city that does not fit, and a state that does not fit the postal code, because after the sale it is too late. A long name is cut.
 - It ships to the US, Canada and the UK only, where Gumroad collects the tax on physical goods (`Product::Shipping::SUPPORTED_COUNTRY_CODES`). Checkout saves a state code for the US and Canada only, and none of the three needs a tax ID of the buyer.
 - Checkout asks for no phone number, so we send ours, from `LULU_PHONE_NUMBER`.
+
+## Who is told that Lulu gets the address
+
+Lulu gets the name and the shipping address on each order. The subprocessors list (help article 110) says so too.
+
+- **The seller** agrees to it by turning on "Set up printing with Lulu". The editor says this next to the switch. The agreement takes the place of the 30 days' notice that the Data Processing Addendum promises before a new subprocessor. So only the seller can turn it on. A collaborator can change the setup and turn it off. The `created_at` of the `LuluEdition` says when the seller turned it on.
+- **The buyer** reads it at checkout, above the address form, with the names of the books that Lulu prints. An offer after "Pay" says it too, because an accepted offer is paid at once when the form already has an address.
 
 ## Files
 
