@@ -467,6 +467,30 @@ class StripePayoutProcessor
         sleep(2)
       end
       payment.amount_cents += destination_payment.balance_transaction.amount
+    elsif amount_cents_held_by_gumroad < 0
+      # The seller owes Gumroad. The money that covers the debt is on the seller's Stripe account, so it
+      # has to move to Gumroad before the rest is paid out; otherwise the debt is marked paid for nothing.
+      debt_cents = amount_cents_held_by_gumroad.abs
+      if debt_collectable_by_transfer?(merchant_account)
+        if payment.amount_cents <= debt_cents
+          message = "Cannot process payout: the balances held by Stripe do not cover the debt to Gumroad."
+          payment.error_message = message
+          payment.mark_failed!
+          payment.errors.add(:base, message)
+          return [message]
+        end
+
+        transfer_requested = true
+        payment.stripe_debt_transfer_id = transfer_debt_to_gumroad(payment, balances_held_by_gumroad, debt_cents)&.id
+        transfer_requested = false
+      end
+
+      if payment.stripe_debt_transfer_id.present?
+        payment.amount_cents -= debt_cents
+        payment.save!
+      else
+        leave_balances_unpaid!(payment, balances_held_by_gumroad)
+      end
     end
     # For HUF and TWD, Stripe only supports payout amount cents that are divisible by 100 (Ref: https://stripe.com/docs/currencies#special-cases)
     # So we discard the mod hundred amount when making the payout, but mark the entire amount as paid on our end.
@@ -497,7 +521,7 @@ class StripePayoutProcessor
     # If the connection dropped around `Transfer.create` we have no transfer id, so the reversal
     # below cannot send the funds back and we cannot tell whether Stripe moved them at all. The
     # gem's idempotency key is per call, so a retry would be a second transfer.
-    failure_reason = if transfer_requested && payment.stripe_internal_transfer_id.nil?
+    failure_reason = if transfer_requested && payment.stripe_internal_transfer_id.nil? && payment.stripe_debt_transfer_id.nil?
       Payment::FailureReason::PAYOUT_OUTCOME_UNKNOWN
     else
       Payment::FailureReason::PROCESSOR_UNAVAILABLE
@@ -513,6 +537,10 @@ class StripePayoutProcessor
     [e.message]
   rescue Stripe::StripeError => e
     failed = true
+    # A Stripe server error does not say whether the debt moved, so a later payout could take it twice.
+    if e.is_a?(Stripe::APIError) && transfer_requested && amount_cents_held_by_gumroad.to_i.negative?
+      failure_reason = Payment::FailureReason::PAYOUT_OUTCOME_UNKNOWN
+    end
     payment.error_message = e.message.to_s.truncate(1000)
     ErrorNotifier.notify(e)
     [e.message]
@@ -523,7 +551,7 @@ class StripePayoutProcessor
     raise
   rescue StandardError => e
     failed = true
-    failure_reason = if transfer_requested && payment.stripe_internal_transfer_id.nil?
+    failure_reason = if transfer_requested && payment.stripe_internal_transfer_id.nil? && payment.stripe_debt_transfer_id.nil?
       Payment::FailureReason::PAYOUT_OUTCOME_UNKNOWN
     else
       Payment::FailureReason::PROCESSOR_UNAVAILABLE
@@ -536,6 +564,47 @@ class StripePayoutProcessor
       reverse_internal_transfer_or_hold_payouts!(payment, failure_reason)
     end
   end
+
+  # Stripe lets Gumroad move money out of a connected account only for US accounts it manages.
+  def self.debt_collectable_by_transfer?(merchant_account)
+    merchant_account.is_a_gumroad_managed_stripe_account? &&
+      merchant_account.country == Compliance::Countries::USA.alpha2 &&
+      merchant_account.currency.to_s == Currency::USD
+  end
+  private_class_method :debt_collectable_by_transfer?
+
+  # Returns the transfer, or nil when Stripe refused it and so moved nothing.
+  def self.transfer_debt_to_gumroad(payment, balances, debt_cents)
+    Stripe::Transfer.create(
+      {
+        amount: debt_cents,
+        currency: Currency::USD,
+        destination: STRIPE_PLATFORM_ACCOUNT_ID,
+        description: "Debt to Gumroad collected from Payment #{payment.external_id}.",
+        metadata: {
+          payment: payment.external_id
+        }.merge(StripeMetadata.build_metadata_large_list(balances.map(&:external_id),
+                                                         key: :balances,
+                                                         separator: ",",
+                                                         # Reserve a key for `payment`.
+                                                         max_key_length: StripeMetadata::STRIPE_METADATA_MAX_KEYS_LENGTH - 1))
+      },
+      { stripe_account: payment.stripe_connect_account_id, idempotency_key: "payout_debt_#{payment.external_id}" }
+    )
+  rescue Stripe::InvalidRequestError => e
+    ErrorNotifier.notify(e, payment_id: payment.id)
+    nil
+  end
+  private_class_method :transfer_debt_to_gumroad
+
+  # Takes the balances out of this payout, so that money the seller earns later covers them.
+  def self.leave_balances_unpaid!(payment, balances)
+    Payment.transaction do
+      payment.balances.delete(*balances)
+      balances.each(&:mark_unpaid!)
+    end
+  end
+  private_class_method :leave_balances_unpaid!
 
   # Aborts the payout cycle when Gumroad's recorded view of `balances_held_by_stripe` exceeds the
   # actual `available + pending` balance at the destination Stripe account. Catches FX drift before
@@ -723,7 +792,8 @@ class StripePayoutProcessor
   # Refuses a payout on a rail a takeover retired, so money prepared against it before the takeover
   # is not sent, and reverses any internal transfer into it.
   def self.fail_payout_on_adoption_retired_rail!(payment, merchant_account)
-    moved = payment.stripe_internal_transfer_id.present? ? "Internal transfer #{payment.stripe_internal_transfer_id} is being reversed" : "No money was moved"
+    transfer_id = payment.stripe_internal_transfer_id || payment.stripe_debt_transfer_id
+    moved = transfer_id.present? ? "Internal transfer #{transfer_id} is being reversed" : "No money was moved"
     message = "Cannot process payout: destination Stripe account #{merchant_account.charge_processor_merchant_id} " \
       "(MerchantAccount #{merchant_account.id}) is retired because a Google or Apple sign-in took over the account. " \
       "#{moved}, and the balances remain unpaid. Contact Gumroad Support to reconcile them; this rail cannot be drained or restored."
@@ -938,6 +1008,7 @@ class StripePayoutProcessor
       payment_id: payment.id,
       user_id: payment.user_id,
       stripe_internal_transfer_id: payment.stripe_internal_transfer_id,
+      stripe_debt_transfer_id: payment.stripe_debt_transfer_id,
       original_failure_reason: failure_reason,
       reverse_error: e.message,
       hold_setup_failed: !hold_error.nil?,
@@ -981,7 +1052,7 @@ class StripePayoutProcessor
       user.comments.create!(
         content: "Payouts paused automatically: #{marker} — it failed as #{payment.reload.failure_reason} " \
                  "(original reason #{failure_reason.inspect}), so Gumroad cannot tell from its own records whether " \
-                 "the money reached the seller. Reconcile transfer #{payment.stripe_internal_transfer_id.inspect} " \
+                 "the money reached the seller. Reconcile transfer #{(payment.stripe_internal_transfer_id || payment.stripe_debt_transfer_id).inspect} " \
                  "and any bank payout at Stripe before resuming.",
         comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
         author_name:
@@ -1270,6 +1341,7 @@ class StripePayoutProcessor
   private_class_method :deferred_reversal_delay
 
   def self.reverse_internal_transfer!(payment)
+    reverse_debt_transfer!(payment)
     return if payment.stripe_internal_transfer_id.nil?
 
     internal_transfer = Stripe::Transfer.retrieve(payment.stripe_internal_transfer_id)
@@ -1280,6 +1352,19 @@ class StripePayoutProcessor
 
     create_credit_for_difference_from_reversed_internal_transfer(payment, internal_transfer)
   end
+
+  # A payout that did not reach the seller puts the debt back to unpaid, so the money that paid the debt
+  # goes back to the seller's Stripe account too.
+  def self.reverse_debt_transfer!(payment)
+    return if payment.stripe_debt_transfer_id.nil?
+
+    stripe_account = { stripe_account: payment.stripe_connect_account_id }
+    debt_transfer = Stripe::Transfer.retrieve(payment.stripe_debt_transfer_id, stripe_account)
+    return if debt_transfer.amount_reversed.to_i >= debt_transfer.amount.to_i
+
+    Stripe::Transfer.create_reversal(debt_transfer.id, {}, stripe_account)
+  end
+  private_class_method :reverse_debt_transfer!
 
   def self.create_credit_for_difference_from_reversed_internal_transfer(payment, internal_transfer)
     # One difference credit per returned payout (`Payment#credit`), so a retry records it once.

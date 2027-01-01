@@ -42,6 +42,8 @@ class Payment < ApplicationRecord
   attr_json_data_accessor :error_message
   # Set when the payout drains a retired managed account, so its outcome says nothing about the live bank.
   attr_json_data_accessor :retired_account_drain
+  # The transfer that moved the seller's debt from their Stripe account to Gumroad for this payout.
+  attr_json_data_accessor :stripe_debt_transfer_id
 
   # Payment state transitions:
   #
