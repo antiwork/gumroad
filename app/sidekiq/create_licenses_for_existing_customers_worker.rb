@@ -10,7 +10,7 @@ class CreateLicensesForExistingCustomersWorker
   def perform(product_id)
     product = Link.find(product_id)
 
-    product.sales.successful_gift_or_nongift.not_is_gift_sender_purchase.not_recurring_charge.find_each do |purchase|
+    product.sales.successful_gift_or_nongift.not_is_gift_sender_purchase.not_subscription_or_original_purchase.find_each do |purchase|
       # An archived original (replaced by a plan change) is not where the license is read from.
       if purchase.is_archived_original_subscription_purchase?
         next if purchase.license.present?

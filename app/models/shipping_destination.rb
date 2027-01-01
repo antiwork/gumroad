@@ -74,21 +74,14 @@ class ShippingDestination < ApplicationRecord
   end
 
   def country_or_countries
-    # TODO: (Anish) make ELSEWHERE a virtual country
-    if is_virtual_country || country_code == Destinations::ELSEWHERE
-      case country_code
-      when Destinations::EUROPE
-        Destinations.europe_shipping_countries
-      when Destinations::ASIA
-        Destinations.asia_shipping_countries
-      when Destinations::NORTH_AMERICA
-        Destinations.north_america_shipping_countries
-      else
-        Compliance::Countries.for_select.to_h
-      end
-    else
-      Destinations.shipping_countries.slice(country_code)
-    end.reject { |code, country| Compliance::Countries.blocked?(code) }
+    countries = case country_code
+                when Destinations::EUROPE then Destinations.europe_shipping_countries
+                when Destinations::ASIA then Destinations.asia_shipping_countries
+                when Destinations::NORTH_AMERICA then Destinations.north_america_shipping_countries
+                when Destinations::ELSEWHERE then Compliance::Countries.for_select.to_h
+                else Destinations.shipping_countries.slice(country_code)
+    end
+    countries.reject { |code, _country| Compliance::Countries.blocked?(code) }
   end
 
   private

@@ -480,6 +480,21 @@ describe FeatureAnnouncementMailer do
       expect(FeatureAnnouncementDelivery.quarantined).to be_empty
     end
 
+    it "releases the claim and retries when Resend refuses the message for the rate limit" do
+      attempts = 0
+      allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_wrap_original do |original, mail|
+        attempts += 1
+        raise Net::SMTPFatalError.new(Net::SMTP::Response.parse("550 Too many requests. You can only make 250 requests per second.")) if attempts == 1
+
+        original.call(mail)
+      end
+
+      perform_enqueued_jobs { announcement.deliver_later }
+
+      expect(attempts).to eq(2)
+      expect(delivery.state).to eq("delivered")
+    end
+
     it "records a provider rejection without retrying" do
       allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_raise(Net::SMTPFatalError.new(Net::SMTP::Response.parse("550 rejected")))
 

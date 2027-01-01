@@ -275,7 +275,7 @@ const CoverUploader = ({
 
                     setIsUploading(true);
                     for (const file of validFiles) {
-                      // TODO change the relevant endpoint(s) to allow uploading multiple files at once
+                      // One at a time: the progress bar shows one file, and covers keep the order they were picked in.
                       setUploadProgress(null);
                       await new Promise<void>((resolve) => {
                         uploadFileWithRetry(
