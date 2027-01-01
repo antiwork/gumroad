@@ -67,7 +67,6 @@ export const trackCtaClick = ({
   }).catch(assertResponseError);
 };
 
-// TODO replace this with a free-form input
 const ctaNames = {
   i_want_this_prompt: "I want this!",
   buy_this_prompt: "Buy this",

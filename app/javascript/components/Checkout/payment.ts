@@ -2526,6 +2526,7 @@ export function createReducer(initial: {
   const [state, dispatch] = reducer;
   useRunOnce(() => {
     const url = new URL(window.location.href);
+    // The checkout page cleans its own address.
     if (url.pathname.startsWith(Routes.checkout_path())) return;
     // The manage page needs its session to open again, after a change or a reload. In a frame it is another page, with
     // the seller's word for a membership.
@@ -2533,8 +2534,6 @@ export function createReducer(initial: {
       [...url.searchParams].filter(([key]) => ["_gl", "manage_session", "embed", "noun"].includes(key)),
     );
     url.search = searchParams.toString();
-    // TODO (sm17p) Replace with Inertia's router.replace once subscription manager page is migrated to Inertia
-    // then remove the checkout-path early return above so this runs on checkout too.
     window.history.replaceState(window.history.state, "", url.toString());
   });
 
