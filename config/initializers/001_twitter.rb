@@ -2,7 +2,6 @@
 
 # We're using an ancient omniauth-twitter gem that relies on this removed behavior
 # See https://github.com/rack/rack/pull/2183/files#diff-7ce97931f18a63a4d028696a6f4ba81991644dbc2d70eaa664285264e9a5cd64L612
-# TODO (sharang): Change the gem or approach to twitter signup/connection and remove this patch
 module Rack
   class Request
     # shortcut for <tt>request.params[key]</tt>

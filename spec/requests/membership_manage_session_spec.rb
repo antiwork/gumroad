@@ -118,8 +118,8 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
 
   describe "a change that would make the member pay more" do
     let(:product) do
-      prices = ->(monthly, yearly) { { "monthly" => { enabled: true, price: monthly }, "yearly" => { enabled: true, price: yearly } } }
-      create(:membership_product_with_preset_tiered_pricing, user: seller, is_multiseat_license: true, recurrence_price_values: [prices.(3, 30), prices.(5, 50), prices.(8, 80)])
+      prices = ->(monthly, yearly) { { "monthly" => { enabled: true, price_cents: monthly }, "yearly" => { enabled: true, price_cents: yearly } } }
+      create(:membership_product_with_preset_tiered_pricing, user: seller, is_multiseat_license: true, recurrence_price_values: [prices.(3_00, 30_00), prices.(5_00, 50_00), prices.(8_00, 80_00)])
     end
     let(:lower_tier) { product.tiers.find_by!(name: "First Tier") }
     let(:current_tier) { product.tiers.find_by!(name: "Second Tier") }

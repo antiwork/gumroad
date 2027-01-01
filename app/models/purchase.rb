@@ -462,6 +462,11 @@ class Purchase < ApplicationRecord
   after_save :fence_lifted_buyer_opt_out, if: :lifted_buyer_opt_out?
   after_save :mirror_buyer_opt_out, if: :new_buyer_opt_out?
 
+  # A bundle creates its artifacts with another save before commit.
+  after_save if: -> { saved_change_to_purchase_state?(to: "successful") && price_cents.to_i.positive? } do
+    AfterCommitEverywhere.after_commit { submit_products_after_first_sale }
+  end
+
   after_commit :enqueue_update_sales_related_products_infos_job, if: -> (purchase) {
     purchase.purchase_state_previously_changed? && purchase.purchase_state == "successful"
   }
@@ -1720,6 +1725,9 @@ class Purchase < ApplicationRecord
 
   # Public: Get the tax amount in the purchase's currency.
   def tax_in_purchase_currency
+    # The buyer's receipt takes the tax out of the listed price by its rate. Converted from USD, it can be a cent off.
+    return TaxInclusivePricing.tax_cents_in(displayed_price_cents, included_tax_rate) if included_tax_rate && gumroad_tax_cents.to_i.positive?
+
     usd_cents_to_currency(link.price_currency_type, tax_amount, rate_converted_to_usd)
   end
 
@@ -4460,6 +4468,12 @@ class Purchase < ApplicationRecord
 
   def is_direct_to_australian_customer?
     ships_physical_good? && country == Compliance::Countries::AUS.common_name
+  end
+
+  def submit_products_after_first_sale
+    SubmitSellerToIndexnowJob.perform_async(seller_id, id) if seller_id
+  rescue => e
+    SubmitSellerToIndexnowJob.report_enqueue_failure(e, seller_id:)
   end
 
   def enqueue_update_sales_related_products_infos_job(increment = true)

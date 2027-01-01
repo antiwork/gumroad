@@ -1108,8 +1108,8 @@ describe ProductPresenter::ProductProps do
     it "weighs each tier on its own price, so the higher tier gets the larger loyalty discount" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller,
                                                                           recurrence_price_values: [
-                                                                            { "monthly" => { enabled: true, price: 10 } },
-                                                                            { "monthly" => { enabled: true, price: 100 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                                           ])
       loyalty_default(membership)
       seller.offer_codes.create!(code: "SHOP5", amount_cents: 500, currency_type: "usd", universal: true, products: [], auto_apply: true, sale_label: "Spring sale")
@@ -1178,7 +1178,7 @@ describe ProductPresenter::ProductProps do
 
     it "computes each code once per scope across options, and keeps a code scoped to one tier off the others" do
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller,
-                                                                          recurrence_price_values: Array.new(10) { |i| { "monthly" => { enabled: true, price: 10 * (i + 1) } } })
+                                                                          recurrence_price_values: Array.new(10) { |i| { "monthly" => { enabled: true, price_cents: 10_00 * (i + 1) } } })
       tiers = membership.alive_variants.in_order.to_a
       seller.offer_codes.create!(code: "SHOP5", amount_cents: 500, currency_type: "usd", universal: true, products: [], auto_apply: true)
       seller.offer_codes.create!(code: "TOP50", amount_percentage: 50, products: [membership], variants: [tiers.last])

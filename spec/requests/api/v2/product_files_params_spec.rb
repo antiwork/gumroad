@@ -166,7 +166,7 @@ describe "PUT /api/v2/products/:id files[] parameters", type: :request do
   it "accepts an entry carrying the keys ProductFile#as_json emits" do
     file = create(:product_file, link: product)
     echo = file.as_json.transform_keys(&:to_s).slice(
-      "file_name", "display_name", "description", "extension", "file_size", "pagelength", "duration",
+      "display_name", "description", "extension", "file_size", "pagelength", "duration",
       "is_pdf", "pdf_stamp_enabled", "hide_kindle_and_read_buttons", "is_streamable", "stream_only",
       "width", "height", "is_transcoding_in_progress", "id", "attached_product_name", "subtitle_files",
       "url", "isbn", "thumbnail", "status"

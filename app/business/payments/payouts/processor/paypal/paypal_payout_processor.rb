@@ -449,8 +449,6 @@ class PaypalPayoutProcessor
     end
   end
 
-  # TODO: Make methods from this point onwards private
-
   def self.paypal_auth_params
     PAYPAL_API_PARAMS.merge("METHOD" => "MassPay", "RECEIVERTYPE" => "EmailAddress")
   end

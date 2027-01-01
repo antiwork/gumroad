@@ -162,8 +162,6 @@ export type BuyerLocalCurrencyContext = {
 // is a minor-unit rate (set-currency cents -> buyer-currency minor units), so it applies to
 // any amount denominated in the product's currency. Use only for visible browsing prices —
 // never for amounts the buyer enters/pays or for schema.org microdata, which stay set-currency.
-// TODO(#5281): visible price is buyer-local but schema.org microdata stays set-currency — revisit
-// whether to localize microdata (consistency) or keep set-currency (real charged price).
 //
 // With `buyerLocalPricing` the result is the price the checkout charges, price ending included.
 // Pass `exact` for an amount that is not a product's price, such as a discount or an installment.
