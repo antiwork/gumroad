@@ -116,45 +116,203 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
     expect(response.parsed_body).to eq("success" => false, "message" => "Your account is not active.")
   end
 
-  describe "a change that the member may not have made" do
-    let(:terms) { { price_cents: 5_00, recurrence: "monthly" } }
-
-    def change(from: terms, to: terms, result: { success: true }, **proof)
-      allow_any_instance_of(Subscription).to receive(:next_payment_terms).and_return(from)
-      allow_any_instance_of(Subscription::UpdaterService).to receive(:perform) do
-        allow_any_instance_of(Subscription).to receive(:next_payment_terms).and_return(to)
-        result
-      end
-      update_membership(**proof)
+  describe "a change that would make the member pay more" do
+    let(:product) do
+      prices = ->(monthly, yearly) { { "monthly" => { enabled: true, price_cents: monthly }, "yearly" => { enabled: true, price_cents: yearly } } }
+      create(:membership_product_with_preset_tiered_pricing, user: seller, is_multiseat_license: true, recurrence_price_values: [prices.(3_00, 30_00), prices.(5_00, 50_00), prices.(8_00, 80_00)])
+    end
+    let(:lower_tier) { product.tiers.find_by!(name: "First Tier") }
+    let(:current_tier) { product.tiers.find_by!(name: "Second Tier") }
+    let(:higher_tier) { product.tiers.find_by!(name: "Tier 3") }
+    let(:membership) do
+      purchase = create(:membership_purchase, link: product, tier: current_tier, email: "buyer@example.com", price_cents: 10_00, quantity: 2, credit_card: create(:indian_stripe_credit_card, card_country: "US"))
+      purchase.subscription.tap { _1.update!(credit_card: purchase.credit_card) }
     end
 
-    def raise_email(from, to)
-      have_enqueued_mail(CustomerLowPriorityMailer, :subscription_price_raised).with(membership.id, previous: from, current: to)
+    before do
+      allow_any_instance_of(Subscription).to receive(:charge!).and_raise("Nothing may be charged here.")
     end
 
-    it "tells the member when the price goes up, for one payment or for one month" do
+    def plan(tier: current_tier, recurrence: "monthly", quantity: 2, **params)
+      price = tier.prices.alive.find_by!(recurrence:).price_cents * quantity
+      { price_id: product.prices.alive.find_by!(recurrence:).external_id, variants: [tier.external_id], quantity:, perceived_price_cents: price, perceived_upgrade_price_cents: 0, **params }
+    end
+
+    def due_today(tier: current_tier, recurrence: "monthly", quantity: 2)
+      full = tier.prices.alive.find_by!(recurrence:).price_cents * quantity
+      full - membership.prorated_discount_price_cents(calculate_as_of: Time.current.end_of_day)
+    end
+
+    def terms = Subscription.find(membership.id).then { [_1.next_payment_terms, _1.original_purchase.quantity, _1.original_purchase.id, _1.credit_card_id, _1.cancelled_at, _1.email] }
+
+    def ask_the_member(**requested)
+      have_enqueued_mail(CustomerLowPriorityMailer, :subscription_change_confirmation).with(membership.id, requested: a_hash_including(requested)).once
+    end
+
+    let(:any_question) { have_enqueued_mail(CustomerLowPriorityMailer, :subscription_change_confirmation) }
+
+    it "asks the member by email and changes nothing" do
       session = manage_session
-      [{ price_cents: 10_00, recurrence: "monthly" }, { price_cents: 48_00, recurrence: "yearly" }].each do |raised|
-        expect { change(to: raised, manage_session: session) }.to raise_email(terms, raised)
+      {
+        { quantity: 3 } => { price_cents: 15_00, recurrence: "monthly", quantity: 3, option_id: current_tier.external_id, restart: false },
+        { tier: higher_tier } => { price_cents: 16_00, recurrence: "monthly", quantity: 2, option_id: higher_tier.external_id, restart: false },
+        { recurrence: "yearly" } => { price_cents: 100_00, recurrence: "yearly", quantity: 2, option_id: current_tier.external_id, restart: false },
+      }.each do |change, requested|
+        before = terms
+        response = nil
+        expect { response = update_membership(manage_session: session, **plan(**change), perceived_upgrade_price_cents: due_today(**change)) }.to ask_the_member(**requested)
+        expect(response.parsed_body).to eq(
+          "success" => false,
+          "requires_member_confirmation" => true,
+          "error_message" => "We emailed a link to #{EmailRedactorService.redact(membership.email)}. Open it to confirm."
+        )
+        expect(terms).to eq(before)
       end
-      yearly = { price_cents: 48_00, recurrence: "yearly" }
-      expect { change(from: yearly, manage_session: session) }.to raise_email(yearly, terms)
     end
 
-    it "sends nothing when the price stays or falls, the change fails or the bank asks the member" do
-      session = manage_session
-      raised = terms.merge(price_cents: 10_00)
-      email = have_enqueued_mail(CustomerLowPriorityMailer, :subscription_price_raised)
-
-      expect { change(manage_session: session) }.not_to email
-      expect { change(from: raised, manage_session: session) }.not_to email
-      expect { change(to: raised, result: { success: false }, manage_session: session) }.not_to email
-      expect { change(to: raised, result: { success: true, requires_card_action: true }, manage_session: session) }.not_to email
-    end
-
-    it "sends nothing to a member who opened the page with the link in an email" do
+    it "asks also when the browser is the member's own, because the seller's site opened the page" do
       allow_any_instance_of(PurchasesController).to receive(:manages_subscription?).and_return(true)
-      expect { change(to: terms.merge(price_cents: 10_00)) }.not_to have_enqueued_mail(CustomerLowPriorityMailer, :subscription_price_raised)
+      expect { update_membership(manage_session:, **plan(quantity: 3), perceived_upgrade_price_cents: due_today(quantity: 3)) }.to ask_the_member(quantity: 3)
+    end
+
+    it "saves no card and no address with a change that waits for the member" do
+      before = terms
+      expect_any_instance_of(Subscription::UpdaterService).not_to receive(:get_chargeable)
+      expect do
+        update_membership(manage_session:, **plan(quantity: 3), perceived_upgrade_price_cents: due_today(quantity: 3), use_existing_card: false, contact_info: { email: "someone@example.com", full_name: "Someone Else" })
+      end.to ask_the_member(quantity: 3)
+      expect(terms).to eq(before)
+      expect(membership.original_purchase.reload.full_name).not_to eq("Someone Else")
+    end
+
+    it "asks before a restart, also when the membership only has a cancellation ahead" do
+      session = manage_session
+      membership.update!(cancelled_at: 1.week.from_now, cancelled_by_buyer: true)
+      expect { update_membership(manage_session: session, **plan) }.to ask_the_member(restart: true, price_cents: 10_00)
+      expect(membership.reload).to be_pending_cancellation
+    end
+
+    it "asks before a change that costs less for one payment and more for one month" do
+      yearly = plan(recurrence: "yearly")
+      membership.original_purchase.update!(displayed_price_cents: 100_00, price_cents: 100_00)
+      membership.last_payment_option.update!(price: product.prices.alive.find_by!(recurrence: "yearly"))
+      expect(yearly[:perceived_price_cents]).to eq(membership.reload.next_payment_terms[:price_cents])
+      expect { update_membership(manage_session:, **plan) }.to ask_the_member(price_cents: 10_00, recurrence: "monthly")
+      expect(membership.reload.scheduled_plan_change).to be_nil
+    end
+
+    it "measures a new change against the one that is already scheduled" do
+      scheduled = create(:subscription_plan_change, subscription: membership, tier: lower_tier, recurrence: "monthly", quantity: 1, perceived_price_cents: 3_00)
+      session = manage_session
+      expect { update_membership(manage_session: session, **plan(tier: lower_tier)) }.to ask_the_member(price_cents: 6_00, quantity: 2, keeps_plan: false)
+      expect { update_membership(manage_session: session, **plan, keep_current_plan: true) }.to ask_the_member(price_cents: 10_00, quantity: 2, keeps_plan: true)
+      expect(scheduled.reload).not_to be_deleted
+    end
+
+    describe "with a discount code" do
+      # Before the discount, the member pays $5 for each of 2 seats.
+      def give_discount(offer_code, price_cents:)
+        purchase = membership.original_purchase
+        purchase.update!(offer_code:, displayed_price_cents: price_cents)
+        purchase.create_purchase_offer_code_discount!(
+          offer_code:,
+          offer_code_amount: offer_code.amount,
+          offer_code_is_percent: offer_code.is_percent?,
+          pre_discount_minimum_price_cents: 5_00,
+          duration_in_billing_cycles: offer_code.duration_in_billing_cycles
+        )
+        membership.reload
+      end
+
+      def percent_off(amount_percentage, **code) = create(:percentage_offer_code, user: seller, products: [product], amount_percentage:, **code)
+
+      it "asks before a change that is free until the discount ends, and dearer after it" do
+        first_year_free = [{ "months" => 0, "amount_percentage" => 100 }, { "months" => 12, "amount_percentage" => 0 }]
+        give_discount(create(:tiered_offer_code, user: seller, products: [product], amount_percentage: 100, ownership_duration_tiers: first_year_free), price_cents: 0)
+        before = terms
+        session = manage_session
+        expect { update_membership(manage_session: session, **plan(tier: higher_tier, perceived_price_cents: 0)) }.to ask_the_member(price_cents: 0, regular_price_cents: 16_00)
+        expect(terms).to eq(before)
+        expect { expect(update_membership(manage_session: session, **plan(tier: lower_tier, perceived_price_cents: 0)).parsed_body).to include("success" => true) }.not_to any_question
+        expect(membership.reload).to have_attributes(tier: lower_tier, current_subscription_price_cents: 0, regular_price_cents: 6_00)
+      end
+
+      it "asks before a change that costs less until the discount ends, and more after it" do
+        give_discount(create(:offer_code, user: seller, products: [product], amount_cents: 2_00, duration_in_billing_cycles: 3), price_cents: 6_00)
+        expect do
+          update_membership(manage_session:, **plan(tier: lower_tier, quantity: 4, perceived_price_cents: 4_00))
+        end.to ask_the_member(price_cents: 4_00, regular_price_cents: 12_00)
+        expect(membership.reload.scheduled_plan_change).to be_nil
+      end
+
+      it "asks nobody about a dearer plan that a discount without an end keeps free" do
+        give_discount(percent_off(100), price_cents: 0)
+        expect { expect(update_membership(manage_session:, **plan(tier: higher_tier, perceived_price_cents: 0)).parsed_body).to include("success" => true) }.not_to any_question
+        expect(membership.reload.tier).to eq(higher_tier)
+      end
+
+      it "measures a new change against the scheduled one with and without the discount" do
+        give_discount(percent_off(50, duration_in_billing_cycles: 3), price_cents: 5_00)
+        scheduled = create(:subscription_plan_change, subscription: membership, tier: lower_tier, recurrence: "monthly", quantity: 2, perceived_price_cents: 3_00)
+        session = manage_session
+        expect { update_membership(manage_session: session, **plan(perceived_price_cents: 5_00), keep_current_plan: true) }.to ask_the_member(price_cents: 5_00, regular_price_cents: 10_00, keeps_plan: true)
+        expect(scheduled.reload).not_to be_deleted
+        { 2 => 3_00, 1 => 1_50 }.each do |quantity, price_cents|
+          expect { expect(update_membership(manage_session: session, **plan(tier: lower_tier, quantity:, perceived_price_cents: price_cents)).parsed_body).to include("success" => true) }.not_to any_question
+          expect(membership.reload.scheduled_plan_change).to have_attributes(tier: lower_tier, quantity:, perceived_price_cents: price_cents)
+        end
+      end
+    end
+
+    it "asks nobody about a cheaper plan, the same plan or an unpaid renewal of the same plan" do
+      session = manage_session
+      expect { expect(update_membership(manage_session: session, **plan).parsed_body).to include("success" => true) }.not_to any_question
+      expect { expect(update_membership(manage_session: session, **plan(tier: lower_tier)).parsed_body).to include("success" => true) }.not_to any_question
+      expect(membership.reload.scheduled_plan_change).to have_attributes(tier: lower_tier, perceived_price_cents: 6_00)
+
+      membership.scheduled_plan_change.mark_deleted!
+      travel 40.days
+      expect(membership.reload).to be_overdue_for_charge
+      late_session = manage_session
+      expect_any_instance_of(Subscription::UpdaterService).to receive(:charge_user!).and_raise(Subscription::UpdateFailed, "Card declined.")
+      expect do
+        expect(update_membership(manage_session: late_session, **plan, perceived_upgrade_price_cents: 10_00).parsed_body).to eq("success" => false, "error_message" => "Card declined.")
+      end.not_to any_question
+    end
+
+    it "keeps the member's email address, which the question goes to" do
+      update_membership(manage_session:, **plan, contact_info: { email: "someone@example.com", full_name: "New Name" })
+      expect(membership.original_purchase.reload).to have_attributes(email: "buyer@example.com", full_name: "New Name")
+    end
+
+    it "sends only a few emails an hour about one membership" do
+      session = manage_session
+      ask = -> { update_membership(manage_session: session, **plan(quantity: 3), perceived_upgrade_price_cents: due_today(quantity: 3)).parsed_body }
+      expect { PurchasesController::MAX_CONFIRMATION_EMAILS_PER_HOUR.times { ask.() } }.to any_question.exactly(PurchasesController::MAX_CONFIRMATION_EMAILS_PER_HOUR).times
+
+      answer = nil
+      expect { answer = ask.() }.not_to any_question
+      expect(answer["success"]).to be(false)
+      expect(answer["error_message"]).to start_with("We can't email another link yet.")
+      expect(answer).not_to include("requires_member_confirmation")
+    end
+
+    it "still asks when the seller's link has expired and the member's own access lets the request in" do
+      session = manage_session
+      allow_any_instance_of(PurchasesController).to receive(:manages_subscription?).and_return(true)
+      travel 2.hours
+      expect_any_instance_of(Subscription::UpdaterService).not_to receive(:charge_user!)
+      expect do
+        expect(update_membership(manage_session: session, **plan(quantity: 3), perceived_upgrade_price_cents: due_today(quantity: 3)).parsed_body).to include("requires_member_confirmation" => true)
+      end.to any_question
+    end
+
+    it "asks nothing more of a member who opened the page with the link in an email" do
+      allow_any_instance_of(PurchasesController).to receive(:manages_subscription?).and_return(true)
+      expect_any_instance_of(Subscription::UpdaterService).to receive(:charge_user!).and_raise(Subscription::UpdateFailed, "Card declined.")
+      expect do
+        expect(update_membership(**plan(quantity: 3), perceived_upgrade_price_cents: due_today(quantity: 3)).parsed_body).to include("error_message" => "Card declined.")
+      end.not_to any_question
     end
   end
 
@@ -227,7 +385,7 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(page_props(browser.response)["subscription"]).to include("pending_cancellation" => true)
     end
 
-    it "shows the change that the buyer scheduled, not the seller's new price, here and in a tab, and lets the buyer take it back" do
+    it "shows the change that the buyer scheduled, not the seller's new price, here and in a tab, and lets the buyer take back a dearer one" do
       scheduled = create(:subscription_plan_change, subscription: membership, tier: membership.tier, recurrence: "yearly", quantity: 2, perceived_price_cents: 20_00)
       new_price = create(:subscription_plan_change, subscription: membership, tier: membership.tier, for_product_price_change: true, effective_on: 1.month.from_now)
       [manage_page(manage_session:, embed: true), manage_page(manage_session:)].each do |page|
@@ -236,6 +394,7 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
         )
       end
 
+      scheduled.update!(perceived_price_cents: 1_00 * 12 * 2)
       current_plan = { price_id: membership.price.external_id, variants: [membership.tier.external_id], quantity: 1 }
       expect(update_membership(manage_session:, **current_plan, keep_current_plan: true).parsed_body).to include("success" => true)
       expect(scheduled.reload).to be_deleted

@@ -255,6 +255,34 @@ describe PayoutsPresenter do
     end
   end
 
+  describe "#early_payout_data" do
+    let(:user) { create(:user, user_risk_state: "compliant") }
+    let(:data) { described_class.new(seller: user).early_payout_data }
+
+    def stub_quote(quote)
+      allow(EarlyPayoutsService).to receive(:new).with(user).and_return(instance_double(EarlyPayoutsService, quote:))
+    end
+
+    it "is nil without a quote" do
+      stub_quote(nil)
+
+      expect(data).to be_nil
+    end
+
+    it "describes a bank payout and its minimum fee" do
+      create(:philippines_bank_account, user:)
+      stub_quote(EarlyPayoutsService::Quote.new(amount_cents: 40_00, fee_cents: 2_25, processor_type: PayoutProcessorType::STRIPE))
+
+      expect(data).to eq(amount_cents: 40_00, fee_cents: 2_25, received_cents: 37_75, fee_percent: 3, minimum_fee_cents: 2_25, payout_currency: "php")
+    end
+
+    it "describes a PayPal payout, which has no minimum fee" do
+      stub_quote(EarlyPayoutsService::Quote.new(amount_cents: 40_00, fee_cents: 1_20, processor_type: PayoutProcessorType::PAYPAL))
+
+      expect(data).to eq(amount_cents: 40_00, fee_cents: 1_20, received_cents: 38_80, fee_percent: 3, minimum_fee_cents: nil, payout_currency: "usd")
+    end
+  end
+
   describe "#past_payout_period_data" do
     it "returns empty array when no past payouts exist" do
       user = create(:user, user_risk_state: "compliant")
@@ -294,6 +322,25 @@ describe PayoutsPresenter do
 
         expect(result).to include(page: 1)
       end
+    end
+
+    it "serves page 1 when the seller has no completed payouts and asks for page 2" do
+      user = create(:user, user_risk_state: "compliant")
+      instance = described_class.new(seller: user, params: ActionController::Parameters.new(page: "2"))
+
+      result = instance.pagination_data
+
+      expect(result).to include(page: 1)
+    end
+
+    it "keeps the requested page when the seller has enough payouts for it" do
+      user = create(:user, user_risk_state: "compliant")
+      create_list(:payment_completed, 5, user: user)
+      instance = described_class.new(seller: user, params: ActionController::Parameters.new(page: "2"))
+
+      result = instance.pagination_data
+
+      expect(result).to include(page: 2, pages: 2)
     end
   end
 end

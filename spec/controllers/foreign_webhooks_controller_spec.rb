@@ -196,7 +196,7 @@ describe ForeignWebhooksController do
   end
 
   describe "#sendgrid" do
-    let(:ec_keys) { Array.new(3) { OpenSSL::PKey::EC.generate("prime256v1") } }
+    let(:ec_keys) { ForeignWebhooksController::SENDGRID_WEBHOOK_PUBLIC_KEY_ENV_VARS.map { OpenSSL::PKey::EC.generate("prime256v1") } }
     let(:public_keys) { ec_keys.map { |k| Base64.strict_encode64(k.public_to_der) } }
     let(:signing_key) { ec_keys.last }
     let(:timestamp) { Time.current.to_i.to_s }
@@ -232,6 +232,24 @@ describe ForeignWebhooksController do
         post :sendgrid, body: raw_body, as: :json
         expect(response).to be_successful
         expect(HandleSendgridEventJob.jobs.size).to eq(1)
+      end
+
+      it "accepts events from the older accounts that creators' emails went out through" do
+        older_accounts = %w[
+          SENDGRID_GUMROAD_CREATOR_PRODUCTION_WEBHOOK_PUBLIC_KEY
+          SENDGRID_GR_CREATORS_PRODUCTION_WEBHOOK_PUBLIC_KEY
+          SENDGRID_GR_CREATORS_PRODUCTION_2_WEBHOOK_PUBLIC_KEY
+        ]
+        digest = Digest::SHA256.digest("#{timestamp}#{raw_body}")
+
+        older_accounts.each do |name|
+          key = ec_keys[ForeignWebhooksController::SENDGRID_WEBHOOK_PUBLIC_KEY_ENV_VARS.index(name)]
+          request.headers["X-Twilio-Email-Event-Webhook-Signature"] = Base64.strict_encode64(key.dsa_sign_asn1(digest))
+          post :sendgrid, body: raw_body, as: :json
+          expect(response).to be_successful
+        end
+
+        expect(HandleSendgridEventJob.jobs.size).to eq(older_accounts.size)
       end
 
       it "ignores blank entries when some keys are unset" do

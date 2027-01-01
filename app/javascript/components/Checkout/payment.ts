@@ -219,6 +219,7 @@ export type Product = {
   listedPriceCents?: number;
   // The post-discount amount the listed-currency charge will collect for this line today.
   listedChargePriceCents?: number;
+  pageRateToken?: string | undefined;
   // The code whose discount this line got, as the order submits it.
   discountCode?: string | null;
   // What one renewal of a membership will charge, when it differs from `price` (e.g. a discount
@@ -256,6 +257,8 @@ export type Product = {
   recurrence: RecurrenceId | null;
   subscription_id?: string;
   manage_session?: string | null;
+  // The buyer agrees to this change later, in an email from Gumroad, and gives the card there.
+  confirmedByEmail?: boolean;
   subscriptionPlan?: SubscriptionPlanSelection;
   forceNewSubscription?: boolean;
   recommended_by?: string | null;
@@ -663,6 +666,7 @@ export function usePayLabel() {
 }
 
 export function requiresPayment(state: State) {
+  if (state.products.some((item) => item.confirmedByEmail)) return false;
   const total = getTotalPrice(state);
   if (total === null) return !quoteWillBeFree(state);
   return total !== 0 || state.products.some((item) => item.requirePayment);
@@ -1376,9 +1380,9 @@ export function getTotalPrice(state: State) {
   return getTotalPriceFromSurcharges(state.surcharges.type === "loaded" ? state.surcharges.result : null);
 }
 
-// The pre-tax sum of all future installment payments. Besides the summary row, this is the
-// rolling-deploy fallback for the charge-now mount amount and its Stripe floor check. Tips are
-// charged upfront; taxes remain in the checkout table's "Payment today" display.
+// The pre-tax sum of all future installment payments. The charge-now mount amount, its Stripe floor
+// check and the summary rows fall back on it when the server sends no charge-now total. Tips are
+// charged upfront.
 //
 // Items with remainingInstallments set (subscription manage page) are skipped: there `price` is
 // today's charge alone — future installments were never part of it, so nothing needs deducting.
@@ -1414,8 +1418,9 @@ export function getChargeTodayPrice(state: State) {
   return total - getFutureInstallmentsTotal(state);
 }
 
-// Both rows come from the server: today's charge already carries only the tax on today, and the
-// commission balance carries the tax its own charge will collect.
+// The server sends today's charge and the commission balance, each with the tax of its own charge. What they
+// leave of the total is the later installments with their tax. A pre-order's price is part of the total but has
+// no row here, so that cart keeps the untaxed split.
 export function getPaymentSplit({
   total,
   serverChargeTotal,
@@ -1431,15 +1436,18 @@ export function getPaymentSplit({
   futureInstallmentsTotal: number;
   hasPreorder: boolean;
 }) {
-  if (
-    serverChargeTotal != null &&
-    serverCommissionCompletionTotal != null &&
-    commissionCompletionTotal > 0 &&
-    futureInstallmentsTotal === 0 &&
-    !hasPreorder
-  )
-    return { today: serverChargeTotal, completion: serverCommissionCompletionTotal };
-  return { today: total - commissionCompletionTotal - futureInstallmentsTotal, completion: commissionCompletionTotal };
+  const completion = commissionCompletionTotal > 0 ? serverCommissionCompletionTotal : 0;
+  if (serverChargeTotal == null || completion == null || hasPreorder)
+    return {
+      today: total - commissionCompletionTotal - futureInstallmentsTotal,
+      completion: commissionCompletionTotal,
+      futureInstallments: futureInstallmentsTotal,
+    };
+  return {
+    today: serverChargeTotal,
+    completion,
+    futureInstallments: futureInstallmentsTotal > 0 ? total - serverChargeTotal - completion : 0,
+  };
 }
 
 export function getCustomFieldKey(
@@ -1569,7 +1577,13 @@ export const loadSurcharges = (state: State, abortSignal?: AbortSignal) => {
           price: item.hasFreeTrial && !isGift ? 0 : Math.round(item.price + tipCents),
           tip_cents: tipCents,
           ...(item.listedChargePriceCents && !(item.hasFreeTrial && !isGift)
-            ? { listed_line_price_cents: Math.round(item.listedChargePriceCents) }
+            ? {
+                listed_line_price_cents: Math.round(item.listedChargePriceCents),
+                ...(item.pageRateToken ? { page_rate_token: item.pageRateToken } : {}),
+                ...(item.listedPriceCents && item.listedPriceCents > item.listedChargePriceCents
+                  ? { undiscounted_line_price_cents: Math.round(item.listedPriceCents) }
+                  : {}),
+              }
             : {}),
           ...(paymentElementDirectListedCurrency && listedPriceCents != null
             ? { listed_price_cents: listedPriceCents }
@@ -1752,7 +1766,6 @@ function getPriceKey(state: State) {
     buyerCurrency?.currencyCode,
     buyerCurrency?.presentmentTotalCents,
     buyerCurrency?.chargePresentmentTotalCents,
-    buyerCurrency?.futureInstallmentsPresentmentTotalCents,
   ]);
 }
 

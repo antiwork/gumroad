@@ -177,6 +177,29 @@ export const startOrderCreation = async (
   const processingPermalinks = new Set<string>();
   // Hoisted so the catch-path recovery confirm can keep create-time failures retryable.
   const createFailures: CartPurchaseResult["lineItems"] = {};
+  // A restarted membership is paid at creation and has no purchase in the order, so the confirm
+  // response cannot mention it. Without its create-time result the buyer sees it as failed.
+  const createSuccesses: Record<LineItemUid, ConfirmedPurchaseResponse> = {};
+  const createdIds = new Set<string>();
+  const resultAfterConfirm = (
+    line: (typeof requestData.lineItems)[number],
+    confirmed: Record<LineItemUid, ConfirmedPurchaseResponse | PurchaseErrorResponse>,
+  ) => {
+    const direct = confirmed[line.uid] ?? createFailures[line.uid];
+    if (direct) return direct;
+    const created = createSuccesses[line.uid];
+    // Purchase IDs let a later failure override the exact variant that succeeded at creation.
+    const results = Object.values(confirmed);
+    if (created) {
+      const match = results.find((item) => item.id === created.id);
+      if (match) return match;
+      if (requestData.lineItems.some((other) => other.uid !== line.uid && other.permalink === line.permalink))
+        return created;
+    }
+    return (
+      results.find((item) => item.permalink === line.permalink && (!item.id || !createdIds.has(item.id))) ?? created
+    );
+  };
   let retryOfferCodes = activeOfferCodes;
   let lastAuthError: StripeError | undefined;
   try {
@@ -189,6 +212,10 @@ export const startOrderCreation = async (
     for (const [uid, lineItem] of Object.entries(response.line_items)) {
       if (!lineItem.success) createFailures[uid] = lineItem;
       else if ("processing" in lineItem) processingPermalinks.add(lineItem.permalink);
+      else if (!doesLineItemRequireSCA(lineItem)) {
+        createSuccesses[uid] = lineItem;
+        createdIds.add(lineItem.id);
+      }
     }
     retryOfferCodes = mergeOfferCodes(
       offerCodesForSCALineItems(requestData, response.line_items, activeOfferCodes),
@@ -343,12 +370,8 @@ export const startOrderCreation = async (
       }
       // Key by uid, not permalink (variants collide). Legacy ConfirmService keys by purchase
       // id — fall back to permalink matching or SCA outcomes (and error_message) are dropped.
-      const confirmLineItemResults = Object.values(confirmLineItems);
       const lineItems = requestData.lineItems.reduce<CartPurchaseResult["lineItems"]>((lineItems, lineItem) => {
-        const resultItem =
-          confirmLineItems[lineItem.uid] ??
-          createFailures[lineItem.uid] ??
-          confirmLineItemResults.find((item) => item.permalink === lineItem.permalink);
+        const resultItem = resultAfterConfirm(lineItem, confirmLineItems);
         if (resultItem) lineItems[lineItem.uid] = resultItem;
         return lineItems;
       }, {});
@@ -448,12 +471,8 @@ export const startOrderCreation = async (
           }
           recoveryConfirmItems[uid] = lineItem;
         }
-        const recoveryConfirmResults = Object.values(recoveryConfirmItems);
         const recoveryLineItems = requestData.lineItems.reduce<CartPurchaseResult["lineItems"]>((items, lineItem) => {
-          const resultItem =
-            recoveryConfirmItems[lineItem.uid] ??
-            createFailures[lineItem.uid] ??
-            recoveryConfirmResults.find((item) => item.permalink === lineItem.permalink);
+          const resultItem = resultAfterConfirm(lineItem, recoveryConfirmItems);
           if (resultItem) items[lineItem.uid] = resultItem;
           return items;
         }, {});
@@ -501,7 +520,10 @@ export const startOrderCreation = async (
     }
     const result: CartPurchaseResult = {
       lineItems: requestData.lineItems.reduce<CartPurchaseResult["lineItems"]>(
-        (lineItems, lineItem) => ({ ...lineItems, [lineItem.uid]: { success: false } }),
+        (lineItems, lineItem) => ({
+          ...lineItems,
+          [lineItem.uid]: createSuccesses[lineItem.uid] ?? { success: false },
+        }),
         {},
       ),
       canBuyerSignUp: false,

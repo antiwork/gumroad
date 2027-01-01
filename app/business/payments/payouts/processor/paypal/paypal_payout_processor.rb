@@ -293,7 +293,11 @@ class PaypalPayoutProcessor
   def self.prepare_payment_and_set_amount(payment, balances)
     payment.currency = Currency::USD
     payment.amount_cents = balances.sum(&:holding_amount_cents)
-    if payment.user.charge_paypal_payout_fee?
+    if payment.payout_type == Payouts::PAYOUT_TYPE_EARLY
+      # Replaces the usual PayPal payout fee.
+      payment.gumroad_fee_cents = EarlyPayoutsService.fee_cents(payment.amount_cents, PayoutProcessorType::PAYPAL)
+      payment.amount_cents -= payment.gumroad_fee_cents
+    elsif payment.user.charge_paypal_payout_fee?
       payment.gumroad_fee_cents = (payment.amount_cents * PAYPAL_PAYOUT_FEE_PERCENT / 100.0).ceil
       payment.amount_cents -= payment.gumroad_fee_cents
     end

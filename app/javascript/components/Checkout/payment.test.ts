@@ -4768,7 +4768,33 @@ describe("getPaymentSplit", () => {
         futureInstallmentsTotal: 0,
         hasPreorder: false,
       }),
-    ).toEqual({ today: 9_600, completion: 9_600 });
+    ).toEqual({ today: 9_600, completion: 9_600, futureInstallments: 0 });
+  });
+
+  it("puts the tax of the later installments in their own amount", () => {
+    expect(
+      getPaymentSplit({
+        total: 1_055,
+        serverChargeTotal: 352,
+        serverCommissionCompletionTotal: 0,
+        commissionCompletionTotal: 0,
+        futureInstallmentsTotal: 666,
+        hasPreorder: false,
+      }),
+    ).toEqual({ today: 352, completion: 0, futureInstallments: 703 });
+  });
+
+  it("splits a cart with a commission and an installment plan into amounts that add up to the total", () => {
+    expect(
+      getPaymentSplit({
+        total: 20_255,
+        serverChargeTotal: 9_952,
+        serverCommissionCompletionTotal: 9_600,
+        commissionCompletionTotal: 8_000,
+        futureInstallmentsTotal: 666,
+        hasPreorder: false,
+      }),
+    ).toEqual({ today: 9_952, completion: 9_600, futureInstallments: 703 });
   });
 
   it("falls back to the untaxed split without the server amounts", () => {
@@ -4781,7 +4807,17 @@ describe("getPaymentSplit", () => {
         futureInstallmentsTotal: 0,
         hasPreorder: false,
       }),
-    ).toEqual({ today: 11_200, completion: 8_000 });
+    ).toEqual({ today: 11_200, completion: 8_000, futureInstallments: 0 });
+    expect(
+      getPaymentSplit({
+        total: 1_055,
+        serverChargeTotal: null,
+        serverCommissionCompletionTotal: null,
+        commissionCompletionTotal: 0,
+        futureInstallmentsTotal: 666,
+        hasPreorder: false,
+      }),
+    ).toEqual({ today: 389, completion: 0, futureInstallments: 666 });
   });
 
   it("keeps the untaxed split when the cart also holds a preorder", () => {
@@ -4794,7 +4830,7 @@ describe("getPaymentSplit", () => {
         futureInstallmentsTotal: 0,
         hasPreorder: true,
       }),
-    ).toEqual({ today: 12_000, completion: 8_000 });
+    ).toEqual({ today: 12_000, completion: 8_000, futureInstallments: 0 });
   });
 });
 
@@ -4902,6 +4938,20 @@ describe("loadSurcharges", () => {
     expect(sentProducts({ products: [product({ price: 1_350, listedChargePriceCents: 1_200, quantity: 2 })] })).toEqual(
       [expect.objectContaining({ price: 1_350, listed_line_price_cents: 1_200, quantity: 2 })],
     );
+  });
+
+  it("sends the listed price before the discount only for a line that has one", () => {
+    const [discounted, full] =
+      sentProducts({
+        products: [
+          product({ listedPriceCents: 1_500, listedChargePriceCents: 1_200, pageRateToken: "signed" }),
+          product({ listedPriceCents: 1_500, listedChargePriceCents: 1_500 }),
+        ],
+      }) ?? [];
+
+    expect(discounted).toMatchObject({ listed_line_price_cents: 1_200, undiscounted_line_price_cents: 1_500 });
+    expect(discounted).toHaveProperty("page_rate_token", "signed");
+    expect(full).not.toHaveProperty("undiscounted_line_price_cents");
   });
 
   it("sends no listed price for a free trial, which charges nothing now", () => {

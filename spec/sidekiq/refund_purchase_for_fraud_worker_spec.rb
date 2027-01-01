@@ -206,6 +206,36 @@ describe RefundPurchaseForFraudWorker do
         .to change { purchase.reload.blocked_by_email? }.from(false).to(true)
     end
 
+    it "retries the refusal note and block together after a deadlock" do
+      purchase
+      refuse_refund_with(ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"))
+      calls = 0
+      allow(PlatformBlock).to receive(:add!).and_wrap_original do |original, **kwargs|
+        calls += 1
+        raise ActiveRecord::Deadlocked if calls == 1
+        original.call(**kwargs)
+      end
+      allow_any_instance_of(described_class).to receive(:sleep)
+
+      expect { described_class.new.perform(purchase.id, admin_user.id, true) }
+        .to change { purchase.comments.with_type_note.where("content LIKE ?", "Gumroad could not issue%").count }.by(1)
+        .and change { purchase.reload.blocked_by_email? }.from(false).to(true)
+      expect(calls).to be > 1
+      expect(purchase.comments.with_type_note.find_by("content LIKE ?", "Gumroad could not issue%").content).to include("Check PayPal for prior refunds")
+    end
+
+    it "does not retry the refusal note inside a caller's transaction" do
+      purchase
+      refuse_refund_with(ChargeProcessorInvalidRequestError.new("Refund not allowed", processor_error_code: "REFUND_NOT_ALLOWED"))
+      allow(PlatformBlock).to receive(:add!).and_raise(ActiveRecord::Deadlocked)
+
+      expect do
+        Purchase.transaction { described_class.new.perform(purchase.id, admin_user.id, true) }
+      end.to raise_error(ActiveRecord::Deadlocked)
+      expect(purchase.comments.with_type_note).to be_empty
+      expect(purchase.reload.blocked_by_email?).to be(false)
+    end
+
     {
       401 => "AUTHENTICATION_FAILURE",
       408 => "REQUEST_TIMEOUT",

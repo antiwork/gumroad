@@ -212,7 +212,7 @@ describe SyncStuckPayoutsJob do
                                    stripe_transfer_id: "po_fail", stripe_connect_account_id: "acct_fail",
                                    created_at: 5.days.ago)
 
-        stripe_payout = { "status" => "failed", "failure_code" => "account_closed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed", "failure_code" => "account_closed" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_fail", { stripe_account: "acct_fail" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
         allow_any_instance_of(Payment).to receive(:send_payout_failure_email)
@@ -227,7 +227,7 @@ describe SyncStuckPayoutsJob do
                                    stripe_transfer_id: "po_cancel", stripe_connect_account_id: "acct_cancel",
                                    created_at: 5.days.ago)
 
-        stripe_payout = { "status" => "canceled" }
+        stripe_payout = { "currency" => payment.currency, "status" => "canceled" }
         allow(Stripe::Payout).to receive(:retrieve).with("po_cancel", { stripe_account: "acct_cancel" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
 
@@ -288,7 +288,7 @@ describe SyncStuckPayoutsJob do
                                    stripe_internal_transfer_id: "tr_rev_dup", created_at: 5.days.ago)
         payment.update!(arrival_date: 1.day.ago.to_i)
 
-        stripe_payout = { "status" => "failed", "failure_code" => "account_closed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed", "failure_code" => "account_closed" }
         allow(Stripe::Payout).to receive(:retrieve)
           .with("po_rev_dup", { stripe_account: "acct_rev_dup" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
@@ -326,7 +326,7 @@ describe SyncStuckPayoutsJob do
                                    stripe_internal_transfer_id: "tr_hold_fail", created_at: 5.days.ago)
         payment.update!(arrival_date: 1.day.ago.to_i)
 
-        stripe_payout = { "status" => "failed", "failure_code" => "account_closed" }
+        stripe_payout = { "currency" => payment.currency, "status" => "failed", "failure_code" => "account_closed" }
         allow(Stripe::Payout).to receive(:retrieve)
           .with("po_hold_fail", { stripe_account: "acct_hold_fail" }).and_return(stripe_payout)
         allow(StripePayoutProcessor).to receive(:reverse_internal_transfer!)
