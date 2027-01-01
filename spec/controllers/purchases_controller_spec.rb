@@ -1777,6 +1777,33 @@ describe PurchasesController, :vcr do
           end.to change(Purchase.successful, :count)
         end
 
+        it "accepts a pass from the card setup instead of a second CAPTCHA, but not one issued for checkout" do
+          allow_any_instance_of(Subscription::UpdaterService).to receive(:perform).and_return({ success: true })
+          allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+          results = %w[subscription checkout].map do |purpose|
+            pass = CheckoutRecaptchaPass.issue(purpose:)
+            pass.spend_card_attempt("pm_setup")
+            put :update_subscription, params: params_existing_card.except(:use_existing_card).merge(stripe_payment_method_id: "pm_setup", checkout_recaptcha_pass: pass.token)
+            response.parsed_body["success"]
+          end
+
+          expect(results).to eq([true, false])
+        end
+
+        it "does not accept a pass for a change that keeps the saved card on a page opened with a manage session",
+           vcr: { cassette_name: "PurchasesController/within_consumer_area/PUT_update_subscription/reCAPTCHA_behavior/does_not_attempt_to_verify_the_Google_reCAPTCHA_verification_if_using_an_existing_card" } do
+          allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+          expect(Subscription::UpdaterService).not_to receive(:new)
+          pass = CheckoutRecaptchaPass.issue(purpose: CheckoutRecaptchaPass::SUBSCRIPTION)
+          pass.spend_card_attempt("pm_setup")
+
+          [{ stripe_payment_method_id: "pm_setup" }, { stripe_error: { type: "card_error", code: "card_declined", message: "Declined" } }].each do |card|
+            put :update_subscription, params: params_existing_card.merge(card).merge(manage_session: "signed", checkout_recaptcha_pass: pass.token)
+
+            expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true)
+          end
+        end
+
         it "verifies the Google reCAPTCHA before saving a new card even when nothing is due",
            vcr: { cassette_name: "PurchasesController/within_consumer_area/PUT_update_subscription/reCAPTCHA_behavior/does_not_attempt_to_verify_the_Google_reCAPTCHA_verification_if_using_an_existing_card" } do
           expect_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
@@ -1872,6 +1899,19 @@ describe PurchasesController, :vcr do
             expect(logged).to eq [expected_line("recaptcha=refused card_saved=false success=false")]
           end
 
+          it "logs a card covered by the pass from the card setup, and a pass that is already used" do
+            stub_updater(success: true) { save_new_card }
+            pass = CheckoutRecaptchaPass.issue(purpose: CheckoutRecaptchaPass::SUBSCRIPTION)
+            pass.spend_card_attempt("pm_new")
+
+            2.times { put :update_subscription, params: new_card_params.merge(checkout_recaptcha_pass: pass.token) }
+
+            expect(logged).to eq [
+              expected_line("recaptcha=pass card_saved=true success=true"),
+              expected_line("recaptcha=pass_refused card_saved=false success=false"),
+            ]
+          end
+
           it "logs nothing when the buyer keeps the existing card" do
             stub_updater(success: true)
 
@@ -1917,6 +1957,17 @@ describe PurchasesController, :vcr do
         expect(CreditCard).not_to receive(:create)
 
         post :charge_preorder, params: card_params
+
+        expect(response.parsed_body["success"]).to eq false
+      end
+
+      it "does not accept a pass issued for a membership" do
+        allow_any_instance_of(PurchasesController).to receive(:valid_recaptcha_response_and_hostname?).and_return(false)
+        expect(CreditCard).not_to receive(:create)
+        pass = CheckoutRecaptchaPass.issue(purpose: CheckoutRecaptchaPass::SUBSCRIPTION)
+        pass.spend_card_attempt("pm_new")
+
+        post :charge_preorder, params: card_params.merge(checkout_recaptcha_pass: pass.token)
 
         expect(response.parsed_body["success"]).to eq false
       end

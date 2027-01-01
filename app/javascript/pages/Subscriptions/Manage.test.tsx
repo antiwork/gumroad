@@ -273,6 +273,21 @@ describe("SubscriptionsManage saved payment method", () => {
     );
   });
 
+  it("runs the CAPTCHA again and resubmits the same card when the pass from the card setup has expired", async () => {
+    mocks.updateSubscription
+      .mockResolvedValueOnce({ type: "recaptcha-required" })
+      .mockResolvedValueOnce({ type: "done", message: "Updated", next: null });
+    renderManage(pageProps());
+
+    fireEvent.click(screen.getByRole("radio", { name: "Card" }));
+    await submitUpdate();
+
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(2));
+    expect(mocks.updateSubscription).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cardParams: mocks.newCard.cardParamsResult.cardParams, recaptchaPass: null }),
+    );
+  });
+
   it("shows the paid renewal when a member returns during a trial", async () => {
     renderManage(
       pageProps({

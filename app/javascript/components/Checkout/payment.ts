@@ -522,17 +522,27 @@ export type State = {
     // `challengeOffer` marks the second pass through the CAPTCHA step after the server refused
     // the order on risk score alone: the token comes from the challenge key rather than the score
     // key, and the order request sends the offer back (see "retry-recaptcha-challenge").
-    | { type: "captcha"; paymentMethod: PurchasePaymentMethod; challengeOffer?: string }
+    // `recaptchaPass` is set when the CAPTCHA already ran while saving the card, so this step must not
+    // ask for a second one. The order spends it, so a retry of the same order has to drop it.
+    | {
+        type: "captcha";
+        paymentMethod: PurchasePaymentMethod;
+        challengeOffer?: string;
+        recaptchaPass?: string;
+      }
     | {
         type: "finished";
         recaptchaResponse?: string;
         paymentMethod: PurchasePaymentMethod;
         challengeOffer?: string;
+        recaptchaPass?: string;
       };
   payLabel?: string;
   recaptchaKey: string | null;
   recaptchaScoreBased: boolean;
   recaptchaChallengeKey: string | null;
+  // Run the CAPTCHA before saving a card rather than before the order.
+  recaptchaBeforeCardSetup?: boolean;
   paypalClientId?: string;
   tip: Tip;
   warning?: string | null;
@@ -607,7 +617,7 @@ type PublicAction =
   // through the CAPTCHA step against the challenge key, which can ask them to prove humanity
   // instead of only scoring them (gumroad-private#1590).
   | { type: "retry-recaptcha-challenge"; offer: string }
-  | { type: "set-payment-method"; paymentMethod: PurchasePaymentMethod }
+  | { type: "set-payment-method"; paymentMethod: PurchasePaymentMethod; recaptchaPass?: string | undefined }
   | { type: "acknowledge-email-typo"; email: string }
   | {
       type: "update-products";
@@ -630,8 +640,9 @@ type PublicAction =
   // token is single-use and the submit that raised the confirmation already spent the one it
   // carried, so resubmitting that same `finished` status re-sends a spent token and the server
   // refuses the retry with the CAPTCHA banner — on every attempt, however healthy the browser is.
-  // Go back through the CAPTCHA step so the retry carries a token minted for it.
-  | { type: "remint-recaptcha-for-duplicate-retry" }
+  // Go back through the CAPTCHA step so the retry carries a token minted for it. Also used when the
+  // server no longer accepts the pass from the card setup.
+  | { type: "remint-recaptcha" }
   // `paymentFailed` separates a payment that failed from a buyer who backed out or a submit we stopped.
   | { type: "cancel"; paymentFailed?: true; cardRefusal?: string | undefined };
 
@@ -2263,7 +2274,7 @@ function applyCheckoutAction(state: State, action: Action) {
       if (state.status.type !== "finished" || state.status.challengeOffer) return;
       state.status = { type: "captcha", paymentMethod: state.status.paymentMethod, challengeOffer: action.offer };
       break;
-    case "remint-recaptcha-for-duplicate-retry":
+    case "remint-recaptcha":
       // Only from the refused duplicate's `finished` status — the one holding the token the
       // refused submit already spent. The retry goes through the CAPTCHA step exactly like a first
       // attempt, against the buyer's normal key: a challenge-fallback pass has spent its one offer
@@ -2276,7 +2287,13 @@ function applyCheckoutAction(state: State, action: Action) {
       if (state.status.type !== "starting") return;
       const errors = validateAllFields(state);
       if (errors.size) state.validationFailedCount += 1;
-      state.status = errors.size ? { type: "input", errors } : { type: "captcha", paymentMethod: action.paymentMethod };
+      state.status = errors.size
+        ? { type: "input", errors }
+        : {
+            type: "captcha",
+            paymentMethod: action.paymentMethod,
+            ...(action.recaptchaPass ? { recaptchaPass: action.recaptchaPass } : {}),
+          };
       break;
     }
     case "update-products":
@@ -2466,6 +2483,7 @@ export function createReducer(initial: {
   recaptchaKey: string | null;
   recaptchaScoreBased?: boolean;
   recaptchaChallengeKey?: string | null;
+  recaptchaBeforeCardSetup?: boolean;
   paypalClientId: string;
   gift: Gift | null;
   requireEmailTypoAcknowledgment: boolean;

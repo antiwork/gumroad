@@ -32,6 +32,7 @@ import {
   useState,
 } from "$app/components/Checkout/payment";
 import {
+  CardSetupSecurityCheckProvider,
   CreditCardContent,
   SharedInputs,
   useFocusOnInvalidField,
@@ -448,7 +449,7 @@ const ManageFields = ({
   const method = getMethod(state);
   useStartPayment();
   useFocusOnInvalidField(formRef);
-  const securityCheck = useSecurityCheck(method === "none", (message) => onError({ message, html: false }));
+  const { cardSetup, containers } = useSecurityCheck(method === "none", (message) => onError({ message, html: false }));
   const totalFailed = state.surcharges.type === "error";
   useHoldsBackReady(!cancelling && managed.totalPrice === null && !totalFailed);
 
@@ -511,9 +512,11 @@ const ManageFields = ({
           ) : null}
           {method !== "none" && state.savedPayPal ? <SavedPayPalRow usesPayPal={method === "paypal"} /> : null}
           {method === "saved card" || method === "new card" ? (
-            <StripeElementsProvider>
-              <CreditCardContent savedCardAsRow />
-            </StripeElementsProvider>
+            <CardSetupSecurityCheckProvider value={cardSetup}>
+              <StripeElementsProvider>
+                <CreditCardContent savedCardAsRow />
+              </StripeElementsProvider>
+            </CardSetupSecurityCheckProvider>
           ) : null}
           {method === "new card" || asksContact ? <SharedInputs /> : null}
         </Part>
@@ -557,7 +560,7 @@ const ManageFields = ({
           </Part>
         ) : null}
       </Parts>
-      {securityCheck}
+      {containers}
     </div>
   );
 };

@@ -165,6 +165,7 @@ type CheckoutIndexPageProps = {
     recaptcha_key: string | null;
     recaptcha_score_based: boolean;
     recaptcha_challenge_key: string | null;
+    recaptcha_before_card_setup: boolean;
     saved_credit_card: SavedCreditCard | null;
     state: string | null;
     tip_options: number[];
@@ -254,6 +255,7 @@ const CheckoutIndexPage = () => {
       recaptcha_key,
       recaptcha_score_based,
       recaptcha_challenge_key,
+      recaptcha_before_card_setup,
       paypal_client_id,
       max_allowed_cart_products,
       cart_save_debounce_ms,
@@ -340,6 +342,7 @@ const CheckoutIndexPage = () => {
     recaptchaKey: recaptcha_key,
     recaptchaScoreBased: recaptcha_score_based,
     recaptchaChallengeKey: recaptcha_challenge_key,
+    recaptchaBeforeCardSetup: recaptcha_before_card_setup,
     paypalClientId: paypal_client_id,
     gift,
     // Always on since the require_email_typo_acknowledgment rollout flag was removed
@@ -697,6 +700,7 @@ const CheckoutIndexPage = () => {
         embed: embedded,
         recaptchaResponse: state.status.recaptchaResponse ?? null,
         recaptchaChallengeOffer: state.status.challengeOffer ?? null,
+        recaptchaPass: state.status.recaptchaPass ?? null,
         buyerCurrencyQuote:
           configuredDirectListedCurrency || recurringUpiRegistration || !canDisplayBuyerCurrencyQuote(state)
             ? null
@@ -823,6 +827,10 @@ const CheckoutIndexPage = () => {
       // can act on — so run the challenge key instead and resubmit with its token
       // (gumroad-private#1590). No alert: the challenge is the next step, and the offer is
       // single-use server-side, so it cannot loop.
+      if (result.recaptchaRequired) {
+        dispatch({ type: "remint-recaptcha" });
+        return;
+      }
       if (result.recaptchaChallengeOffer) {
         dispatch({ type: "retry-recaptcha-challenge", offer: result.recaptchaChallengeOffer });
         return;
@@ -1462,7 +1470,7 @@ const CheckoutIndexPage = () => {
                 // CAPTCHA step rather than resubmit the status that already spent its token, or
                 // the server refuses it with the CAPTCHA banner (see the action's comment).
                 dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: false });
-                dispatch({ type: "remint-recaptcha-for-duplicate-retry" });
+                dispatch({ type: "remint-recaptcha" });
               }}
             >
               Buy again

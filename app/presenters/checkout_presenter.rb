@@ -662,6 +662,8 @@ class CheckoutPresenter
         us_states: STATES,
         ca_provinces: Compliance::Countries.subdivisions_for_select(Compliance::Countries::CAN.alpha2).map(&:first),
         recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
+        # Tells the page to run the CAPTCHA before saving a card instead of before the order.
+        recaptcha_before_card_setup: CheckoutRecaptchaPass.enabled?(logged_in_user),
         paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
       }
     end
