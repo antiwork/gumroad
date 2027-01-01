@@ -73,8 +73,8 @@ class Onetime::ClearMistakenBuyerBlocks
     # Hence the two stages: search the outer bound, then keep only the rows tight around the
     # earliest, which is how the old rule's single synchronous burst looks.
     #
-    # Time is blocked_at, never created_at: PlatformBlock.add! is create_or_find_by! plus an
-    # update, so created_at is when we first heard of the identifier, not when this block was
+    # Time is blocked_at, never created_at: PlatformBlock.add! updates the row an identifier
+    # already has, so created_at is when we first heard of the identifier, not when this block was
     # written. created_at fails in both directions — a previously-blocked identifier matches no
     # window and stays blocked, and a bug-era row a velocity rule re-blocked last month still looks
     # like part of the old burst.
