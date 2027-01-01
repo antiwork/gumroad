@@ -1101,7 +1101,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     expect(request).not.toHaveProperty("keep_current_plan");
   });
 
-  const review = () => screen.queryByText(/^To confirm,/u)?.textContent;
+  const review = () => screen.queryByText(/^This isn't done yet\./u)?.textContent;
   const openFromEmail = (query: string) => window.history.replaceState(null, "", `/manage?token=mailed&${query}`);
   const onStarter = {
     change: null,
@@ -1115,7 +1115,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     renderManage({ ...waiting({ product: { options: [tier("crew", "Crew", 1200)] } }), manage_session: "signed" });
     expect(chosenTier()).toBe("Crew");
     expect(screen.getByRole("button", { name: "Update membership" })).toBeTruthy();
-    expect(screen.queryByText(/if you confirm today|Nothing changes until you confirm/u)).toBeNull();
+    expect(screen.queryByText(/if you confirm today|We make this change only if you confirm/u)).toBeNull();
     expect(screen.getByLabelText("Saved credit card")).toBeTruthy();
   });
 
@@ -1130,7 +1130,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
     expect(
       await screen.findByText(
-        /^(You'll be charged US\$[\d.]+ if you confirm today|Nothing changes until you confirm)\.$/u,
+        /^(You'll be charged US\$[\d.]+ if you confirm today|We make this change only if you confirm)\.$/u,
       ),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Saved credit card")).toBeNull();
@@ -1154,7 +1154,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     openFromEmail("option=crew&recurrence=yearly&quantity=1&price=12000");
     renderManage(waiting(onStarter));
     expect(chosenTier()).toBe("Crew");
-    expect(review()).toBe('To confirm, press "Update membership". Nothing changes until then.');
+    expect(review()).toBe('This isn\'t done yet. To confirm, press "Update membership".');
 
     fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
     expect(review()).toBeUndefined();

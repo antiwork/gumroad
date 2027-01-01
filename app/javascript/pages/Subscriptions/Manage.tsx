@@ -823,7 +823,7 @@ export default function SubscriptionsManage() {
       {confirmsRequest ? (
         <CardContent>
           <Alert role="status" variant="info" className="grow text-pretty">
-            {`To confirm, press "${payLabel}". Nothing changes until then.`}
+            {`This isn't done yet. To confirm, press "${payLabel}".`}
           </Alert>
         </CardContent>
       ) : null}
@@ -847,7 +847,7 @@ export default function SubscriptionsManage() {
           <CardContent>
             {totalPrice
               ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} if you confirm today.`
-              : "Nothing changes until you confirm."}
+              : "We make this change only if you confirm."}
           </CardContent>
         ) : totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
           <CardContent>

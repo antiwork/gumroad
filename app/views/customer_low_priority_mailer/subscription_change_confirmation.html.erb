@@ -2,9 +2,9 @@
   <% product_link = link_to @product.name, @product.long_url, target: "_blank" %>
   <p>
     <% if @restart %>
-      We were asked to restart your membership for <%= product_link %>. Nothing changes until you confirm.
+      We were asked to restart your membership for <%= product_link %>. This happens only if you confirm.
     <% else %>
-      We were asked to change your membership for <%= product_link %>. Nothing changes until you confirm.
+      We were asked to change your membership for <%= product_link %>. This happens only if you confirm.
     <% end %>
   </p>
   <table class="details">
@@ -21,7 +21,7 @@
       </tr>
     <% end %>
     <tr>
-      <th><%= @restart ? "Price" : "New price" %></th>
+      <th><%= @restart ? "Price" : "Price if you confirm" %></th>
       <td><%= @new_price %></td>
     </tr>
     <% unless @restart %>

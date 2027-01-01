@@ -164,7 +164,7 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
         expect(response.parsed_body).to eq(
           "success" => false,
           "requires_member_confirmation" => true,
-          "error_message" => "We emailed a link to #{EmailRedactorService.redact(membership.email)}. Nothing changes until you confirm there."
+          "error_message" => "We emailed a link to #{EmailRedactorService.redact(membership.email)}. Open it to confirm."
         )
         expect(terms).to eq(before)
       end
@@ -238,7 +238,7 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       answer = nil
       expect { answer = ask.() }.not_to any_question
       expect(answer["success"]).to be(false)
-      expect(answer["error_message"]).to start_with("We've already sent several emails about this membership.")
+      expect(answer["error_message"]).to start_with("We can't email another link yet.")
       expect(answer).not_to include("requires_member_confirmation")
     end
 

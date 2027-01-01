@@ -568,12 +568,12 @@ class PurchasesController < ApplicationController
       requested = result[:requested]
       count = $redis.eval(Throttling::OPEN_WINDOW_SCRIPT, keys: [RedisKey.membership_confirmation_emails(@subscription.id)], argv: [1.hour.to_i]).to_i
       if count > MAX_CONFIRMATION_EMAILS_PER_HOUR
-        return { success: false, error_message: "We've already sent several emails about this membership. Use the link in the latest one." }
+        return { success: false, error_message: "We can't email another link yet. Open the latest one and make your change there." }
       end
 
       CustomerLowPriorityMailer.subscription_change_confirmation(@subscription.id, requested:).deliver_later(queue: "critical")
       address = EmailRedactorService.redact(@subscription.email)
-      result.except(:requested).merge(error_message: "We emailed a link to #{address}. Nothing changes until you confirm there.")
+      result.except(:requested).merge(error_message: "We emailed a link to #{address}. Open it to confirm.")
     end
 
     def authenticate_subscription!

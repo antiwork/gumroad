@@ -285,9 +285,9 @@ describe CustomerLowPriorityMailer do
       expect(mail.to).to eq [subscription.email]
       expect(mail.subject).to eq "Confirm the change to your membership"
       body = Nokogiri::HTML(mail.body.encoded)
-      expect(body.text).to include(product.name, "Nothing changes until you confirm")
+      expect(body.text).to include(product.name, "This happens only if you confirm")
       expect(body.css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }).to eq(
-        "Plan" => "Second Tier", "Seats" => "3 (you have 1 now)", "New price" => "$48 a year", "Price if you don't confirm" => "$5 a month"
+        "Plan" => "Second Tier", "Seats" => "3 (you have 1 now)", "Price if you confirm" => "$48 a year", "Price if you don't confirm" => "$5 a month"
       )
       link = URI.parse(body.at_xpath("//a[text()='Review and confirm']")["href"])
       expect(link.path).to eq "/subscriptions/#{subscription.external_id}/manage"
@@ -317,7 +317,7 @@ describe CustomerLowPriorityMailer do
     it "leaves out the plan and the seats of a membership that has only one of each" do
       product.update!(is_multiseat_license: false)
       product.tiers.find_by!(name: "First Tier").mark_deleted!
-      expect(Nokogiri::HTML(mail.body.encoded).css("table.details th").map { _1.text.strip }).to eq ["New price", "Price if you don't confirm"]
+      expect(Nokogiri::HTML(mail.body.encoded).css("table.details th").map { _1.text.strip }).to eq ["Price if you confirm", "Price if you don't confirm"]
     end
 
     it "shows no recurring price for a membership with a single payment" do
