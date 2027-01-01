@@ -16,6 +16,7 @@ class MerchantAccount < ApplicationRecord
   attr_json_data_accessor :meta
   attr_json_data_accessor :unclaimed_balance_collection_transfer_id
   attr_json_data_accessor :stripe_disabled_reason
+  attr_json_data_accessor :stripe_payouts_paused_at_retirement
   attr_json_data_accessor :stripe_payouts_pause_email_sent
   attr_json_data_accessor :stripe_payouts_pause_email_claim_token
   # Rotated by the account.updated handler, under the user lock, on every payouts-disabled report.

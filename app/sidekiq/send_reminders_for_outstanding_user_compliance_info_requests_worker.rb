@@ -27,6 +27,9 @@ class SendRemindersForOutstandingUserComplianceInfoRequestsWorker
       # identity document — must keep getting reminders, so we ask Stripe
       # whether anything is still requestable before going quiet.
       next if terminally_rejected?(user.stripe_account)
+      # These requests belong to a managed account the seller replaced with their own Stripe account.
+      # They stay open because disconnecting brings the managed account back.
+      next if user.stripe_account.nil? && StripePayoutProcessor.pays_user_via_stripe_connect?(user)
       requests = user.user_compliance_info_requests
 
       if user.stripe_account&.country == Compliance::Countries::SGP.alpha2

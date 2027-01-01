@@ -191,6 +191,70 @@ describe ReconcileStripePayoutsPauseForSellerJob do
     end
   end
 
+  context "when the seller replaced the paused account with their own Connect account" do
+    let!(:connect_account) { create(:merchant_account_stripe_connect, user: seller) }
+
+    before do
+      pause_by_stripe!
+      merchant_account.delete_charge_processor_account!
+      seller.update!(check_merchant_account_is_linked: true)
+    end
+
+    it "resumes when Stripe reports payouts enabled on the Connect account" do
+      expect(Stripe::Account).to receive(:retrieve).with(connect_account.charge_processor_merchant_id)
+        .and_return({ "payouts_enabled" => true })
+
+      described_class.new.perform(seller.id)
+
+      expect(seller.reload.payouts_paused_internally?).to be(false)
+      expect(seller.comments.with_type_payouts_resumed.count).to eq(1)
+    end
+
+    it "keeps the pause when Stripe reports payouts disabled on the Connect account" do
+      stub_stripe_account(false)
+
+      described_class.new.perform(seller.id)
+
+      expect(seller.reload.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    end
+
+    it "keeps the pause when the seller revoked our access to the Connect account" do
+      allow(Stripe::Account).to receive(:retrieve).and_raise(Stripe::PermissionError.new("no access"))
+
+      expect { described_class.new.perform(seller.id) }.not_to raise_error
+
+      expect(seller.reload.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    end
+
+    it "keeps the pause when the Connect account is not the one that takes the seller's sales" do
+      seller.update!(check_merchant_account_is_linked: false)
+      expect(Stripe::Account).not_to receive(:retrieve)
+
+      described_class.new.perform(seller.id)
+
+      expect(seller.reload.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    end
+
+    it "keeps the pause when the managed account comes back during the Stripe read" do
+      allow(Stripe::Account).to receive(:retrieve) do
+        connect_account.delete_charge_processor_account!
+        create(:merchant_account, user: seller)
+        { "payouts_enabled" => true }
+      end
+
+      described_class.new.perform(seller.id)
+
+      expect(seller.reload.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    end
+  end
+
+  it "does not hide a permission error on a Gumroad-managed account" do
+    pause_by_stripe!
+    allow(Stripe::Account).to receive(:retrieve).and_raise(Stripe::PermissionError.new("no access"))
+
+    expect { described_class.new.perform(seller.id) }.to raise_error(Stripe::PermissionError)
+  end
+
   context "when the pause did not come from Stripe" do
     before { stub_stripe_account(true) }
 
