@@ -221,7 +221,7 @@ describe("LuluEditionEditor", () => {
     currentSellerExternalId = "collaborator";
     await renderEditor(null);
     expect(toggle()).toHaveProperty("disabled", true);
-    expect(screen.getByText(/Only the seller can turn this on\./u)).toBeDefined();
+    expect(screen.getByText(/^Only the seller can turn this on\. Lulu prints and ships each copy/u)).toBeDefined();
     expect(screen.queryByText(/you agree/u)).toBeNull();
     cleanup();
 
