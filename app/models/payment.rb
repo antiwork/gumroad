@@ -99,6 +99,7 @@ class Payment < ApplicationRecord
     after_transition processing: :failed, do: :add_payment_failure_reason_comment
 
     after_transition %i[processing unclaimed] => :completed, do: :mark_balances_as_paid
+    after_transition any => :completed, do: :clear_older_paypal_shortage, if: ->(payment) { payment.processor == PayoutProcessorType::PAYPAL }
     after_transition any => :completed, do: :generate_default_abandoned_cart_workflow
     after_transition any => :completed, do: :generate_default_always_on_workflows
 
@@ -490,6 +491,11 @@ class Payment < ApplicationRecord
   end
 
   private
+    # PayPal can accept the request and later report insufficient funds.
+    def clear_older_paypal_shortage
+      ActiveRecord.after_all_transactions_commit { PaypalPayoutBalance.record(id, "completed") }
+    end
+
     def amount_cents_in_money_subunits
       return amount_cents if currency.blank?
 

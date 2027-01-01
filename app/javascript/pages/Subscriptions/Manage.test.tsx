@@ -185,6 +185,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
   used_card: null,
   used_paypal: { visual: "paypal-buyer@example.com", usable: true },
   recaptcha_key: null,
+  card_setup_recaptcha_score_key: null,
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
   manage_session: null,
@@ -258,6 +259,21 @@ describe("SubscriptionsManage saved payment method", () => {
           perceived_upgrade_price_cents: 0,
         }),
       ),
+    );
+  });
+
+  it("runs the CAPTCHA again and resubmits the same card when the pass from the card setup has expired", async () => {
+    mocks.updateSubscription
+      .mockResolvedValueOnce({ type: "recaptcha-required" })
+      .mockResolvedValueOnce({ type: "done", message: "Updated", next: null });
+    renderManage(pageProps());
+
+    fireEvent.click(screen.getByRole("radio", { name: "Card" }));
+    await submitUpdate();
+
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(2));
+    expect(mocks.updateSubscription).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cardParams: mocks.newCard.cardParamsResult.cardParams, recaptchaPass: null }),
     );
   });
 

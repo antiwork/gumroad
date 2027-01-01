@@ -27,7 +27,9 @@ import { startZipDownload, ZipDownloadTray } from "$app/components/Download/ZipD
 import { HeaderNavContext } from "$app/components/HeaderNavContext";
 import { BulkDownloadBar } from "$app/components/Library/BulkDownload";
 import { Layout } from "$app/components/Library/Layout";
+import { OpenFilesAction } from "$app/components/Library/OpenFilesAction";
 import { PendingTransferAlert } from "$app/components/Library/PendingTransferAlert";
+import { PurchaseConfirmationAlert } from "$app/components/Library/PurchaseConfirmationAlert";
 import { TransferModal, type PendingTransfer } from "$app/components/Library/TransferModal";
 import { Modal } from "$app/components/Modal";
 import { useRegisterPageSearch } from "$app/components/PageSearch";
@@ -129,6 +131,7 @@ export const Card = ({
   onDelete,
   onTransfer,
   selection,
+  openFilesAction = false,
 }: {
   result: Result;
   canTransfer: boolean;
@@ -136,6 +139,7 @@ export const Card = ({
   onDelete: (confirm?: boolean) => void;
   onTransfer: (returnFocusTo: HTMLElement | null) => void;
   selection?: { selected: boolean; onToggle: () => void } | undefined;
+  openFilesAction?: boolean;
 }) => {
   const { product, purchase } = result;
   const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
@@ -261,6 +265,7 @@ export const Card = ({
           </div>
         )}
       </ProductCardFooter>
+      {openFilesAction && purchase.download_url ? <OpenFilesAction /> : null}
     </ProductCard>
   );
 };
@@ -347,6 +352,7 @@ type Props = {
     has_third_party_analytics: boolean;
   }[];
   bulk_download?: { max_purchases: number } | null;
+  open_files_action?: boolean;
 };
 
 export default function LibraryPage() {
@@ -364,6 +370,7 @@ export default function LibraryPage() {
     purchase_analytics,
     receipt_purchases,
     bulk_download,
+    open_files_action: openFilesAction = false,
   } = cast<Props>(usePage().props);
 
   const discoverUrl = useDiscoverUrl();
@@ -474,6 +481,8 @@ export default function LibraryPage() {
     }
   });
 
+  const [confirmation, setConfirmation] = React.useState<string | null>(null);
+
   const url = new URL(useOriginalLocation());
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
   useRunOnce(() => {
@@ -490,14 +499,13 @@ export default function LibraryPage() {
     if (firstPurchase?.email) {
       const purchases = receipt_purchases.filter((purchase) => purchaseIds.includes(purchase.id));
       const sellerIds = new Set(purchases.map((purchase) => purchase.seller_id));
-      showAlert(
-        purchaseConfirmationMessage({
-          free: purchases.every((purchase) => purchase.free),
-          sellerName: sellerIds.size === 1 ? firstPurchase.seller_name : null,
-          email: firstPurchase.email,
-        }),
-        "success",
-      );
+      const message = purchaseConfirmationMessage({
+        free: purchases.every((purchase) => purchase.free),
+        sellerName: sellerIds.size === 1 ? firstPurchase.seller_name : null,
+        email: firstPurchase.email,
+      });
+      if (openFilesAction) setConfirmation(message);
+      else showAlert(message, "success");
     }
 
     for (const purchaseId of purchaseIds) {
@@ -536,6 +544,9 @@ export default function LibraryPage() {
   return (
     <Layout selectedTab={activeSearch.subscriptions_only ? "subscriptions" : "purchases"}>
       <section className="space-y-4 p-4 md:p-8">
+        {openFilesAction ? (
+          <PurchaseConfirmationAlert message={confirmation} onClose={() => setConfirmation(null)} />
+        ) : null}
         {pendingTransfer ? <PendingTransferAlert transfer={pendingTransfer} /> : null}
         {isLibraryEmpty || showArchivedNotice ? (
           <Placeholder>
@@ -784,6 +795,7 @@ export default function LibraryPage() {
                   }
                   result={result}
                   canTransfer={canTransfer}
+                  openFilesAction={openFilesAction}
                   onTransfer={(returnFocusTo) => setTransferring({ result, returnFocusTo })}
                   onArchive={refreshAfterArchiveChange}
                   onDelete={(confirm = true) => (confirm ? setDeleting(result) : deletePurchase(result))}

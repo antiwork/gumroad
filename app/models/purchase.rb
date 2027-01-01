@@ -10,7 +10,7 @@ class Purchase < ApplicationRecord
           CreatorAnalyticsCallbacks, FlagShihTzu, AfterCommitEverywhere, CompletionHandler, Integrations,
           ChargeEventsHandler, AudienceMember, Reportable, Recommended, CustomFields, Charge::Disputable,
           Charge::Chargeable, Charge::Refundable, DisputeWinCredits, Order::Orderable, Paypal, Receipt, UnusedColumns, SecureExternalId,
-          ChargeProcessable
+          ChargeProcessable, LuluPrinting
 
   extend PreorderHelper
   extend ProductsHelper
@@ -139,6 +139,7 @@ class Purchase < ApplicationRecord
   attr_json_data_accessor :membership_card_action
   # The new card of this payment replaces the card of the membership (and of the account) only when the bank approves.
   attr_json_data_accessor :membership_card_awaiting_approval
+  attr_json_data_accessor :membership_mandate_awaiting_approval
   attr_json_data_accessor :account_card_awaiting_approval
   attr_json_data_accessor :reauthorize_mandate_on_restart
   attr_json_data_accessor :pending_membership_purchase_id
@@ -345,6 +346,7 @@ class Purchase < ApplicationRecord
                                                                                                                                  }
     after_transition any => :successful, :do => :block_fraudulent_free_purchases!
     after_transition any => :successful, :do => :hold_for_young_account_basket!
+    after_transition any => :successful, :do => :create_lulu_print_jobs
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_order_review_reminder
     after_transition any => NON_GIFT_SUCCESS_STATES.map(&:to_sym), :do => :schedule_indian_card_mandate_registration_check
     after_transition any => any, :do => :log_transition
@@ -453,6 +455,7 @@ class Purchase < ApplicationRecord
   before_create :assign_is_multiseat_license
   before_create :check_for_fraud
   before_create :record_printed_edition
+  before_create :record_lulu_copies
   before_create :evaluate_chargeback_ring_signal
   before_create :toggle_off_can_contact_if_buyer_has_unsubscribed
 
@@ -3638,6 +3641,20 @@ class Purchase < ApplicationRecord
     json_data
   end
 
+  # The library keeps the signup after a refund. A transfer can leave the renewal with the previous owner.
+  def paid_renewals_for_mobile_posts
+    return Purchase.none unless subscription_id && (purchaser_id || email.present?)
+
+    renewals = Purchase.where(subscription_id:, link_id:).paid.not_is_upgrade_purchase.not_chargedback_or_chargedback_reversed
+                       .not_is_access_revoked.not_is_original_subscription_purchase.not_is_gift_receiver_purchase
+                       .not_is_archived_original_subscription_purchase.not_is_gift_sender_purchase.not_additional_contribution
+    purchaser_id ? renewals.where(purchaser_id:) : renewals.where(email:)
+  end
+
+  def mobile_post_recipient
+    is_gift_receiver_purchase? ? self : original_purchase
+  end
+
   def update_json_data_for_mobile
     return @cached_product_updates_data if defined?(@cached_product_updates_data)
 
@@ -3655,10 +3672,7 @@ class Purchase < ApplicationRecord
     purchases_array = purchases.to_a
     return if purchases_array.empty?
 
-    # Preload subscription -> original_purchase up front. We need it both for the
-    # blocked-subscription guard (subscription.alive?) and to key email_infos on
-    # original_purchase.id below (Installment#action_at_for_purchase uses
-    # original_purchase.id, so renewals would otherwise miss email_info rows).
+    # The signup and its renewals share a library entry. Gift recipients have their own purchase.
     ActiveRecord::Associations::Preloader.new(
       records: purchases_array,
       associations: { subscription: :original_purchase }
@@ -3709,10 +3723,7 @@ class Purchase < ApplicationRecord
     end
 
     purchase_ids = purchases_array.map(&:id)
-    # filter_map skips purchases whose scoped has_one original_purchase is nil
-    # (e.g. archived). The blocked-subscription guard below catches those before
-    # the email_info lookup, so omitting nils from the WHERE clause is safe.
-    original_purchase_ids = purchases_array.filter_map { |p| p.original_purchase&.id }.uniq
+    recipients = purchases_array.filter_map(&:mobile_post_recipient).uniq
     installment_ids = uniq_installments.map(&:id)
     if installment_ids.any?
       # `.order(:id)` + reverse_each + assignment keeps the lowest-id record per
@@ -3725,14 +3736,7 @@ class Purchase < ApplicationRecord
                                       .reverse_each
                                       .index_by { |ur| [ur.purchase_id, ur.installment_id] }
 
-      # Key email_infos on original_purchase.id to match action_at_for_purchase's
-      # behavior — otherwise renewal purchases get post.published_at instead of the
-      # actual sent_at/delivered_at timestamp. action_at_for_purchases uses `.last`
-      # ordering by id, so we mirror that by overwriting earlier ids with later ones.
-      email_infos = CreatorContactingCustomersEmailInfo
-                      .where(installment_id: installment_ids, purchase_id: original_purchase_ids)
-                      .order(:id)
-                      .index_by { |ei| [ei.installment_id, ei.purchase_id] }
+      email_infos = mobile_post_email_infos(recipients, installment_ids)
     else
       existing_redirects = {}
       email_infos = {}
@@ -3744,7 +3748,7 @@ class Purchase < ApplicationRecord
         next
       end
 
-      original_purchase_id = purchase.original_purchase&.id
+      recipient_id = purchase.mobile_post_recipient&.id
       posts = purchase_to_posts[purchase.id] || []
 
       updates_data = posts.map do |post|
@@ -3762,12 +3766,35 @@ class Purchase < ApplicationRecord
         post.installment_mobile_json_data(
           purchase: purchase,
           preloaded_purchase_url_redirect: url_redirect,
-          preloaded_purchase_email_info: email_infos[[post.id, original_purchase_id]]
+          preloaded_purchase_email_info: email_infos[[post.id, recipient_id]]
         )
       end.compact
 
       purchase.instance_variable_set(:@cached_product_updates_data, updates_data)
     end
+  end
+
+  def self.mobile_post_email_infos(recipients, installment_ids)
+    emails = CreatorContactingCustomersEmailInfo.with_delivery_time.where(installment_id: installment_ids)
+    by_recipient = emails.where(purchase_id: recipients.map(&:id)).order(:id).index_by { |email| [email.installment_id, email.purchase_id] }
+    members = recipients.select(&:subscription_id)
+    return by_recipient if members.empty?
+
+    # A converted gift can leave two library entries for one membership. Match each owner separately.
+    by_membership = members.group_by { |member| [member.subscription_id, member.link_id] }
+    renewals = members.map(&:paid_renewals_for_mobile_posts).reduce(:or)
+    deliveries = emails.sent_to_customer.joins(:purchase).merge(renewals)
+                       .select("email_infos.*, purchases.subscription_id AS renewal_subscription_id, purchases.link_id AS renewal_link_id, " \
+                               "purchases.purchaser_id AS renewal_buyer_id, purchases.email AS renewal_email")
+    deliveries.each do |email|
+      by_membership.fetch([email.renewal_subscription_id, email.renewal_link_id]).each do |member|
+        next unless member.purchaser_id ? member.purchaser_id == email.renewal_buyer_id : member.email.present? && member.email.casecmp?(email.renewal_email)
+
+        key = [email.installment_id, member.id]
+        by_recipient[key] = email if !by_recipient.key?(key) || email.id > by_recipient[key].id
+      end
+    end
+    by_recipient
   end
 
   # Public: Return all installments the customer should see on the content page for a given purchase.
@@ -4353,14 +4380,15 @@ class Purchase < ApplicationRecord
 
   # The slice of fee_cents that is Gumroad's own percentage revenue on this sale.
   #
-  # fee_cents is a bundle: Gumroad's percentage fee, Gumroad's fixed fee, and — on sales
-  # charged through a Gumroad-owned Stripe account — the processor's percentage and fixed
-  # costs, which Gumroad only collects in order to hand them to Stripe. Anything that will
-  # be paid out to somebody else is not Gumroad's to give away, so a caller that needs to
-  # know how much of a charge Gumroad could absorb has to ask for this rather than reading
-  # fee_cents. Used by the buyer-currency charge path, where a displayed price rounded down
-  # from the exact conversion is taken out of Gumroad's share of the payment and must never
-  # reach the seller's proceeds or Stripe's costs (Charge::PresentmentOrchestrator).
+  # fee_cents is a bundle: Gumroad's percentage fee, Gumroad's fixed fee, what Lulu charges
+  # for a copy that it prints, and — on sales charged through a Gumroad-owned Stripe account —
+  # the processor's percentage and fixed costs. Gumroad only collects the last two in order to
+  # hand them on. Anything that will be paid out to somebody else is not Gumroad's to give
+  # away, so a caller that needs to know how much of a charge Gumroad could absorb has to ask
+  # for this rather than reading fee_cents. Used by the buyer-currency charge path, where a
+  # displayed price rounded down from the exact conversion is taken out of Gumroad's share of
+  # the payment and must never reach the seller's proceeds or Stripe's costs
+  # (Charge::PresentmentOrchestrator).
   #
   # Returns 0 exactly where Gumroad's percentage fee is zero: a fee-waived sale (Gumroad
   # Day or the per-seller waiver), a free purchase, and Brazilian Stripe Connect sellers,
@@ -5582,6 +5610,8 @@ class Purchase < ApplicationRecord
       purchase_sales_tax_info.save
       save
       tip.save! if errors.empty? && tip&.has_changes_to_save?
+      validate_lulu_copies_are_paid_for
+      return if errors.present?
 
       return unless should_prepare_for_charge
 
@@ -5760,8 +5790,8 @@ class Purchase < ApplicationRecord
       return 0 if fee_cents.blank? || (!affiliate.collaborator? && (seller.bears_affiliate_fee? || Feature.active?(:sellers_bear_affiliate_fees)))
       # With a direct affiliate on a collab purchase, the collaborator pays their cut of the fee that
       # is left after the direct affiliate's share.
-      return affiliate_cut * (fee_cents - determine_direct_affiliate_fee_cents) if credits_direct_affiliate?
-      affiliate_cut * fee_cents
+      return affiliate_cut * (shared_fee_cents - determine_direct_affiliate_fee_cents) if credits_direct_affiliate?
+      affiliate_cut * shared_fee_cents
     end
 
     def direct_affiliate_cut
@@ -5772,8 +5802,11 @@ class Purchase < ApplicationRecord
     # Same rule as a direct affiliate on a product without a collaborator.
     def determine_direct_affiliate_fee_cents
       return 0 if fee_cents.blank? || seller.bears_affiliate_fee? || Feature.active?(:sellers_bear_affiliate_fees)
-      direct_affiliate_cut * fee_cents
+      direct_affiliate_cut * shared_fee_cents
     end
+
+    # An affiliate gets no share of the shipping, so pays no share of what Lulu charges for it.
+    def shared_fee_cents = fee_cents - [shipping_cents.to_i, lulu_cost_cents].min
 
     # Private: truncate the referrer so that they fit in our mysql string column.
     def truncate_referrer
@@ -6345,6 +6378,7 @@ class Purchase < ApplicationRecord
       if tax_in_listed_price_cents.positive?
         self.fee_cents = [fee_cents, [price_cents - LOWEST_PRICE_PAYMENT_CENTS, 0].max].min
       end
+      self.fee_cents += lulu_cost_cents
       self.affiliate_credit_cents = determine_affiliate_balance_cents
     end
 
@@ -6555,6 +6589,9 @@ class Purchase < ApplicationRecord
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
+      elsif new_sale && printed_edition? && (files_error = link.lulu_files_error(versions: variant_attributes))
+        self.error_code, message = files_error
+        errors.add :base, message
       elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: variant_attributes, new_sale:)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."

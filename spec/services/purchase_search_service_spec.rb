@@ -569,6 +569,7 @@ describe PurchaseSearchService do
       expect(get_records(seller_query: "signup@oldmail.example")).to match_array([membership])
 
       buyer.update!(email: "newname@newdomain.example")
+      buyer.confirm
       # The original subscription purchase keeps the signup address; only the indexed current email
       # follows the account.
       ReindexSubscriptionCurrentEmailWorker.new.perform(buyer.id)

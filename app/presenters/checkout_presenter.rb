@@ -4,9 +4,11 @@ class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
   CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
   SEVERAL_LINK_CODES_FEATURE = :checkout_link_several_codes
+  COMPLETED_PURCHASE_NOTICE_FEATURE = :checkout_completed_purchase_notice
   BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
+  EMPTY_CART_STORE_LINK_FEATURE = :checkout_empty_cart_store_link
   PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
   # What a link that lists several products can set for each one. `variant` is a version's name, as on
   # a product link; `option` is its ID.
@@ -39,6 +41,7 @@ class CheckoutPresenter
     detected_state = geo.try(:region_name) if [Compliance::Countries::USA, Compliance::Countries::CAN].any? { |country| country.common_name == detected_country }
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
+    saved_credit_card[:id] = ObfuscateIds.encrypt(credit_card.id) if saved_credit_card
     user = checkout_user(params)
     arrival_props ||= checkout_arrival_props(params:, user:)
 
@@ -368,6 +371,8 @@ class CheckoutPresenter
 
     {
       **checkout_common,
+      # Saving a card uses the same CAPTCHA as the checkout. The update itself keeps `recaptcha_key`.
+      card_setup_recaptcha_score_key:,
       product: {
         # An existing subscriber keeps the country they were sold: this page is where a declined
         # renewal updates its card, so the new-sale country restriction must not apply here.
@@ -450,6 +455,12 @@ class CheckoutPresenter
   end
 
   private
+    def card_setup_recaptcha_score_key
+      return unless CheckoutRecaptchaPass.enabled?(logged_in_user) && CheckoutRecaptcha.score_based?(logged_in_user)
+
+      CheckoutRecaptcha.site_key(logged_in_user)
+    end
+
     # A checkout on the seller's website names the affiliate that the website remembers, and the time of that visit.
     # It counts as long as our own cookie would.
     def credited_affiliate_id(params)
@@ -661,6 +672,8 @@ class CheckoutPresenter
         us_states: STATES,
         ca_provinces: Compliance::Countries.subdivisions_for_select(Compliance::Countries::CAN.alpha2).map(&:first),
         recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
+        # Tells the page to run the CAPTCHA before saving a card instead of before the order.
+        recaptcha_before_card_setup: CheckoutRecaptchaPass.enabled?(logged_in_user),
         paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
       }
     end

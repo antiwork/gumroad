@@ -390,6 +390,21 @@ describe PagesController, type: :controller, inertia: true do
       expect(response.body).to include("data-gumroad-products-bridge")
     end
 
+    it "gives a profile page that remembers its visitors a storage object that stores nothing" do
+      Feature.activate_user(:custom_page_storage_bridge, seller)
+      seller.update!(custom_html: '<script>gumroadStorage.getItem("seen").then(console.log);</script>')
+
+      get :preview, params: { slug: "profile" }
+
+      expect(response.body).to include("data-gumroad-storage-bridge")
+
+      seller.update!(custom_html: "<h1>Home takeover</h1>")
+
+      get :preview, params: { slug: "profile" }
+
+      expect(response.body).not_to include("data-gumroad-storage-bridge")
+    end
+
     it "renders the profile's custom HTML takeover for the profile slug" do
       seller.custom_html = "<h1>Home takeover</h1>"
       seller.save!

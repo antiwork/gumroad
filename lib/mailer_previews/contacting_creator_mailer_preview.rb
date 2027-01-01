@@ -129,6 +129,10 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.refund_requested(PurchaseRefundRequest.last&.id)
   end
 
+  def printed_copy_missing
+    ContactingCreatorMailer.printed_copy_missing(LuluPrintJob.last&.id)
+  end
+
   def payment_returned
     ContactingCreatorMailer.payment_returned(Payment.completed.last&.id)
   end

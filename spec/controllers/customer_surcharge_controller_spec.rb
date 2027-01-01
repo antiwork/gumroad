@@ -1381,7 +1381,7 @@ describe CustomerSurchargeController, :vcr do
     )
     %i[printed_editions lulu_printing].each { Feature.activate_user(_1, @user) }
     paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
-    create(:lulu_edition, :passed, base_variant: paperback)
+    edition = create(:lulu_edition, :passed, base_variant: paperback)
     @product.shipping_destinations << create(:shipping_destination, country_code: "US")
 
     [["US", "98039", 3, "lower the quantity to 2"], ["US", "00901", 1, "ZIP code"], ["DE", "10115", 1, "country"], ["CA", "V6B 1A1", 1, "country"]].each do |country, postal_code, quantity, reason|
@@ -1392,6 +1392,10 @@ describe CustomerSurchargeController, :vcr do
       expect(response.parsed_body).not_to have_key("shipping_rate_cents")
       expect(response.parsed_body).not_to have_key("buyer_currency_quote")
     end
+
+    edition.update!(cover_status: "failed")
+    post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: 1 }], postal_code: "98039", country: "US" }, as: :json
+    expect(response.parsed_body["shipping_error"]).to eq("We can't print and ship #{@product.name} right now. Try again later.")
   end
 
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do

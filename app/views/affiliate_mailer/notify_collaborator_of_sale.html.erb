@@ -24,7 +24,7 @@
     </tr>
     <% if @fee_share_cents.positive? %>
       <tr>
-        <th>Your share of fees</th>
+        <th><%= @purchase.lulu_cost_cents.positive? ? "Your share of fees and printing" : "Your share of fees" %></th>
         <td>-<%= @fee_share_formatted %></td>
       </tr>
       <tr>

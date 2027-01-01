@@ -15,6 +15,7 @@ import {
   type Product as CartProduct,
 } from "$app/components/Checkout/cartState";
 import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
+import { type CompletedPurchase } from "$app/components/Checkout/completedPurchaseStore";
 import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { Checkout } from "$app/components/Checkout/index";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
@@ -229,6 +230,67 @@ const percent = (percents: number) => ({
 });
 
 afterEach(cleanup);
+
+describe("Checkout with an empty cart", () => {
+  const renderEmpty = (completedPurchase: CompletedPurchase | null) =>
+    render(
+      <StateContext.Provider value={[buildState({ products: [] }), vi.fn()]}>
+        <Checkout
+          discoverUrl="https://example.com/discover"
+          cart={{ items: [], discountCodes: [] }}
+          updateCart={vi.fn()}
+          completedPurchase={completedPurchase}
+        />
+      </StateContext.Provider>,
+    );
+  const guide = { id: "sale-1", name: "Guide", thumbnailUrl: null, contentUrl: "https://example.com/d/guide" };
+
+  it("leads back to the purchase and its seller instead of to Discover", () => {
+    const view = renderEmpty({
+      free: false,
+      items: [guide, { id: "sale-2", name: "Mug", thumbnailUrl: null, contentUrl: null }],
+      store: { name: "Example Studio", url: "https://studio.example.com", avatarUrl: "" },
+    });
+
+    expect(view.getByRole("heading", { name: "Your purchase was successful!" })).toBeTruthy();
+    expect(view.getByText("Mug")).toBeTruthy();
+    expect(view.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "https://example.com/d/guide",
+      "https://studio.example.com",
+    ]);
+    expect(view.queryByText("Discover products")).toBeNull();
+  });
+
+  it("tells two copies of one product apart for a screen reader", () => {
+    const view = renderEmpty({ free: false, items: [guide, { ...guide, id: "sale-2" }], store: null });
+
+    expect(view.getByRole("link", { name: "View content: Guide (item 1)" })).toBeTruthy();
+    expect(view.getByRole("link", { name: "View content: Guide (item 2)" })).toBeTruthy();
+    expect(view.queryByRole("link", { name: "Visit store" })).toBeNull();
+  });
+
+  it("calls a free order a signup, as the receipt does", () => {
+    const store = { name: "Example Studio", url: "https://studio.example.com", avatarUrl: "" };
+    const view = renderEmpty({ free: true, items: [guide], store });
+    expect(view.getByRole("heading", { name: "You signed up with Example Studio for free" })).toBeTruthy();
+  });
+
+  it("keeps a way to go on shopping on a phone when several sellers sold the products", () => {
+    const view = renderEmpty({ free: false, items: [guide], store: null });
+    const links = view.getAllByRole("link", { name: "Continue shopping" });
+    // One in the header for wide screens, one below the card for narrow ones.
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(Array(2).fill("https://example.com/discover"));
+  });
+
+  it("offers Discover when nothing was bought", () => {
+    const view = renderEmpty(null);
+
+    expect(view.getByRole("link", { name: "Discover products" }).getAttribute("href")).toBe(
+      "https://example.com/discover",
+    );
+    expect(view.queryByText("Your purchase was successful!")).toBeNull();
+  });
+});
 
 describe("Checkout cart editing", () => {
   it("previews each option with its candidate cart-discount allocation", () => {
@@ -2903,5 +2965,72 @@ describe("Checkout in the look of the page around its frame", () => {
       expect(tip.getAttribute("aria-describedby")).toBe(checkout.getByText("Enter a tip amount.").id);
       cleanup();
     }
+  });
+});
+
+describe("Checkout emptied cart", () => {
+  const storeA = {
+    id: "seller-a",
+    name: "Seller A",
+    profile_url: "https://a.test/",
+    avatar_url: "https://a.test/a.png",
+  };
+  const storeB = { ...storeA, id: "seller-b", name: "Seller B", profile_url: "https://b.test/" };
+  const lineFrom = (creator: CartProduct["creator"]) =>
+    cartItem({ product: cartProduct({ id: creator.id, permalink: creator.id, name: creator.name, creator }) });
+
+  const state: React.ContextType<typeof StateContext> = [buildState(), vi.fn()];
+  const Page = ({ initial, storeLink = true }: { initial: CartState; storeLink?: boolean }) => {
+    const [cart, setCart] = React.useState(initial);
+    return (
+      <StateContext.Provider value={state}>
+        <Checkout
+          discoverUrl="https://discover.test/"
+          cart={cart}
+          updateCart={(updated) => setCart((prev) => ({ ...prev, ...updated }))}
+          emptyCartStoreLink={storeLink}
+        />
+      </StateContext.Provider>
+    );
+  };
+  const removeAll = (view: ReturnType<typeof render>) => {
+    for (let button = view.queryAllByText("Remove")[0]; button; button = view.queryAllByText("Remove")[0])
+      fireEvent.click(button);
+  };
+  const href = (element: HTMLElement) => element.closest("a")?.getAttribute("href");
+
+  it("leads back to the store of the only seller", () => {
+    const view = render(<Page initial={{ items: [lineFrom(storeA)], discountCodes: [], returnUrl: "" }} />);
+    removeAll(view);
+
+    expect(view.getByRole("heading", { name: "Seller A" })).toBeTruthy();
+    expect(href(view.getByText("Visit store"))).toBe("https://a.test/");
+    expect(href(view.getByText("Continue shopping"))).toBe("https://a.test/");
+    expect(view.queryByText("Discover products")).toBeNull();
+  });
+
+  it("keeps the way back to the page the buyer came from", () => {
+    const initial = { items: [lineFrom(storeA)], discountCodes: [], returnUrl: "https://site.test/" };
+    const view = render(<Page initial={initial} />);
+    removeAll(view);
+
+    expect(view.getAllByText("Continue shopping").map(href)).toEqual(["https://site.test/", "https://site.test/"]);
+  });
+
+  it("leads to Discover after products of several sellers, on an empty arrival, or with the feature off", () => {
+    const several = render(<Page initial={{ items: [lineFrom(storeA), lineFrom(storeB)], discountCodes: [] }} />);
+    removeAll(several);
+    expect(href(several.getByText("Discover products"))).toBe("https://discover.test/");
+    cleanup();
+
+    const arrival = render(<Page initial={{ items: [], discountCodes: [], returnUrl: "" }} />);
+    expect(href(arrival.getByText("Discover products"))).toBe("https://discover.test/");
+    expect(href(arrival.getByText("Continue shopping"))).toBe("https://discover.test/");
+    cleanup();
+
+    const off = render(<Page initial={{ items: [lineFrom(storeA)], discountCodes: [] }} storeLink={false} />);
+    removeAll(off);
+    expect(href(off.getByText("Discover products"))).toBe("https://discover.test/");
+    expect(off.queryByText("Visit store")).toBeNull();
   });
 });
