@@ -32,6 +32,21 @@ describe UserSignupMailer do
       expect(mail.body.encoded).to include("https://gumroad.com/help/article/361-your-first-5-dollar-product")
     end
 
+    it "points an account created from a receipt at the library instead of the selling guide" do
+      mail = described_class.confirmation_instructions(create(:user, buyer_signup: true), {})
+      expect(mail.body.encoded).to include("see your purchases in your library")
+      expect(mail.body.encoded).to include(Rails.application.routes.url_helpers.library_path)
+      expect(mail.body.encoded).not_to include("361-your-first-5-dollar-product")
+    end
+
+    it "leaves both links out when a receipt account confirms a new email address" do
+      user = create(:user, buyer_signup: true)
+      user.update_column(:unconfirmed_email, "new@example.com")
+      mail = described_class.confirmation_instructions(user, {})
+      expect(mail.body.encoded).not_to include("see your purchases in your library")
+      expect(mail.body.encoded).not_to include("361-your-first-5-dollar-product")
+    end
+
     it "leaves the guide out when an existing account confirms a new email address" do
       user = create(:user)
       user.update_column(:unconfirmed_email, "new@example.com")

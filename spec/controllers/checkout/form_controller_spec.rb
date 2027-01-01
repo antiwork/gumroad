@@ -41,6 +41,7 @@ describe Checkout::FormController do
         custom_fields: props["custom_fields"],
         card_product: props["card_product"],
         products: props["products"],
+        checkout_design_options: props["checkout_design_options"],
         paypal_connect: props["paypal_connect"].deep_symbolize_keys,
         connect_account_fee_info: props["connect_account_fee_info"].deep_symbolize_keys
       }
@@ -95,6 +96,39 @@ describe Checkout::FormController do
 
       put :update, params: { user: { tax_inclusive_pricing_enabled: true } }
       expect(seller.reload.tax_inclusive_pricing_enabled).to eq(true)
+    end
+
+    describe "the checkout design" do
+      let(:design) { { enabled: true, font: "Inter", background_color: "#101010", highlight_color: "#0af", border_radius: "large", spacing: "spacious" } }
+
+      it "saves the design only while the feature is on" do
+        put :update, params: { user: { checkout_design: design } }
+        expect(seller.reload.checkout_design).to be_nil
+
+        Feature.activate_user(CheckoutDesign::FEATURE, seller)
+        put :update, params: { user: { checkout_design: design } }
+        expect(seller.reload.checkout_design).to eq(
+          "enabled" => true, "font" => "Inter", "background_color" => "#101010", "highlight_color" => "#00aaff", "border_radius" => "large", "spacing" => "spacious"
+        )
+      end
+
+      it "refuses a value that is not on the list and keeps the saved design" do
+        Feature.activate_user(CheckoutDesign::FEATURE, seller)
+        seller.update!(checkout_design: design)
+
+        {
+          font: ["Comic Sans", "Choose another font for your checkout design."],
+          background_color: ["#ffffff; } body { display: none", "Choose another background color for your checkout design."],
+          highlight_color: ["red", "Choose another highlight color for your checkout design."],
+          border_radius: ["9999px", "Choose another corner style for your checkout design."],
+          spacing: ["0", "Choose another spacing for your checkout design."],
+        }.each do |attribute, (value, message)|
+          put :update, params: { user: { checkout_design: design.merge(attribute => value) } }
+
+          expect(flash[:alert]).to eq(message)
+          expect(seller.reload.checkout_design[attribute.to_s]).to eq(CheckoutDesign.new(design).attributes[attribute.to_s])
+        end
+      end
     end
 
     it "updates custom fields and deletes ones that aren't included" do

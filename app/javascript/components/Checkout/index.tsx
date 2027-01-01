@@ -52,6 +52,7 @@ import { Thumbnail } from "$app/components/Product/Thumbnail";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Skeleton } from "$app/components/Skeleton";
 import { Alert } from "$app/components/ui/Alert";
+import { Avatar } from "$app/components/ui/Avatar";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Input } from "$app/components/ui/Input";
 import { Label } from "$app/components/ui/Label";
@@ -307,6 +308,7 @@ export const Checkout = ({
   shareUrl = null,
   embedded = false,
   severalLinkCodes = false,
+  emptyCartStoreLink = false,
   refusal = null,
 }: {
   discoverUrl: string;
@@ -326,9 +328,20 @@ export const Checkout = ({
   embedded?: boolean;
   // A link can repeat `code`, one for each discount. Off, only the first one counts.
   severalLinkCodes?: boolean;
+  // An emptied cart leads back to the store it came from. Off, it always leads to Discover.
+  emptyCartStoreLink?: boolean;
   // Why the last payment in a frame was refused.
   refusal?: string | null;
 }) => {
+  // Every seller the cart has held on this page, because an emptied cart no longer names its own.
+  const sellersSeenRef = React.useRef(new Map<string, CartItemProps["product"]["creator"]>());
+  for (const { product } of cart.items) sellersSeenRef.current.set(product.creator.id, product.creator);
+  const [onlySeller, ...otherSellers] = sellersSeenRef.current.values();
+  const emptiedStore =
+    emptyCartStoreLink && cart.items.length === 0 && otherSellers.length === 0 ? (onlySeller ?? null) : null;
+  // A saved cart without a return address holds an empty string, not null.
+  const continueShoppingUrl = cart.returnUrl || (emptiedStore?.profile_url ?? discoverUrl);
+
   const ownedLines = cart.items.flatMap((item) => {
     const owned = ownedInCart.find(
       ({ permalink, option_id }) =>
@@ -861,7 +874,7 @@ export const Checkout = ({
           className="border-none pb-0 md:px-16 md:pb-0 @[64rem]:mb-2"
           title="Checkout"
           actions={
-            <NavigationButton className="hidden @[64rem]:inline-flex" href={cart.returnUrl ?? discoverUrl}>
+            <NavigationButton className="hidden @[64rem]:inline-flex" href={continueShoppingUrl}>
               Continue shopping
             </NavigationButton>
           }
@@ -1191,7 +1204,7 @@ export const Checkout = ({
             {embedded ? null : (
               <NavigationButton
                 className={classNames("@[64rem]:hidden", recommendationsAbovePaymentForm && "order-4")}
-                href={cart.returnUrl ?? discoverUrl}
+                href={continueShoppingUrl}
               >
                 Continue shopping
               </NavigationButton>
@@ -1209,12 +1222,25 @@ export const Checkout = ({
       ) : (
         <div className="p-4 md:p-8">
           <Placeholder>
-            <PlaceholderImage src={placeholder} />
-            <h3>You haven't added anything...yet!</h3>
-            <p>Once you do, it'll show up here so you can complete your purchases.</p>
-            <Button asChild color="accent">
-              <a href={discoverUrl}>Discover products</a>
-            </Button>
+            {emptiedStore ? (
+              <>
+                <Avatar src={emptiedStore.avatar_url} alt="" className="w-16" />
+                <h3 className="max-w-full wrap-anywhere">{emptiedStore.name}</h3>
+                <p>Your cart is empty.</p>
+                <Button asChild color="accent">
+                  <a href={emptiedStore.profile_url}>Visit store</a>
+                </Button>
+              </>
+            ) : (
+              <>
+                <PlaceholderImage src={placeholder} />
+                <h3>You haven't added anything...yet!</h3>
+                <p>Once you do, it'll show up here so you can complete your purchases.</p>
+                <Button asChild color="accent">
+                  <a href={discoverUrl}>Discover products</a>
+                </Button>
+              </>
+            )}
             {cart.returnUrl ? (
               <NavigationButton className="@[64rem]:hidden" href={cart.returnUrl}>
                 Continue shopping
