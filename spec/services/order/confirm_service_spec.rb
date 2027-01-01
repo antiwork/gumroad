@@ -103,6 +103,7 @@ describe Order::ConfirmService, :vcr do
       responses, _ = Order::ConfirmService.new(order:, params: confirmation_params).perform
 
       expect(order.purchases.failed.count).to eq(2)
+      order.purchases.each { |purchase| expect(responses.fetch(purchase.id)).to include(id: purchase.external_id) }
       expect(responses.size).to eq(2)
       expect(responses[responses.keys[0]]).to include({ success: false, error_message: "We are unable to authenticate your payment method." })
       expect(responses[responses.keys[1]]).to include({ success: false, error_message: "We are unable to authenticate your payment method." })

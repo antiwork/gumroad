@@ -274,8 +274,8 @@ describe Pages::Interpolator do
       membership = create(:membership_product_with_preset_tiered_pricing,
                           subscription_duration: :yearly,
                           recurrence_price_values: [
-                            { monthly: { enabled: true, price: 4 }, yearly: { enabled: true, price: 40 } },
-                            { monthly: { enabled: true, price: 9 }, yearly: { enabled: true, price: 90 } },
+                            { monthly: { enabled: true, price_cents: 4_00 }, yearly: { enabled: true, price_cents: 40_00 } },
+                            { monthly: { enabled: true, price_cents: 9_00 }, yearly: { enabled: true, price_cents: 90_00 } },
                           ])
       html = %(<span data-gumroad-field="price"></span>)
 
@@ -298,8 +298,8 @@ describe Pages::Interpolator do
       let(:membership) do
         create(:membership_product_with_preset_tiered_pricing,
                recurrence_price_values: [
-                 { monthly: { enabled: true, price: 4 }, yearly: { enabled: true, price: 40 } },
-                 { monthly: { enabled: true, price: 9 }, yearly: { enabled: true, price: 90 } },
+                 { monthly: { enabled: true, price_cents: 4_00 }, yearly: { enabled: true, price_cents: 40_00 } },
+                 { monthly: { enabled: true, price_cents: 9_00 }, yearly: { enabled: true, price_cents: 90_00 } },
                ])
       end
 
@@ -380,7 +380,7 @@ describe Pages::Interpolator do
 
       it "writes a single-tier membership's only option without the + its other recurrence gives the product price" do
         single_tier = create(:membership_product, price_cents: 500)
-        single_tier.tiers.sole.save_recurring_prices!("monthly" => { enabled: true, price: 5 }, "yearly" => { enabled: true, price: 50 })
+        single_tier.tiers.sole.save_recurring_prices!("monthly" => { enabled: true, price_cents: 5_00 }, "yearly" => { enabled: true, price_cents: 50_00 })
         html = %(<span data-gumroad-field="price" data-gumroad-option="#{single_tier.name}">$0</span>) +
                %(<span data-gumroad-field="price">$0</span>)
 

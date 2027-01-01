@@ -111,7 +111,7 @@ describe "Closing a membership tier to new purchases" do
       recurrence = tier.prices.alive.is_buy.first.recurrence
       tier.prices.alive.is_buy.update_all(price_cents: 500)
       open_tier = create(:variant, variant_category: product.tier_category, name: "Open")
-      open_tier.save_recurring_prices!(recurrence => { enabled: true, price: "20" })
+      open_tier.save_recurring_prices!(recurrence => { enabled: true, price_cents: 20_00 })
 
       expect(product.reload.display_price_cents).to eq(2_000)
       expect(product.discover_price_cents).to eq([2_000])
@@ -121,10 +121,10 @@ describe "Closing a membership tier to new purchases" do
     it "does not advertise a deleted tier to a new buyer" do
       recurrence = tier.prices.alive.is_buy.first.recurrence
       deleted_tier = create(:variant, variant_category: product.tier_category, name: "Gone")
-      deleted_tier.save_recurring_prices!(recurrence => { enabled: true, price: "10" })
+      deleted_tier.save_recurring_prices!(recurrence => { enabled: true, price_cents: 10_00 })
       deleted_tier.mark_deleted!
       open_tier = create(:variant, variant_category: product.tier_category, name: "Open")
-      open_tier.save_recurring_prices!(recurrence => { enabled: true, price: "20" })
+      open_tier.save_recurring_prices!(recurrence => { enabled: true, price_cents: 20_00 })
 
       expect(product.reload.display_price_cents).to eq(2_000)
       expect(product.discover_price_cents).to eq([2_000])
@@ -148,7 +148,7 @@ describe "Closing a membership tier to new purchases" do
       tier.update!(customizable_price: true)
       open_tier = create(:variant, variant_category: product.tier_category, name: "Open", customizable_price: false)
       recurrence = tier.prices.alive.is_buy.first.recurrence
-      open_tier.save_recurring_prices!(recurrence => { enabled: true, price: "20" })
+      open_tier.save_recurring_prices!(recurrence => { enabled: true, price_cents: 20_00 })
 
       expect(product.reload.has_customizable_price_option?).to be(false)
       expect(product.send(:show_customizable_price_indicator?)).to be(false)

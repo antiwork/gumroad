@@ -1751,7 +1751,7 @@ describe CheckoutPresenter do
 
         3.times do |index|
           tier = create(:variant, variant_category: @product.tier_category, max_purchase_count: 10, sales_count_for_inventory_cache: index)
-          tier.save_recurring_prices!("monthly" => { enabled: true, price: index + 7 })
+          tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: (index + 7) * 100 })
         end
 
         more_options, more_query_count = load_options.call

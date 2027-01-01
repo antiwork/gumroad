@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "addressable/template"
+
 class QstValidationService
   attr_reader :qst_id
 

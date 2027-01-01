@@ -225,3 +225,64 @@ it("caps the tier description at the column's length and shows how much room is 
   expect(onChange.mock.lastCall?.[0]?.[0]?.description).toHaveLength(VARIANT_DESCRIPTION_MAX_LENGTH);
   expect(view.getByRole("textbox", { name: "Description", description: "255/255 characters" })).toBe(description);
 });
+
+const payWhatTheyWantSwitch = (view: ReturnType<typeof render>) =>
+  view.getByRole("switch", { name: "Allow customers to pay what they want" });
+const typeMonthlyAmount = (view: ReturnType<typeof render>, amount: string) =>
+  fireEvent.change(view.getByLabelText("Amount monthly"), { target: { value: amount } });
+const expectPayWhatTheyWant = (view: ReturnType<typeof render>, state: { checked: boolean; disabled: boolean }) => {
+  expect(payWhatTheyWantSwitch(view)).toHaveProperty("checked", state.checked);
+  expect(payWhatTheyWantSwitch(view)).toHaveProperty("disabled", state.disabled);
+  expect(view.queryByText("Free tiers require a pay what they want price.") !== null).toBe(state.disabled);
+};
+
+it("leaves pay what they want off when a new tier gets its amount after its recurrence", () => {
+  const onChange = vi.fn<(tiers: Tier[]) => void>();
+  const view = render(<StatefulTiersEditor initial={[]} onChange={onChange} />);
+
+  fireEvent.click(view.getByText("Add tier"));
+  fireEvent.click(view.getByRole("switch", { name: "Toggle recurrence option: Monthly" }));
+  expectPayWhatTheyWant(view, { checked: false, disabled: false });
+
+  typeMonthlyAmount(view, "9");
+
+  expectPayWhatTheyWant(view, { checked: false, disabled: false });
+  expect(onChange.mock.lastCall?.[0]?.[0]?.customizable_price).toBe(false);
+  expect(onChange.mock.lastCall?.[0]?.[0]?.recurrence_price_values.monthly.price_cents).toBe(900);
+});
+
+it.each([true, false])("keeps a pay what they want choice of %s while the amount is empty or passes $0", (chosen) => {
+  const onChange = vi.fn<(tiers: Tier[]) => void>();
+  const view = render(<StatefulTiersEditor initial={[{ ...tier, customizable_price: !chosen }]} onChange={onChange} />);
+  fireEvent.click(payWhatTheyWantSwitch(view));
+  expectPayWhatTheyWant(view, { checked: chosen, disabled: false });
+
+  typeMonthlyAmount(view, "");
+  expectPayWhatTheyWant(view, { checked: chosen, disabled: false });
+
+  typeMonthlyAmount(view, "0");
+  expectPayWhatTheyWant(view, { checked: true, disabled: true });
+
+  typeMonthlyAmount(view, "0.99");
+  expectPayWhatTheyWant(view, { checked: chosen, disabled: false });
+  expect(onChange.mock.lastCall?.[0]?.[0]?.customizable_price).toBe(chosen);
+});
+
+it("keeps pay what they want on when a saved free tier gets a price", () => {
+  const onChange = vi.fn<(tiers: Tier[]) => void>();
+  const freeTier: Tier = {
+    ...tier,
+    customizable_price: true,
+    recurrence_price_values: {
+      ...tier.recurrence_price_values,
+      monthly: { enabled: true, price_cents: 0, suggested_price_cents: null },
+    },
+  };
+  const view = render(<StatefulTiersEditor initial={[freeTier]} onChange={onChange} />);
+  expectPayWhatTheyWant(view, { checked: true, disabled: true });
+
+  typeMonthlyAmount(view, "5");
+
+  expectPayWhatTheyWant(view, { checked: true, disabled: false });
+  expect(onChange.mock.lastCall?.[0]?.[0]?.customizable_price).toBe(true);
+});

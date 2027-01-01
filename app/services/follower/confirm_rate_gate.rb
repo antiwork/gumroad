@@ -55,6 +55,13 @@ class Follower::ConfirmRateGate
     status == :warning
   end
 
+  # Closed, or open only because old requests left the window while the rate is still too low: a few
+  # more unconfirmed requests would close the form again.
+  def closed_or_about_to_close?
+    s = stats
+    s.requests >= MIN_REQUESTS / 2 && s.rate < MIN_CONFIRM_RATE
+  end
+
   # One read of the stats for both questions: :closed, :warning or :open.
   def status
     s = stats
@@ -75,6 +82,12 @@ class Follower::ConfirmRateGate
     # rather than the seller's follow form staying down.
     Rails.logger.warn("Follower::ConfirmRateGate cut off after #{STATEMENT_TIMEOUT_MS}ms for seller #{@seller.id}")
     Stats.new(0, 0)
+  end
+
+  # Counts from the database and refreshes the cache. Raises when the count is cut off, for a caller
+  # that must not read "could not count" as "open".
+  def recount!
+    Rails.cache.fetch(cache_key, expires_in: CACHE_TTL, force: true) { windowed_stats }
   end
 
   def self.cache_key_for(seller_id) = "follower_confirm_rate_gate:v1:#{seller_id}"

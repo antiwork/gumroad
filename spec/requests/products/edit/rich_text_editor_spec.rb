@@ -271,7 +271,6 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
         }
       ]
     )
-    Feature.activate(:product_edit_react)
     visit("#{edit_link_path(@product)}/content")
     within find("[aria-label='Content editor']") do
       expect(page).to have_link("Gumroad", href: "https://gumroad.com")
@@ -854,8 +853,6 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
         ]
       )
     end
-
-    before { Feature.activate(:product_edit_react) }
 
     it "allows creating and modifying post-purchase custom fields" do
       visit "#{edit_link_path(@product)}/content"

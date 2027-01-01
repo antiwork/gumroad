@@ -109,7 +109,7 @@ const EditTab = ({
   );
 };
 
-// TODO: Use a better library than react-sortablejs that can solve this more cleanly
+// ReactSortable gives its `tag` only a ref, a style, a class and an id, so the role and the label are set here.
 const TabList = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(({ children }, ref) => (
   <Rows role="list" ref={ref} aria-label="Pages">
     {children}

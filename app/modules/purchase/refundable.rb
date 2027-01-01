@@ -5,7 +5,7 @@ class Purchase
     ACTIVE_DISPUTE_REFUND_ERROR_MESSAGE = "This purchase has an active dispute. " \
                                           "The funds have already been returned to the buyer. " \
                                           "No additional refund is needed."
-    # TODO(#5419): Remove this temporary error once buyer-presentment refunds are supported.
+    # Shown when the amount to return in the buyer's currency cannot be worked out.
     BUYER_PRESENTMENT_REFUND_ERROR_MESSAGE = "Refunds are temporarily unavailable for buyer-local-currency purchases."
     INSUFFICIENT_FUNDS_GUMROAD_BALANCE_ERROR_MESSAGE = "The refund cannot be processed right now due to a temporary balance issue. Try again later or contact support."
     INSUFFICIENT_FUNDS_STRIPE_BALANCE_ERROR_MESSAGE = "The Stripe account holding the funds does not have sufficient funds to process this refund. Try again later or contact support."

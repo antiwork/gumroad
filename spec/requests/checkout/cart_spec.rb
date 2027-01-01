@@ -15,12 +15,12 @@ describe "Checkout cart", :js, type: :system do
     @versioned_product = create(:product_with_digital_versions, thumbnail: create(:thumbnail))
     @membership_product = create(:membership_product_with_preset_tiered_pricing, recurrence_price_values: [
                                    {
-                                     "monthly": { enabled: true, price: 2 },
-                                     "yearly": { enabled: true, price: 4 }
+                                     "monthly": { enabled: true, price_cents: 2_00 },
+                                     "yearly": { enabled: true, price_cents: 4_00 }
                                    },
                                    {
-                                     "monthly": { enabled: true, price: 5 },
-                                     "yearly": { enabled: true, price: 10 }
+                                     "monthly": { enabled: true, price_cents: 5_00 },
+                                     "yearly": { enabled: true, price_cents: 10_00 }
                                    }
                                  ])
     @rental_product = create(:product, purchase_type: "buy_and_rent", price_cents: 500, rental_price_cents: 300)

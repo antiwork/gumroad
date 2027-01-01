@@ -14,6 +14,8 @@ type Props = {
   currencyCode: CurrencyCode;
   price: number;
   oldPrice?: number | undefined;
+  // The price before a discount. Not the same as `oldPrice`, which can also be what the products of a bundle cost apart.
+  undiscountedPrice?: number | undefined;
   recurrence?:
     | {
         id: RecurrenceId;
@@ -36,6 +38,7 @@ export const PriceTag = ({
   currencyCode,
   oldPrice,
   price,
+  undiscountedPrice,
   recurrence,
   isPayWhatYouWant,
   isSalesLimited,
@@ -54,8 +57,8 @@ export const PriceTag = ({
     buyerLocalCurrencySubunitToUnit,
     buyerLocalPricing,
   };
-  const formatDisplayPrice = (amountCents: number, fallbackLocalCents?: number | null) =>
-    formatBuyerLocalOrSetPrice(amountCents, buyerLocalContext, { fallbackLocalCents });
+  const formatDisplayPrice = (amountCents: number, fallbackLocalCents?: number | null, undiscountedCents?: number) =>
+    formatBuyerLocalOrSetPrice(amountCents, buyerLocalContext, { fallbackLocalCents, undiscountedCents });
 
   const recurrenceLabel = recurrence
     ? formatRecurrenceWithDuration(recurrence.id, recurrence.duration_in_months)
@@ -68,7 +71,7 @@ export const PriceTag = ({
           <s>{formatDisplayPrice(oldPrice, buyerLocalOriginalPriceCents)}</s>{" "}
         </>
       ) : null}
-      {formatDisplayPrice(price, buyerLocalPriceCents)}
+      {formatDisplayPrice(price, buyerLocalPriceCents, undiscountedPrice)}
       {isPayWhatYouWant ? "+" : null}
       {recurrenceLabel ? ` ${recurrenceLabel}` : null}
     </>

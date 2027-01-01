@@ -92,8 +92,8 @@ describe "MCP server product search" do
 
   it "quotes a membership at its default recurrence and names that recurrence" do
     recurrence_price_values = [
-      { "monthly" => { enabled: true, price: 10 }, "yearly" => { enabled: true, price: 100 } },
-      { "monthly" => { enabled: true, price: 15 }, "yearly" => { enabled: true, price: 150 } }
+      { "monthly" => { enabled: true, price_cents: 10_00 }, "yearly" => { enabled: true, price_cents: 100_00 } },
+      { "monthly" => { enabled: true, price_cents: 15_00 }, "yearly" => { enabled: true, price_cents: 150_00 } }
     ]
     create(:membership_product_with_preset_tiered_pricing, :recommendable, name: "Life drawing club", recurrence_price_values:, subscription_duration: "yearly")
     Link.import(refresh: true, force: true)

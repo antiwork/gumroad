@@ -174,8 +174,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
     product = create(:product, user: seller, price_cents: 1000)
     membership = create(:membership_product_with_preset_tiered_pricing, user: seller, name: "Target membership",
                                                                         recurrence_price_values: [
-                                                                          { "monthly" => { enabled: true, price: 10 } },
-                                                                          { "monthly" => { enabled: true, price: 100 } },
+                                                                          { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                                          { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                                         ])
     owned_product = create(:product, user: seller, price_cents: 2000)
     renewal = seller.offer_codes.create!(code: "RENEW20", amount_percentage: 20, products: [membership],
@@ -225,8 +225,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
     def tiered_membership
       create(:membership_product_with_preset_tiered_pricing, user: seller, name: "Target membership",
                                                              recurrence_price_values: [
-                                                               { "monthly" => { enabled: true, price: 10 } },
-                                                               { "monthly" => { enabled: true, price: 100 } },
+                                                               { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                               { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                              ])
     end
 
@@ -774,8 +774,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
       seller.update!(purchasing_power_parity_enabled: true)
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller, name: "Target membership",
                                                                           recurrence_price_values: [
-                                                                            { "monthly" => { enabled: true, price: 10 } },
-                                                                            { "monthly" => { enabled: true, price: 100 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                                           ])
       seller.offer_codes.create!(code: "SHOP5", amount_cents: 500, currency_type: "usd", universal: true, products: [], auto_apply: true)
       PurchasingPowerParityService.new.set_factor("LV", 0.7)

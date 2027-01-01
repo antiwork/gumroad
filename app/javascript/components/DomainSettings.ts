@@ -26,6 +26,15 @@ export const useDomains = (): DomainSettings => {
   return value;
 };
 
+/** The results page of Discover for a query. */
+export const useDiscoverSearchUrl = (): ((query: string) => string) => {
+  const { scheme, discoverDomain } = useDomains();
+  return React.useCallback(
+    (query) => Routes.discover_url({ protocol: scheme, host: discoverDomain, query }),
+    [scheme, discoverDomain],
+  );
+};
+
 export const useDiscoverUrl = (): string => {
   const value = React.useContext(Context);
   assert(value != null, "Cannot read domain settings, make sure DomainSettingsProvider is used");

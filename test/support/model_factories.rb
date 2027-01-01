@@ -132,8 +132,8 @@ module ModelFactories
   # by recurrence) to set different prices/recurrences.
   def create_membership_product_with_preset_tiered_pricing(user: nil, recurrence_price_values: nil, **attrs)
     recurrence_price_values ||= [
-      { "monthly": { enabled: true, price: 3 } },
-      { "monthly": { enabled: true, price: 5 } },
+      { "monthly": { enabled: true, price_cents: 3_00 } },
+      { "monthly": { enabled: true, price_cents: 5_00 } },
     ]
     product = create_membership_product(user:, **attrs)
     tier_category = product.tier_category
@@ -161,7 +161,7 @@ module ModelFactories
     first_tier.update!(name: "First Tier", customizable_price: true)
     second_tier = create_variant(variant_category: tier_category, name: "Second Tier")
     recurrence_values = BasePrice::Recurrence.all.index_with do |_recurrence_key|
-      { enabled: true, price: "500", suggested_price: "600" }
+      { enabled: true, price_cents: 500_00, suggested_price_cents: 600_00 }
     end
     first_tier.save_recurring_prices!(recurrence_values)
     second_tier.save_recurring_prices!(recurrence_values)
