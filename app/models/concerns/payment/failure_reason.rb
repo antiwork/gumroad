@@ -337,6 +337,7 @@ module Payment::FailureReason
     "your balance will be paid out once both are cleared."
 
   PAYPAL_MASS_PAY = {
+    GUMROAD_PAYPAL_BALANCE_SHORT => "Gumroad's own PayPal balance was too low. The seller has nothing to fix",
     PAYPAL_PAYOUT_FAILED => "PayPal rejected the payout without returning a reason code",
     "PAYPAL 1000" => "Unknown error",
     "PAYPAL 1001" => "Receiver's account is invalid",

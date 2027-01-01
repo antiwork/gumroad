@@ -12,7 +12,7 @@
     <ul>
       <li><a href="#payout-day">Your payout day</a></li>
       <li><a href="#instant-payouts">Instant payouts</a></li>
-      <li><a href="#early-payouts">Early payouts</a></li><% if Country::PayoutMinimum.show_in_help_center? %>
+      <% if Feature.active?(EarlyPayoutsService::FEATURE) %><li><a href="#early-payouts">Early payouts</a></li><% end %><% if Country::PayoutMinimum.show_in_help_center? %>
       <li><a href="#payout-minimums">Payout minimums by country</a></li><% end %>
     </ul>
     <li><a href="#paypal-connect">Enable payments via PayPal</a></li>
@@ -440,7 +440,9 @@
   <h3 id="schedule">Payout schedule</h3>
   <div class="callout-red">
     <% if Country::PayoutMinimum.show_in_help_center? %><p><b>⚠️ You need a minimum balance to receive a payout.</b> Your country and payout method can affect this amount. <a href="#payout-minimums">Check your payout minimum</a>.</p><% else %><p><b>⚠️ You need a minimum balance of $100 USD to receive a payout.</b> If your country shows a "(min X)" local minimum in the <a href="#bank-account">table above</a>, the minimum is the larger of $100 USD and that local minimum.</p><% end %>
-    <p>If your balance is below the minimum, you may be able to get an <a href="#early-payouts">early payout</a> for a fee.</p>
+    <% if Feature.active?(EarlyPayoutsService::FEATURE) %>
+      <p>If your balance is below the minimum, you may be able to get an <a href="#early-payouts">early payout</a> for a fee.</p>
+    <% end %>
   </div>
   <p>You can choose to get paid daily, weekly, monthly, or quarterly, and set your own payout threshold. Daily payouts are only available for US users with eligible bank accounts and at least 4 prior payouts. They ride the same rail as <a href="#instant-payouts">instant payouts</a>, so the 60-day account requirement described there applies to them as well. You can also pause and resume payouts anytime.</p>
   <p>Payouts include sales made through the previous Friday (UTC). On the weekly, monthly, and quarterly schedules, a sale has a minimum 7-day holding period in your Gumroad balance before it becomes eligible for payout. Daily and <a href="#instant-payouts">instant</a> payouts do not wait 7 days: they pay whatever balance Stripe has already made available to your account. A daily payout covers sales made through the previous day (UTC); an instant payout you trigger yourself can include sales from the same day.</p>
@@ -483,18 +485,20 @@
   <p>If you are eligible for an instant payout, you will see the option to get paid instantly on your <a href="https://gumroad.com/payouts">Payouts dashboard</a>. </p>
   <p>Instant payouts are not subject to the 7-day holding period that applies on the weekly, monthly, and quarterly <a href="#schedule">schedules</a>. What limits an instant payout is how much of your balance Stripe has already settled, so a recent sale can be included as soon as those funds are available. <% if Country::PayoutMinimum.show_in_help_center? %>The <a href="#payout-minimums">usual minimum</a> does not apply to instant payouts: you can request one for any settled amount of $1 or more. It still applies to weekly, monthly, and quarterly payouts.<% else %>There is no $100 minimum on instant payouts: you can request one for any settled amount of $1 or more. The $100 minimum still applies to weekly, monthly, and quarterly payouts.<% end %></p>
   <p>Not all debit cards are eligible for instant payouts. If you connect a debit card and still see a message to connect a debit card to receive instant payouts, the card you connected is not eligible. You will need to try a different card. </p>
-  <h3 id="early-payouts">Early payouts</h3>
-  <p>If your balance is below your <a href="#schedule">payout minimum</a>, you may be able to get paid early for a 3% fee. Most sellers paid to a bank account in the US, Canada, Australia, Japan, the UK, or the EU can't get early payouts.</p>
-  <p>For bank payouts, the fee is at least $2.25. For PayPal payouts, it replaces the usual 2% fee.</p>
-  <p>If you can get an early payout, your <a href="https://gumroad.com/payouts">Payouts dashboard</a> shows the fee and the amount you'll receive. Click "Get paid early", check the amounts, then click "Confirm early payout". The money usually reaches a bank account in 2 to 7 business days and PayPal in 1 to 3 business days.</p>
-  <p>An early payout includes sales made at least 7 days ago. Newer sales stay in your balance.</p>
-  <p>You won't see the option if:</p>
-  <ul>
-    <li>Your account is under review or your payouts are paused.</li>
-    <li>You were paid in the last 7 days.</li>
-    <li>The amount after the fee is too small to send to your country.</li>
-  </ul>
-  <p>To avoid the fee, wait until your balance reaches your minimum. We then pay you on your usual schedule.</p>
+  <% if Feature.active?(EarlyPayoutsService::FEATURE) %>
+    <h3 id="early-payouts">Early payouts</h3>
+    <p>If your balance is below your <a href="#schedule">payout minimum</a>, you may be able to get paid early for a 3% fee. Most sellers paid to a bank account in the US, Canada, Australia, Japan, the UK, or the EU can't get early payouts.</p>
+    <p>For bank payouts, the fee is at least $2.25. For PayPal payouts, it replaces the usual 2% fee.</p>
+    <p>If you can get an early payout, your <a href="https://gumroad.com/payouts">Payouts dashboard</a> shows the fee and the amount you'll receive. Click "Get paid early", check the amounts, then click "Confirm early payout". The money usually reaches a bank account in 2 to 7 business days and PayPal in 1 to 3 business days.</p>
+    <p>An early payout includes sales made at least 7 days ago. Newer sales stay in your balance.</p>
+    <p>You won't see the option if:</p>
+    <ul>
+      <li>Your account is under review or your payouts are paused.</li>
+      <li>You were paid in the last 7 days.</li>
+      <li>The amount after the fee is too small to send to your country.</li>
+    </ul>
+    <p>To avoid the fee, wait until your balance reaches your minimum. We then pay you on your usual schedule.</p>
+  <% end %>
   <h3 id="paypal-connect">Enable payments via PayPal</h3>
   <p>If you have <a href="275-paypal-connect">connected your PayPal account</a> with Gumroad, proceeds from all sales via PayPal will be credited to your connected account at the time of sale, in the default currency of your PayPal account. This appears on your <a href="269-balance-page">Payouts page</a> as "PayPal Payouts".</p>
   <h3 id="review">The account review process</h3>

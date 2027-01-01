@@ -473,6 +473,14 @@ describe Payment do
         expect(payment.humanized_failure_reason).to eq("PAYPAL 9302: Transaction was declined")
       end
 
+      it "says that Gumroad's own PayPal balance was too low" do
+        payment = create(:payment_failed, processor: "PAYPAL",
+                                          failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
+
+        expect(payment.humanized_failure_reason)
+          .to eq("gumroad_paypal_balance_short: Gumroad's own PayPal balance was too low. The seller has nothing to fix")
+      end
+
       it "returns `nil` when the failure_reason value is absent" do
         payment = create(:payment_failed, processor: "PAYPAL", failure_reason: "")
 
