@@ -300,6 +300,19 @@ describe Lulu::PrintJobService do
       expect(ErrorNotifier).to have_received(:notify).once.with("A sold copy is stuck at Lulu", lulu_print_job_id: job.id, status: "unpaid")
     end
 
+    it "does not cancel a copy when another worker has already seen it in production" do
+      refund!
+      allow(api).to receive(:print_job) do
+        LuluPrintJob.find(job.id).update!(status: "in_production")
+        created.merge("status" => { "name" => "UNPAID" })
+      end
+
+      expect(api).not_to receive(:cancel_print_job)
+      perform
+
+      expect(job.reload.status).to eq("in_production")
+    end
+
     it "keeps the end that another worker saved" do
       allow(api).to receive(:print_job) do
         LuluPrintJob.find(job.id).update!(status: "shipped")

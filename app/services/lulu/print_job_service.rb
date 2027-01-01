@@ -108,6 +108,7 @@ class Lulu::PrintJobService
 
     # The status is saved last and every step before it can run twice, so the next run finishes one that stopped halfway.
     def save_answer(answer)
+      seen = job.values_at(:status, :submitted_at)
       status = answer.fetch("status").fetch("name").downcase
       case status
       when *LuluPrintJob::SHIPPED
@@ -121,7 +122,7 @@ class Lulu::PrintJobService
 
       job.with_lock do
         # Another worker can have a newer answer.
-        next if job.status.in?(LuluPrintJob::ENDED)
+        next if job.status.in?(LuluPrintJob::ENDED) || job.values_at(:status, :submitted_at) != seen
 
         job.update!(lulu_id: answer.fetch("id"), status:, status_message: answer["status"]["message"], updated_at: Time.current)
       end
