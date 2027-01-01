@@ -408,10 +408,18 @@ export const prepareFutureCharges = async <
     elementBillingFullName: _elementBillingFullName,
     ...setupIntentCardParams
   } = data.cardParams;
+  // Apple Pay and Google Pay skip the CAPTCHA: the server confirms the wallet with Stripe instead, and
+  // an image challenge could not be answered under the open wallet sheet.
+  const isWallet = !!wallet || data.cardParams.type === "payment-request";
+  const recaptcha = isWallet ? null : data.recaptcha;
   const send = (recaptchaParams: Record<string, unknown>) =>
     request({
       method: "POST",
       url: Routes.stripe_setup_intents_path(),
+      // Stripe can be unavailable after the server has issued a pass.
+      onServerError: async (response) => {
+        if (recaptcha && response.status === 503) await recaptcha.readPass(response);
+      },
       accept: "json",
       data: {
         ...setupIntentCardParams,
@@ -432,10 +440,7 @@ export const prepareFutureCharges = async <
         })),
       },
     });
-  // Apple Pay and Google Pay skip the CAPTCHA: the server confirms the wallet with Stripe instead, and
-  // an image challenge could not be answered under the open wallet sheet.
-  const isWallet = !!wallet || data.cardParams.type === "payment-request";
-  const response = await (data.recaptcha && !isWallet ? data.recaptcha.submit(send) : send({}));
+  const response = await (recaptcha ? recaptcha.submit(send) : send({}));
 
   if (response.ok) {
     const responseData = cast<CreateSetupIntentSuccessResponse>(await response.json());

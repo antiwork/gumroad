@@ -35,6 +35,19 @@ describe("CardSetupRecaptcha", () => {
     expect(send).toHaveBeenLastCalledWith({ checkout_recaptcha_pass: "pass" });
   });
 
+  it("keeps a live pass when the request does not reach the server", async () => {
+    const { recaptcha, send, run } = setup();
+    recaptcha.pass = { token: "live", cardAttemptsLeft: 2 };
+    send.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(respond({ success: true }));
+
+    await expect(recaptcha.submit(send)).rejects.toThrow("offline");
+    await recaptcha.submit(send);
+
+    expect(send).toHaveBeenLastCalledWith({ checkout_recaptcha_pass: "live" });
+    expect(run).not.toHaveBeenCalled();
+    expect(recaptcha.pass).toBeNull();
+  });
+
   it("asks again once the pass has no card attempts left", async () => {
     const { recaptcha, run, send } = setup(
       respond({ success: false, checkout_recaptcha_pass: "pass", card_attempts_left: 0 }, 422),

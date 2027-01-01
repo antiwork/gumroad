@@ -38,12 +38,17 @@ export class CardSetupRecaptcha {
   }
 
   private async receive(request: Promise<Response>) {
-    this.pass = null;
     const response = await request;
+    const data = await this.readPass(response);
+    return { response, data };
+  }
+
+  async readPass(response: Response) {
     // Cloned because the caller reads the body too.
     const data = cast<CardSetupResponse>(await response.clone().json());
     if (data.checkout_recaptcha_pass)
       this.pass = { token: data.checkout_recaptcha_pass, cardAttemptsLeft: data.card_attempts_left ?? 0 };
-    return { response, data };
+    else if (response.status < 500) this.pass = null;
+    return data;
   }
 }
