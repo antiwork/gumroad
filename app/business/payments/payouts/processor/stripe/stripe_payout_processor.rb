@@ -430,6 +430,11 @@ class StripePayoutProcessor
 
     # If the user is being paid out funds held by Gumroad, transfer those funds to the creators Stripe account.
     amount_cents_held_by_gumroad = balances_held_by_gumroad.sum(&:holding_amount_cents)
+    if payment.payout_type == Payouts::PAYOUT_TYPE_EARLY
+      # Kept back in USD before the transfer, so the whole amount that reaches the seller's account is theirs.
+      payment.gumroad_fee_cents = EarlyPayoutsService.fee_cents(amount_cents_held_by_gumroad, PayoutProcessorType::STRIPE)
+      amount_cents_held_by_gumroad -= payment.gumroad_fee_cents
+    end
     if amount_cents_held_by_gumroad > 0
       # Past this point Stripe may have accepted the transfer even if we never see the response, so
       # a dropped connection here is not the same as one raised while building the request.
@@ -815,7 +820,10 @@ class StripePayoutProcessor
       # the only record of where the money went. A named destination is already on the payment.
       params[:expand] = ["destination"]
     end
-    params.merge!(method: payment.payout_type) if payment.payout_type.present?
+    if payment.payout_type.present?
+      # Stripe only knows "standard" and "instant". An early payout is a standard one to them.
+      params[:method] = payment.payout_type == Payouts::PAYOUT_TYPE_EARLY ? Payouts::PAYOUT_TYPE_STANDARD : payment.payout_type
+    end
     # Past this point a bank payout may exist at Stripe even if we never see the response, so a
     # connection loss here is NOT the same as one raised while building the request above.
     payout_requested = true
