@@ -761,18 +761,15 @@ class Settings::PaymentsController < Settings::BaseController
       @stripe_account_for_remediation ||= Stripe::Account.retrieve(merchant_account.charge_processor_merchant_id)
     end
 
-    # account_update only edits information already on the account, so a due verification document
-    # needs account_onboarding. A liveness capture is the same class of requirement: it is an
-    # action to perform, not a field the seller can retype, and the account_update form renders no
-    # camera step at all, so a seller whose only due requirement is the liveness check dead-ends
-    # there. Everything else stays on account_update, which avoids onboarding's "Link your Stripe
-    # account" prompt for sellers who never knowingly opened a Stripe account.
+    # Use onboarding to collect documents, liveness checks and fresh consent.
+    # For edits, avoid asking sellers to link a Stripe account they may not know they have.
     VERIFICATION_ACTION_REQUIREMENT = /\.verification\.(?:(?:additional_)?document|proof_of_liveness)\z/
 
     def remediation_link_type(merchant_account)
       requirements = stripe_account_for_remediation(merchant_account)["requirements"] || {}
       due = Array(requirements["currently_due"]) + Array(requirements["past_due"])
 
+      return "account_onboarding" if due.intersect?(StripeMerchantAccountManager::TOS_ACCEPTANCE_FIELDS)
       due.any? { |requirement| requirement.to_s.match?(VERIFICATION_ACTION_REQUIREMENT) } ? "account_onboarding" : "account_update"
     rescue Stripe::StripeError
       # Picking the type is a refinement; a failed read must not cost the seller their link.

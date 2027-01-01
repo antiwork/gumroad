@@ -13789,6 +13789,23 @@ describe StripeMerchantAccountManager, :vcr do
           expect(user_compliance_info_request.verification_error["code"]).to eq(stripe_error_code)
         end
 
+        # A type repair sent without the terms acceptance relies on this to ask the seller for a new one.
+        it "asks the seller to accept the terms again when Stripe wants it after a tax ID change" do
+          reason = "Terms of service must be accepted again because this account's tax ID changed. Please accept the terms of service again."
+          fields = %w(tos_acceptance.date tos_acceptance.ip)
+          stripe_event["data"]["object"]["requirements"] = {
+            "currently_due" => fields,
+            "eventually_due" => fields,
+            "past_due" => [],
+            "current_deadline" => 14.days.from_now.to_i,
+            "errors" => fields.map { |field| { "code" => "invalid_tos_acceptance", "reason" => reason, "requirement" => field } }
+          }
+
+          expect { described_class.handle_stripe_event(stripe_event) }
+            .to have_enqueued_mail(ContactingCreatorMailer, :stripe_identity_verification_failed).once.with(user.id, reason)
+          expect(user.user_compliance_info_requests.requested.pluck(:field_needed)).to match_array(fields)
+        end
+
         it "sends the document verification failed email instead of generic more kyc needed email if it's a document error" do
           stripe_error_code = "verification_document_failed_test_mode"
           stripe_error_reason = "A test data helper was supplied to simulate verification failure."
@@ -16286,6 +16303,22 @@ describe StripeMerchantAccountManager, :vcr do
         create(:tos_agreement, user:)
       end
 
+      { "currently_due" => "tos_acceptance.date", "past_due" => "tos_acceptance.ip" }.each do |list, field|
+        it "leaves consent to Stripe when #{field} is #{list} during a settings update" do
+          current = create(:user_compliance_info, user:)
+          account = stub_stripe_account(current, business_type: "individual", country: "US")
+          account.requirements[list] = [field]
+          create(:tos_agreement, user:)
+
+          expect(Stripe::Account).to receive(:update).with(account.id, hash_excluding(:tos_acceptance)) do |_id, attributes|
+            expect(attributes[:metadata]).to include(user_compliance_info_id: current.external_id)
+            expect(attributes[:metadata]).not_to have_key(:tos_agreement_id)
+          end
+
+          described_class.update_account(user)
+        end
+      end
+
       it "sends the mapped structure for a non-resident seller's US company" do
         previous = create(:user_compliance_info_uae_business, user:,
                                                               business_country: "United States", business_state: "California",
@@ -16416,6 +16449,51 @@ describe StripeMerchantAccountManager, :vcr do
           ).ordered
 
           expect(described_class.reconcile_live_business_type(user)).to be(true)
+        end
+
+        context "when Stripe rejects the stored terms acceptance date because the tax ID changed" do
+          let(:stale_date) do
+            Stripe::InvalidRequestError.new(
+              "Service agreement acceptance date is not valid. Date is expected to be the current time when the account is updating the tax ID number.",
+              "tos_acceptance[date]"
+            )
+          end
+
+          before do
+            stub_stripe_account(current, business_type: "company", country: "US")
+            allow(Stripe::Account).to receive(:update).with(anything, hash_including(:tos_acceptance)).and_raise(stale_date)
+          end
+
+          it "repairs the type without the acceptance and without claiming it is on file" do
+            expect(Stripe::Account).to receive(:update).with(merchant_account.charge_processor_merchant_id, hash_excluding(:tos_acceptance)) do |_id, attributes|
+              expect(attributes[:business_type]).to eq("individual")
+              expect(attributes[:individual][:id_number]).to be_present
+              expect(attributes[:metadata]).not_to have_key(:tos_agreement_id)
+            end
+            expect(ErrorNotifier).not_to receive(:notify)
+
+            expect { expect(described_class.reconcile_live_business_type(user)).to be(true) }
+              .not_to change { user.comments.count }
+          end
+
+          it "recognises the wording that names the earliest date Stripe accepts" do
+            dated = Stripe::InvalidRequestError.new(
+              "Dates are expected to be after 1787839970 when the most recent update to tax ID number happened",
+              "tos_acceptance[date]"
+            )
+            allow(Stripe::Account).to receive(:update).with(anything, hash_including(:tos_acceptance)).and_raise(dated)
+            expect(Stripe::Account).to receive(:update).with(anything, hash_excluding(:tos_acceptance))
+
+            expect(described_class.reconcile_live_business_type(user)).to be(true)
+          end
+
+          it "reports a rejection of the retry" do
+            allow(Stripe::Account).to receive(:update).with(anything, hash_excluding(:tos_acceptance))
+              .and_raise(Stripe::InvalidRequestError.new("Invalid postal code", "individual[address][postal_code]"))
+            expect(ErrorNotifier).to receive(:notify).with(an_object_having_attributes(param: "individual[address][postal_code]"))
+
+            expect(described_class.reconcile_live_business_type(user)).to be(false)
+          end
         end
 
         it "makes no Stripe write when Stripe already holds an individual" do
