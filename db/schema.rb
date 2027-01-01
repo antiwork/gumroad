@@ -1516,11 +1516,11 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000012) do
     t.datetime "submitted_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.index ["created_at"], name: "index_lulu_print_jobs_on_created_at"
     t.index ["external_id"], name: "index_lulu_print_jobs_on_external_id", unique: true
     t.index ["lulu_id"], name: "index_lulu_print_jobs_on_lulu_id", unique: true
     t.index ["purchase_id", "base_variant_id"], name: "index_lulu_print_jobs_on_purchase_id_and_base_variant_id", unique: true
     t.index ["status"], name: "index_lulu_print_jobs_on_status"
+    t.index ["submitted_at"], name: "index_lulu_print_jobs_on_submitted_at"
   end
 
   create_table "marketing_actions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

@@ -19,9 +19,9 @@ class Lulu::Address
   # What the buyer has to change, or nil.
   def error
     if street_lines.nil?
-      "Your street address is too long for the shipping label. Please shorten it."
+      "Your street address is too long for the shipping label. Shorten it to about 50 characters."
     elsif city.length > MAX_LINE_LENGTH
-      "Your city is too long for the shipping label. Please shorten it."
+      "Your city name is too long for the shipping label. Shorten it to #{MAX_LINE_LENGTH} characters or fewer."
     elsif !state_fits?
       "Your ZIP or postal code does not match your state or province. Please check them."
     end

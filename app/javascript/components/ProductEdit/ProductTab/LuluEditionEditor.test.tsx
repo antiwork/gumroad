@@ -454,10 +454,10 @@ describe("LuluEditionEditor", () => {
     product.price_cents = 1000;
     const view = await renderEditor(PASSED, { price_difference_cents: 234 });
     expect(screen.getByText("$12.34")).toBeDefined();
-    expect(screen.queryByText(/Raise it to/u)).toBeNull();
+    expect(screen.queryByText(/Raise this version's price/u)).toBeNull();
 
     view.rerender(tree({ price_difference_cents: null }));
-    expect(screen.getByText(/The price of this version is \$10\. Raise it to \$12\.34 or more/u)).toBeDefined();
+    expect(screen.getByText("Raise this version's price from $10 to at least $12.34.")).toBeDefined();
   });
 
   it("hides the lowest price after the currency changed", async () => {

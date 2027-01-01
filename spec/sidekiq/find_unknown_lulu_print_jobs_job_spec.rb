@@ -26,12 +26,13 @@ describe FindUnknownLuluPrintJobsJob do
     expect(ErrorNotifier).to have_received(:notify).once.with("Lulu has print jobs that we did not record", lulu_ids: %w[901 903])
   end
 
-  it "says nothing when we recorded them all" do
-    known = create(:lulu_print_job, :sent)
+  it "says nothing when we recorded them all, also when a sale waited before we sent it" do
+    known = create(:lulu_print_job, :sent, created_at: 5.days.ago)
     allow(api).to receive(:print_jobs).and_return("next" => nil, "results" => [{ "id" => known.lulu_id.to_i, "external_id" => known.external_id }])
 
     described_class.new.perform
 
+    expect(api).to have_received(:print_jobs).once
     expect(ErrorNotifier).not_to have_received(:notify)
   end
 

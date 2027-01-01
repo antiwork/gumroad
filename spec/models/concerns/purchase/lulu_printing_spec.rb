@@ -89,11 +89,19 @@ describe Purchase::LuluPrinting do
 
       purchase = pay(buy(link: bundle, variant: nil, bundle_products:))
 
-      expect(purchase.lulu_print_jobs.map { [_1.base_variant, _1.quantity, _1.quoted_cost_cents] }).to match_array([[paperback, 2, 2 * 855 + 767], [hardcover, 1, 855 + 629]])
+      expect(purchase.product_purchases.count).to eq(2)
+      expect(LuluPrintJob.all.map { [_1.purchase, _1.base_variant, _1.quantity, _1.quoted_cost_cents] }).to match_array(
+        [[purchase, paperback, 2, 2 * 855 + 767], [purchase, hardcover, 1, 855 + 629]]
+      )
 
       bundle.update!(price_cents: 20_00)
       expect(refusal(link: bundle, variant: nil, bundle_products:)).to include(
         error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, error_message: "We can't print and ship #{bundle.name} at this price. Ask the creator to change the price."
+      )
+
+      edition.update!(cover_status: "checking")
+      expect(refusal(link: bundle, variant: nil, bundle_products:)).to include(
+        error_code: PurchaseErrorCode::LULU_FILES_NOT_READY, error_message: "We can't print and ship #{bundle.name} right now. Try again later."
       )
     end
   end
@@ -202,7 +210,11 @@ describe Purchase::LuluPrinting do
   it "refuses a copy whose cover Lulu did not accept" do
     edition.update!(cover_status: "failed")
 
-    expect(refusal).to include(success: false, error_message: "The creator cannot ship the product to the country you have selected.")
+    expect(refusal).to include(
+      success: false, error_code: PurchaseErrorCode::LULU_FILES_NOT_READY,
+      error_message: "We can't print and ship #{product.name} right now. Choose another version or try again later."
+    )
+    expect(buy(variant: ebook)).to be_in_progress
   end
 
   it "refuses a preorder" do

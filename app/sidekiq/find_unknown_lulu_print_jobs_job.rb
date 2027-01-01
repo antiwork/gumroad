@@ -10,7 +10,7 @@ class FindUnknownLuluPrintJobsJob
   PAGE_SIZE = 100
 
   def perform
-    return unless LuluPrintJob.where(created_at: (PERIOD * 2).ago..).exists?
+    return unless LuluPrintJob.where(submitted_at: (PERIOD * 2).ago..).exists?
 
     api = Lulu::Api.new
     unknown_ids = []

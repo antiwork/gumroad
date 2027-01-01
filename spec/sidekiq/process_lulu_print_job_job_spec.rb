@@ -22,12 +22,12 @@ describe ProcessLuluPrintJobJob do
     undone = ->(job, **attributes) { job.tap { _1.purchase.update!(**attributes) } }
     waiting = create(:lulu_print_job)
     lost = create(:lulu_print_job, status: "submitting", submitted_at: 31.minutes.ago)
-    refunded = undone.(create(:lulu_print_job, :sent), stripe_refunded: true)
+    refunded = undone.(create(:lulu_print_job, :sent, created_at: 4.days.ago), stripe_refunded: true)
     disputed = undone.(create(:lulu_print_job, :sent, status: "production_delayed"), chargeback_date: Time.current)
     create(:lulu_print_job, status: "submitting", submitted_at: 29.minutes.ago)
     create(:lulu_print_job, :sent)
     undone.(create(:lulu_print_job, :sent, status: "in_production"), stripe_refunded: true)
-    undone.(create(:lulu_print_job, :sent, created_at: 4.days.ago), stripe_refunded: true)
+    undone.(create(:lulu_print_job, :sent, submitted_at: 4.days.ago), stripe_refunded: true)
     described_class.clear
 
     described_class.new.perform

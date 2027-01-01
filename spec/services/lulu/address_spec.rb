@@ -31,10 +31,10 @@ describe Lulu::Address do
 
   it "refuses a street or a city that does not fit" do
     ["a" * 31, "#{"a" * 30} #{"b" * 31}", "#{"a" * 20} #{"b" * 20} #{"c" * 20}"].each do |street_address|
-      expect(address(street_address:).error).to eq("Your street address is too long for the shipping label. Please shorten it.")
+      expect(address(street_address:).error).to eq("Your street address is too long for the shipping label. Shorten it to about 50 characters.")
     end
     expect(address(city: "a" * 30).error).to be_nil
-    expect(address(city: "a" * 31).error).to eq("Your city is too long for the shipping label. Please shorten it.")
+    expect(address(city: "a" * 31).error).to eq("Your city name is too long for the shipping label. Shorten it to 30 characters or fewer.")
   end
 
   it "shortens a long name" do

@@ -77,6 +77,7 @@ module PurchaseErrorCode
   BRAZILIAN_MERCHANT_ACCOUNT_WITH_AFFILIATE = "brazilian_merchant_account_with_affiliate"
   BUYER_CURRENCY_QUOTE_INVALID = "buyer_currency_quote_invalid"
   LULU_ADDRESS = "lulu_address"
+  LULU_FILES_NOT_READY = "lulu_files_not_ready"
   LULU_PAYMENT_ACCOUNT = "lulu_payment_account"
   LULU_PREORDER = "lulu_preorder"
   LULU_PRICE_TOO_LOW = "lulu_price_too_low"

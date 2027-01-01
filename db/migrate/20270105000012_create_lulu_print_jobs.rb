@@ -7,7 +7,8 @@ class CreateLuluPrintJobs < ActiveRecord::Migration[7.1]
     # renumbered after main. Those databases recorded the old number, so the new
     # one reads as pending and re-runs create_table on a table that is already
     # there; without the guard that aborts the run and cancels every later
-    # migration. A database that has the table already has its indexes too.
+    # migration. Such a database lacks only the index on submitted_at, which
+    # makes a daily query faster and nothing else.
     create_table :lulu_print_jobs, if_not_exists: true do |t|
       t.bigint :purchase_id, null: false
       t.bigint :base_variant_id, null: false
@@ -27,7 +28,7 @@ class CreateLuluPrintJobs < ActiveRecord::Migration[7.1]
       t.timestamps
 
       t.index %i[purchase_id base_variant_id], unique: true
-      t.index :created_at
+      t.index :submitted_at
     end
   end
 end

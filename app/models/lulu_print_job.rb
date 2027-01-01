@@ -18,7 +18,7 @@ class LuluPrintJob < ApplicationRecord
   belongs_to :base_variant
 
   # The status we have can be old, so only jobs that Lulu may still hold back are worth a try.
-  scope :cancelable, -> { where(status: CANCELABLE_AT_LULU, created_at: (PRODUCTION_DELAY * 3).ago..) }
+  scope :cancelable, -> { where(status: CANCELABLE_AT_LULU, submitted_at: (PRODUCTION_DELAY * 3).ago..) }
 
   before_validation(on: :create) { self.external_id ||= SecureRandom.uuid }
   after_create_commit :process_later
