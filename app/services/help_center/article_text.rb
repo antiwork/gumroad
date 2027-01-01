@@ -48,8 +48,8 @@ module HelpCenter::ArticleText
   module_function
 
   # The article as plain text for a reader, capped at MAX_LENGTH with a pointer to the live page.
-  def for(article)
-    plain_text(article).truncate(
+  def for(article, seller: nil)
+    plain_text(article, seller:).truncate(
       MAX_LENGTH,
       omission: "\n\n[Article truncated. Read the rest at #{article_url(article)}]"
     )
@@ -61,12 +61,13 @@ module HelpCenter::ArticleText
   # and without the revision an edited article could keep serving its pre-edit text — exactly the
   # staleness these endpoints exist to remove. (Production already namespaces the whole cache by
   # revision; keying it here means development and any other environment behave the same way.)
-  def plain_text(article)
-    # Articles state different payout minimums while this flag is on.
+  def plain_text(article, seller: nil)
+    # Sellers with the same rollout settings share the same article text.
     variant = +""
     variant << "/local_payout_minimums" if Country::PayoutMinimum.show_in_help_center?
-    variant << "/early_payouts" if article.slug == "13-getting-paid" && Feature.active?(EarlyPayoutsService::FEATURE)
-    Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}#{variant}") { render_plain_text(article) }
+    early_payouts = article.slug == "13-getting-paid" && Feature.active?(EarlyPayoutsService::FEATURE, seller)
+    variant << "/early_payouts" if early_payouts
+    Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}#{variant}") { render_plain_text(article, early_payouts:) }
   end
 
   # Identifies the deployed code, so a deploy that edits an article invalidates its cached text.
@@ -116,7 +117,7 @@ module HelpCenter::ArticleText
   # body but not the headline ("theme", "payout schedule") got zero results and would reasonably
   # conclude Gumroad has nothing to say about it, which is the exact wrong answer this endpoint was
   # added to prevent. Titles and descriptions still rank first so the closest match leads.
-  def search(query)
+  def search(query, seller: nil)
     words = query.to_s.downcase.scan(/[[:alnum:]]+/)
     return index if words.empty?
 
@@ -127,7 +128,7 @@ module HelpCenter::ArticleText
       heading = "#{article.title} #{article.description}".downcase
       next headline_hits << summary(article) if terms.all? { |term| heading.include?(term) }
 
-      full = "#{heading} #{plain_text(article).downcase}"
+      full = "#{heading} #{plain_text(article, seller:).downcase}"
       body_hits << summary(article) if terms.all? { |term| full.include?(term) }
     end
 
@@ -149,8 +150,8 @@ module HelpCenter::ArticleText
     "#{PROTOCOL}://#{DOMAIN}/help/article/#{article.slug}"
   end
 
-  def render_plain_text(article)
-    html = ApplicationController.render(partial: article.to_partial_path)
+  def render_plain_text(article, early_payouts: Feature.active?(EarlyPayoutsService::FEATURE))
+    html = ApplicationController.render(partial: article.to_partial_path, locals: { early_payouts: })
     document = Nokogiri::HTML::DocumentFragment.parse(html)
     document.css(IGNORED_SELECTORS).each(&:remove)
     # Put each block element's text on its own line: without this, a list of six links collapses
