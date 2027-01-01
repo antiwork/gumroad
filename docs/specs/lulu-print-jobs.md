@@ -1,6 +1,6 @@
 # Lulu print jobs
 
-Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling, their tracking and the cost for the seller are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only.
+Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling, their tracking, the cost for the seller and the seller's page of a sale are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only.
 
 ## Problem
 
@@ -21,6 +21,7 @@ A seller can offer a printed edition of an ebook, and checkout then asks for the
 - `ForeignWebhooksController#lulu` takes Lulu's message that a job changed, and starts a run for that job.
 - `Purchase#lulu_cost_cents` is what Lulu charges us for the copies of a sale. It is part of our fee. `LuluPrintJob#settle_cost!` gives it back when Lulu did not print the copy.
 - `FindUnknownLuluPrintJobsJob` compares Lulu's list and its costs with ours once a day.
+- `Purchase#shipped_by_lulu?` is true when the seller has no copy left to send. The seller's page of the sale, the seller's mail about it and the mail of the first parcel all ask it. `LuluPrintJobPresenter` gives the page Lulu's side of each copy.
 
 ## What we know about Lulu
 
@@ -189,10 +190,15 @@ A webhook tells us which job changed. We check its signature, then read that job
 
 The address of the webhook is `/lulu-webhook` on the main domain, beside the other webhook addresses. It is registered once for each Lulu account with `POST /webhooks/`.
 
-## Next pull requests, in this order
+## What the seller and the buyer see of a sale
 
-1. The seller's page of a sale: what Lulu does with the copy and what it cost, in place of the button that marks the sale as shipped.
-2. The production host and credentials, last.
+- **The seller's page of a sale** says what Lulu does with each copy, until when a full refund cancels it, and what it cost. When Lulu sends everything, the page has no form to mark the sale as shipped and no link to change the address, because a change would not reach Lulu. Both come back when Lulu did not print the copy. In a bundle that also holds books that the seller sends, they stay, next to a note of what Lulu sends. A version that Lulu prints can't be changed either. The mobile app's API refuses the same changes.
+- **The seller's mail about the sale** says that Lulu prints and ships the copy.
+- **The buyer's receipt** says that we have the copy printed and send a mail when it ships. That mail goes to the giver of a gift, so the receipt of the person who gets the gift promises none.
+
+## Next pull request
+
+The production host and credentials, last.
 
 ## To try in production, with the flag on for our test account only
 

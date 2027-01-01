@@ -20,6 +20,13 @@ describe Api::Mobile::SalesController, :vcr do
     @purchase.mark_successful!
   end
 
+  def sale_printed_by_lulu
+    paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
+    sale = create(:lulu_print_job, :sent, edition: create(:lulu_edition, :passed, base_variant: paperback)).purchase
+    sale.variant_attributes << paperback
+    sale
+  end
+
   describe "GET show" do
     it "returns purchase information" do
       get :show, params: @params.merge(id: @purchase.external_id)
@@ -162,6 +169,22 @@ describe Api::Mobile::SalesController, :vcr do
 
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.parsed_body).to eq("success" => false, "message" => "This gift is missing a giftee purchase")
+    end
+
+    it "refuses another address when Lulu ships the copy, and still takes another email" do
+      sale = sale_printed_by_lulu
+
+      expect do
+        put :update, params: @params.merge(id: sale.external_id, email: "new@example.com", street_address: "2 Main St")
+      end.not_to change { sale.reload.slice(:email, :street_address) }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Lulu already has this address, so it can't be changed.")
+
+      put :update, params: @params.merge(id: sale.external_id, email: "new@example.com", street_address: "1 Main St", country: "United States")
+
+      expect(response).to be_successful
+      expect(sale.reload.email).to eq("new@example.com")
     end
   end
 
@@ -411,6 +434,18 @@ describe Api::Mobile::SalesController, :vcr do
         expect(response.parsed_body["success"]).to eq(false)
         expect(response.parsed_body["message"]).to eq("Variant not found")
       end
+    end
+
+    it "refuses another version when Lulu prints the one that was sold" do
+      sale = sale_printed_by_lulu
+      ebook = create(:variant, variant_category: sale.variant_attributes.sole.variant_category)
+
+      expect do
+        put :variant, params: @params.merge(id: sale.external_id, variant_id: ebook.external_id, quantity: 1)
+      end.not_to change { sale.reload.variant_attributes.to_a }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body).to eq("success" => false, "message" => "Lulu prints this version, so it can't be changed.")
     end
   end
 

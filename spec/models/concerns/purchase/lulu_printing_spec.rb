@@ -97,6 +97,7 @@ describe Purchase::LuluPrinting do
       purchase = pay(buy(link: bundle, variant: nil, bundle_products:))
 
       expect(purchase.product_purchases.count).to eq(2)
+      expect(purchase.product_purchases).to all(be_version_printed_by_lulu)
       expect(LuluPrintJob.all.map { [_1.purchase, _1.base_variant, _1.quantity, _1.quoted_cost_cents] }).to match_array(
         [[purchase, paperback, 2, 2 * 855 + 767], [purchase, hardcover, 1, 855 + 629]]
       )
@@ -110,6 +111,55 @@ describe Purchase::LuluPrinting do
       expect(refusal(link: bundle, variant: nil, bundle_products:)).to include(
         error_code: PurchaseErrorCode::LULU_FILES_NOT_READY, error_message: "We can't print and ship #{bundle.name} right now. Try again later."
       )
+    end
+  end
+
+  describe "#shipped_by_lulu?" do
+    let(:job) { create(:lulu_print_job, :sent) }
+    let(:purchase) { job.purchase }
+
+    before { stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id) }
+
+    it "is true until Lulu can't print the copy, and nobody has to send a refunded one" do
+      expect(create(:purchase)).not_to be_shipped_by_lulu
+      expect(purchase).to be_shipped_by_lulu
+
+      job.update!(status: "canceled")
+      expect(purchase.reload).not_to be_shipped_by_lulu
+
+      purchase.update!(stripe_refunded: true)
+      expect(purchase).to be_shipped_by_lulu
+    end
+
+    it "goes by the second attempt at a copy" do
+      second = job.try_again!
+      job.update!(status: "rejected")
+      expect(purchase.reload).to be_shipped_by_lulu
+      expect(purchase.latest_lulu_print_jobs).to eq([second])
+
+      second.update!(status: "rejected")
+      expect(purchase.reload).not_to be_shipped_by_lulu
+    end
+
+    it "is false when the seller sends another book of the bundle" do
+      purchase.update!(printed_bundle_variant_ids: [job.base_variant_id, create(:variant).id])
+
+      expect(purchase).not_to be_shipped_by_lulu
+    end
+  end
+
+  describe "#version_printed_by_lulu?" do
+    it "is true until Lulu can't print the version that was sold" do
+      job = create(:lulu_print_job, :sent)
+      purchase = job.purchase
+      expect(purchase).not_to be_version_printed_by_lulu
+
+      purchase.variant_attributes << job.base_variant
+      expect(purchase).to be_version_printed_by_lulu
+
+      stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
+      job.update!(status: "canceled")
+      expect(purchase.reload).not_to be_version_printed_by_lulu
     end
   end
 

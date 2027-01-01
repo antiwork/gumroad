@@ -20,6 +20,8 @@ class PaypalPayoutProcessor
   # Safety valve against a stalled cursor, not a volume cap. The payout
   # account's two-week TransactionSearch can exceed 1,000 rows.
   TOPUP_SEARCH_PAGE_LIMIT = 100
+  # MassPay error for a request that Gumroad's own PayPal balance cannot cover.
+  INSUFFICIENT_FUNDS_ERROR_CODE = "10321"
 
   # Countries where a PayPal account registered there can RECEIVE a payout from us.
   # Ref: https://docs.paypal.ai/growth/payouts/reference/countries-supported-features
@@ -363,7 +365,11 @@ class PaypalPayoutProcessor
     correlation_id = parsed_paypal_response["CORRELATIONID"]
 
     payments.each { |payment| payment.update(correlation_id:) }
-    payments.each(&:mark_failed!) unless transaction_succeeded
+    unless transaction_succeeded
+      failure_reason = failure_reason_for_parsed_paypal_response(parsed_paypal_response)
+      payments.each { |payment| payment.mark_failed!(failure_reason) }
+      PaypalPayoutBalance.record(payments.map(&:id).max, "short") if failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
+    end
 
     errors = errors_for_parsed_paypal_response(parsed_paypal_response) if ack_status != "Success"
     Rails.logger.info("PayPal payouts: Payout errors for user IDs #{user_ids}: #{errors.inspect}") if errors.present?
@@ -415,7 +421,10 @@ class PaypalPayoutProcessor
       payment.save!
 
       # Mark it as failed and stop the payments only if the first transaction failed.
-      payment.mark_failed! && break if !transaction_succeeded && payout_number == 1
+      first_part_refused = !transaction_succeeded && payout_number == 1
+      payment.mark_failed!(failure_reason_for_parsed_paypal_response(parsed_paypal_response)) if first_part_refused
+      PaypalPayoutBalance.record(payment.id, "short") if !transaction_succeeded && insufficient_funds_response?(parsed_paypal_response)
+      break if first_part_refused
     end
 
     Rails.logger.info("Payouts: Split mode payout of #{payment.amount_cents} attempted for user with id: #{payment.user_id}")
@@ -470,6 +479,15 @@ class PaypalPayoutProcessor
     end
   end
 
+  # nil when PayPal refused the request for any other reason.
+  def self.failure_reason_for_parsed_paypal_response(parsed_paypal_response)
+    Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT if insufficient_funds_response?(parsed_paypal_response)
+  end
+
+  def self.insufficient_funds_response?(parsed_paypal_response)
+    parsed_paypal_response.any? { |key, value| key.start_with?("L_ERRORCODE") && value == INSUFFICIENT_FUNDS_ERROR_CODE }
+  end
+
   def self.errors_for_parsed_paypal_response(parsed_paypal_response)
     errors = []
     error_index = 0
@@ -513,6 +531,7 @@ class PaypalPayoutProcessor
         if new_payment_state == "failed"
           failure_reason = paypal_event["reason_code"].present? ? "PAYPAL #{paypal_event["reason_code"]}" : Payment::FailureReason::PAYPAL_PAYOUT_FAILED
           payment.mark_failed!(failure_reason)
+          PaypalPayoutBalance.record(payment.id, "short") if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
         else
           payment.mark!(new_payment_state)
         end
@@ -542,6 +561,9 @@ class PaypalPayoutProcessor
       # rejection from a retryable one, so a doomed split payout would be re-attempted every week
       # forever (gumroad-private#1478).
       split_payment_info["reason_code"] = paypal_event["reason_code"] if paypal_event["reason_code"].present?
+      if split_payment_info["state"] == "failed" && "PAYPAL #{paypal_event["reason_code"]}" == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
+        PaypalPayoutBalance.record(payment.id, "short")
+      end
       payment.processor_fee_cents += 100 * paypal_event["mc_fee"].to_f if paypal_event["mc_fee"]
       payment.save!
 

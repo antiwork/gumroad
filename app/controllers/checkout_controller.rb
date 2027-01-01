@@ -202,6 +202,7 @@ class CheckoutController < ApplicationController
         embed: embedded,
         several_link_codes: Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE),
         open_files_action: Feature.active?(LibraryPresenter::OPEN_FILES_ACTION_FEATURE, logged_in_user),
+        empty_cart_store_link: Feature.active?(CheckoutPresenter::EMPTY_CART_STORE_LINK_FEATURE),
         # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
         # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
         # viewport. The page strips the link's params after the first render, so it shows once rather
@@ -274,7 +275,9 @@ class CheckoutController < ApplicationController
       return unless seller_ids.one?
 
       seller = User.find_by(id: seller_ids.first)
+      design = CheckoutDesign.applied_to(seller) if seller
       profile = seller&.seller_profile
+      profile = profile.with_checkout_design(design) if design
       css = profile&.custom_styles.presence
       return unless css
 
@@ -289,7 +292,8 @@ class CheckoutController < ApplicationController
           danger_color: profile.danger_color,
           font_family: profile.font_family,
           border_radius: profile.border_radius_css,
-        },
+          spacing: design&.spacing_css,
+        }.compact,
       }
     rescue SassC::SyntaxError
       # A template compilation bug must not break the shared payment surface. Persisted values are
