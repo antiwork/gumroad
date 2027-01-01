@@ -4,7 +4,7 @@ describe SendPaymentReminderWorker do
   describe "perform" do
     before do
       @user = create(:user, payment_address: nil)
-      create(:balance, user: @user, amount_cents: 1001)
+      @balance = create(:balance, user: @user, amount_cents: 10_000)
     end
 
     it "notifies users to update payment information" do
@@ -16,6 +16,44 @@ describe SendPaymentReminderWorker do
     it "notifies users whose saved payout address was cleared" do
       @user.update!(payment_address: "")
 
+      expect do
+        described_class.new.perform
+      end.to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
+    end
+
+    it "does not notify users whose balance is below the payout minimum" do
+      @balance.update!(amount_cents: 9_999)
+
+      expect do
+        described_class.new.perform
+      end.not_to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
+    end
+
+    it "does not notify users whose balance is below the higher payout threshold they chose" do
+      @user.update!(payout_threshold_cents: 20_000)
+
+      expect do
+        described_class.new.perform
+      end.not_to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
+
+      create(:balance, user: @user, amount_cents: 10_000, date: 1.day.ago)
+      expect do
+        described_class.new.perform
+      end.to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
+    end
+
+    it "uses the seller's local payout minimum when it is lower than the standard one" do
+      Feature.activate_user(:local_payout_minimums, @user)
+      create(:user_compliance_info, user: @user, country: "Taiwan")
+      minimum_cents = @user.reload.minimum_payout_amount_cents
+      expect(minimum_cents).to be_between(1_001, 9_999)
+
+      @balance.update!(amount_cents: minimum_cents - 1)
+      expect do
+        described_class.new.perform
+      end.not_to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
+
+      @balance.update!(amount_cents: minimum_cents)
       expect do
         described_class.new.perform
       end.to have_enqueued_mail(ContactingCreatorMailer, :remind).with(@user.id)
