@@ -514,12 +514,10 @@ class Link < ApplicationRecord
   def initialize_default_tier_prices!
     if default_tier.present?
       # create a default price for the default tier
-      initial_price_cents = read_attribute(:price_cents) || 0
-      initial_price_cents = initial_price_cents * 100.0 if single_unit_currency?
       default_tier.save_recurring_prices!(
         subscription_duration.to_s => {
           enabled: true,
-          price: formatted_dollar_amount(initial_price_cents)
+          price_cents: read_attribute(:price_cents) || 0
         }
       )
     end
@@ -1268,15 +1266,10 @@ class Link < ApplicationRecord
       next if destination.try(:[], "country_code").blank?
 
       shipping_destination = ShippingDestination.find_or_create_by(country_code: destination["country_code"], link_id: id)
-      # TODO: :product_edit_react cleanup
-      one_item_rate_cents = destination["one_item_rate_cents"]
-      multiple_items_rate_cents = destination["multiple_items_rate_cents"]
-      one_item_rate_cents ||= string_to_price_cents(price_currency_type, destination["one_item_rate"])
-      multiple_items_rate_cents ||= string_to_price_cents(price_currency_type, destination["multiple_items_rate"])
 
       begin
-        shipping_destination.one_item_rate_cents = one_item_rate_cents
-        shipping_destination.multiple_items_rate_cents = multiple_items_rate_cents
+        shipping_destination.one_item_rate_cents = destination["one_item_rate_cents"] || 0
+        shipping_destination.multiple_items_rate_cents = destination["multiple_items_rate_cents"] || 0
         shipping_destination.deleted_at = nil
         shipping_destination.is_virtual_country = ShippingDestination::Destinations::VIRTUAL_COUNTRY_CODES.include?(shipping_destination.country_code)
 

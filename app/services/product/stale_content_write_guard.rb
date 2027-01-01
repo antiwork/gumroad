@@ -344,10 +344,7 @@ class Product::StaleContentWriteGuard
   #
   # Membership tier prices are VariantPrice rows, not columns on the variant, so
   # a full editor save that carries stale recurrence_price_values reverts them
-  # without touching any attribute compared above. The editor submits cents
-  # (`price_cents` / `suggested_price_cents`); the older form fields (`price` /
-  # `suggested_price`, formatted strings) are only compared when no cents value
-  # was submitted, so formatting differences can't manufacture a conflict.
+  # without touching any attribute compared above.
   def self.overwrites_variant_prices?(stored, submitted)
     submitted_prices = fetch_value(submitted, :recurrence_price_values)
     return false if submitted_prices.blank?
@@ -364,20 +361,15 @@ class Product::StaleContentWriteGuard
       # Prices of a disabled recurrence aren't written, so nothing to protect.
       next false unless submitted_enabled
 
-      price_differs?(attributes, stored_attributes, :price_cents, :price) ||
-        price_differs?(attributes, stored_attributes, :suggested_price_cents, :suggested_price)
+      price_differs?(attributes, stored_attributes, :price_cents) ||
+        price_differs?(attributes, stored_attributes, :suggested_price_cents)
     end
   end
   private_class_method :overwrites_variant_prices?
 
-  def self.price_differs?(submitted_attributes, stored_attributes, cents_key, formatted_key)
-    submitted_cents = fetch_value(submitted_attributes, cents_key)
-    return submitted_cents.to_s != stored_attributes[cents_key].to_s if submitted_cents.present?
-
-    submitted_formatted = fetch_value(submitted_attributes, formatted_key)
-    return false if submitted_formatted.blank?
-
-    submitted_formatted.to_s != stored_attributes[formatted_key].to_s
+  def self.price_differs?(submitted_attributes, stored_attributes, key)
+    submitted_cents = fetch_value(submitted_attributes, key)
+    submitted_cents.present? && submitted_cents.to_s != stored_attributes[key].to_s
   end
   private_class_method :price_differs?
 

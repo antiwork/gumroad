@@ -233,27 +233,9 @@ class Product::VariantsUpdaterService
           title: variant[:name],
           id: variant[:id],
           options: variant[:options]&.map do |option|
-            new_option = option.slice(:id, :temp_id, :client_id, :name, :description, :url, :customizable_price, :recurrence_price_values, :max_purchase_count, :integrations, :rich_content, :apply_price_changes_to_existing_memberships, :closed_to_new_purchases, :is_printed_edition, :subscription_price_change_effective_date, :subscription_price_change_message, :duration_in_minutes)
+            new_option = option.slice(:id, :temp_id, :client_id, :name, :description, :url, :customizable_price, :recurrence_price_values, :max_purchase_count, :integrations, :rich_content, :apply_price_changes_to_existing_memberships, :closed_to_new_purchases, :is_printed_edition, :subscription_price_change_effective_date, :subscription_price_change_message, :duration_in_minutes, :price_difference_cents)
 
-            # TODO: :product_edit_react cleanup
-            if option[:price_difference_cents].present?
-              option[:price] = option[:price_difference_cents]
-              option[:price] /= 100.0 unless @product.single_unit_currency?
-            end
-
-            new_option.merge!(price_difference: option[:price])
-            if price_change_settings = option.dig(:settings, :apply_price_changes_to_existing_memberships)
-              if price_change_settings[:enabled] == "1"
-                new_option[:apply_price_changes_to_existing_memberships] = true
-                new_option[:subscription_price_change_effective_date] = price_change_settings[:effective_date]
-                new_option[:subscription_price_change_message] = price_change_settings[:custom_message]
-              else
-                new_option[:apply_price_changes_to_existing_memberships] = false
-                new_option[:subscription_price_change_effective_date] = nil
-                new_option[:subscription_price_change_message] = nil
-              end
-            end
-            if price_change_settings.blank? && !option[:apply_price_changes_to_existing_memberships]
+            unless option[:apply_price_changes_to_existing_memberships]
               new_option[:subscription_price_change_effective_date] = nil
               new_option[:subscription_price_change_message] = nil
             end

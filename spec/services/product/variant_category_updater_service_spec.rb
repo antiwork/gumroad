@@ -462,7 +462,7 @@ describe Product::VariantCategoryUpdaterService do
             {
               name: "First Tier",
               description: nil,
-              price_difference: nil,
+              price_difference_cents: nil,
               max_purchase_count: 10,
               # Update the product's auto-created default tier in place — it
               # carries a recurring price, so silently dropping it (id: nil for
@@ -476,7 +476,7 @@ describe Product::VariantCategoryUpdaterService do
             {
               name: "Second Tier",
               description: nil,
-              price_difference: nil,
+              price_difference_cents: nil,
               max_purchase_count: nil,
               id: nil,
             }

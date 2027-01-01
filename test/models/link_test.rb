@@ -2704,8 +2704,8 @@ class LinkTest < ActiveSupport::TestCase
   test "save_shipping_destinations! saves entries with unique country values" do
     product = create_product
     product.save_shipping_destinations!([
-                                          { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate" => 20, "multiple_items_rate" => 10 },
-                                          { "country_code" => Compliance::Countries::DEU.alpha2, "one_item_rate" => 10, "multiple_items_rate" => 0 },
+                                          { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate_cents" => 2000, "multiple_items_rate_cents" => 1000 },
+                                          { "country_code" => Compliance::Countries::DEU.alpha2, "one_item_rate_cents" => 1000, "multiple_items_rate_cents" => 0 },
                                         ])
     product.reload
     assert_equal 2, product.shipping_destinations.alive.size
@@ -2713,21 +2713,12 @@ class LinkTest < ActiveSupport::TestCase
     assert_equal ["DE", 1000, 0], [product.shipping_destinations.second.country_code, product.shipping_destinations.second.one_item_rate_cents, product.shipping_destinations.second.multiple_items_rate_cents]
   end
 
-  test "save_shipping_destinations! accepts rates already in cents" do
-    product = create_product
-    product.save_shipping_destinations!([
-                                          { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate_cents" => 2000, "multiple_items_rate_cents" => 1000 },
-                                        ])
-    product.reload
-    assert_equal ["US", 2000, 1000], [product.shipping_destinations.first.country_code, product.shipping_destinations.first.one_item_rate_cents, product.shipping_destinations.first.multiple_items_rate_cents]
-  end
-
   test "save_shipping_destinations! rejects duplicated countries" do
     product = create_product
     assert_raises(Link::LinkInvalid) do
       product.save_shipping_destinations!([
-                                            { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate" => 20, "multiple_items_rate" => 10 },
-                                            { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate" => 10, "multiple_items_rate" => 0 },
+                                            { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate_cents" => 2000, "multiple_items_rate_cents" => 1000 },
+                                            { "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate_cents" => 1000, "multiple_items_rate_cents" => 0 },
                                           ])
     end
   end
@@ -2738,7 +2729,7 @@ class LinkTest < ActiveSupport::TestCase
     product.shipping_destinations << ShippingDestination.new(country_code: Compliance::Countries::DEU.alpha2, one_item_rate_cents: 10, multiple_items_rate_cents: 5)
     product.save!
 
-    product.save_shipping_destinations!([{ "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate" => 20, "multiple_items_rate" => 10 }])
+    product.save_shipping_destinations!([{ "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate_cents" => 2000, "multiple_items_rate_cents" => 1000 }])
     assert_equal 1, product.shipping_destinations.alive.size
   end
 
@@ -2748,18 +2739,18 @@ class LinkTest < ActiveSupport::TestCase
     product.shipping_destinations << ShippingDestination.new(country_code: Compliance::Countries::DEU.alpha2, one_item_rate_cents: 10, multiple_items_rate_cents: 5)
     product.save!
 
-    product.save_shipping_destinations!([{ "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate" => 10, "multiple_items_rate" => 0 }])
+    product.save_shipping_destinations!([{ "country_code" => Compliance::Countries::USA.alpha2, "one_item_rate_cents" => 1000, "multiple_items_rate_cents" => 0 }])
     product.reload
     assert_equal 1, product.shipping_destinations.alive.size
 
-    product.save_shipping_destinations!([{ "country_code" => Product::Shipping::ELSEWHERE, "one_item_rate" => 20, "multiple_items_rate" => 10 }])
+    product.save_shipping_destinations!([{ "country_code" => Product::Shipping::ELSEWHERE, "one_item_rate_cents" => 2000, "multiple_items_rate_cents" => 1000 }])
     assert_equal 1, product.shipping_destinations.alive.size
     assert_equal ["ELSEWHERE", 2000, 1000], [product.shipping_destinations.alive.first.country_code, product.shipping_destinations.alive.first.one_item_rate_cents, product.shipping_destinations.alive.first.multiple_items_rate_cents]
   end
 
   test "save_shipping_destinations! marks virtual countries" do
     product = create_product
-    product.save_shipping_destinations!([{ "country_code" => ShippingDestination::Destinations::EUROPE, "one_item_rate" => 20, "multiple_items_rate" => 10 }])
+    product.save_shipping_destinations!([{ "country_code" => ShippingDestination::Destinations::EUROPE, "one_item_rate_cents" => 2000, "multiple_items_rate_cents" => 1000 }])
     product.reload
     destination = product.shipping_destinations.first
     assert_equal ["EUROPE", 2000, 1000], [destination.country_code, destination.one_item_rate_cents, destination.multiple_items_rate_cents]
