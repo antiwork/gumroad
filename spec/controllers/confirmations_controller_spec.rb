@@ -230,6 +230,72 @@ describe ConfirmationsController do
         expect(mobile_token.reload.revoked?).to eq(false)
       end
 
+      context "when the account was made from a receipt" do
+        before { @user.update!(buyer_signup: true) }
+
+        it "opens the library with the purchase already in it" do
+          guest_purchase = create(:purchase, email: @user.email, purchaser: nil)
+
+          get :show, params: { confirmation_token: @user.confirmation_token }
+
+          expect(response).to redirect_to library_url
+          expect(guest_purchase.reload.purchaser).to eq(@user)
+        end
+
+        it "attaches only the newest purchases in the request and leaves the rest to the job" do
+          stub_const("User::MAX_PURCHASES_ATTACHED_ON_CONFIRMATION", 1)
+          older_purchase = create(:purchase, email: @user.email, purchaser: nil)
+          newest_purchase = create(:purchase, email: @user.email, purchaser: nil)
+
+          get :show, params: { confirmation_token: @user.confirmation_token }
+
+          expect(response).to redirect_to library_url
+          expect(@user.purchases).to contain_exactly(newest_purchase)
+
+          AttachPastPurchasesToUserWorker.drain
+
+          expect(@user.purchases.reload).to contain_exactly(older_purchase, newest_purchase)
+        end
+
+        it "does not open an empty library" do
+          create(:purchase, email: @user.email, purchaser: nil, is_reassignment_locked: true)
+          create(:purchase, email: @user.email, purchaser: nil, is_gift_sender_purchase: true)
+          create(:refunded_purchase, email: @user.email, purchaser: nil)
+
+          get :show, params: { confirmation_token: @user.confirmation_token }
+
+          expect(response).to redirect_to dashboard_url
+          expect(@user.purchases).to be_empty
+        end
+
+        it "still confirms the account when attaching a purchase fails" do
+          failing_purchase = create(:purchase, email: @user.email, purchaser: nil)
+          other_purchase = create(:purchase, email: @user.email, purchaser: nil)
+          fail_to_attach = true
+          allow_any_instance_of(Purchase).to receive(:attach_to_user_and_card).and_wrap_original do |original, *args|
+            raise "attach failed" if fail_to_attach && original.receiver == failing_purchase
+
+            original.call(*args)
+          end
+          allow(ErrorNotifier).to receive(:notify)
+
+          get :show, params: { confirmation_token: @user.confirmation_token }
+
+          expect(@user.reload).to be_confirmed
+          expect(response).to redirect_to library_url
+          expect(@user.purchases).to contain_exactly(other_purchase)
+          expect(ErrorNotifier).to have_received(:notify).with(
+            an_object_having_attributes(message: "attach failed"),
+            context: { purchase_id: failing_purchase.id, user_id: @user.id }
+          ).once
+
+          fail_to_attach = false
+          AttachPastPurchasesToUserWorker.drain
+
+          expect(@user.purchases.reload).to contain_exactly(failing_purchase, other_purchase)
+        end
+      end
+
       context "when the user has requested password reset instructions" do
         before do
           @user.send_reset_password_instructions
