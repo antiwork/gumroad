@@ -786,7 +786,7 @@ class ContactingCreatorMailer < ApplicationMailer
   end
 
   def printed_copy_missing(lulu_print_job_id)
-    @print_job = LuluPrintJob.find(lulu_print_job_id)
+    @print_job = ApplicationRecord.connected_to(role: :writing) { LuluPrintJob.find(lulu_print_job_id) }
     @purchase = @print_job.purchase
     @product = @print_job.base_variant.owning_product
     @seller = @product.user

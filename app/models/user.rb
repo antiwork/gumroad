@@ -1062,7 +1062,7 @@ class User < ApplicationRecord
   end
 
   def is_buyer?
-    !links.exists? && purchases.successful.exists?
+    !links.visible.exists? && purchases.all_success_states.exists? && !sales.all_success_states.exists?
   end
 
   def is_affiliate?

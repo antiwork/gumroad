@@ -12,6 +12,7 @@ describe Lulu::PrintJobService do
     allow(Lulu::Api).to receive(:new).and_return(api)
     allow_any_instance_of(described_class).to receive(:signed_download_url_for_s3_key_and_filename) { |_, key, *| "https://signed.example/#{key}" }
     allow(ErrorNotifier).to receive(:notify)
+    stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
   end
 
   def perform(print_job = job) = described_class.new(print_job).perform
@@ -269,6 +270,14 @@ describe Lulu::PrintJobService do
       expect(job.purchase.lulu_print_jobs.count).to eq(1)
     end
 
+    it "sends the mail about a missing copy after the seller got the cost back" do
+      lulu_says("CANCELED")
+      now = Time.current
+
+      expect { perform }.to have_enqueued_mail(ContactingCreatorMailer, :printed_copy_missing).with(job.id).at(a_value > now + 2.seconds)
+      expect(ContactingCreatorMailer.printed_copy_missing(job.id).body.encoded).to include("back into your Gumroad balance")
+    end
+
     it "does nothing more for a refunded sale" do
       refund!
       %w[REJECTED CANCELED].each do |name|
@@ -369,6 +378,20 @@ describe Lulu::PrintJobService do
       allow(api).to receive(:cancel_print_job).and_return("name" => "CANCELED")
       perform
       expect(job.reload.status).to eq("canceled")
+    end
+
+    it "gives the seller Lulu's cost back, and after a dispute only when it is won" do
+      seller = job.purchase.seller
+      job.update!(lulu_id: "4711", status: "unpaid", submitted_at: Time.current)
+      job.purchase.update!(chargeback_date: Time.current)
+      lulu_says("UNPAID")
+      allow(api).to receive(:cancel_print_job).and_return("name" => "CANCELED")
+      perform
+      expect(job.reload).to have_attributes(status: "canceled", returned_cost_cents: 0)
+
+      job.purchase.update!(chargeback_reversed: true)
+      2.times { perform }
+      expect(seller.reload.unpaid_balance_cents).to eq(14_84)
     end
 
     it "reports a refunded copy even if the next status is shipped" do

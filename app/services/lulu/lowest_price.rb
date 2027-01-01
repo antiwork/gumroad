@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-# The lowest price at which a sale of a printed copy covers what Lulu charges us, whoever buys it and wherever.
-# The buyer pays the shipping apart, at what it costs us. But our fees are taken from the shipping too, so the price has
-# to cover that part. A share for an affiliate or a collaborator is not in it.
+# The lowest price at which a sale of a printed copy covers what Lulu charges us, whoever buys it and wherever, and
+# still leaves the seller a few cents. The buyer pays the shipping apart, at what it costs us. But our fees are taken from
+# the shipping too, so the price has to cover that part. A share for an affiliate or a collaborator is not in it.
 class Lulu::LowestPrice
   def initialize(edition)
     @edition = edition
@@ -18,7 +18,8 @@ class Lulu::LowestPrice
 
     # One copy has the most shipping and fixed fees for each copy, so its price covers more copies too.
     edition.shipping_cents_by_destination.map do |destination, (shipping_cents)|
-      (price_that_leaves(edition.cost_cents_by_country.fetch(destination), shipping_cents, fee_per_thousand) * (1 + vat_rate(destination))).ceil
+      cents_to_leave = edition.cost_cents_by_country.fetch(destination) + Purchase::LOWEST_PRICE_PAYMENT_CENTS
+      (price_that_leaves(cents_to_leave, shipping_cents, fee_per_thousand) * (1 + vat_rate(destination))).ceil
     end.max
   end
 
@@ -27,11 +28,11 @@ class Lulu::LowestPrice
 
     def seller = edition.base_variant.owning_product.user
 
-    def price_that_leaves(cost_cents, shipping_cents, fee_per_thousand)
+    def price_that_leaves(cents, shipping_cents, fee_per_thousand)
       fixed_fee_cents = Purchase::GUMROAD_FIXED_FEE_CENTS + Purchase::PROCESSOR_FIXED_FEE_CENTS
       [
-        Rational(cost_cents * 1000 + shipping_cents * Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND, 1000 - Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND),
-        Rational((cost_cents + fixed_fee_cents) * 1000 + shipping_cents * fee_per_thousand, 1000 - fee_per_thousand),
+        Rational(cents * 1000 + shipping_cents * Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND, 1000 - Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND),
+        Rational((cents + fixed_fee_cents) * 1000 + shipping_cents * fee_per_thousand, 1000 - fee_per_thousand),
       ].max.ceil
     end
 

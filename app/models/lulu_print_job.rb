@@ -33,6 +33,7 @@ class LuluPrintJob < ApplicationRecord
 
   before_validation(on: :create) { self.external_id ||= SecureRandom.uuid }
   after_create_commit :process_later
+  after_update :settle_cost!, if: :saved_change_to_status?
 
   def process_later = ProcessLuluPrintJobJob.perform_async(id)
 
@@ -46,4 +47,28 @@ class LuluPrintJob < ApplicationRecord
     self.class.create_with(slice(:quantity, :pod_package_id, :interior_url, :interior_md5, :cover_url, :cover_md5, :shipping_level, :quoted_cost_cents))
         .find_or_create_by!(purchase:, base_variant:, attempt: attempt + 1)
   end
+
+  # The seller paid for the copy with the sale, and gets the cost back when Lulu does not print it.
+  def settle_cost!
+    with_lock do
+      difference_cents = cost_to_return_cents - returned_cost_cents
+      next if difference_cents.zero?
+
+      reason = "Lulu's cost of a copy that was not printed, sale #{purchase.external_id}"
+      Credit.create_for_credit!(user: purchase.seller, amount_cents: difference_cents, crediting_user: User.find(GUMROAD_ADMIN_ID), reason:, notify: false)
+      update!(returned_cost_cents: returned_cost_cents + difference_cents)
+    end
+  end
+
+  private
+    def cost_to_return_cents
+      return 0 if !status.in?(NOT_PRINTED) || self.class.exists?(purchase:, base_variant:, attempt: (attempt + 1)..)
+
+      # The seller pays the cost as part of our fee. A refund for fraud gives the fee back and any other refund keeps
+      # it. A dispute that stands gives it back for the part of the sale that was not refunded before.
+      sale = purchase.reload
+      refunds = sale.refunds.effective
+      paid_cents = sale.chargedback_not_reversed? ? refunds.not_is_for_fraud.sum(:amount_cents) : sale.price_cents - refunds.is_for_fraud.sum(:amount_cents)
+      (quoted_cost_cents * paid_cents / sale.price_cents.to_f).round
+    end
 end

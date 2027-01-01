@@ -5508,6 +5508,50 @@ describe User, :vcr do
     end
   end
 
+  describe "#is_buyer?" do
+    let(:user) { create(:user) }
+
+    context "with a purchase" do
+      before { create(:purchase, purchaser: user, email: user.email) }
+
+      it "is true when the account's only product is deleted" do
+        create(:product, user:).mark_deleted!
+
+        expect(user.is_buyer?).to be(true)
+      end
+
+      it "is false with an unpublished product" do
+        create(:product, user:, purchase_disabled_at: Time.current)
+
+        expect(user.is_buyer?).to be(false)
+      end
+
+      it "is false when a deleted product had a sale" do
+        product = create(:product, user:)
+        create(:purchase, link: product, seller: user)
+        product.mark_deleted!
+
+        expect(user.is_buyer?).to be(false)
+      end
+    end
+
+    it "is true with only a received gift" do
+      create(:purchase, :gift_receiver, purchaser: user, email: user.email)
+
+      expect(user.is_buyer?).to be(true)
+    end
+
+    it "is true with only a free trial" do
+      create(:free_trial_membership_purchase, purchaser: user, email: user.email)
+
+      expect(user.is_buyer?).to be(true)
+    end
+
+    it "is false without a purchase" do
+      expect(user.is_buyer?).to be(false)
+    end
+  end
+
   describe "#has_accessible_communities?" do
     let!(:user) { create(:user) }
     let(:product) { create(:product, user:, community_chat_enabled: true) }

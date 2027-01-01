@@ -133,6 +133,36 @@ describe Product::Stats do
       expect(product.reload.total_fee_cents).to eq(30)
     end
 
+    it "leaves out what Lulu charges for a printed copy, also when it was sent twice" do
+      print_job = create(:lulu_print_job, quoted_cost_cents: 10)
+      print_job.purchase.update!(fee_cents: 25)
+      print_job.try_again!
+
+      expect(print_job.purchase.link.total_fee_cents).to eq(15)
+      expect(print_job.purchase.link.total_fee_cents(created_after: 1.hour.from_now)).to eq(0)
+    end
+
+    it "applies the same time limits to the fee and the print cost" do
+      sale = create(:lulu_print_job, quoted_cost_cents: 10).purchase
+      sale.update!(fee_cents: 25)
+      cutoff = sale.reload.created_at
+
+      expect(sale.link.total_fee_cents(created_after: cutoff)).to eq(0)
+      expect(sale.link.total_fee_cents(created_before: cutoff)).to eq(0)
+      expect(sale.link.total_fee_cents(created_after: cutoff - 1.second, created_before: cutoff + 1.second)).to eq(15)
+    end
+
+    it "leaves out only the part of Lulu's cost that a refund did not take from the fee" do
+      print_job = create(:lulu_print_job, quoted_cost_cents: 12)
+      sale = print_job.purchase
+      sale.update!(fee_cents: 32, stripe_partially_refunded: true)
+      create(:refund, purchase: sale, amount_cents: sale.price_cents / 4, fee_cents: 8)
+      create(:refund, purchase: sale, amount_cents: sale.price_cents / 4, fee_cents: 8, status: "failed", balance_reversed_on_failure: true)
+      index_model_records(Purchase)
+
+      expect(sale.link.total_fee_cents).to eq(15)
+    end
+
     context "with a created_after option" do
       it "returns the sum of matching net revenue" do
         product = create(:product)

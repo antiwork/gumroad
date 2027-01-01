@@ -52,7 +52,7 @@ class Credit < ApplicationRecord
   # A returned payout's currency move also names the payment, and is not its exchange difference.
   scope :returned_payment_differences, -> { where("credits.json_data->>'$.returned_payout_currency' IS NULL") }
 
-  def self.create_for_credit!(user:, amount_cents:, crediting_user:, reason: nil)
+  def self.create_for_credit!(user:, amount_cents:, crediting_user:, reason: nil, notify: true)
     credit = new
     credit.user = user
     credit.merchant_account = MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
@@ -77,7 +77,7 @@ class Credit < ApplicationRecord
     credit.balance = balance_transaction.balance
     credit.save!
     # Notify here so console callers do not need a separate mailer call.
-    credit.notify_user if credit.amount_cents.positive?
+    credit.notify_user if notify && credit.amount_cents.positive?
     credit
   end
 
@@ -505,6 +505,8 @@ class Credit < ApplicationRecord
     else
       -(refund.amount_cents * Purchase::PROCESSOR_FEE_PER_THOUSAND / 1000.0 + (Purchase::PROCESSOR_FIXED_FEE_CENTS * refund.amount_cents.to_f / refund.purchase.price_cents)).round
     end
+    # Lulu does not take back a printed book. LuluPrintJob returns the cost of one that it did not print.
+    credit.amount_cents -= (refund.purchase.lulu_cost_cents * (refund.amount_cents.to_f / refund.purchase.price_cents)).round
     credit.merchant_account = refund.purchase.merchant_account
     credit.fee_retention_refund = refund
     credit.save!

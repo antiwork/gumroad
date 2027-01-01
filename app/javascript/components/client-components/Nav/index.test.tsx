@@ -551,6 +551,7 @@ describe("dashboard nav of an account that only buys", () => {
     promoted = [],
     path = "/library",
     headerNav = false,
+    community = false,
   }: {
     flag?: boolean;
     isBuyer?: boolean;
@@ -558,6 +559,7 @@ describe("dashboard nav of an account that only buys", () => {
     promoted?: string[];
     path?: string;
     headerNav?: boolean;
+    community?: boolean;
   } = {}) =>
     renderNav({
       promoted,
@@ -566,6 +568,7 @@ describe("dashboard nav of an account that only buys", () => {
       withUser: (user) => {
         user.buyerNav = flag;
         user.headerNav = headerNav;
+        user.policies.community.index = community;
       },
     });
   const openSearch = () => {
@@ -580,6 +583,12 @@ describe("dashboard nav of an account that only buys", () => {
 
     expect(navLinkNames()).toEqual(["Library", "Discover"]);
     expect(screen.getByRole("link", { name: "Start selling" })).toBeTruthy();
+  });
+
+  it("shows Community third to a buyer who has a community", () => {
+    renderBuyerNav({ community: true });
+
+    expect(navLinkNames()).toEqual(["Library", "Discover", "Community"]);
   });
 
   it("keeps every seller page one click away", () => {
