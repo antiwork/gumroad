@@ -1155,6 +1155,19 @@ describe PaypalPayoutProcessor do
       expect(described_class.early_payouts_blocked?).to be(false)
     end
 
+    it "still rejects an older failure after the one-day block expires" do
+      newer = payout
+      stub_paypal(accepted)
+      described_class.perform_payments([newer])
+      complete(newer)
+
+      expect($redis.ttl(RedisKey.paypal_payout_balance_short)).to eq(-1)
+      travel 2.days do
+        RecordPaypalPayoutResultJob.record(newer.id - 1, "short")
+        expect(described_class.early_payouts_blocked?).to be(false)
+      end
+    end
+
     it "retries a failed status write without sending money twice or extending the shortage" do
       request = stub_paypal(short_balance)
       payment = payout
@@ -1166,11 +1179,14 @@ describe PaypalPayoutProcessor do
 
       expect(payment.reload).to have_attributes(state: "failed", failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
       expect(RecordPaypalPayoutResultJob).to have_enqueued_sidekiq_job(payment.id, "short", anything)
+      expect(described_class.early_payouts_blocked?).to be(true)
       allow($redis).to receive(:eval).and_call_original
       travel 1.hour do
         RecordPaypalPayoutResultJob.drain
         expect(described_class.early_payouts_blocked?).to be(true)
-        expect($redis.ttl(RedisKey.paypal_payout_balance_short)).to be_within(5).of(23.hours.to_i)
+      end
+      travel 1.day + 1.second do
+        expect(described_class.early_payouts_blocked?).to be(false)
       end
       expect(request).to have_been_requested.once
     end

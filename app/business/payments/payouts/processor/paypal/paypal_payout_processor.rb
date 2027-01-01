@@ -489,7 +489,9 @@ class PaypalPayoutProcessor
   end
 
   def self.early_payouts_blocked?
-    $redis.hget(RedisKey.paypal_payout_balance_short, "result") == "short"
+    key = RedisKey.paypal_payout_balance_short
+    payment_id, blocked_until = $redis.hmget(key, "payment_id", "blocked_until")
+    blocked_until.to_i > Time.current.to_i || Rails.cache.read(key).to_i > payment_id.to_i
   rescue Redis::BaseError, RedisClient::Error => e
     ErrorNotifier.notify(e)
     true

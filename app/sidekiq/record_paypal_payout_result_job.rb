@@ -9,8 +9,7 @@ class RecordPaypalPayoutResultJob
   RECORD_RESULT = <<~LUA
     local current = tonumber(redis.call("HGET", KEYS[1], "payment_id") or "0")
     if current >= tonumber(ARGV[1]) then return 0 end
-    redis.call("HSET", KEYS[1], "payment_id", ARGV[1], "result", ARGV[2])
-    return redis.call("EXPIRE", KEYS[1], ARGV[3])
+    return redis.call("HSET", KEYS[1], "payment_id", ARGV[1], "blocked_until", ARGV[2])
   LUA
   private_constant :RECORD_RESULT
 
@@ -19,18 +18,24 @@ class RecordPaypalPayoutResultJob
     new.perform(payment_id, result, expires_at)
   rescue Redis::BaseError, RedisClient::Error => e
     ErrorNotifier.notify(e)
-    # Sidekiq uses a separate Redis server. Retry only the status write.
+    # Redis can still serve stale reads while it refuses writes.
     begin
-      perform_async(payment_id, result, expires_at)
-    rescue => enqueue_error
-      ErrorNotifier.notify(enqueue_error)
+      Rails.cache.write(RedisKey.paypal_payout_balance_short, payment_id, expires_in: 1.day) if result == "short"
+    rescue => cache_error
+      ErrorNotifier.notify(cache_error)
     end
+    retry_status_write(payment_id, result, expires_at)
+  end
+
+  # Sidekiq uses a separate Redis server. Never retry the payout itself.
+  def self.retry_status_write(payment_id, result, expires_at)
+    perform_async(payment_id, result, expires_at)
+  rescue => e
+    ErrorNotifier.notify(e)
   end
 
   def perform(payment_id, result, expires_at)
-    ttl = expires_at - Time.current.to_i
-    return if ttl <= 0
-
-    $redis.eval(RECORD_RESULT, keys: [RedisKey.paypal_payout_balance_short], argv: [payment_id, result, ttl])
+    blocked_until = result == "short" ? expires_at : 0
+    $redis.eval(RECORD_RESULT, keys: [RedisKey.paypal_payout_balance_short], argv: [payment_id, blocked_until])
   end
 end
