@@ -491,7 +491,7 @@ class Payment < ApplicationRecord
   private
     # PayPal can accept the request and later report insufficient funds.
     def clear_older_paypal_shortage
-      ActiveRecord.after_all_transactions_commit { PaypalPayoutProcessor.clear_shortage_before(created_at) }
+      ActiveRecord.after_all_transactions_commit { RecordPaypalPayoutResultJob.record(id, "completed") }
     end
 
     def amount_cents_in_money_subunits

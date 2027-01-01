@@ -22,7 +22,6 @@ class PaypalPayoutProcessor
   TOPUP_SEARCH_PAGE_LIMIT = 100
   # MassPay error for a request that Gumroad's own PayPal balance cannot cover.
   INSUFFICIENT_FUNDS_ERROR_CODE = "10321"
-  BALANCE_SHORT_TTL = 1.day
 
   # Countries where a PayPal account registered there can RECEIVE a payout from us.
   # Ref: https://docs.paypal.ai/growth/payouts/reference/countries-supported-features
@@ -369,7 +368,7 @@ class PaypalPayoutProcessor
     unless transaction_succeeded
       failure_reason = failure_reason_for_parsed_paypal_response(parsed_paypal_response)
       payments.each { |payment| payment.mark_failed!(failure_reason) }
-      mark_balance_short if failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
+      RecordPaypalPayoutResultJob.record(payments.map(&:id).max, "short") if failure_reason == Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT
     end
 
     errors = errors_for_parsed_paypal_response(parsed_paypal_response) if ack_status != "Success"
@@ -424,7 +423,7 @@ class PaypalPayoutProcessor
       # Mark it as failed and stop the payments only if the first transaction failed.
       first_part_refused = !transaction_succeeded && payout_number == 1
       payment.mark_failed!(failure_reason_for_parsed_paypal_response(parsed_paypal_response)) if first_part_refused
-      mark_balance_short if !transaction_succeeded && insufficient_funds_response?(parsed_paypal_response)
+      RecordPaypalPayoutResultJob.record(payment.id, "short") if !transaction_succeeded && insufficient_funds_response?(parsed_paypal_response)
       break if first_part_refused
     end
 
@@ -490,36 +489,10 @@ class PaypalPayoutProcessor
   end
 
   def self.early_payouts_blocked?
-    $redis.exists?(RedisKey.paypal_payout_balance_short)
+    $redis.hget(RedisKey.paypal_payout_balance_short, "result") == "short"
   rescue Redis::BaseError, RedisClient::Error => e
     ErrorNotifier.notify(e)
     true
-  end
-
-  # PayPal can answer overlapping requests out of order.
-  CLEAR_OLDER_SHORTAGE = <<~LUA
-    local shortage = tonumber(redis.call("GET", KEYS[1]))
-    if shortage and shortage < tonumber(ARGV[1]) then
-      return redis.call("DEL", KEYS[1])
-    end
-  LUA
-  private_constant :CLEAR_OLDER_SHORTAGE
-
-  def self.clear_shortage_before(created_at)
-    $redis.eval(CLEAR_OLDER_SHORTAGE, keys: [RedisKey.paypal_payout_balance_short], argv: [created_at.to_i])
-  rescue => e
-    ErrorNotifier.notify(e)
-  end
-
-  # PayPal has answered. Only retry the Redis write, never the payout.
-  def self.mark_balance_short
-    $redis.set(RedisKey.paypal_payout_balance_short, Time.current.to_i, ex: BALANCE_SHORT_TTL.to_i)
-  rescue Redis::BaseError, RedisClient::Error => e
-    attempts ||= 0
-    attempts += 1
-    retry if attempts == 1
-
-    ErrorNotifier.notify(e)
   end
 
   def self.errors_for_parsed_paypal_response(parsed_paypal_response)
@@ -565,7 +538,7 @@ class PaypalPayoutProcessor
         if new_payment_state == "failed"
           failure_reason = paypal_event["reason_code"].present? ? "PAYPAL #{paypal_event["reason_code"]}" : Payment::FailureReason::PAYPAL_PAYOUT_FAILED
           payment.mark_failed!(failure_reason)
-          mark_balance_short if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
+          RecordPaypalPayoutResultJob.record(payment.id, "short") if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
         else
           payment.mark!(new_payment_state)
         end
@@ -596,7 +569,7 @@ class PaypalPayoutProcessor
       # forever (gumroad-private#1478).
       split_payment_info["reason_code"] = paypal_event["reason_code"] if paypal_event["reason_code"].present?
       if split_payment_info["state"] == "failed" && "PAYPAL #{paypal_event["reason_code"]}" == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
-        mark_balance_short
+        RecordPaypalPayoutResultJob.record(payment.id, "short")
       end
       payment.processor_fee_cents += 100 * paypal_event["mc_fee"].to_f if paypal_event["mc_fee"]
       payment.save!

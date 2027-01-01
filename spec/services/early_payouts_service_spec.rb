@@ -92,8 +92,8 @@ describe EarlyPayoutsService do
 
       it "hides the early payout offer when Redis cannot report a PayPal shortage" do
         add_balance(40_00)
-        allow($redis).to receive(:exists?).and_call_original
-        allow($redis).to receive(:exists?).with(RedisKey.paypal_payout_balance_short).and_raise(Redis::CannotConnectError)
+        allow($redis).to receive(:hget).and_call_original
+        allow($redis).to receive(:hget).with(RedisKey.paypal_payout_balance_short, "result").and_raise(Redis::CannotConnectError)
 
         expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
         expect(service.quote).to be_nil

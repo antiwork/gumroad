@@ -1129,35 +1129,50 @@ describe PaypalPayoutProcessor do
       expect(described_class.early_payouts_blocked?).to be(true)
     end
 
-    it "retries a failed shortage write without submitting the payout again" do
-      request = stub_paypal(short_balance)
-      attempts = 0
-      allow($redis).to receive(:set).and_wrap_original do |method, key, *args, **kwargs|
-        if key == RedisKey.paypal_payout_balance_short
-          attempts += 1
-          raise Redis::CannotConnectError if attempts == 1
-        end
-        method.call(key, *args, **kwargs)
-      end
+    it "uses payout order when both payouts start before PayPal reports the shortage" do
+      older = payout
+      newer = payout
+      stub_paypal(short_balance)
+      described_class.perform_payments([older])
+      stub_paypal(accepted)
+      described_class.perform_payments([newer])
 
-      described_class.perform_payments([payout])
-
-      expect(request).to have_been_requested.once
       expect(described_class.early_payouts_blocked?).to be(true)
-      expect($redis.ttl(RedisKey.paypal_payout_balance_short)).to be_within(5).of(1.day.to_i)
+      complete(newer)
+      expect(described_class.early_payouts_blocked?).to be(false)
     end
 
-    it "keeps the refusal when Redis stays offline" do
+    it "ignores an older failure after a newer payout completes" do
+      older = payout
+      newer = payout
+      stub_paypal(accepted)
+      described_class.perform_payments([older, newer])
+      complete(newer)
+
+      described_class.handle_paypal_event("unique_id_0" => older.id, "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "failed")
+
+      expect(older.reload.failure_reason).to eq(Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS)
+      expect(described_class.early_payouts_blocked?).to be(false)
+    end
+
+    it "retries a failed status write without sending money twice or extending the shortage" do
       request = stub_paypal(short_balance)
       payment = payout
-      allow($redis).to receive(:set).and_call_original
-      expect($redis).to receive(:set).with(RedisKey.paypal_payout_balance_short, anything, ex: 1.day.to_i).twice.and_raise(Redis::CannotConnectError)
+      allow($redis).to receive(:eval).and_call_original
+      allow($redis).to receive(:eval).with(anything, keys: [RedisKey.paypal_payout_balance_short], argv: anything).and_raise(Redis::CannotConnectError)
       expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
 
       described_class.perform_payments([payment])
 
-      expect(request).to have_been_requested.once
       expect(payment.reload).to have_attributes(state: "failed", failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
+      expect(RecordPaypalPayoutResultJob).to have_enqueued_sidekiq_job(payment.id, "short", anything)
+      allow($redis).to receive(:eval).and_call_original
+      travel 1.hour do
+        RecordPaypalPayoutResultJob.drain
+        expect(described_class.early_payouts_blocked?).to be(true)
+        expect($redis.ttl(RedisKey.paypal_payout_balance_short)).to be_within(5).of(23.hours.to_i)
+      end
+      expect(request).to have_been_requested.once
     end
 
     it "waits for a newer payout to complete before offering early payouts again" do
@@ -1186,7 +1201,7 @@ describe PaypalPayoutProcessor do
     end
 
     it "does not clear the shortage on a rolled back completion" do
-      described_class.mark_balance_short
+      RecordPaypalPayoutResultJob.record(create(:payment).id, "short")
       travel 1.minute do
         payment = payout(correlation_id: "paid", txn_id: "txn", processor_fee_cents: 25)
         Payment.transaction(requires_new: true) do
@@ -1209,7 +1224,7 @@ describe PaypalPayoutProcessor do
     end
 
     it "keeps early payouts blocked until every part of a newer payout completes" do
-      described_class.mark_balance_short
+      RecordPaypalPayoutResultJob.record(create(:payment).id, "short")
       travel 1.minute do
         Payouts.create_payments_for_balances_up_to_date_for_users(Date.yesterday, PayoutProcessorType::PAYPAL, [@creator])
         payment = @creator.payments.last
