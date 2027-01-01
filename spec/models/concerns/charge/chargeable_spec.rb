@@ -423,6 +423,13 @@ describe Charge::Chargeable do
 
         expect(chargeable.unbundled_purchases).to eq([chargeable, *chargeable.product_purchases])
       end
+
+      it "starts with the bundle when it has a page with its own files" do
+        create(:product_file, link: product)
+        Feature.activate_user(:bundle_pages, seller)
+
+        expect(chargeable.unbundled_purchases).to eq([chargeable, *chargeable.product_purchases])
+      end
     end
 
     context "when the bundle purchase has no live member purchases" do

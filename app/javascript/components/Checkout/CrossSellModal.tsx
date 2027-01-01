@@ -75,7 +75,7 @@ export const CrossSellModal = ({
                           id: product.recurrences.default,
                           duration_in_months: durationForSelection(
                             product,
-                            crossSell.offered_product.renews_after_duration,
+                            (acceptedCartItem ?? crossSellCartItem).renews_after_duration,
                           ),
                         }
                       : undefined

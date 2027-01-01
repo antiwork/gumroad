@@ -54,11 +54,11 @@ export const ShareTab = () => {
     <Layout preview={<ProductPreview />}>
       <div className="squished">
         <form>
-          <section className="grid gap-8 p-4! md:p-8!">
+          <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
             <DiscoverEligibilityPromo rememberDismissal={product.is_published} />
             {product.is_published ? (
               <>
-                <header>
+                <header className="mobile-app:-mb-2">
                   <h2>Share</h2>
                 </header>
                 <ShareButtons url={url} twitterText={`Buy ${product.name} on @Gumroad`} facebookText={product.name}>
@@ -98,8 +98,8 @@ export const ShareTab = () => {
             onChange={(sectionIds) => updateProduct({ section_ids: sectionIds })}
             profileSections={profileSections}
           />
-          <section className="grid gap-8 border-t border-border p-4 md:p-8">
-            <header>
+          <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+            <header className="mobile-app:-mb-2">
               <h2>Search engines</h2>
             </header>
             <Fieldset>
@@ -114,8 +114,11 @@ export const ShareTab = () => {
               has already indexed.
             </p>
           </section>
-          <section className="grid gap-8 border-t border-border p-4 md:p-8">
-            <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <section className="grid gap-8 border-t border-border p-4 md:p-8 mobile-app:gap-4">
+            <header
+              className="mobile-app:-mb-2"
+              style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}
+            >
               <h2>Gumroad Discover</h2>
               <a href="/help/article/79-gumroad-discover" target="_blank" rel="noreferrer">
                 Learn more
@@ -154,7 +157,7 @@ export const ShareTab = () => {
               setValues={(taxonomy_attribute_values) => updateProduct({ taxonomy_attribute_values })}
             />
             <TagSelector tags={product.tags} onChange={(tags) => updateProduct({ tags })} />
-            <Fieldset>
+            <Fieldset className="mobile-app:gap-4">
               <Switch
                 checked={product.display_product_reviews}
                 onChange={(e) => updateProduct({ display_product_reviews: e.target.checked })}

@@ -14,7 +14,7 @@ export const SegmentedControl = <Value extends string>({
   testID?: string;
 }) => {
   const { theme } = useUniwind();
-  const selectedBackground = useCSSVariable("--color-body-bg") as string;
+  const selectedBackground = useCSSVariable("--color-secondary") as string;
 
   return (
     <NativeSegmentedControl

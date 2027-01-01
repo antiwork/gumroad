@@ -2,10 +2,11 @@
 
 class Api::V2::SubscribersController < Api::V2::BaseController
   before_action -> { doorkeeper_authorize!(:view_sales) }, only: %i[index show]
-  before_action -> { doorkeeper_authorize!(:edit_sales) }, only: :manage_session
+  before_action -> { doorkeeper_authorize!(:manage_memberships) }, only: :manage_session
   # `doorkeeper_authorize!` also lets the legacy `account` scope through. A page that can change
-  # what a saved card pays needs the seller's explicit `edit_sales` grant.
-  before_action(only: :manage_session) { require_oauth_scope! :edit_sales }
+  # what a saved card pays needs a grant that names it: no older scope told the seller about it.
+  before_action(only: :manage_session) { require_oauth_scope! :manage_memberships }
+  before_action(only: :manage_session) { render_account_inactive unless current_resource_owner.account_active? }
   before_action :fetch_product, only: :index
 
   RESULTS_PER_PAGE = 100

@@ -231,6 +231,25 @@ describe Purchase::ChargeEventsHandler, :vcr do
         purchase_state: "in_progress"
       )
     end
+    it "keeps the billing date for an update that finishes a day later" do
+      purchase.update!(previous_original_purchase_id: purchase.subscription.original_purchase.id, created_at: 1.day.ago)
+      event = build(:charge_event, type: ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED, charge_id: purchase.stripe_transaction_id)
+      processor_charge = double
+      allow(ChargeProcessor).to receive(:get_charge).and_return(processor_charge)
+      expect(purchase).to receive(:save_charge_data).with(processor_charge)
+      expect_any_instance_of(Subscription).to receive(:handle_purchase_success).with(purchase, succeeded_at: purchase.created_at)
+
+      purchase.handle_event_succeeded!(event)
+    end
+
+    it "retains mandate failure handling for an update without a card prompt" do
+      purchase.update!(previous_original_purchase_id: purchase.subscription.original_purchase.id)
+      event = build(:charge_event_payment_failed, charge_id: purchase.stripe_transaction_id)
+      expect_any_instance_of(Subscription).to receive(:handle_purchase_failure).with(purchase)
+
+      purchase.handle_event_failed!(event)
+    end
+
     it "finalizes a successful renewal" do
       processor_charge = double
       event = build(:charge_event_charge_succeeded, charge_id: purchase.stripe_transaction_id)

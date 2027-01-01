@@ -12,6 +12,7 @@ import {
   useHoldsBackReady,
   useIsFramed,
 } from "$app/components/Checkout/EmbeddedCheckoutFrame";
+import { setRecaptchaChallengeOpen } from "$app/components/recaptchaChallenge";
 
 vi.mock("@inertiajs/react", () => ({ Head: ({ children }: { children: React.ReactNode }) => children }));
 
@@ -56,6 +57,18 @@ describe("a checkout in a frame on the seller's site", () => {
       [{ type: "loaded" }, "*"],
       [{ type: "height", height: 900 }, "*"],
       [{ type: "height", height: 1200 }, "*"],
+    ]);
+  });
+
+  it("grows for as long as Google's picture test is open", () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+    render(<EmbeddedCheckoutFrame>Pay here</EmbeddedCheckoutFrame>);
+    act(() => setRecaptchaChallengeOpen(true));
+    act(() => setRecaptchaChallengeOpen(false));
+
+    expect(messages.mock.calls).toEqual([
+      [{ type: "loaded" }, "*"],
+      ...[300, 600, 300].map((height) => [{ type: "height", height }, "*"]),
     ]);
   });
 

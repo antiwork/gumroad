@@ -228,14 +228,11 @@ class Product::VariantsUpdaterService
     def clean_variants_params(params)
       return [] if !params.present?
 
-      variant_array = params.is_a?(Hash) ? params.values : params
-      variant_array.map do |variant|
-        # TODO: product_edit_react cleanup
-        options = variant[:options].is_a?(Hash) ? variant[:options].values : variant[:options]
+      params.map do |variant|
         {
           title: variant[:name],
           id: variant[:id],
-          options: options&.map do |option|
+          options: variant[:options]&.map do |option|
             new_option = option.slice(:id, :temp_id, :client_id, :name, :description, :url, :customizable_price, :recurrence_price_values, :max_purchase_count, :integrations, :rich_content, :apply_price_changes_to_existing_memberships, :closed_to_new_purchases, :is_printed_edition, :subscription_price_change_effective_date, :subscription_price_change_message, :duration_in_minutes)
 
             # TODO: :product_edit_react cleanup

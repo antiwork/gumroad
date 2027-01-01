@@ -2,6 +2,15 @@
 
 # Creates a ChargeIntent from Stripe::PaymentIntent
 class StripeChargeIntent < ChargeIntent
+  # A lost confirmation response leaves only the ID from the bank's first refusal.
+  class Unconfirmed < ChargeIntent
+    def initialize(id)
+      self.id = id
+    end
+
+    def succeeded? = false
+  end
+
   delegate :id, :client_secret, to: :payment_intent
 
   def initialize(payment_intent:, merchant_account: nil)
@@ -18,6 +27,10 @@ class StripeChargeIntent < ChargeIntent
 
   def requires_action?
     payment_intent.status == StripeIntentStatus::REQUIRES_ACTION && payment_intent.next_action.type == StripeIntentStatus::ACTION_TYPE_USE_SDK
+  end
+
+  def requires_payment_method?
+    payment_intent.status == StripeIntentStatus::REQUIRES_PAYMENT_METHOD
   end
 
   def canceled?

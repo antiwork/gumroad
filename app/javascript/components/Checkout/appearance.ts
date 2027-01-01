@@ -1,9 +1,9 @@
 import * as React from "react";
 
-import { getContrastColor, hexToRgb } from "$app/utils/color";
+import { getContrastColor, getMutedOpacity, hexToRgb } from "$app/utils/color";
 import { hasType, isNumber, isRecord, isString } from "$app/utils/guards";
 
-import { type CheckoutTheme } from "$app/components/Checkout/checkoutTheme";
+import { type CheckoutTheme, useCheckoutAppearance } from "$app/components/Checkout/checkoutTheme";
 import { useGlobalEventListener } from "$app/components/useGlobalEventListener";
 
 type Declarations = Record<string, string>;
@@ -46,6 +46,9 @@ const TOKENS: Declarations = {
 const BLOCK = ":is([data-slot=card],[data-slot=cart-item-list])";
 const INPUT = ":is([data-slot=input],[data-slot=input-group],[data-slot=select],[data-slot=textarea])";
 const TITLE = "[data-slot=fieldset-title]";
+// Marks a title that is too long for the inside of its field, so it stays above.
+const TOO_LONG = "data-too-long";
+const TITLE_INSIDE = `${TITLE}:not([${TOO_LONG}])`;
 // What can hold its title inside: one line to type in or to choose from.
 const FIELD = ":is([data-slot=input],[data-slot=input-group],[data-slot=select])";
 // Empty and not in use. React keeps the `value` attribute of an input in step.
@@ -56,22 +59,22 @@ const PARTS: Declarations = {
   ".AccordionItem": "[data-slot=payment-method]",
   ".Alert": "[data-slot=alert]",
   ".Block": BLOCK,
-  ".Button": "[data-slot=button][data-color=primary]",
+  ".Button": "[data-slot=button]:is([data-color=primary],[data-color=accent])",
   ".CheckboxInput": "[data-slot=checkbox]",
   ".CheckboxLabel": "[data-slot=label]:has([data-slot=checkbox])",
   ".Error": ".danger [data-slot=fieldset-description]",
   ".Input": INPUT,
   ".Label": TITLE,
   ".Page": "[data-slot=checkout-page]",
-  ".SecondaryButton": "[data-slot=button]:not([data-color=primary])",
+  ".SecondaryButton": "[data-slot=button]:not([data-color=primary],[data-color=accent])",
   ".TermsLink": "[data-slot=terms] a",
   ".TermsText": "[data-slot=terms]",
 };
 const STATES: Declarations = {
   "--checked": ":checked",
-  "--floating": `:has(${beside(FIELD)}):not(:has(${beside(RESTING)}))`,
+  "--floating": `:not([${TOO_LONG}]):has(${beside(FIELD)}):not(:has(${beside(RESTING)}))`,
   "--invalid": ":is([aria-invalid=true],:has([aria-invalid=true]),.danger *)",
-  "--resting": `:has(${beside(RESTING)})`,
+  "--resting": `:not([${TOO_LONG}]):has(${beside(RESTING)})`,
   "--selected": "[aria-checked=true]",
   ":active": ":active",
   ":autofill": ":autofill",
@@ -94,6 +97,8 @@ const BASE_RULES: Rules = {
   "fieldset:has(>[data-slot=fieldset-description])": { gap: "0" },
   "[data-slot=fieldset-description]": { marginTop: "calc(var(--spacing)*2)" },
   ".danger [data-slot=fieldset-description]": { color: "var(--colorDanger)" },
+  // A look can inset the words of an error to meet the text in a field. A row has no box, so there they start with it.
+  ".danger [data-slot=manage-row]+[data-slot=fieldset-description]": { paddingLeft: "0", paddingRight: "0" },
   ".danger [data-slot=checkbox]": { borderColor: "var(--colorDanger)" },
   "[data-slot=input-group]": { minHeight: "0", paddingBlock: "0.75rem" },
   "[data-slot=input-group-control]": { color: "inherit", font: "inherit", paddingBlock: "0" },
@@ -123,6 +128,8 @@ const COMPACT_RULES: Rules = {
   // What a bundle contains: a list in the list, with small pictures.
   "[data-slot=cart-item-list] [data-slot=cart-item-list]": { gap: "0.5rem" },
   "[data-slot=cart-item-list] figure": { borderRadius: "calc(var(--radius) / 2)" },
+  // As heavy as the names and totals on the page below.
+  "[data-slot=dialog-title]": { fontWeight: "var(--font-weight-semibold)" },
   // Room for the name of a country in half a phone.
   "select[data-slot=select]": { paddingRight: "1.75rem" },
   "[data-slot=select]+svg": { right: "0.5rem" },
@@ -136,10 +143,10 @@ const FLOATING_LABELS: Rules = {
 };
 // The title lies over its field and its label moves as Stripe's do: the full size in the middle of an empty field,
 // small at the top of one in use. The measures come from `measureLabels`.
-const FLOATS = `${TITLE}:has(${beside(FIELD)})`;
-const RESTS = `${TITLE}:has(${beside(RESTING)})`;
+const FLOATS = `${TITLE_INSIDE}:has(${beside(FIELD)})`;
+const RESTS = `${TITLE_INSIDE}:has(${beside(RESTING)})`;
 const FLOATING_RULES: Rules = {
-  [`fieldset:has(${beside(FIELD, `>${TITLE}`)})`]: { position: "relative" },
+  [`fieldset:has(${beside(FIELD, `>${TITLE_INSIDE}`)})`]: { position: "relative" },
   [FLOATS]: {
     position: "absolute",
     inset: "0 0 auto",
@@ -164,12 +171,12 @@ const FLOATING_RULES: Rules = {
     transformOrigin: "0 0",
   },
   [`${RESTS}>*`]: { top: "50%", transform: "translateY(-50%)" },
-  [beside(`${RESTING}::placeholder`, TITLE)]: { opacity: "0" },
+  [beside(`${RESTING}::placeholder`, TITLE_INSIDE)]: { opacity: "0" },
   // Each field is as high as one with a label in it.
   [INPUT]: {
     paddingBlock: "calc(var(--field-top) + var(--label-line)/2) calc(var(--field-bottom) + var(--label-line)/2)",
   },
-  [beside(FIELD, TITLE)]: { paddingBlock: "calc(var(--field-top) + var(--label-line)) var(--field-bottom)" },
+  [beside(FIELD, TITLE_INSIDE)]: { paddingBlock: "calc(var(--field-top) + var(--label-line)) var(--field-bottom)" },
 };
 const FLOATING_MOVE = `@media (prefers-reduced-motion:no-preference){${FLOATS}>*{transition:0.5s cubic-bezier(0.19,1,0.22,1);transition-property:top,transform}}`;
 
@@ -341,10 +348,14 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     ["warning", variables.colorWarning],
     ["contrast-warning", getContrastColor(variables.colorWarning)],
   ];
+  const pageColor = rules[".Page"]?.backgroundColor ?? given.colorBackground ?? (dark ? "#242423" : "#f4f4f0");
+  const muted = (...backgrounds: string[]) =>
+    `rgb(${hexToRgb(text)} / ${Math.max(...backgrounds.map((background) => getMutedOpacity(text, background)))})`;
   const root: [string, string][] = [
     ["color-scheme", dark ? "dark" : "light"],
-    ["--body-bg", rules[".Page"]?.backgroundColor ?? given.colorBackground ?? (dark ? "#242423" : "#f4f4f0")],
+    ["--body-bg", pageColor],
     ["--border-alpha", borderAlpha],
+    ["--color-muted", muted(pageColor, variables.colorBackground)],
     ["--button-hover-offset", "0rem"],
     ...channels.map(([name, color]): [string, string] => [`--${name}`, hexToRgb(color)]),
     ...Object.entries(variables).map(([name, text]): [string, string] => [`--${name}`, text]),
@@ -355,10 +366,16 @@ export const parseAppearance = (value: unknown): CheckoutAppearance | null => {
     ...(floating ? measureLabels(given, rules) : []),
   ];
   const baseRules: Rules = compact ? { ...BASE_RULES, ...COMPACT_RULES } : BASE_RULES;
-  const { focusOutline, focusBoxShadow, colorTextPlaceholder = "rgb(var(--color) / var(--gray-3))" } = given;
+  // Off, a checkbox or a switch is only its outline, and the border of a look can be too faint to show it.
+  const faintBorder = dark || given.colorBorder !== undefined;
+  const { focusOutline, focusBoxShadow, colorTextPlaceholder = muted(variables.colorBackground) } = given;
   const css = [
     `:root{${root.map(([name, text]) => `${name}:${text}`).join(";")}}`,
     ...Object.entries(baseRules).map(([selector, declarations]) => cssRule(selector, declarations)),
+    cssRule(
+      ":where([data-slot=checkbox],[role=switch]):not(:checked)",
+      faintBorder ? { borderColor: "var(--color-muted)" } : {},
+    ),
     cssRule(`:is(${INPUT},[data-slot=input-group-control])::placeholder`, {
       color: colorTextPlaceholder,
       opacity: "1",
@@ -442,4 +459,38 @@ export const useFrameAppearance = (embedded: boolean) => {
       setAppearance(parseAppearance(data.appearance));
   });
   return appearance;
+};
+
+/**
+ * With `labels: "floating"`, a title that a seller wrote can be longer than its field. Inside it would be cut, so it
+ * stands above, as without floating labels. Needs the title in a label next to its field.
+ */
+export const useTitleAboveWhenTooLong = (text: string) => {
+  const ref = React.useRef<HTMLLegendElement>(null);
+  const appearance = useCheckoutAppearance();
+  const floating = appearance?.stripe.labels === "floating";
+
+  React.useLayoutEffect(() => {
+    const title = ref.current;
+    const label = title?.firstElementChild;
+    const field = title?.nextElementSibling;
+    if (!floating || !title || !label || !field) return;
+
+    const measure = () => {
+      // Only a title inside its field is on one line and shows whether it fits.
+      title.removeAttribute(TOO_LONG);
+      title.toggleAttribute(TOO_LONG, label.scrollWidth > label.clientWidth);
+    };
+    measure();
+    void document.fonts.ready.then(measure);
+    // A field has the same size under both titles, so this never starts itself.
+    const observer = new ResizeObserver(measure);
+    observer.observe(field);
+    return () => {
+      observer.disconnect();
+      title.removeAttribute(TOO_LONG);
+    };
+  }, [text, appearance]);
+
+  return ref;
 };

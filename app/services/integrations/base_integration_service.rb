@@ -26,8 +26,8 @@ class Integrations::BaseIntegrationService
   # For now since all tiers have the same integration, the logic is simple.
   # In case we allow different integrations for different tiers we will have a
   # lot of edge cases to check when we update a tier.
-  def update_on_tier_change(subscription)
-    previous_purchase = subscription.purchases.is_original_subscription_purchase.order(:id)[-2]
+  def update_on_tier_change(subscription, previous_purchase: nil)
+    previous_purchase ||= subscription.purchases.is_original_subscription_purchase.order(:id)[-2]
     return unless previous_purchase.present?
 
     old_integration = previous_purchase.find_enabled_integration(integration_name)

@@ -324,7 +324,12 @@ class Link < ApplicationRecord
   after_update :create_licenses_for_existing_customers,
                if: ->(link) { link.saved_change_to_is_licensed? && link.is_licensed? }
   after_update :delete_unused_prices, if: :saved_change_to_purchase_type?
-  after_commit :submit_to_indexnow, on: :update, if: :indexnow_submission_needed?
+  after_update if: :indexnow_submission_needed? do
+    @indexnow_pending ||= :update
+    @indexnow_pending = :search_change if search_exclusion_changed?
+  end
+  after_commit :submit_to_indexnow, if: -> { @indexnow_pending }
+  after_rollback -> { @indexnow_pending = nil }
   # Noted at save time: a later save in the same transaction resets saved_changes before commit.
   after_save -> { @watched_price_points_check_pending = true }, if: :watched_price_points_check_needed?
   after_commit :check_watched_price_points, if: -> { @watched_price_points_check_pending }
@@ -793,6 +798,10 @@ class Link < ApplicationRecord
     sales_holds.active.first
   end
 
+  def purchases_with_content_access
+    with_bundle_content_access(sales)
+  end
+
   # Purchases the seller's "Yes, update" on the bundle's Content tab gives newly added products to.
   def updatable_bundle_purchases
     with_bundle_content_access(sales.is_bundle_purchase)
@@ -877,6 +886,12 @@ class Link < ApplicationRecord
   # Whether a bundle's receipt shows the bundle as one item instead of one item per product.
   def combined_receipt?
     !!combined_receipt_enabled && Feature.active?(:bundle_combined_receipt, user)
+  end
+
+  # Whether buyers of this bundle get a page of its own, with the bundle's files and then its products.
+  # Without one, the bundle opens in the buyer's Library, which shows only the products.
+  def has_bundle_page?
+    is_bundle? && Feature.active?(:bundle_pages, user) && has_files?
   end
 
   # Whether buyers should be offered a per-seat quantity for this product's license.
@@ -1340,6 +1355,15 @@ class Link < ApplicationRecord
     shippable
   end
 
+  # Where a new buyer of this product can live. A version's own limit is in its option, but a bundle has no
+  # option for its printed copies. Publishing does not ask this, because the limit goes away while Lulu checks a new file.
+  def buyer_country_codes
+    printed_copies = printed_bundle_products
+    return shippable_country_codes if printed_copies.empty?
+
+    printed_copies.map { _1.variant.shippable_country_codes(quantity: _1.quantity) }.reduce(:&)
+  end
+
   # Asks the database, because the editor saves versions and shipping in the same request.
   def sells_printed_editions?
     BaseVariant.printed_editions_allowed?(self) && alive_variants.is_printed_edition.exists?
@@ -1362,7 +1386,8 @@ class Link < ApplicationRecord
 
   # USD cents to ship one sale, or nil when a part of it can't ship to the country.
   # rate - the exchange rate already read for this product's currency.
-  def shipping_cents_to(country_code, quantity:, printed_edition: false, rate: nil)
+  # versions - the versions being bought. When Lulu prints one, the buyer pays Lulu's rate and not the seller's.
+  def shipping_cents_to(country_code, quantity:, printed_edition: false, rate: nil, versions: [], zip_code: nil)
     printed_copies = printed_edition ? printed_bundle_products : []
     if printed_copies.any?
       amounts = printed_copies.map do |printed_copy|
@@ -1371,20 +1396,59 @@ class Link < ApplicationRecord
           country_code,
           quantity: quantity * printed_copy.quantity,
           printed_edition: true,
-          rate: (rate if copy.price_currency_type == price_currency_type)
+          rate: (rate if copy.price_currency_type == price_currency_type),
+          versions: [printed_copy.variant],
+          zip_code:
         )
       end
       return amounts.include?(nil) ? nil : amounts.sum
     end
 
-    ShippingDestination
-      .for_product_and_country_code(product: self, country_code:, printed_edition:)
-      &.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
+    destination = ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:)
+    return if destination.nil?
+
+    lulu_edition = versions.filter_map(&:current_lulu_edition).first
+    if lulu_edition
+      return if versions.many?(&:ships_as_printed_edition?)
+
+      return lulu_edition.shipping_cents_to(country_code, quantity:, zip_code:)
+    end
+
+    destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
-  def ships_to?(country_code, printed_edition: false)
+  # Check the parcel limit without pricing shipping again. A bundle has to fit every book's limit.
+  def lulu_shipping_error(country_code, versions:, quantity:, zip_code:)
+    limits = if is_bundle?
+      printed_bundle_products.filter_map do |copy|
+        edition = copy.variant.current_lulu_edition
+        edition.shipping_limit_to(country_code, zip_code:) / copy.quantity if edition
+      end
+    else
+      versions.filter_map { _1.current_lulu_edition&.shipping_limit_to(country_code, zip_code:) }
+    end
+    # Checkout quotes one version per product. A bundle prices each book separately.
+    if !is_bundle? && limits.any? && versions.many?(&:ships_as_printed_edition?)
+      return [PurchaseErrorCode::MISSING_VARIANTS, "Choose one printed version of this product."]
+    end
+    limit = limits.min
+    return if limit.nil? || quantity.to_i <= limit
+
+    if limit.zero?
+      [PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED, "#{name} can't ship to this ZIP code. Try a different shipping address."]
+    else
+      [PurchaseErrorCode::INVALID_QUANTITY, "Too many copies of #{name} to ship in one order. Please lower the quantity to #{limit}."]
+    end
+  end
+
+  # quantity - the copies in one item: a bundle can hold more than one copy of a book.
+  # new_sale - Lulu's limits are for new sales only. A sale already made keeps shipping where it was sold.
+  def ships_to?(country_code, printed_edition: false, versions: [], quantity: 1, new_sale: true)
     printed_copies = printed_edition ? printed_bundle_products : []
-    return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true) } if printed_copies.any?
+    if printed_copies.any?
+      return printed_copies.all? { _1.product.ships_to?(country_code, printed_edition: true, versions: [_1.variant], quantity: _1.quantity, new_sale:) }
+    end
+    return false if new_sale && !versions.filter_map(&:current_lulu_edition).all? { country_code.in?(_1.shippable_country_codes(quantity:)) }
 
     ShippingDestination.for_product_and_country_code(product: self, country_code:, printed_edition:).present?
   end
@@ -1851,7 +1915,7 @@ class Link < ApplicationRecord
   # positional because callers pass params as bare keywords.
   def cart_item(params, prebuilt_options = nil)
     attrs = {}
-    attrs[:rental] = ActiveModel::Type::Boolean.new.cast(params[:rent]) == true && purchase_type != "buy_only"
+    attrs[:rental] = rental.present? && (rent_only? || ActiveModel::Type::Boolean.new.cast(params[:rent]) == true)
     attrs[:options] = prebuilt_options || options
     requested = attrs[:options].find { |o| o[:id] == params[:option] }
     # A closed tier reports quantity 0. Selecting it here makes checkout add a zero-quantity item.
@@ -1866,7 +1930,7 @@ class Link < ApplicationRecord
         recurring_prices.min_by { |price| BasePrice::Recurrence.number_of_months_in_recurrence(price.recurrence) }
     end
     attrs[:recurrence] = recurrence&.recurrence
-    attrs[:pay_in_installments] = !!params[:pay_in_installments] && allow_installment_plan?
+    attrs[:pay_in_installments] = ActiveModel::Type::Boolean.new.cast(params[:pay_in_installments]) == true && allow_installment_plan?
     if offers_membership_length_choice?
       buyer_choice = params[:renews_after_duration]
       attrs[:renews_after_duration] = buyer_choice.to_s.empty? ? renews_after_duration_by_default? : renews_after_duration?(buyer_choice)
@@ -1879,7 +1943,7 @@ class Link < ApplicationRecord
     attrs[:price] = currency["min_price"] if purchasing_power_parity_enabled? && attrs[:price] != 0 && attrs[:price] < currency["min_price"]
     attrs[:quantity] = params[:quantity].to_i if params[:quantity].present?
     attrs[:call_start_time] = native_type == NATIVE_TYPE_CALL ? params[:call_start_time] : nil
-    attrs[:force_new_subscription] = !!params[:force_new_subscription] && is_recurring_billing
+    attrs[:force_new_subscription] = ActiveModel::Type::Boolean.new.cast(params[:force_new_subscription]) == true && is_recurring_billing
     attrs
   end
 
@@ -2439,7 +2503,7 @@ class Link < ApplicationRecord
     # Publish/unpublish flips these columns; content edits to a live listing also
     # warrant a ping so search engines re-crawl the updated page.
     def indexnow_submission_needed?
-      saved_change_to_purchase_disabled_at? || saved_change_to_deleted_at? || saved_change_to_draft? ||
+      saved_change_to_purchase_disabled_at? || saved_change_to_deleted_at? || saved_change_to_draft? || search_exclusion_changed? ||
         (published? && (saved_change_to_name? || saved_change_to_description? || saved_change_to_custom_permalink?))
     end
 
@@ -2455,8 +2519,18 @@ class Link < ApplicationRecord
       CheckWatchedPricePointsJob.enqueue_for(user_id)
     end
 
+    def search_exclusion_changed?
+      saved_change_to_flags? && (flags_before_last_save.to_i ^ flags.to_i).anybits?(Link.flag_mapping["flags"][:exclude_from_search])
+    end
+
     def submit_to_indexnow
-      SubmitToIndexnowJob.perform_async([id])
+      search_changed = @indexnow_pending == :search_change
+      @indexnow_pending = nil
+      if search_changed && exclude_from_search?
+        SubmitToIndexnowJob.perform_async([id], true)
+      else
+        SubmitToIndexnowJob.perform_async([id])
+      end
     end
 
     # Looks up a purchase of this product by external id and verifies the caller also
@@ -2649,8 +2723,7 @@ class Link < ApplicationRecord
 
     def description_scrubber
       unless Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.include?("position")
-        # TODO (vishal): media embeds position their frame with a "position" style, which is not allowed by default.
-        # We should be able to remove this once https://github.com/flavorjones/loofah/pull/258 is merged.
+        # Media embeds position their frame with a "position" style, which Loofah does not allow by default.
         Loofah::HTML5::SafeList::ACCEPTABLE_CSS_PROPERTIES.add("position")
       end
 

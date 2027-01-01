@@ -7,14 +7,14 @@ import { Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useActiveTrack } from "react-native-track-player";
 
-export const TabScreen = ({ children }: { children: ReactNode }) => {
+export const TabScreen = ({ children, grouped = false }: { children: ReactNode; grouped?: boolean }) => {
   const insets = useSafeAreaInsets();
   const activeTrack = useActiveTrack();
   const tabBarInset = Platform.OS === "ios" ? insets.bottom : 0;
   const isPlayerDocked = !hasTabBarAccessory && !!activeTrack;
 
   return (
-    <Screen className="bg-background">
+    <Screen className={grouped ? "bg-grouped" : "bg-background"}>
       <View className="flex-1">
         {children}
         <NewProductButton bottomInset={isPlayerDocked ? 0 : tabBarInset} />

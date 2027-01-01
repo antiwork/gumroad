@@ -71,6 +71,25 @@ describe "OAuth authorize consent screen", type: :request do
     expect(Nokogiri::HTML(response.body).at_css("header img")["src"]).to end_with("/gumroad_app.png")
   end
 
+  it "signs out with a DELETE form, not a GET link" do
+    application = create(:oauth_application, owner: create(:named_user), redirect_uri: "https://claude.ai/api/mcp/auth_callback", confidential: false, scopes: "view_public")
+
+    get "/oauth/authorize", params: {
+      response_type: "code",
+      client_id: application.uid,
+      redirect_uri: application.redirect_uri,
+      scope: "view_public"
+    }
+
+    expect(response).to have_http_status(:ok)
+    document = Nokogiri::HTML(response.body)
+    expect(document.at_css('a[href="/logout"]')).to be_nil
+    form = document.at_css('form[action="/logout"]')
+    expect(form).to be_present
+    expect(form.at_css('input[name="_method"]')["value"]).to eq("delete")
+    expect(form.at_css("button").text).to eq("Logout")
+  end
+
   def stub_vite_layout_helpers
     allow(ViteRuby.instance.manifest).to receive(:resolve_entries).and_return({ stylesheets: ["/vite-test.css"] })
     allow_any_instance_of(ActionView::Base).to receive(:vite_client_tag).and_return("")

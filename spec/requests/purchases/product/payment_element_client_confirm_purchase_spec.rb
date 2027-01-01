@@ -65,6 +65,28 @@ describe("PurchaseScenario using StripeJs client-confirm", type: :system, js: tr
     expect(@product.sales.successful.count).to eq(1)
   end
 
+  it "charges the card typed before the buyer accepts another seller's product at checkout" do
+    owner = create(:user)
+    offered_product = create(:product, user: owner, price_cents: 700)
+    Feature.activate_user(Checkout::StripePaymentPresenter::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, owner)
+    Feature.activate_user(:affiliate_cross_sells, @seller)
+    affiliate = create(:direct_affiliate, seller: owner, affiliate_user: @seller, affiliate_basis_points: 3000, products: [offered_product])
+    upsell = create(:upsell, selected_products: [@product], seller: @seller, product: offered_product, cross_sell: true)
+
+    visit("/checkout?product=#{@product.unique_permalink}")
+    expect(checkout_payment_props["integration"]).to eq("payment_element_client_confirm")
+    fill_checkout_form(@product, payment_element: true)
+    click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+    within_modal upsell.text do
+      click_on "Add to cart"
+    end
+
+    # Two sellers' products are charged on the server, through the card form the buyer already filled in.
+    expect(page).to have_alert(text: "Your purchase was successful! We sent a receipt to test@gumroad.com", visible: :all, wait: 60)
+    expect(@product.sales.successful.sole).to have_attributes(price_cents: 1000, card_visual: "**** **** **** 4242")
+    expect(offered_product.sales.successful.sole).to have_attributes(price_cents: 700, card_visual: "**** **** **** 4242", affiliate:)
+  end
+
   it "saves the card of a one-time purchase, and the buyer can pay another seller with it" do
     Feature.activate_user(Checkout::ClientConfirmSaveCard::FEATURE_NAME, @seller)
     buyer = create(:user, credit_card: nil)

@@ -6,7 +6,12 @@ class TaxInclusivePricing
   FEATURE = :tax_inclusive_pricing
 
   def self.applies_to?(seller:, country_code:)
-    Compliance::Countries.listed_price_includes_tax?(country_code) && Feature.active?(FEATURE, seller)
+    Compliance::Countries.listed_price_includes_tax?(country_code) && enabled_for?(seller)
+  end
+
+  # The feature flag releases the setting. The seller decides.
+  def self.enabled_for?(seller)
+    Feature.active?(FEATURE, seller) && seller.tax_inclusive_pricing_enabled?
   end
 
   # The tax inside an amount that includes it. Rounds the amount without tax, not the tax, so the two

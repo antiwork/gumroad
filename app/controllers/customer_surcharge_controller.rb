@@ -18,6 +18,7 @@ class CustomerSurchargeController < ApplicationController
     tax_rate = 0
     tax_included_rate = 0
     tax_removed_cents = 0
+    tax_inclusive_line_uids = []
     subtotal = 0
     commission_completion_cents = 0
     quote_line_items = []
@@ -48,6 +49,8 @@ class CustomerSurchargeController < ApplicationController
         all_lines_quotable = false
         next
       end
+      return render json: surcharges, status: :unprocessable_content if surcharges[:shipping_error]
+
       rates_by_listed_currency[listed_currency] = surcharges[:rate]
       tax_result = surcharges[:sales_tax_result]
       vat_id_valid = tax_result.business_vat_status == :valid
@@ -64,6 +67,7 @@ class CustomerSurchargeController < ApplicationController
       end
       tax_included_rate += included_tax_cents
       tax_removed_cents += tax_result.removed_tax_cents
+      tax_inclusive_line_uids << item[:uid] if included_tax_cents > 0 || tax_result.removed_tax_cents > 0
       subtotal += tax_result.price_cents + included_tax_cents
       charge_details = buyer_currency_charge_details(product:, item:, surcharges:)
       unless charge_details
@@ -170,6 +174,8 @@ class CustomerSurchargeController < ApplicationController
       # Tax inside the listed prices that a business with a valid tax ID does not pay. The subtotal
       # is already without it.
       tax_removed_cents: tax_removed_cents.round.to_i,
+      # The browser sends this back with the order, see Order::CreateService#tax_moved_out_of_prices?.
+      tax_inclusive_line_uids: tax_inclusive_line_uids.compact,
       subtotal: subtotal.round.to_i,
       # Unlike the agreement total above, this includes only the tax due on an installment's
       # first payment. Payment surfaces must use the amount the charge path will create now.
@@ -499,10 +505,12 @@ class CustomerSurchargeController < ApplicationController
         TaxInclusivePricing.applies_to?(seller: product.user, country_code: buyer_location[:country])
       end
 
-      printed_edition = if subscription.present?
-        subscription.original_purchase.printed_edition?
+      if subscription.present?
+        printed_edition = subscription.original_purchase.printed_edition?
+        versions = subscription.original_purchase.variant_attributes
       else
-        printed_edition_option?(product, option_id)
+        versions = [printed_edition_option(product, option_id)].compact
+        printed_edition = versions.any? || product.printed_bundle_products.any?
       end
 
       # Pass the product's listed currency so each rate term is converted the same way the
@@ -516,7 +524,16 @@ class CustomerSurchargeController < ApplicationController
       # refresh and disagree with an earlier one even within a single request.
       rate = get_rate(product.price_currency_type) if rate == :unset
       rate = nil if product.price_currency_type.to_s.downcase == Currency::USD
-      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:) || 0
+      shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:, versions:, zip_code: params[:postal_code])
+      if shipping_rate.nil? && printed_edition && !subscription && params[:country].present?
+        unless product.ships_to?(params[:country], printed_edition:, versions:)
+          return { shipping_error: "#{product.name} can't ship to this country. Try a different shipping address." }
+        end
+
+        error = product.lulu_shipping_error(params[:country], versions:, quantity:, zip_code: params[:postal_code])
+        return { shipping_error: error.last } if error
+      end
+      shipping_rate ||= 0
 
       sales_tax_result = SalesTaxCalculator.new(product:,
                                                 price_cents: price,
@@ -531,11 +548,10 @@ class CustomerSurchargeController < ApplicationController
       { sales_tax_result:, shipping_rate:, rate: }
     end
 
-    def printed_edition_option?(product, option_id)
-      return true if product.printed_bundle_products.any?
-      return false unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
+    def printed_edition_option(product, option_id)
+      return unless option_id.is_a?(String) && BaseVariant.printed_editions_allowed?(product)
 
-      !!product.current_base_variants.find_by_external_id(option_id)&.ships_as_printed_edition?
+      product.current_base_variants.find_by_external_id(option_id)&.then { _1 if _1.ships_as_printed_edition? }
     end
 
     def available_buyer_currencies(line_items)

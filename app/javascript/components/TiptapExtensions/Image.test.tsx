@@ -348,3 +348,37 @@ describe("Image alt text", () => {
     expect(absent.img.hasAttribute("alt")).toBe(false);
   });
 });
+
+describe("Image caption", () => {
+  const mount = (caption: string) => {
+    const instance = new Editor({
+      extensions: [StarterKit, Image],
+      content: `<figure><img src="https://example.com/abc.png"><p class="figcaption">${caption}</p></figure>`,
+    });
+    editor = instance;
+    render(<EditorContent editor={instance} />);
+    return instance;
+  };
+
+  it("puts text typed in an empty caption into the document while the caption is hidden", async () => {
+    const instance = mount("");
+    expect(document.querySelector(".figcaption")).toBeNull();
+
+    // The browser writes a typed character into the page at the caret, and ProseMirror reads it from there.
+    const caret = instance.view.domAtPos(1).node;
+    expect(document.contains(caret)).toBe(true);
+    act(() => void caret.appendChild(document.createTextNode("Typed")));
+
+    await waitFor(() => expect(instance.getHTML()).toContain('<p class="figcaption">Typed</p>'));
+    expect(document.querySelector(".figcaption")?.textContent).toBe("Typed");
+  });
+
+  it("moves the text after the caret to a paragraph under the image on Enter", () => {
+    const instance = mount("Caption");
+    act(() => void instance.commands.setTextSelection(4));
+    act(() => void fireEvent.keyDown(instance.view.dom, { key: "Enter", keyCode: 13 }));
+
+    expect(instance.getHTML()).toMatch(/<p class="figcaption">Cap<\/p><\/figure><p>tion<\/p>$/u);
+    expect(instance.state.selection.$from.parent.textContent).toBe("tion");
+  });
+});

@@ -463,8 +463,8 @@ export default function SettingsPage() {
             </div>
           ) : null}
           {tab === "about" ? (
-            <section className="grid gap-8 p-4! md:p-8!">
-              <header>
+            <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
+              <header className="mobile-app:-mb-2">
                 <h2>About you</h2>
               </header>
               <Fieldset>
@@ -528,9 +528,20 @@ export default function SettingsPage() {
                   from Pages.
                 </FieldsetDescription>
               </Fieldset>
+              {profileSettings.hide_wishlist_button !== null ? (
+                <Fieldset>
+                  <ToggleSettingRow
+                    value={profileSettings.hide_wishlist_button}
+                    onChange={(value) => updateProfileSettings({ hide_wishlist_button: value })}
+                    disabled={!canUpdate}
+                    label="Hide the wishlist button on your product pages"
+                  />
+                  <FieldsetDescription>Products that buyers already saved stay in their wishlists.</FieldsetDescription>
+                </Fieldset>
+              ) : null}
             </section>
           ) : tab === "design" ? (
-            <section className="grid gap-8 p-4! md:p-8!">
+            <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
               {customLandingPageActive ? (
                 <Alert role="status" variant="info">
                   Your custom profile page uses its own design. This preview shows the theme used on your product pages
@@ -698,7 +709,7 @@ export default function SettingsPage() {
             </section>
           ) : tab === "pages" && showPagesTab ? (
             <>
-              <section className="grid gap-8 p-4! md:p-8!">
+              <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
                 <Alert role="status" variant="info">
                   Use this editor to lay out your profile with sections. You can also build a fully custom page with
                   your own agent. Open your{" "}
@@ -720,8 +731,8 @@ export default function SettingsPage() {
               </section>
             </>
           ) : (
-            <section className="grid gap-8 p-4! md:p-8!">
-              <header>
+            <section className="grid gap-8 p-4! md:p-8! mobile-app:gap-4">
+              <header className="mobile-app:-mb-2">
                 <h2>Share</h2>
               </header>
               <ShareButtons

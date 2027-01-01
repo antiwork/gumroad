@@ -154,7 +154,7 @@ export default function AccountStatusSection({
 
       {!accountStatus.is_suspended && accountStatus.compliance_actions.length > 0 ? (
         <Alert role="status" variant="warning">
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1 mobile-app:gap-0.5">
             {accountStatus.compliance_actions.map((action, i) => (
               <ComplianceActionItem key={i} action={action} />
             ))}
@@ -187,7 +187,7 @@ export default function AccountStatusSection({
       ) : null}
       {showReviewNotice && accountStatus.social_connections_for_review ? (
         <Alert role="status" variant="info">
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 mobile-app:gap-4">
             <h3 className="font-bold">While you wait: connect your largest social account other than Instagram</h3>
             <p>
               This is optional, but it gives the review more to go on. It is not identity verification, and it does not

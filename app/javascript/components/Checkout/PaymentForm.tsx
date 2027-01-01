@@ -24,6 +24,7 @@ import {
   preparePaymentRequestPaymentMethodData,
 } from "$app/data/card_payment_method_data";
 import { CardSetupRecaptcha, type RunCardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
+import { paymentElementOpensWindow } from "$app/data/payment_element_methods";
 import {
   getPaymentMethodResult,
   getPaymentRequestPaymentMethodResult,
@@ -50,6 +51,7 @@ import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/component
 import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
 import {
   addressFields,
+  canHoldPress,
   canUsePaypalOneTimeOrder,
   canUseStripePaymentElement,
   canUseStripePaymentElementClientConfirm,
@@ -61,10 +63,12 @@ import {
   getTotalPrice,
   getUnshippableProducts,
   hasShipping,
+  holdsPaymentElementWhileStale,
   isCardReadyToPay,
   isAbovePayPalMaximum,
   isProcessing,
   isSubmitDisabled,
+  mayOfferOtherSellersProduct,
   PaymentMethodType,
   Product as CheckoutProduct,
   type State,
@@ -73,7 +77,6 @@ import {
   paymentElementCollectsFullBillingDetails,
   requiresPaymentElementReusablePaymentMethod,
   requiresReusablePaymentMethodForCardCollection,
-  quoteWillBeFree,
   requiresPayment,
   requiresReusablePaymentMethod,
   shouldSuppressClientConfirmWallets,
@@ -103,7 +106,7 @@ import { Label } from "$app/components/ui/Label";
 import { LinkButton } from "$app/components/ui/LinkButton";
 import { Radio } from "$app/components/ui/Radio";
 import { Select } from "$app/components/ui/Select";
-import { useOnChangeSync } from "$app/components/useOnChange";
+import { useOnChange, useOnChangeSync } from "$app/components/useOnChange";
 import {
   RECAPTCHA_CANCELLED_MESSAGE,
   RECAPTCHA_UNAVAILABLE_MESSAGE,
@@ -131,6 +134,13 @@ const CountryInput = () => {
   const unshippableCountryName =
     state.country === "" && state.unshippableCountry ? state.countries[state.unshippableCountry] : undefined;
 
+  // A state or province from a list belongs to its own country, a county the buyer typed may stay.
+  const stateIn = (country: string) => {
+    if (country === "CA") return state.caProvinces[0];
+    if (country === "US" || state.usStates.includes(state.state) || state.caProvinces.includes(state.state)) return "";
+    return state.state;
+  };
+
   return (
     <Fieldset state={errors.has("country") ? "danger" : undefined}>
       <FieldsetTitle>
@@ -141,13 +151,7 @@ const CountryInput = () => {
         aria-invalid={errors.has("country")}
         aria-describedby={unshippableCountryName ? `${uid}country-unshippable` : countryError.describedBy}
         value={state.country}
-        onChange={(e) =>
-          dispatch({
-            type: "set-value",
-            country: e.target.value,
-            state: e.target.value === "CA" ? state.caProvinces[0] : state.state,
-          })
-        }
+        onChange={(e) => dispatch({ type: "set-value", country: e.target.value, state: stateIn(e.target.value) })}
         disabled={isProcessing(state)}
       >
         {state.country === "" ? (
@@ -232,7 +236,7 @@ const StateInput = () => {
       stateLabel = "County";
       break;
   }
-  const error = useFieldError("state", `Enter your ${stateLabel.toLowerCase()}.`);
+  const error = useFieldError("state", `${states ? "Choose a" : "Enter your"} ${stateLabel.toLowerCase()}.`);
 
   return (
     <Fieldset state={errors.has("state") ? "danger" : undefined}>
@@ -248,6 +252,12 @@ const StateInput = () => {
           onChange={(e) => dispatch({ type: "set-value", state: e.target.value })}
           disabled={isProcessing(state)}
         >
+          {/* Without an option of its own, such a value shows as the first state of the list. */}
+          {states.includes(state.state) ? null : (
+            <option value={state.state} disabled={!state.state}>
+              {state.state || "Choose"}
+            </option>
+          )}
           {states.map((state) => (
             <option key={state} value={state}>
               {state}
@@ -296,9 +306,7 @@ const ZipCodeInput = () => {
   );
 };
 
-// `awaitingFreeQuote` is set while a cart that can only total zero waits for its quote, when
-// requiresPayment cannot know yet; it keeps the payment-only fields from showing and then leaving.
-export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?: boolean }) => {
+export const SharedInputs = () => {
   const compact = useCheckoutAppearance()?.compact ?? false;
   const uid = React.useId();
   const loggedInUser = useLoggedInUser();
@@ -440,7 +448,7 @@ export const SharedInputs = ({ awaitingFreeQuote = false }: { awaitingFreeQuote?
   // field would force the buyer to retype it — PR #6191 review) and tokenization passes the
   // form's name alongside.
   const elementCollectsFullBillingDetails = paymentElementCollectsFullBillingDetails(state);
-  const payable = requiresPayment(state) && !awaitingFreeQuote;
+  const payable = requiresPayment(state);
   const showCountryInput = !(hasShipping(state) || !payable) && !elementCollectsFullBillingDetails;
   const showFullNameInput = payable && !hasShipping(state);
 
@@ -725,6 +733,19 @@ const CustomerDetails = ({ className }: { className?: string }) => {
 // both wallet surfaces (Payment Request Button and Payment Element wallets) must go through
 // applyWalletBillingAddressToCheckout so the tax-critical rules can never drift between them.
 
+// Says why nothing happened: a press on Pay waited for a new price (see canHoldPress), and it was another one.
+const ChangedTotalNotice = () => {
+  const [state] = useState();
+  if (state.heldPress !== "priceChanged") return null;
+  return (
+    <Alert role="status" variant="warning">
+      {requiresPayment(state)
+        ? "The total changed, so you haven't been charged yet. Check it, then press Pay."
+        : "The total changed. Check it, then press Get."}
+    </Alert>
+  );
+};
+
 const PayButton = ({
   className,
   isTestPurchase,
@@ -741,6 +762,7 @@ const PayButton = ({
   // not hide its one submit button (a saved-PayPal membership opens on the PayPal lane).
   const content = (
     <div className={`${className} flex-col !items-stretch gap-4`}>
+      <ChangedTotalNotice />
       <Button
         color="primary"
         onClick={() => dispatch({ type: "offer" })}
@@ -827,6 +849,13 @@ export const CreditCardContent = ({
   }, [dispatch, useSavedCard]);
 
   const [cardError, setCardError] = React.useState(false);
+  // CardElement says whether the card is complete only when that changes.
+  const cardElementCompleteRef = React.useRef(false);
+  // The buyer types a card or takes the other one: what was refused is not what they pay with now.
+  const markCard = (invalid: boolean) => {
+    setCardError(invalid);
+    if (state.cardRefusal) dispatch({ type: "set-value", cardRefusal: undefined });
+  };
 
   // The in-flight elements.submit() started synchronously by the pay-button click for a wallet
   // payment (see walletClickSubmitRef above). Consumed (and cleared) by the tokenization
@@ -862,7 +891,8 @@ export const CreditCardContent = ({
   };
   const useStripePaymentElement = canUseStripePaymentElement(state);
   const useStripePaymentElementClientConfirm = canUseStripePaymentElementClientConfirm(state);
-  const usesPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
+  const fitsPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
+  const usesPaymentElement = fitsPaymentElement || holdsPaymentElementWhileStale(state);
   const stripePaymentElementConfig = usesPaymentElement ? state.checkoutPayment.elements_options : null;
   // CardElement renders Link's inline "save my information" signup under the card fields; a seller
   // can switch that off in checkout settings. Lanes with no card_element config (the element lane
@@ -913,7 +943,7 @@ export const CreditCardContent = ({
   // lane (stripePaymentElementAmount then carries the quote's local-currency total), canonical
   // USD otherwise, or null while an in-flight surcharge refresh makes it unknowable so the
   // input keeps its current mount instead of remounting and wiping entered card details.
-  const stripePaymentElementMountCurrency = getStripePaymentElementMountCurrency(state);
+  const stripePaymentElementMountCurrency = fitsPaymentElement ? getStripePaymentElementMountCurrency(state) : null;
   const handlePaymentElementReady = React.useCallback((controller: PaymentElementController | null) => {
     paymentElementRef.current = controller;
     // A fresh (re)mounted element always starts on the card form, but the ref outlives element
@@ -983,6 +1013,24 @@ export const CreditCardContent = ({
       walletClickSubmitRef.current = null;
     };
   }, [walletClickSubmitRef]);
+
+  // A press on Pay that another field refuses never gets as far as the card, so the card is checked
+  // here too and the buyer sees everything that is missing at once. A wallet or Link is left alone:
+  // there, submit() starts its own window.
+  useOnChange(() => {
+    if (state.paymentMethod !== "card" || useSavedCard) return;
+    if (!usesPaymentElement) {
+      if (!cardElementCompleteRef.current) setCardError(true);
+      return;
+    }
+    if (paymentElementOpensWindow(paymentElementTypeRef.current)) return;
+    paymentElementRef.current?.elements.submit().then(
+      ({ error }) => {
+        if (error) setCardError(true);
+      },
+      () => {},
+    );
+  }, [state.validationFailedCount]);
 
   React.useEffect(() => {
     onPaymentElementReadyChange?.(
@@ -1325,6 +1373,7 @@ export const CreditCardContent = ({
             amount={stripePaymentElementAmount}
             mountCurrency={stripePaymentElementMountCurrency}
             elementsOptions={stripePaymentElementConfig}
+            mayChangeLane={mayOfferOtherSellersProduct(state)}
             setupFutureUsage={
               state.checkoutPayment.integration === "payment_element_client_confirm" &&
               state.checkoutPayment.recurring_upi_registration
@@ -1369,11 +1418,21 @@ export const CreditCardContent = ({
         <CreditCardInput
           savedCreditCard={state.savedCreditCard}
           disabled={isProcessing(state)}
-          onReady={(element) => (cardElementRef.current = element)}
+          onReady={(element) => {
+            cardElementRef.current = element;
+            cardElementCompleteRef.current = false;
+          }}
           invalid={cardError}
+          error={state.cardRefusal}
           useSavedCard={useSavedCard}
-          setUseSavedCard={setUseSavedCard}
-          onChange={(evt) => setCardError(!!evt.error)}
+          setUseSavedCard={(value) => {
+            setUseSavedCard(value);
+            markCard(false);
+          }}
+          onChange={(evt) => {
+            cardElementCompleteRef.current = evt.complete;
+            markCard(!!evt.error);
+          }}
           enableLink={cardElementLinkEnabled}
           savedCardAsRow={savedCardAsRow}
         />
@@ -1436,11 +1495,13 @@ const CreditCardPayButtonContent = ({
   return (
     <div className="flex flex-col gap-[var(--gridRowSpacing,1rem)]">
       <PayRecapLines />
+      <ChangedTotalNotice />
       <Button
         color="primary"
         onClick={() => {
-          // Without a quote this click only requests a new one, so it must not open a wallet sheet.
-          if (state.surcharges.type === "loaded") onPayClick?.();
+          // Without a quote this click only requests a new one, so it must not open a wallet sheet. A press
+          // that can be held never opens one.
+          if (state.surcharges.type === "loaded" || canHoldPress(state)) onPayClick?.();
           dispatch({ type: "offer" });
         }}
         disabled={disabled || isSubmitDisabled(state)}
@@ -1805,8 +1866,9 @@ const PayPalContent = ({
 
   if (!implementation) return null;
 
+  // PayPal's frames are light. In a dark checkout the browser would paint a black box behind them.
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div className="flex flex-col items-center gap-4" style={{ colorScheme: "light" }}>
       {nativePaypal && implementation === "native" ? <PayRecapLines /> : null}
       {nativePaypal && implementation === "native" ? (
         <NativePayPal
@@ -2175,7 +2237,10 @@ const PaymentMethodsSection = ({
   const showPayPal = isPayPalAvailable || (!!state.savedPayPal && !abovePayPalMaximum);
   const payWithSavedPayPal = !!state.savedPayPal && (useSavedPayPal || !isPayPalAvailable);
   const hasMultiplePaymentMethods = showPayPal || canPay;
-  const usesPaymentElement = canUseStripePaymentElement(state) || canUseStripePaymentElementClientConfirm(state);
+  const usesPaymentElement =
+    canUseStripePaymentElement(state) ||
+    canUseStripePaymentElementClientConfirm(state) ||
+    holdsPaymentElementWhileStale(state);
   // The element can't mount before a first quote, so after a failed one Pay must not wait for it.
   const cardPayDisabled = usesPaymentElement && !paymentElementReady && state.surcharges.type !== "error";
 
@@ -2398,9 +2463,6 @@ export const PaymentForm = ({
   const compact = useCheckoutAppearance()?.compact ?? false;
   const isTestPurchase = loggedInUser && state.products.find((product) => product.testPurchase);
   const isFreePurchase = isTestPurchase || !requiresPayment(state);
-  // Without a quote the total reads as unknown, so a free cart would show the card form and then
-  // collapse to the free one when the quote lands (and again on every re-quote).
-  const showFreeLayout = isFreePurchase || (state.surcharges.type !== "loaded" && quoteWillBeFree(state));
 
   const paymentFormRef = React.useRef<HTMLDivElement | null>(null);
   useFocusOnInvalidField(paymentFormRef);
@@ -2437,7 +2499,7 @@ export const PaymentForm = ({
       {showCustomFields ? <CustomFields className="p-4 sm:p-5" /> : null}
       <WithdrawalConsentField className="p-4 sm:p-5" />
       <CustomerDetails className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5" />
-      {!showFreeLayout ? (
+      {!isFreePurchase ? (
         // One box for the whole payment step: the buyer's email address (plus name/country when
         // the selected payment method doesn't collect them) sits directly above "Pay with", so
         // contact details and payment methods read as a single flow instead of two cards.
@@ -2473,7 +2535,7 @@ export const PaymentForm = ({
         <Card borderless={borderless}>
           <CardContent className="sm:p-5">
             <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
-              <SharedInputs awaitingFreeQuote={!isFreePurchase} />
+              <SharedInputs />
               {compact ? refusalAlert : null}
               <PayButton className="flex" card={false} isTestPurchase={!!isTestPurchase} />
               {compact ? null : refusalAlert}

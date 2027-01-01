@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { type AnalyticsDataByReferral, type AnalyticsDataByState } from "$app/data/analytics";
+import {
+  type AnalyticsDataByReferral,
+  type AnalyticsDataByState,
+  type AnalyticsReturningCustomers,
+} from "$app/data/analytics";
 
 import {
   buildAnalyticsCsvFiles,
@@ -55,6 +59,20 @@ const byState: AnalyticsDataByState = {
   },
 };
 
+const returned = { returned_within_30_days: 1, returned_within_60_days: 2, returned_within_90_days: 3 };
+const returningCustomers: AnalyticsReturningCustomers = {
+  summary: { customers: 9, returning_customers: 3, revenue_cents: 9000, returning_revenue_cents: 3000 },
+  products: [
+    { product_permalink: "course", product_name: "Course", customers: 3, ...returned },
+    { product_permalink: "guide", product_name: "Guide, Second Edition", customers: 8, ...returned },
+    { product_permalink: "unselected", product_name: "Unselected", customers: 5, ...returned },
+  ],
+  referrers: [
+    { referrer: "direct", customers: 6, ...returned },
+    { referrer: "google.com", customers: 3, ...returned },
+  ],
+};
+
 const baseInput: AnalyticsCsvInput = {
   byReferral,
   byState,
@@ -68,6 +86,7 @@ const baseInput: AnalyticsCsvInput = {
   endTime: "2026-12-15",
   timeZone: "America/New_York",
   hourly: false,
+  returningCustomers: null,
 };
 
 const csvLines = (content: string) => content.trim().split("\n");
@@ -152,6 +171,36 @@ describe("locations file", () => {
     });
     expect(csv).toContain('"Guide, Second Edition",United States,Oregon,4,0,0.00');
     expect(csv).toContain('"Guide, Second Edition",United States,Other,2,0,0.00');
+  });
+});
+
+describe("returning customers files", () => {
+  const input = { ...baseInput, returningCustomers };
+
+  it("writes the selected products, most customers first", () => {
+    expect(csvLines(csvFor("Returning customers by product")(input))).toEqual([
+      "Product,Customers,Back in 30 days (customers),Back in 60 days (customers),Back in 90 days (customers),Back in 30 days (%),Back in 60 days (%),Back in 90 days (%)",
+      '"Guide, Second Edition",8,1,2,3,12.5%,25%,37.5%',
+      "Course,3,1,2,3,33.3%,66.7%,100%",
+    ]);
+  });
+
+  it("writes every referrer, whatever products are selected", () => {
+    expect(csvLines(csvFor("Returning customers by referrer")({ ...input, selectedProducts: [] }))).toEqual([
+      "Referrer,New customers,Back in 30 days (customers),Back in 60 days (customers),Back in 90 days (customers),Back in 30 days (%),Back in 60 days (%),Back in 90 days (%)",
+      '"Direct, email, IM",6,1,2,3,16.7%,33.3%,50%',
+      "google.com,3,1,2,3,33.3%,66.7%,100%",
+    ]);
+  });
+
+  it("joins the other files only when the report has loaded", () => {
+    const names = (files: ReturnType<typeof buildAnalyticsCsvFiles>) => files.map(({ filename }) => filename);
+
+    expect(names(buildAnalyticsCsvFiles(input)).slice(3)).toEqual([
+      "returning-customers-by-product-2026-12-14-2026-12-15.csv",
+      "returning-customers-by-referrer-2026-12-14-2026-12-15.csv",
+    ]);
+    expect(buildAnalyticsCsvFiles(baseInput)).toHaveLength(3);
   });
 });
 

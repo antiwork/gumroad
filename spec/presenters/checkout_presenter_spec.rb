@@ -293,6 +293,58 @@ describe CheckoutPresenter do
       end
     end
 
+    context "when the link names the buyer" do
+      let(:buyer) { create(:user, name: "Account Name", country: "United States", state: "CA", street_address: "1 Main St", city: "San Francisco", zip_code: "94107") }
+      let(:signed_in) { described_class.new(logged_in_user: buyer, ip: "104.193.168.19") }
+      let(:signed_out) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
+
+      before { Feature.activate(:checkout_link_buyer_prefill) }
+
+      it "prefills the name and country" do
+        expect(signed_out.checkout_props(params: { full_name: " Jane Doe ", country: "de" }, browser_guid:)).to include(full_name: "Jane Doe", country: "DE", state: nil, address: nil)
+      end
+
+      it "keeps the saved country and address when the link names another country" do
+        expect(signed_in.checkout_props(params: { full_name: "Jane Doe", country: "DE" }, browser_guid:)).to include(
+          full_name: "Jane Doe", country: "US", state: "CA", address: { street: "1 Main St", zip: "94107", city: "San Francisco" }
+        )
+      end
+
+      it "uses the link before geolocation when the buyer has no saved country" do
+        buyer.update!(country: nil)
+
+        expect(signed_in.checkout_props(params: { country: "DE" }, browser_guid:)).to include(country: "DE", state: nil, address: nil)
+        expect(signed_in.checkout_props(params: { country: "CA" }, browser_guid:)).to include(country: "CA", state: "AB", address: nil)
+      end
+
+      it "does not attach an address with a blank country to the detected country" do
+        buyer.update!(country: "")
+        allow(GeoIp).to receive(:lookup).and_return(double(country_name: "Germany"))
+
+        [{ country: "DE" }, { full_name: "Jane Doe" }, {}].each do |params|
+          expect(signed_in.checkout_props(params:, browser_guid:)).to include(country: "DE", state: nil, address: nil)
+        end
+      end
+
+      it "keeps the saved address when the link names the same country" do
+        expect(signed_in.checkout_props(params: { country: "US" }, browser_guid:)).to include(country: "US", state: "CA", address: { street: "1 Main St", zip: "94107", city: "San Francisco" })
+      end
+
+      it "keeps the defaults when a value is blank or not a country checkout offers" do
+        defaults = signed_out.checkout_props(params: {}, browser_guid:)
+
+        ["", "XX", "KP", "Germany"].each do |country|
+          expect(signed_out.checkout_props(params: { full_name: " ", country: }, browser_guid:)).to eq(defaults)
+        end
+      end
+
+      it "keeps the defaults while the feature is off" do
+        Feature.deactivate(:checkout_link_buyer_prefill)
+
+        expect(signed_in.checkout_props(params: { full_name: "Jane Doe", country: "DE" }, browser_guid:)).to eq(signed_in.checkout_props(params: {}, browser_guid:))
+      end
+    end
+
     it "does not show paused upsells" do
       product = create(:product_with_digital_versions, user: create(:named_user))
       upsell = create(:upsell, seller: product.user, product:)
@@ -327,6 +379,21 @@ describe CheckoutPresenter do
 
       upsell.update!(paused: true)
       expect(@instance.checkout_props(params:, browser_guid:)[:add_products].first[:product][:cross_sells]).to be_empty
+    end
+
+    it "lists the offers that the offered product carries too" do
+      seller = create(:named_user)
+      product, upgrade, add_on = create_list(:product, 3, user: seller)
+      cross_sell = ->(**options) { create(:upsell, seller:, product: add_on, cross_sell: true, **options) }
+      upgrade_offer = cross_sell.(product: upgrade, selected_products: [product], replace_selected_products: true)
+      shared_offer = cross_sell.(selected_products: [product, upgrade])
+      universal_offer = cross_sell.(universal: true)
+      cross_sell.(selected_products: [product])
+      cross_sell.(selected_products: [product, upgrade], paused: true)
+
+      cross_sells = @instance.checkout_props(params: { product: product.unique_permalink }, browser_guid:)[:add_products].first[:product][:cross_sells]
+      expect(cross_sells.find { _1[:id] == upgrade_offer.external_id }[:offered_product_cross_sell_ids])
+        .to contain_exactly(shared_offer.external_id, universal_offer.external_id)
     end
 
     context "when a cross-sell offers an affiliated product" do
@@ -745,6 +812,7 @@ describe CheckoutPresenter do
             can_gift: true,
             upsell: {
               id: upsell.external_id,
+              position: nil,
               description: 'Visit <a href="https://google.com" target="_blank" rel="noopener">https://google.com</a> to learn more about this offer',
               text: "Take advantage of this excellent offer!",
             },
@@ -752,6 +820,7 @@ describe CheckoutPresenter do
             cross_sells: [
               {
                 id: cross_sell2.external_id,
+                position: nil,
                 replace_selected_products: false,
                 text: "Take advantage of this excellent offer!",
                 description: '<a href="https://gumroad.com" target="_blank" rel="noopener">https://gumroad.com</a> is the best!',
@@ -766,6 +835,7 @@ describe CheckoutPresenter do
                   minimum_amount_cents: nil,
                 },
                 offered_product: @instance.checkout_product(offered_product, offered_product.cart_item({}), {}, include_cross_sells: false),
+                offered_product_cross_sell_ids: [],
               },
             ],
             bundle_products: [],
@@ -1359,15 +1429,23 @@ describe CheckoutPresenter do
 
   describe "#embeddable?" do
     let(:instance) { described_class.new(logged_in_user: nil, ip: "104.193.168.19") }
-    let(:seller) { create(:user) }
+    let(:seller) { create(:user, embedded_checkout_sites: ["https://example.com"]) }
     let(:product) { create(:product, user: seller) }
-    let(:other_product) { create(:product) }
+    let(:other_product) { create(:product, user: create(:user, embedded_checkout_sites: ["https://example.com"])) }
 
     before { Feature.activate_user(:embedded_checkout, seller) }
 
     it "needs the flag on the seller of every product in the link" do
       expect(instance.embeddable?(params: { product: product.unique_permalink })).to be(true)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, create(:product, user: seller).unique_permalink] })).to be(true)
+
+      expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
+      expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
+    end
+
+    it "needs a website from the seller of every product in the link" do
+      Feature.activate_user(:embedded_checkout, other_product.user)
+      other_product.user.update!(embedded_checkout_sites: [])
 
       expect(instance.embeddable?(params: { product: other_product.unique_permalink })).to be(false)
       expect(instance.embeddable?(params: { product: [product.unique_permalink, other_product.unique_permalink] })).to be(false)
@@ -1534,6 +1612,23 @@ describe CheckoutPresenter do
       expect(instance.checkout_product(product, cart_item, {})[:product][:cross_sells]).to be_empty
     end
 
+    it "gives each offer the place the seller chose while the feature is on" do
+      seller = create(:named_user)
+      product = create(:product_with_digital_versions, user: seller)
+      version_upgrade = create(:upsell, seller:, product:)
+      add_on, unplaced_add_on = create_list(:upsell, 2, seller:, cross_sell: true, selected_products: [product])
+      seller.update!(checkout_upsell_order: [add_on.id, version_upgrade.id])
+      positions = lambda do
+        product_props = described_class.new(logged_in_user: nil, ip: "127.0.0.1").checkout_product(product, product.cart_item({}), {})[:product]
+        [product_props[:upsell], *product_props[:cross_sells]].to_h { [_1[:id], _1[:position]] }
+      end
+
+      expect(positions.call).to eq(add_on.external_id => nil, version_upgrade.external_id => nil, unplaced_add_on.external_id => nil)
+
+      Feature.activate_user(:checkout_upsell_order, seller)
+      expect(positions.call).to eq(add_on.external_id => 0, version_upgrade.external_id => 1, unplaced_add_on.external_id => nil)
+    end
+
     context "when a cross-sell follows the version the buyer selected" do
       let(:seller) { create(:named_user) }
       let(:product) { create(:product, user: seller) }
@@ -1639,6 +1734,37 @@ describe CheckoutPresenter do
 
         @subscription.update!(cancelled_by_buyer: true)
         expect(presenter.subscription_manager_props(subscription: @subscription.reload)[:used_card]).to be_present
+      end
+
+      it "runs as many queries for many tiers as for a few",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        load_options = lambda do
+          queries = []
+          counter = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+          subscription = Subscription.find(@subscription.id)
+          props = ActiveSupport::Notifications.subscribed(counter, "sql.active_record") do
+            described_class.new(logged_in_user: nil, ip: "127.0.0.1").subscription_manager_props(subscription:)
+          end
+          [props[:product][:options].map { _1.slice(:quantity_left, :recurrence_price_values) }, queries.size]
+        end
+        load_options.call
+        options, query_count = load_options.call
+        expect(options.size).to eq(2)
+
+        3.times do |index|
+          tier = create(:variant, variant_category: @product.tier_category, max_purchase_count: 10, sales_count_for_inventory_cache: index)
+          tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: (index + 7) * 100 })
+        end
+
+        more_options, more_query_count = load_options.call
+        expect(more_options.last(3)).to eq(
+          [
+            { quantity_left: 10, recurrence_price_values: { "monthly" => { price_cents: 700, suggested_price_cents: nil } } },
+            { quantity_left: 9, recurrence_price_values: { "monthly" => { price_cents: 800, suggested_price_cents: nil } } },
+            { quantity_left: 8, recurrence_price_values: { "monthly" => { price_cents: 900, suggested_price_cents: nil } } },
+          ]
+        )
+        expect(more_query_count).to eq(query_count)
       end
 
       it "keeps the old price when a paid member restarts before renewal",
@@ -1810,6 +1936,7 @@ describe CheckoutPresenter do
                                  end_time_of_subscription: @subscription.end_time_of_subscription.iso8601,
                                  successful_purchases_count: 1,
                                  remaining_charges_count: nil,
+                                 is_single_charge: false,
                                  is_in_free_trial: false,
                                  is_test: false,
                                  is_overdue_for_charge: false,

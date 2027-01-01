@@ -100,6 +100,7 @@ const creatorProfile = {
   is_verified: false,
   can_edit: true,
   hide_follow_form: false,
+  hide_wishlist_button: null,
 };
 
 const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettingsForm => ({
@@ -115,6 +116,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   banner_blob_id: null,
   product_page_storefront_enabled: false,
   hide_follow_form: false,
+  hide_wishlist_button: null,
   ...overrides,
 });
 
@@ -559,5 +561,33 @@ describe("Profile settings preview without saved sections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
     await waitFor(() => expect(request).toHaveBeenCalledOnce());
     expect(request.mock.calls[0]?.[0].data).toMatchObject({ sections: [], tabs: [{ name: "Home", sections: [] }] });
+  });
+});
+
+describe("Profile settings wishlist button", () => {
+  const label = "Hide the wishlist button on your product pages";
+  const renderSettings = (hide_wishlist_button: boolean | null) => {
+    page.set(pageProps(settings({ hide_wishlist_button })));
+    render(
+      <UserAgentProvider value={{ isMobile: false, locale: "en" }}>
+        <SettingsPage />
+      </UserAgentProvider>,
+    );
+  };
+
+  it("leaves the setting out while the feature is off", () => {
+    renderSettings(null);
+
+    expect(screen.queryByRole("switch", { name: label })).toBeNull();
+  });
+
+  it("saves the setting when the seller turns it on", async () => {
+    renderSettings(false);
+    fireEvent.click(screen.getByRole("switch", { name: label }));
+    page.state.reloadProps = pageProps(settings({ hide_wishlist_button: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(request.mock.calls[0]?.[0].data).toMatchObject({ user: { hide_wishlist_button: true } });
   });
 });

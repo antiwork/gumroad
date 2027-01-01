@@ -50,6 +50,7 @@ type ProductPreviewProps = {
   sellerRefundPolicyEnabled: boolean;
   sellerRefundPolicy: Pick<RefundPolicy, "title" | "fine_print">;
   showRefundPolicyModal?: boolean;
+  hideWishlistButton?: boolean;
 };
 
 export const ProductPreview = ({
@@ -62,6 +63,7 @@ export const ProductPreview = ({
   sellerRefundPolicyEnabled,
   sellerRefundPolicy,
   showRefundPolicyModal,
+  hideWishlistButton = false,
 }: ProductPreviewProps) => {
   const currentSeller = useCurrentSeller();
   const url = useProductUrl(uniquePermalink, bundle.custom_permalink);
@@ -111,6 +113,7 @@ export const ProductPreview = ({
           is_multiseat_license: false,
           is_licensed: false,
           hide_sold_out_variants: false,
+          hide_wishlist_button: hideWishlistButton,
           product_layout: bundle.product_layout ?? "classic",
           native_type: "bundle",
           sales_count: bundle.should_show_sales_count ? salesCountForInventory : null,

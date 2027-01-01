@@ -3,19 +3,19 @@ import { SaleItem } from "@/components/dashboard/sale-item";
 import { SalePurchase, TimeRange, useSalesAnalytics } from "@/components/dashboard/use-sales-analytics";
 import { GettingStartedPlaceholder } from "@/components/getting-started-placeholder";
 import { ListLoading, ListLoadingMore, ListMessage, ListRetry } from "@/components/list-message";
+import { ListSeparator } from "@/components/list-row";
 import { NEW_PRODUCT_BUTTON_CLEARANCE } from "@/components/new-product-button";
 import { useSales } from "@/components/sales/use-sales";
 import { TabScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { Tabs } from "@/components/ui/tabs";
 import { Text } from "@/components/ui/text";
-import { UnderlineTabs } from "@/components/ui/underline-tabs";
 import { useHasBeenOpened } from "@/components/use-has-been-opened";
 import { usePullToRefresh } from "@/components/use-pull-to-refresh";
 import { useAuth } from "@/lib/auth-context";
 import { useEffect, useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
-import { useCSSVariable } from "uniwind";
 
 const TIME_RANGES: { label: string; value: TimeRange }[] = [
   { label: "Today", value: "day" },
@@ -27,7 +27,7 @@ const TIME_RANGES: { label: string; value: TimeRange }[] = [
 const HeaderRetry = ({ message, onRetry }: { message: string; onRetry: () => void }) => (
   <View className="flex-row items-center gap-2">
     <Text className="text-muted">{message}</Text>
-    <Button variant="ghost" size="sm" onPress={onRetry}>
+    <Button size="sm" onPress={onRetry}>
       <Text>Retry</Text>
     </Button>
   </View>
@@ -39,7 +39,6 @@ export default function Dashboard() {
   const totals = useSalesAnalytics({ enabled: hasBeenOpened && isCreator !== false });
   const isAllRange = totals.timeRange === "all";
   const allSales = useSales("", isCreator !== false && isAllRange);
-  const accentColor = useCSSVariable("--color-accent") as string;
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,7 +46,7 @@ export default function Dashboard() {
   }, [hasBeenOpened, isCreator, refreshCreatorStatus]);
 
   const refetch = () => Promise.all([totals.refetch(), isAllRange ? allSales.refetch() : null]);
-  const { refreshing, onRefresh } = usePullToRefresh(refetch);
+  const { onRefresh, refreshControlProps } = usePullToRefresh(refetch);
 
   const salesCount = totals.data?.sales_count ?? 0;
   const sales = isAllRange ? allSales.sales : (totals.data?.purchases ?? []);
@@ -61,9 +60,10 @@ export default function Dashboard() {
         data={isCreator === false ? [] : sales}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => <SaleItem sale={item} onPress={() => setSelectedSaleId(item.id)} />}
+        ItemSeparatorComponent={ListSeparator}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: NEW_PRODUCT_BUTTON_CLEARANCE }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accentColor} />}
+        refreshControl={<RefreshControl {...refreshControlProps} />}
         onEndReached={() => {
           if (isAllRange && allSales.hasNextPage && !allSales.isFetchingNextPage && !allSales.isFetchNextPageError)
             void allSales.fetchNextPage();
@@ -72,8 +72,8 @@ export default function Dashboard() {
         ListHeaderComponent={
           !hasBeenOpened || isAuthLoading || isCreator === false ? undefined : (
             <>
-              <UnderlineTabs options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
-              <View className="min-h-28 justify-center px-4 pt-5 pb-3">
+              <Tabs options={TIME_RANGES} value={totals.timeRange} onChange={totals.setTimeRange} />
+              <View className="min-h-24.5 justify-center gap-4 px-4 pt-4">
                 {totals.isLoading ? (
                   <LoadingSpinner size="small" />
                 ) : totals.isLoadingError ? (
@@ -82,10 +82,12 @@ export default function Dashboard() {
                   )
                 ) : (
                   <>
-                    <Text className="text-5xl leading-14 font-bold">{totals.data?.formatted_revenue ?? "$0"}</Text>
-                    <Text className="text-muted">
-                      from {salesCount.toLocaleString()} sale{salesCount !== 1 ? "s" : ""}
-                    </Text>
+                    <View className="gap-0.5">
+                      <Text className="text-5xl leading-14 font-bold">{totals.data?.formatted_revenue ?? "$0"}</Text>
+                      <Text className="text-muted">
+                        from {salesCount.toLocaleString()} sale{salesCount !== 1 ? "s" : ""}
+                      </Text>
+                    </View>
                     {hasFailedToRefresh ? (
                       <HeaderRetry message="Couldn't refresh." onRetry={() => void onRefresh()} />
                     ) : null}

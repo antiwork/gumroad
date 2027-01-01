@@ -24,6 +24,8 @@ class LuluEditionPresenter
       cover: file_props("cover"),
       cover_size: edition.cover_width_points && { width: inches(edition.cover_width_points), height: inches(edition.cover_height_points) },
       currency_type:,
+      # What a buyer pays to ship one copy, in USD cents.
+      shipping_cents: edition.shipping_cents_by_destination&.transform_values(&:first),
       lowest_price_cents: lowest_price_in(currency_type),
     }
   end

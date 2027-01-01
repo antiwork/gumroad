@@ -33,6 +33,7 @@ type Scope =
   | "mark_sales_as_shipped"
   | "refund_sales"
   | "edit_sales"
+  | "manage_memberships"
   | "unfurl"
   | "view_profile"
   | "edit_profile"
@@ -55,6 +56,7 @@ const SCOPE_DESCRIPTIONS: Record<Scope, string> = {
   mark_sales_as_shipped: "Mark your sales as shipped.",
   refund_sales: "Refund your sales.",
   edit_sales: "Refund your sales, revoke or restore buyer access, and resend purchase receipts to customers.",
+  manage_memberships: "Change the plan, seats or card of your members and cancel their memberships.",
   unfurl: "Fetch public information of any product to preview it in Notion.",
   view_profile: "See your profile data.",
   edit_profile: "Edit your profile name and bio.",
@@ -129,7 +131,7 @@ export default function AuthorizedApplicationsPage() {
                         />
                       </div>
                       <div>
-                        <h3 style={{ marginBottom: "var(--spacer-1)" }}>
+                        <h3 className="mobile-app:mb-0.5!" style={{ marginBottom: "var(--spacer-1)" }}>
                           {application.name}
                           {application.is_own_app ? <span> (Your application)</span> : null}
                         </h3>

@@ -1,12 +1,12 @@
 import { ContentPageNav, TocPage } from "@/components/content-page-nav";
+import { PurchaseMenu } from "@/components/library/purchase-menu";
 import { fetchPurchaseDetail, usePurchase } from "@/components/library/use-purchases";
+import { ListMessage } from "@/components/list-message";
 import { MiniAudioPlayer } from "@/components/mini-audio-player";
 import { PurchaseAudioFiles } from "@/components/purchase-audio-files";
 import { StyledWebView } from "@/components/styled";
-import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Screen } from "@/components/ui/screen";
-import { Text } from "@/components/ui/text";
 import { ReadAloudControls } from "@/components/read-aloud-controls";
 import { useAddRecentPurchase } from "@/components/library/use-recent-products";
 import { useAudioPlayerSync } from "@/components/use-audio-player-sync";
@@ -20,7 +20,13 @@ import { safeOpenURL } from "@/lib/open-url";
 import { shareFile } from "@/lib/share";
 import { useWebViewSession } from "@/lib/use-webview-session";
 import { WEBVIEW_STALL_TIMEOUT_MS } from "@/lib/webview-stall";
-import { buildAuthenticatedWebViewUrl, isWebBuildPlayerUrl, webReaderUrl } from "@/lib/webview-url";
+import {
+  buildAuthenticatedWebViewUrl,
+  bundledPurchaseFromUrl,
+  isStorefrontUrl,
+  isWebBuildPlayerUrl,
+  webReaderUrl,
+} from "@/lib/webview-url";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Sentry from "@sentry/react-native";
@@ -161,6 +167,16 @@ export default function DownloadScreen() {
       if (handleAuthenticationNavigation(request.url)) return false;
       if (isWebBuildPlayerUrl(request.url, token)) {
         router.push({ pathname: "/web-build-player", params: { token, title: purchase?.name ?? "" } });
+        return false;
+      }
+      // A product of a bundle. This screen downloads and plays files with its own token, which does not cover them.
+      const bundledPurchase = bundledPurchaseFromUrl(request.url);
+      if (bundledPurchase && bundledPurchase.token !== token) {
+        router.push({ pathname: "/purchase/[token]", params: bundledPurchase });
+        return false;
+      }
+      if (isStorefrontUrl(request.url)) {
+        safeOpenURL(request.url);
         return false;
       }
       if (
@@ -329,6 +345,7 @@ export default function DownloadScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: purchase?.name ?? "" }} />
+      {purchase ? <PurchaseMenu purchase={purchase} /> : null}
       <StyledWebView
         key={`${webViewKey}-${reloadCount}`}
         ref={webViewRef}
@@ -368,20 +385,17 @@ export default function DownloadScreen() {
         onMessage={handleMessage}
       />
       {isDownloading && (
-        <View className="absolute inset-0 items-center justify-center bg-black/50">
+        <View className="absolute inset-0 items-center justify-center bg-scrim">
           <LoadingSpinner size="large" />
         </View>
       )}
       {loadFailed ? (
-        <View className="absolute inset-0 items-center justify-center gap-4 bg-body-bg p-6">
-          <Text className="text-center text-lg font-bold text-foreground">This product didn&apos;t load</Text>
-          <Text className="text-center font-sans text-muted">
-            Check your connection and try again. If it keeps happening, close and reopen the app.
-          </Text>
-          <Button onPress={handleWebViewRetry}>
-            <Text>Try again</Text>
-          </Button>
-        </View>
+        <ListMessage
+          className="absolute inset-0 justify-center bg-body-bg"
+          title="This product didn't load"
+          description="Check your connection and try again. If it keeps happening, close and reopen the app."
+          action={{ label: "Try again", onPress: handleWebViewRetry }}
+        />
       ) : null}
       {showAudioFiles && !epubReadAloud.isReaderOpen ? (
         <PurchaseAudioFiles

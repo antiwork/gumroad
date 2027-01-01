@@ -104,7 +104,11 @@ export default function PostScreen() {
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [fontFaces, setFontFaces] = useState("");
 
-  const [foreground, bodyBg, fontFamily] = useCSSVariable(["--color-foreground", "--color-body-bg", "--font-sans"]);
+  const [foreground, background, fontFamily] = useCSSVariable([
+    "--color-foreground",
+    "--color-background",
+    "--font-sans",
+  ]);
 
   useEffect(() => {
     fontDataPromise
@@ -127,7 +131,7 @@ export default function PostScreen() {
 <style>
   ${fontFaces}
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: '${fontFamily}', system-ui, sans-serif; font-size: 16px; line-height: 1.6; color: ${foreground}; background: ${bodyBg}; padding: 0; overflow-wrap: break-word; word-wrap: break-word; }
+  body { font-family: '${fontFamily}', system-ui, sans-serif; font-size: 16px; line-height: 1.6; color: ${foreground}; background: ${background}; padding: 0; overflow-wrap: break-word; word-wrap: break-word; }
   img { max-width: 100%; height: auto; }
   a { color: ${foreground}; }
   p { margin-bottom: 12px; }
@@ -245,9 +249,9 @@ export default function PostScreen() {
 
   if (!post) {
     return (
-      <Screen>
+      <Screen className="bg-background">
         <Stack.Screen options={{ title: "" }} />
-        <View className="flex-1 items-center justify-center bg-body-bg">
+        <View className="flex-1 items-center justify-center">
           <LoadingSpinner size="large" />
         </View>
       </Screen>
@@ -255,26 +259,35 @@ export default function PostScreen() {
   }
 
   return (
-    <Screen>
+    <Screen className="bg-background">
       <Stack.Screen options={{ title: "" }} />
-      <ScrollView className="flex-1 bg-body-bg" contentContainerStyle={{ paddingBottom: bottom + 16 }}>
-        <View className="px-4 py-6">
-          <Text className="text-2xl">{post.name}</Text>
-          <Pressable className="mt-3 mb-2 flex-row items-center gap-3" onPress={handleCreatorPress}>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: post.files_data?.length ? bottom : bottom + 16 }}
+      >
+        <View className="gap-4 px-4 pt-4">
+          <Text accessibilityRole="header" className="text-2xl font-bold">
+            {post.name}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            className="flex-row items-center gap-3 active:opacity-60"
+            onPress={handleCreatorPress}
+          >
             {post.creator_profile_picture_url ? (
               <StyledImage
                 source={{ uri: post.creator_profile_picture_url }}
-                className="size-8 rounded-full border border-foreground bg-muted"
+                className="size-8 rounded-full bg-secondary"
               />
             ) : null}
-            <View className="flex-1">
-              <Text className="text-sm">{post.creator_name}</Text>
-              <Text className="text-sm">{formatDate(post.published_at)}</Text>
+            <View className="flex-1 gap-0.5">
+              <Text className="text-sm font-bold">{post.creator_name}</Text>
+              <Text className="text-sm text-muted">{formatDate(post.published_at)}</Text>
             </View>
           </Pressable>
 
           {htmlContent && (
-            <View style={{ height: bodyHeight, marginTop: 16 }}>
+            <View style={{ height: bodyHeight }}>
               <BaseWebView
                 // react-native-webview@14 types the component as a plain FunctionComponent, so its
                 // imperative ref is missing from the types even though the runtime provides it.
@@ -300,46 +313,47 @@ export default function PostScreen() {
           )}
 
           {post.call_to_action_text && post.call_to_action_url && (
-            <Button className="mt-4" onPress={handleCtaPress}>
+            <Button variant="primary" onPress={handleCtaPress}>
               <Text>{post.call_to_action_text}</Text>
             </Button>
           )}
         </View>
 
         {post.files_data && post.files_data.length > 0 && (
-          <View className="mx-4 rounded border border-border bg-background">
+          <View>
             {post.files_data.map((file, index) => {
               const [fileName, extension] = file.name.split(/\.(?=[^.]+$)/);
               const mediaType = getMediaType(file);
               return (
-                <View key={file.id} className={`gap-3 p-4 ${index > 0 ? "border-t border-border" : ""}`}>
+                <View key={file.id} className="gap-4 p-4">
+                  {index > 0 ? <View className="absolute top-0 right-4 left-13 h-px bg-separator" /> : null}
                   <View className="flex-row items-center gap-3">
-                    <LineIcon name={fileIconName(mediaType)} size={20} className="text-foreground" />
-                    <View className="flex-1">
+                    <LineIcon name={fileIconName(mediaType)} size={24} className="text-foreground" />
+                    <View className="min-w-0 flex-1 gap-0.5">
                       <Text numberOfLines={1}>{fileName}</Text>
-                      {extension ? <Text>{extension.toUpperCase()}</Text> : null}
+                      {extension ? <Text className="text-sm text-muted">{extension.toUpperCase()}</Text> : null}
                     </View>
                   </View>
                   <View className="flex-row gap-2 self-end">
                     <Button
-                      variant="outline"
+                      size="sm"
                       onPress={() => handleFileDownload(file.id)}
                       disabled={!purchase || downloadingFileId === file.id}
                     >
                       {downloadingFileId === file.id ? <LoadingSpinner size="small" /> : <Text>Download</Text>}
                     </Button>
                     {mediaType === "audio" && (
-                      <Button onPress={() => handleAudioPress(file.id)} disabled={!purchase}>
+                      <Button size="sm" onPress={() => handleAudioPress(file.id)} disabled={!purchase}>
                         <Text>{activeResourceId === file.id && isPlaying ? "Pause" : "Play"}</Text>
                       </Button>
                     )}
                     {mediaType === "video" && (
-                      <Button onPress={() => handleVideoPress(file.id)} disabled={!purchase}>
+                      <Button size="sm" onPress={() => handleVideoPress(file.id)} disabled={!purchase}>
                         <Text>Watch</Text>
                       </Button>
                     )}
                     {mediaType === "pdf" && (
-                      <Button onPress={() => handlePdfPress(file.id)} disabled={!purchase}>
+                      <Button size="sm" onPress={() => handlePdfPress(file.id)} disabled={!purchase}>
                         <Text>Read</Text>
                       </Button>
                     )}

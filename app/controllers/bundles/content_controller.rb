@@ -67,6 +67,15 @@ class Bundles::ContentController < Bundles::BaseController
     end
   end
 
+  # Not part of `update`: the form only holds the products.
+  def remove_text
+    e404 unless @bundle.is_bundle? && Feature.active?(:bundle_pages, @bundle.user)
+
+    Bundle::PageText.new(@bundle).remove!
+
+    render json: { success: true }
+  end
+
   private
     def content_permitted_params
       params.permit(products: %i[product_id variant_id quantity position]).fetch(:products, [])

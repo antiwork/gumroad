@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 class AdultKeywordDetector
-  # TODO: Add "pin-up" and "AB/DL". We may have to revisit our approach so we can include non-alphabet characters in the
-  # list of adult keywords
+  # The tokenizer turns every non-letter character into a space, so a keyword written with a
+  # hyphen or a slash ("pin-up", "AB/DL") never shows up as one token. These keywords are
+  # matched against the raw text instead. The parts must touch the hyphen or slash, so
+  # "pin up a notice" does not match.
+  PUNCTUATED_ADULT_KEYWORD_REGEX = /\b(pin-up|ab\/dl)\b/i
 
   ADULT_KEYWORD_REGEX = Regexp.new(
     "\\b(" +
@@ -54,6 +57,7 @@ class AdultKeywordDetector
 
     tokens_as_string = tokens.join(" ")
 
-    ADULT_KEYWORD_REGEX.match(tokens_as_string)&.[](1)
+    ADULT_KEYWORD_REGEX.match(tokens_as_string)&.[](1) ||
+      text.to_s[PUNCTUATED_ADULT_KEYWORD_REGEX, 1]&.downcase
   end
 end

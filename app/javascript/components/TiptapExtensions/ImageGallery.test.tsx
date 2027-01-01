@@ -187,6 +187,13 @@ describe("Image gallery document", () => {
     expect(outline()).toEqual(["before", "text"]);
   });
 
+  it("starts a paragraph below the gallery on Enter in its last caption", () => {
+    mount(galleryOf(2));
+    editor.commands.setTextSelection(editor.state.doc.content.size - 2);
+    fireEvent.keyDown(editor.view.dom, { key: "Enter", keyCode: 13 });
+    expect(outline()).toEqual([["1", "2"], ""]);
+  });
+
   it("selects one image at a time", () => {
     mount(galleryOf(2));
     editor.commands.setNodeSelection(1);

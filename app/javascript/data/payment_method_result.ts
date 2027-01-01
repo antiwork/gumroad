@@ -128,21 +128,17 @@ export type AnyPaymentMethodResult =
   | OneOffPaymentRequestPaymentMethodResult
   | ReusablePaymentRequestPaymentMethodResult;
 
-// FIXME: overloads will not properly type the cases where an argument is a union
-// see https://github.com/microsoft/TypeScript/issues/33912
-// this fn & the other one should be changed to properly type these cases when TypeScript is able to properly support this in some form
-// or when we come up with a good work around
-export async function getPaymentMethodResult(selected: SavedSelectedPaymentMethod): Promise<SavedPaymentMethodResult>;
-export async function getPaymentMethodResult(
-  selected: NewPayPalNativeSelectedPaymentMethod | NewPayPalBraintreeSelectedPaymentMethod,
-): Promise<PayPalPaymentMethodResult>;
-export async function getPaymentMethodResult(
-  selected: NewCardSelectedPaymentMethod | NewPaymentElementSelectedPaymentMethod,
-): Promise<OneOffNewCardPaymentMethodResult>;
-// catch-all
-export async function getPaymentMethodResult(
-  selected: SelectedPaymentMethod,
-): Promise<SavedPaymentMethodResult | PayPalPaymentMethodResult | OneOffNewCardPaymentMethodResult>;
+type PaymentMethodResultFor<T extends SelectedPaymentMethod> = T extends SavedSelectedPaymentMethod
+  ? SavedPaymentMethodResult
+  : T extends NewPayPalNativeSelectedPaymentMethod | NewPayPalBraintreeSelectedPaymentMethod
+    ? PayPalPaymentMethodResult
+    : T extends NewCardSelectedPaymentMethod | NewPaymentElementSelectedPaymentMethod
+      ? OneOffNewCardPaymentMethodResult
+      : never;
+
+export async function getPaymentMethodResult<T extends SelectedPaymentMethod>(
+  selected: T,
+): Promise<PaymentMethodResultFor<T>>;
 
 export async function getPaymentMethodResult(
   selected: SelectedPaymentMethod,
@@ -236,30 +232,24 @@ export async function getPaymentMethodResult(
   }
 }
 
-// FIXME: see above
+type ReusablePaymentMethodResultFor<T extends SelectedPaymentMethod> = T extends SavedSelectedPaymentMethod
+  ? SavedPaymentMethodResult
+  : T extends NewPayPalNativeSelectedPaymentMethod | NewPayPalBraintreeSelectedPaymentMethod
+    ? PayPalPaymentMethodResult
+    : T extends NewCardSelectedPaymentMethod | NewPaymentElementSelectedPaymentMethod
+      ? ReusableNewCardPaymentMethodResult
+      : never;
+
 type ReusableOptions = {
   products: Product[];
   billingInfo?: FutureChargesBillingInfo | null;
   mandateReliabilitySetup?: boolean;
   recaptcha?: CardSetupRecaptcha | null;
 };
-export async function getReusablePaymentMethodResult(
-  selected: SavedSelectedPaymentMethod,
+export async function getReusablePaymentMethodResult<T extends SelectedPaymentMethod>(
+  selected: T,
   options: ReusableOptions,
-): Promise<SavedPaymentMethodResult>;
-export async function getReusablePaymentMethodResult(
-  selected: NewPayPalNativeSelectedPaymentMethod | NewPayPalBraintreeSelectedPaymentMethod,
-  options: ReusableOptions,
-): Promise<PayPalPaymentMethodResult>;
-export async function getReusablePaymentMethodResult(
-  selected: NewCardSelectedPaymentMethod | NewPaymentElementSelectedPaymentMethod,
-  options: ReusableOptions,
-): Promise<ReusableNewCardPaymentMethodResult>;
-// catch-all
-export async function getReusablePaymentMethodResult(
-  selected: SelectedPaymentMethod,
-  { products }: ReusableOptions,
-): Promise<SavedPaymentMethodResult | PayPalPaymentMethodResult | ReusableNewCardPaymentMethodResult>;
+): Promise<ReusablePaymentMethodResultFor<T>>;
 
 export async function getReusablePaymentMethodResult(
   selected: SelectedPaymentMethod,

@@ -6,7 +6,14 @@ import { classNames } from "$app/utils/classNames";
 
 export const Rows = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
-    <div className={classNames("rounded-sm border border-border bg-background", className)} {...props} ref={ref} />
+    <div
+      className={classNames(
+        "rounded-sm border border-border bg-background mobile-app:rounded-3xl mobile-app:border-transparent",
+        className,
+      )}
+      {...props}
+      ref={ref}
+    />
   ),
 );
 Rows.displayName = "Rows";

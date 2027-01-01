@@ -1,7 +1,8 @@
 import { Image as ImageIcon } from "@boxicons/react";
 import { Node as TiptapNode } from "@tiptap/core";
 import { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Transaction } from "@tiptap/pm/state";
+import { TextSelection, Transaction } from "@tiptap/pm/state";
+import { insertPoint } from "@tiptap/pm/transform";
 import { EditorView } from "@tiptap/pm/view";
 import { NodeViewContent, NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import * as React from "react";
@@ -254,13 +255,17 @@ const ImageNodeView = ({ node, editor, getPos }: NodeViewProps) => {
         ) : (
           imageMarkup
         )}
-        {hasFocus || node.content.size > 0 ? (
-          <NodeViewContent
-            as="p"
-            className={classNames("figcaption", !node.content.size && "is-empty")}
-            data-placeholder="Add a caption"
-          />
-        ) : null}
+        {/* Always in the page, with no height while it is empty and closed. ProseMirror can put the caret here
+            at any time, and without this element the browser writes the typed text outside the document. */}
+        <NodeViewContent
+          as="p"
+          className={
+            hasFocus || node.content.size > 0
+              ? classNames("figcaption", !node.content.size && "is-empty")
+              : "pointer-events-none m-0! h-0"
+          }
+          data-placeholder="Add a caption"
+        />
 
         {isUploading ? (
           <div
@@ -350,6 +355,25 @@ export const Image = TiptapNode.create({
 
   addNodeView() {
     return ReactNodeViewRenderer(ImageNodeView);
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      // ProseMirror never splits an isolating node, so without this Enter does nothing in a caption.
+      Enter: ({ editor }) => {
+        const { $from, $to } = editor.state.selection;
+        const { paragraph } = editor.schema.nodes;
+        if ($from.parent.type !== this.type || !$from.sameParent($to) || !paragraph) return false;
+        const below = insertPoint(editor.state.doc, $from.after(), paragraph);
+        if (below === null) return false;
+        const { tr } = editor.state;
+        tr.insert(below, paragraph.create(null, $from.parent.content.cut($to.parentOffset)))
+          .setSelection(TextSelection.create(tr.doc, below + 1))
+          .delete($from.pos, $from.end());
+        editor.view.dispatch(tr.scrollIntoView());
+        return true;
+      },
+    };
   },
 
   menuItem: (editor) => {

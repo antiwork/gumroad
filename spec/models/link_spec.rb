@@ -742,6 +742,43 @@ describe Link do
     it "is not a rental when rent is missing" do
       expect(product.cart_item({})[:rental]).to eq(false)
     end
+
+    it "is a rental whatever the link says when the product can only be rented" do
+      product.update!(purchase_type: "rent_only")
+
+      [{}, { rent: "false" }, { rent: "true" }].each do |params|
+        expect(product.cart_item(params)).to include(rental: true, price: 99)
+      end
+    end
+
+    it "is not a rental when the product has no rental price" do
+      product.prices.alive.is_rental.each(&:mark_deleted!)
+
+      expect(product.reload.cart_item(rent: "true")).to include(rental: false, price: product.price_cents)
+    end
+
+    it "is not a rental when the product can only be bought" do
+      product.update_column(:purchase_type, "buy_only")
+
+      expect(product.prices.alive.is_rental).to be_present
+      expect(product.reload.cart_item(rent: "true")).to include(rental: false, price: product.price_cents)
+    end
+  end
+
+  describe "#cart_item choices that a link can switch off" do
+    it "reads force_new_subscription as true or false" do
+      membership = create(:membership_product)
+
+      chosen = ["true", "false", nil].map { membership.cart_item(force_new_subscription: _1)[:force_new_subscription] }
+      expect(chosen).to eq([true, false, false])
+    end
+
+    it "reads pay_in_installments as true or false" do
+      product = create(:product, :with_installment_plan, user: create(:user, :eligible_for_service_products), price_cents: 30_00)
+
+      chosen = ["true", "false", nil].map { product.cart_item(pay_in_installments: _1)[:pay_in_installments] }
+      expect(chosen).to eq([true, false, false])
+    end
   end
 
   describe "membership length choice" do

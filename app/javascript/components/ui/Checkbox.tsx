@@ -29,6 +29,7 @@ export const Checkbox = React.forwardRef<
           "rounded-[min(var(--radius-lg),calc(var(--radius)*2))]",
           "peer",
           stateBorderStyles[state],
+          state === "default" && "mobile-app:border-foreground/40",
           className,
         )}
         {...props}

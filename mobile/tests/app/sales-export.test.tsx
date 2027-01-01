@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Alert as NativeAlert } from "react-native";
+import { Alert as NativeAlert, StyleSheet } from "react-native";
 
 const mockUseAuth = jest.fn();
 const mockSafeOpenURL = jest.fn();
@@ -74,6 +74,19 @@ describe("SalesExportScreen", () => {
     mockReadBytes.mockResolvedValue(new Uint8Array([80]));
     mockDownloadFileAsync.mockResolvedValue({ uri: "file:///cache/sales.csv" });
     mockIsSharingAvailableAsync.mockResolvedValue(true);
+  });
+
+  it("explains the CSV and shows the web view only for a page of gumroad.com", () => {
+    render(<SalesExportScreen />);
+
+    const webView = () => screen.getByTestId("sales-export-webview", { includeHiddenElements: true });
+    expect(screen.getByText("All your sales in one file")).toBeTruthy();
+    expect(StyleSheet.flatten(webView().props.containerStyle)).toEqual({ opacity: 0 });
+
+    fireEvent(webView(), "message", { nativeEvent: { data: "page" } });
+
+    expect(screen.queryByText("All your sales in one file")).toBeNull();
+    expect(StyleSheet.flatten(webView().props.containerStyle)).not.toEqual({ opacity: 0 });
   });
 
   it("loads the authenticated export page inside the WebView", () => {

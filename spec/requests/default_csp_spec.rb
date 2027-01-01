@@ -18,4 +18,13 @@ describe "default Content-Security-Policy response header", type: :request do
     expect(csp).not_to include("object-src *")
     expect(csp).not_to include("worker-src *")
   end
+
+  # The checkout hands this style sheet to Stripe.js, which gets it with fetch(), so
+  # connect-src decides. When it is refused the card fields fall back to another font.
+  it "lets Stripe.js fetch the style sheet of the profile fonts" do
+    get "/login", headers: { "HOST" => VALID_REQUEST_HOSTS.first }
+
+    connect_src = response.headers["Content-Security-Policy"][/connect-src [^;]*/]
+    expect(connect_src.split).to include(URI(SellerProfile.seller_fonts_css_source).host)
+  end
 end

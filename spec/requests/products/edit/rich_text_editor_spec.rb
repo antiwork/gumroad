@@ -271,7 +271,6 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
         }
       ]
     )
-    Feature.activate(:product_edit_react)
     visit("#{edit_link_path(@product)}/content")
     within find("[aria-label='Content editor']") do
       expect(page).to have_link("Gumroad", href: "https://gumroad.com")
@@ -512,6 +511,17 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
     sleep 1
     save_change
     expect(@product.reload.description).to eq "<h4><br></h4><p>test</p><p><br></p><figure><img src=\"http://fake/\"><p class=\"figcaption\">Caption</p></figure><p><br></p><p>test 2more text</p>"
+  end
+
+  it "saves the text a seller types after deleting the text under an image" do
+    @product.update(description: "<p>Intro</p><figure><img src=\"http://fake/\"><p class=\"figcaption\"></p></figure><p>Old</p>")
+    visit("/products/#{@product.unique_permalink}/edit")
+    rich_text_editor_input = find("[aria-label='Description']")
+    expect(rich_text_editor_input).to have_selector("p", text: "Old")
+    rich_text_editor_input.send_keys(*Array.new(6, :backspace), "New text", :enter, "Next line")
+    expect(rich_text_editor_input).to have_selector("p.figcaption", text: "New text")
+    save_change
+    expect(@product.reload.description).to eq "<p>Intro</p><figure><img src=\"http://fake/\"><p class=\"figcaption\">New text</p></figure><p>Next line</p>"
   end
 
   describe "Dynamic product content editor" do
@@ -843,8 +853,6 @@ describe("Product Edit Rich Text Editor", type: :system, js: true) do
         ]
       )
     end
-
-    before { Feature.activate(:product_edit_react) }
 
     it "allows creating and modifying post-purchase custom fields" do
       visit "#{edit_link_path(@product)}/content"

@@ -267,6 +267,22 @@ const CurrencyRefusalNotice = ({ summaryCurrencyCode }: { summaryCurrencyCode: s
 const joinNames = (names: string[]) =>
   names.length > 2 ? `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}` : names.join(" and ");
 
+// Each code is its own throttled request, so a link can bring only so many.
+const MAX_LINK_DISCOUNT_CODES = 10;
+
+const linkDiscountCodes = (url: URL, several: boolean) => {
+  if (!several) {
+    const code = url.searchParams.get("code");
+    return code ? [code] : [];
+  }
+  const codes = new Map<string, string>();
+  for (const value of url.searchParams.getAll("code")) {
+    const code = value.trim();
+    if (code && !codes.has(code.toLowerCase())) codes.set(code.toLowerCase(), code);
+  }
+  return [...codes.values()].slice(0, MAX_LINK_DISCOUNT_CODES);
+};
+
 const removeCartItem = (cart: CartState, item: CartItemProps, updateCart: (updated: Partial<CartState>) => void) => {
   const newItems = cart.items.filter((i) => i !== item);
   updateCart({
@@ -290,6 +306,7 @@ export const Checkout = ({
   ownedInCart = [],
   shareUrl = null,
   embedded = false,
+  severalLinkCodes = false,
   refusal = null,
 }: {
   discoverUrl: string;
@@ -307,6 +324,8 @@ export const Checkout = ({
   shareUrl?: string | null;
   // In a frame on the seller's site, which has its own header and its own way out.
   embedded?: boolean;
+  // A link can repeat `code`, one for each discount. Off, only the first one counts.
+  severalLinkCodes?: boolean;
   // Why the last payment in a frame was refused.
   refusal?: string | null;
 }) => {
@@ -332,26 +351,40 @@ export const Checkout = ({
   const isGift = state.gift != null;
   const compact = useCheckoutAppearance()?.compact ?? false;
 
-  async function applyDiscount(code: string, fromUrl = false) {
+  async function applyDiscounts(codes: string[], fromUrl = false) {
     setLoadingDiscount(true);
-    const discount = await computeOfferDiscount({
-      code,
-      products: Object.fromEntries(
-        cart.items.map((item, index) => [
-          index,
-          { permalink: item.product.permalink, quantity: item.quantity, variant_external_id: item.option_id ?? "" },
-        ]),
-      ),
-    });
-    if (discount.valid) {
+    const products = Object.fromEntries(
+      cart.items.map((item, index) => [
+        index,
+        { permalink: item.product.permalink, quantity: item.quantity, variant_external_id: item.option_id ?? "" },
+      ]),
+    );
+    // computeOfferDiscount never rejects: a failed request comes back as a refusal of its own code.
+    const results = await Promise.all(
+      codes.map(async (code) => ({ code, discount: await computeOfferDiscount({ code, products }) })),
+    );
+
+    const applied: CartState["discountCodes"] = [];
+    const coveredProducts = new Set<string>();
+    // Each message with the codes it is about, so codes with the same problem share one sentence.
+    const errors = new Map<string, string[]>();
+    const warnings = new Map<string, string[]>();
+    const report = (messages: Map<string, string[]>, code: string, message: string) =>
+      messages.set(message, [...(messages.get(message) ?? []), code]);
+    let clearInput = false;
+
+    for (const { code, discount } of results) {
+      if (!discount.valid) {
+        report(errors, code, discount.error_message);
+        continue;
+      }
       const entries = Object.entries(discount.products_data).flatMap(([permalink, value]) => {
         const applicable = checkoutDiscount(value, isGift);
         return applicable ? [[permalink, applicable] as const] : [];
       });
       if (entries.length === 0 && isGift) {
-        showAlert("This discount code is for existing customers and can't be used on a gift.", "error");
-        setLoadingDiscount(false);
-        return;
+        report(errors, code, "Discount not applied. It's for existing customers and can't be used on a gift.");
+        continue;
       }
       const pppDiscountGreaterCount = entries.reduce((acc, [permalink, discount]) => {
         const item = cart.items.find(({ product }) => product.permalink === permalink);
@@ -360,49 +393,56 @@ export const Checkout = ({
           ? acc + 1
           : acc;
       }, 0);
+      clearInput = true;
       if (pppDiscountGreaterCount === entries.length) {
-        showAlert(
-          "The offer code will not be applied because the purchasing power parity discount is greater than the offer code discount for all products.",
-          "error",
-        );
-      } else {
-        // One showAlert, because the toast is a single slot — a second call replaces the first
-        // before it paints. Both reasons can be true and each names a different set of lines.
-        const warnings = [
-          pppDiscountGreaterCount > 0
-            ? "The offer code will not be applied to some products for which the purchasing power parity discount is greater than the offer code discount."
-            : null,
-          discount.notice,
-        ].filter(Boolean);
-        if (warnings.length > 0) showAlert(warnings.join(" "), "warning");
-        const coveredProducts = new Set(entries.map(([permalink]) => permalink));
-        updateCart({
-          discountCodes: [
-            { code, products: discount.products_data, fromUrl },
-            ...cart.discountCodes
-              .map((item) => ({
-                ...item,
-                products: Object.fromEntries(
-                  Object.entries(item.products).filter(([permalink]) => !coveredProducts.has(permalink)),
-                ),
-              }))
-              .filter((item) => item.code !== code && Object.keys(item.products).length > 0),
-          ],
-        });
+        report(errors, code, "Discount not applied. You already get a larger one for your country.");
+        continue;
       }
-      setNewDiscountCode("");
-    } else {
-      showAlert(discount.error_message, "error");
+      if (pppDiscountGreaterCount > 0)
+        report(
+          warnings,
+          code,
+          "Discount not applied to some products. They already have a larger one for your country.",
+        );
+      if (discount.notice) report(warnings, code, discount.notice);
+      applied.push({ code, products: discount.products_data, fromUrl });
+      for (const [permalink] of entries) coveredProducts.add(permalink);
     }
+
+    if (applied.length > 0) {
+      const appliedCodes = new Set(applied.map(({ code }) => code));
+      updateCart({
+        // Codes applied together keep every product they cover: the larger discount wins on each line,
+        // as it does when the server quotes the saved cart.
+        discountCodes: [
+          ...applied,
+          ...cart.discountCodes
+            .map((item) => ({
+              ...item,
+              products: Object.fromEntries(
+                Object.entries(item.products).filter(([permalink]) => !coveredProducts.has(permalink)),
+              ),
+            }))
+            .filter((item) => !appliedCodes.has(item.code) && Object.keys(item.products).length > 0),
+        ],
+      });
+    }
+    if (clearInput) setNewDiscountCode("");
+
+    // One showAlert, because the toast is a single slot: a second call replaces the first before it paints.
+    const messages = [...errors, ...warnings].map(([message, about]) =>
+      codes.length > 1 ? `${joinNames(about)}: ${message}` : message,
+    );
+    if (messages.length > 0) showAlert(messages.join(" "), applied.length > 0 ? "warning" : "error");
 
     setLoadingDiscount(false);
   }
 
   useRunOnce(() => {
     const url = new URL(window.location.href);
-    const code = url.searchParams.get("code");
-    if (code) {
-      void applyDiscount(code, true);
+    const codes = linkDiscountCodes(url, severalLinkCodes);
+    if (codes.length > 0) {
+      void applyDiscounts(codes, true);
       // The frame keeps its address, so a reload opens the same checkout.
       if (embedded) return;
       url.searchParams.delete("code");
@@ -506,6 +546,12 @@ export const Checkout = ({
           willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
           paymentMethod: state.paymentMethod,
         });
+  // A cart that is quoted with an installment plan holds nothing else, so what its total leaves after today's
+  // charge is the later installments with their tax.
+  const futureInstallmentsPresentmentCents =
+    buyerCurrencyDisplay && futureInstallmentsWithoutTipsTotal > 0
+      ? buyerCurrencyDisplay.presentmentTotalCents - buyerCurrencyDisplay.chargePresentmentTotalCents
+      : null;
   // The buyer-currency amounts every row of the table renders from, so the visible numbers
   // sum exactly to the locked total the buyer is charged. An unusable allocation makes
   // buyerCurrencyDisplay null above, keeping every row and the submitted token canonical.
@@ -639,8 +685,7 @@ export const Checkout = ({
     ...(commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0
       ? [
           buyerCurrencyDisplay?.chargePresentmentTotalCents ?? toDisplayedCents(total == null ? 0 : paymentSplit.today),
-          buyerCurrencyDisplay?.futureInstallmentsPresentmentTotalCents ??
-            toDisplayedCents(futureInstallmentsWithoutTipsTotal),
+          futureInstallmentsPresentmentCents ?? toDisplayedCents(paymentSplit.futureInstallments),
           toDisplayedCents(paymentSplit.completion),
         ]
       : []),
@@ -904,7 +949,11 @@ export const Checkout = ({
                   data-checkout-price-rows="true"
                   aria-busy={isRequoting || awaitingFirstQuote}
                 >
-                  {awaitingBuyerAction ? (
+                  {state.surcharges.type === "shipping-unavailable" ? (
+                    <p role="alert" className="text-sm sm:text-base">
+                      {state.surcharges.message}
+                    </p>
+                  ) : awaitingBuyerAction ? (
                     <p className="text-sm sm:text-base">
                       {unshippableProductCount > 0
                         ? `Remove ${unshippableProductCount === 1 ? "the item" : "the items"} that can't be shipped to see your total.`
@@ -1049,7 +1098,7 @@ export const Checkout = ({
                       className="flex! gap-2"
                       onSubmit={(e) => {
                         e.preventDefault();
-                        void applyDiscount(newDiscountCode);
+                        void applyDiscounts([newDiscountCode]);
                       }}
                     >
                       <Input
@@ -1081,7 +1130,9 @@ export const Checkout = ({
                     />
                     <CurrencyRefusalNotice summaryCurrencyCode={localCurrency?.currencyCode ?? "usd"} />
                     {commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0 ? (
-                      <div className={classNames("grid gap-4 border-t border-border p-4", compact && "gap-1.5")}>
+                      <div
+                        className={classNames("grid gap-4 border-t border-border p-4 sm:px-5", compact && "gap-1.5")}
+                      >
                         <CartPriceItem
                           title="Payment today"
                           price={
@@ -1106,13 +1157,11 @@ export const Checkout = ({
                           <CartPriceItem
                             title="Future installments"
                             price={
-                              buyerCurrencyDisplay?.futureInstallmentsPresentmentTotalCents != null
-                                ? formatPresentmentCents(
-                                    buyerCurrencyDisplay.futureInstallmentsPresentmentTotalCents,
-                                    buyerCurrencyDisplay,
-                                    { noCentsIfWhole },
-                                  )
-                                : formatCheckoutPrice(futureInstallmentsWithoutTipsTotal, localCurrency, {
+                              buyerCurrencyDisplay && futureInstallmentsPresentmentCents != null
+                                ? formatPresentmentCents(futureInstallmentsPresentmentCents, buyerCurrencyDisplay, {
+                                    noCentsIfWhole,
+                                  })
+                                : formatCheckoutPrice(paymentSplit.futureInstallments, localCurrency, {
                                     noCentsIfWhole,
                                   })
                             }

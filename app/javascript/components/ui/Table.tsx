@@ -34,7 +34,13 @@ export const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTM
 Table.displayName = "Table";
 
 export const TableCaption = ({ className, children, ...props }: React.HTMLAttributes<HTMLTableCaptionElement>) => (
-  <caption className={classNames("block text-left text-base text-xl lg:mb-4 lg:table-caption", className)} {...props}>
+  <caption
+    className={classNames(
+      "block text-left text-base text-xl lg:mb-4 lg:table-caption mobile-app:max-lg:-mb-2",
+      className,
+    )}
+    {...props}
+  >
     {children}
   </caption>
 );
@@ -101,8 +107,8 @@ export const TableRow = ({
     <tr
       aria-selected={selected}
       className={classNames(
-        "flex flex-wrap items-start gap-x-4 gap-y-3 rounded-sm border border-border p-4 lg:table-row",
-        rowGroup === "body" && "bg-background",
+        "flex flex-wrap items-start gap-x-4 gap-y-3 rounded-sm border border-border p-4 lg:table-row mobile-app:gap-y-4 mobile-app:rounded-3xl mobile-app:border-transparent",
+        rowGroup === "body" ? "bg-background" : "mobile-app:max-lg:bg-background",
         selected != null && "cursor-pointer hover:bg-active-bg",
         selected && "bg-active-bg",
         className,
@@ -144,7 +150,7 @@ export const TableHead = ({
       scope={scope}
       onClick={onSort}
       className={classNames(
-        "px-4 py-3 text-left align-middle lg:table-cell lg:whitespace-nowrap",
+        "px-4 py-3 text-left align-middle lg:table-cell lg:whitespace-nowrap mobile-app:lg:py-4",
         rowGroup === "body" && "max-lg:basis-full max-lg:p-0 lg:border-t lg:border-border",
         cellRoundingClasses,
         scope === "row" && "font-normal",
@@ -193,7 +199,12 @@ export const TableCell = ({
       {...props}
     >
       {cellLabel ? (
-        <div className={classNames("mb-1 text-sm lg:hidden", (hideLabel || primary) && "sr-only relative")}>
+        <div
+          className={classNames(
+            "mb-1 text-sm lg:hidden mobile-app:mb-0.5",
+            (hideLabel || primary) && "sr-only relative",
+          )}
+        >
           {cellLabel}
         </div>
       ) : null}

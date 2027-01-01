@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUpRightSquare, Envelope, Paperclip, Trash } from "@boxicons/react";
-import { Deferred, Link } from "@inertiajs/react";
+import { Deferred, Link, router } from "@inertiajs/react";
 import { Blob, DirectUpload } from "@rails/activestorage";
 import * as React from "react";
 
@@ -15,6 +15,7 @@ import {
   License,
   MissedPost,
   Option,
+  PurchaseHistory,
   Review,
   ReviewVideo,
   Tracking,
@@ -40,6 +41,7 @@ import {
   updateOption,
   updatePurchase,
 } from "$app/data/customers";
+import { classNames } from "$app/utils/classNames";
 import {
   CurrencyCode,
   formatPriceCentsWithCurrencySymbol,
@@ -51,9 +53,10 @@ import { isValidEmail } from "$app/utils/email";
 import FileUtils from "$app/utils/file";
 import { priceCentsToUnit } from "$app/utils/price";
 import { asyncVoid } from "$app/utils/promise";
-import { RecurrenceId, recurrenceLabels } from "$app/utils/recurringPricing";
+import { formatRecurrence, RecurrenceId } from "$app/utils/recurringPricing";
 import { assertResponseError, ResponseError } from "$app/utils/request";
 
+import { SaleStatusPills } from "$app/components/Audience/SaleStatusPills";
 import { Button, NavigationButton, buttonVariants } from "$app/components/Button";
 import { CopyToClipboard } from "$app/components/CopyToClipboard";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
@@ -80,6 +83,7 @@ import { PageHeader } from "$app/components/ui/PageHeader";
 import { Pill } from "$app/components/ui/Pill";
 import { Row, RowActions, RowContent, Rows } from "$app/components/ui/Rows";
 import { Select as FormSelect } from "$app/components/ui/Select";
+import { StretchedLink } from "$app/components/ui/StretchedLink";
 import { useUserAgentInfo } from "$app/components/UserAgent";
 import { useRunOnce } from "$app/components/useRunOnce";
 import { WithTooltip } from "$app/components/WithTooltip";
@@ -94,13 +98,19 @@ export type CustomerDetailPageProps = {
   missed_posts?: MissedPost[];
   charges: Charge[];
   product_purchases: Customer[];
+  purchase_history: PurchaseHistory;
 };
 
 const year = new Date().getFullYear();
 
-const formatPrice = (priceCents: number, currencyType: CurrencyCode, recurrence?: RecurrenceId | null) =>
+const formatPrice = (
+  priceCents: number,
+  currencyType: CurrencyCode,
+  recurrence?: RecurrenceId | null,
+  isSingleCharge = false,
+) =>
   `${formatPriceCentsWithCurrencySymbol(currencyType, priceCents, { symbolFormat: "long" })}${
-    recurrence ? ` ${recurrenceLabels[recurrence]}` : ""
+    recurrence ? ` ${formatRecurrence(recurrence, isSingleCharge)}` : ""
   }`;
 
 const formatDiscount = (discount: Discount, currencyType: CurrencyCode) =>
@@ -142,6 +152,7 @@ const CustomerDetailPage = ({
   missed_posts: initialMissedPosts,
   charges: initialCharges,
   product_purchases: initialProductPurchases,
+  purchase_history: purchaseHistory,
 }: CustomerDetailPageProps) => {
   const userAgentInfo = useUserAgentInfo();
   const currentSeller = useCurrentSeller();
@@ -182,6 +193,10 @@ const CustomerDetailPage = ({
   };
 
   const [productPurchases, setProductPurchases] = React.useState<Customer[]>(initialProductPurchases);
+
+  // A refund or a cancellation on this page changes `customer`, so the row of this sale is drawn from it.
+  const purchases = purchaseHistory.purchases.map((purchase) => (purchase.id === customer.id ? customer : purchase));
+  const [shownPurchases, setShownPurchases] = React.useState(PAGE_SIZE);
 
   const { subscription, commission, license, shipping } = customer;
 
@@ -316,6 +331,7 @@ const CustomerDetailPage = ({
                       () => {
                         showAlert("Email updated successfully.", "success");
                         updateCustomer({ email });
+                        router.reload({ only: ["purchase_history"] });
                         if (productPurchases.length)
                           setProductPurchases((prevProductPurchases) =>
                             prevProductPurchases.map((productPurchase) => ({ ...productPurchase, email })),
@@ -409,6 +425,7 @@ const CustomerDetailPage = ({
                         customer.price.cents_before_offer_code,
                         customer.price.currency_type,
                         customer.price.recurrence,
+                        customer.price.is_single_charge,
                       )}
                     </s>{" "}
                   </>
@@ -417,13 +434,19 @@ const CustomerDetailPage = ({
                   customer.price.cents - (customer.price.tip_cents ?? 0),
                   customer.price.currency_type,
                   customer.price.recurrence,
+                  customer.price.is_single_charge,
                 )}
               </div>
             </CardContent>
             {customer.price.tip_cents ? (
               <CardContent>
                 <h5 className="grow font-bold">Tip</h5>
-                {formatPrice(customer.price.tip_cents, customer.price.currency_type, customer.price.recurrence)}
+                {formatPrice(
+                  customer.price.tip_cents,
+                  customer.price.currency_type,
+                  customer.price.recurrence,
+                  customer.price.is_single_charge,
+                )}
               </CardContent>
             ) : null}
             {customer.discount && !customer.upsell ? (
@@ -777,6 +800,81 @@ const CustomerDetailPage = ({
               }}
             />
           </div>
+        ) : null}
+        {purchases.some((purchase) => purchase.id !== customer.id) ? (
+          <Card asChild className="overflow-hidden">
+            <section className="break-inside-avoid">
+              <CardContent asChild>
+                <header>
+                  <h3 className="grow">Purchase history</h3>
+                  <span className="text-muted">
+                    {purchaseHistory.count.toLocaleString()} {purchaseHistory.count === 1 ? "purchase" : "purchases"}
+                  </span>
+                </header>
+              </CardContent>
+              {purchases.slice(0, shownPurchases).map((purchase) => {
+                const isThisSale = purchase.id === customer.id;
+                return (
+                  <CardContent
+                    asChild
+                    key={purchase.id}
+                    className={classNames(
+                      "relative items-baseline gap-y-0 py-2",
+                      isThisSale ? "bg-active-bg" : "hover:bg-active-bg",
+                    )}
+                  >
+                    <section>
+                      <h5
+                        className={classNames("flex-1", isThisSale && "font-bold")}
+                        aria-current={isThisSale || undefined}
+                      >
+                        {isThisSale ? (
+                          purchase.product.name
+                        ) : (
+                          <StretchedLink asChild className="underline">
+                            <Link href={Routes.customer_sale_path(purchase.id)}>{purchase.product.name}</Link>
+                          </StretchedLink>
+                        )}
+                      </h5>
+                      <div className="max-w-1/2 text-right">
+                        {formatPrice(
+                          purchase.price.cents,
+                          purchase.price.currency_type,
+                          purchase.price.recurrence,
+                          purchase.price.is_single_charge,
+                        )}
+                      </div>
+                      <small className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="text-muted">{formatDateWithoutTime(new Date(purchase.created_at))}</span>
+                        {isThisSale ? <span>This sale</span> : null}
+                        <SaleStatusPills sale={purchase} className="ml-0" />
+                      </small>
+                    </section>
+                  </CardContent>
+                );
+              })}
+              {shownPurchases < purchases.length ? (
+                <CardContent asChild>
+                  <section>
+                    <Button onClick={() => setShownPurchases((prev) => prev + PAGE_SIZE)} className="grow basis-0">
+                      Show more
+                    </Button>
+                  </section>
+                </CardContent>
+              ) : purchases.length < purchaseHistory.count ? (
+                <CardContent asChild>
+                  <section>
+                    <NavigationButtonInertia
+                      href={Routes.customers_path({ query: customer.email })}
+                      className="grow basis-0"
+                    >
+                      See all {purchaseHistory.count.toLocaleString()} purchases
+                    </NavigationButtonInertia>
+                  </section>
+                </CardContent>
+              ) : null}
+            </section>
+          </Card>
         ) : null}
         {emails.length !== 0 ? (
           <Card asChild>

@@ -33,7 +33,7 @@ const PayPalEmailSection = ({
 }) => {
   const uid = React.useId();
   return (
-    <section className="grid gap-8">
+    <section className="grid gap-8 mobile-app:gap-4">
       <div className="grid gap-4">
         {canSetupBankPayouts && !isFormDisabled ? (
           <Alert role="status" variant="info">

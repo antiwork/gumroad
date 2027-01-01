@@ -93,7 +93,7 @@ export const CartRecoveryCard = ({ productPermalink }: { productPermalink: strin
   return (
     <section aria-busy={busy || (!state && !failed)}>
       <Card>
-        <CardContent details className="grid min-h-60 content-start justify-stretch gap-3">
+        <CardContent details className="grid min-h-60 content-start justify-stretch gap-3 mobile-app:gap-y-4">
           <div className="flex items-center justify-between gap-3">
             <h2>
               {state?.can_toggle ? (
@@ -169,7 +169,7 @@ export const CartRecoveryCard = ({ productPermalink }: { productPermalink: strin
               </p>
               <ul className="grid gap-4">
                 {state.workflows.map((item) => (
-                  <li key={item.url} className="grid gap-1">
+                  <li key={item.url} className="grid gap-1 mobile-app:gap-0.5">
                     <a href={item.url} className="flex min-h-10 w-fit items-center wrap-anywhere">
                       {item.name}
                     </a>

@@ -1031,7 +1031,7 @@ const BankAccountSection = ({
 
   return (
     <>
-      <section className="grid gap-8">
+      <section className="grid gap-8 mobile-app:gap-4">
         <Fieldset
           state={errorFieldNames.has("account_holder_full_name") || jpHolderNameClientError ? "danger" : undefined}
         >
@@ -1057,7 +1057,7 @@ const BankAccountSection = ({
         </Fieldset>
         <div className="grid gap-2">
           {showNewBankAccount ? (
-            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+            <div className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
               {/* A placeholder must not complete the country's Stripe test routing pair: live mode
                   refuses it outright and the seller cannot tell it apart from a real branch code. */}
               {user.country_code === "CA" ? (
@@ -2631,7 +2631,7 @@ const BankAccountSection = ({
             </div>
           ) : (
             <>
-              <section className="grid gap-5 md:auto-cols-fr md:grid-flow-col">
+              <section className="grid gap-5 md:auto-cols-fr md:grid-flow-col mobile-app:gap-y-4">
                 {bankAccountDetails.routing_number !== null && (
                   <Fieldset>
                     <FieldsetTitle>

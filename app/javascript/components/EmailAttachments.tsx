@@ -21,7 +21,7 @@ import { WithTooltip } from "$app/components/WithTooltip";
 
 export type FileItem = {
   id: string;
-  file_name: string;
+  display_name: string;
   description: string | null;
   extension: string;
   file_size: number | null;
@@ -101,7 +101,7 @@ export const FileRow = ({ file }: { file: FileState }) => {
     <Row role="listitem">
       <RowContent>
         <FileRowContent
-          name={file.file_name}
+          name={file.display_name}
           extension={file.extension}
           externalLinkUrl={file.url}
           isUploading={uploadProgress !== null}
@@ -263,7 +263,7 @@ export const useUploadFiles = (): null | ((emailId: string, files: File[]) => vo
       s3key,
       fileEntry: {
         id,
-        file_name: fileName,
+        display_name: fileName,
         description: null,
         email_id: emailId,
         extension,

@@ -1,10 +1,10 @@
 import { Avatar } from "@/components/avatar";
-import { SettingsGroup } from "@/components/settings/settings-group";
+import { Group } from "@/components/ui/group";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PressableRow } from "@/components/ui/pressable-row";
 import { Text } from "@/components/ui/text";
 import { useAuth } from "@/lib/auth-context";
-import { cn } from "@/lib/utils";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 export const SwitchAccountSection = () => {
   const { accounts, activeAccountId, isSwitchingAccount, switchAccount } = useAuth();
@@ -13,22 +13,18 @@ export const SwitchAccountSection = () => {
   if (accounts.length < 2 || otherAccounts.length === 0) return null;
 
   return (
-    <SettingsGroup testID="switch-account-section" title="Switch account">
+    <Group testID="switch-account-section" title="Switch account" leading="avatar">
       {otherAccounts.map((account) => (
-        <Pressable
+        <PressableRow
           key={account.accountId}
           testID={`switch-account-${account.accountId}`}
-          accessibilityRole="button"
           accessibilityLabel={`Switch to ${account.name}`}
           disabled={isSwitchingAccount}
-          className={cn(
-            "min-h-14 flex-row items-center gap-3 px-4 py-2.5 active:bg-separator",
-            isSwitchingAccount && "opacity-50",
-          )}
+          className="min-h-14 gap-3 px-4 py-4"
           onPress={() => void switchAccount(account.accountId)}
         >
           <Avatar name={account.name} url={account.avatarUrl} />
-          <View className="min-w-0 flex-1">
+          <View className="min-w-0 flex-1 gap-0.5">
             <Text numberOfLines={1}>{account.name}</Text>
             {account.username ? (
               <Text numberOfLines={1} className="text-sm text-muted">
@@ -36,13 +32,13 @@ export const SwitchAccountSection = () => {
               </Text>
             ) : null}
           </View>
-        </Pressable>
+        </PressableRow>
       ))}
       {isSwitchingAccount ? (
-        <View className="items-center py-3">
+        <View className="items-center py-4">
           <LoadingSpinner testID="switch-account-progress" size="small" />
         </View>
       ) : null}
-    </SettingsGroup>
+    </Group>
   );
 };

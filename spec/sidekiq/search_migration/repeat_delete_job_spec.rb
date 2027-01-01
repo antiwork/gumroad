@@ -10,11 +10,23 @@ describe SearchMigration::RepeatDeleteJob do
     follow
   end
 
-  it "repeats the delete of a document, at once and again later" do
-    EsClient.delete(index: AudienceMember.index_name, id: 0)
+  it "repeats the delete of a document, at once, after seconds and after minutes" do
+    freeze_time do
+      EsClient.delete(index: AudienceMember.index_name, id: 0)
 
-    expect(described_class.jobs.map { _1["at"].present? }).to eq([false, true])
+      delays = described_class.jobs.map { _1["at"] && (_1["at"] - Time.current.to_f).round }
+      expect(delays).to eq([nil, 10, 300])
+    end
     described_class.drain
+    expect(documents_in(target, AudienceMember).keys).to eq(["1"])
+  end
+
+  it "removes a document that a copy wrote after the first repeat" do
+    EsClient.delete(index: AudienceMember.index_name, id: 0)
+    described_class.perform_one
+    target.index(index: AudienceMember.index_name, id: 0, body: { seller_id: 1 })
+
+    described_class.perform_one
     expect(documents_in(target, AudienceMember).keys).to eq(["1"])
   end
 

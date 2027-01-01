@@ -259,8 +259,9 @@ const Control = <IsMulti extends boolean>(props: ControlProps<Option, IsMulti>) 
       className={classNames(
         "relative inline-flex min-h-12 w-full items-center gap-2 rounded border border-border px-4 py-0",
         stateBorderStyles[state],
+        state === "default" && "mobile-app:border-transparent",
         props.menuIsOpen && "rounded-b-none",
-        "bg-background text-foreground",
+        "bg-background text-foreground mobile-app:bg-active-bg",
         "focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-accent",
         "[&>.icon]:text-muted",
         props.isDisabled && "cursor-not-allowed opacity-30 [&_input]:opacity-100",

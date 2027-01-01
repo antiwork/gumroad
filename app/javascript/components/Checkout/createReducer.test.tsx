@@ -8,7 +8,10 @@ import { cast } from "$app/utils/cast";
 import { createReducer, type CheckoutPaymentConfig } from "$app/components/Checkout/payment";
 
 const getSurcharges = vi.hoisted(() => vi.fn());
-vi.mock("$app/data/customer_surcharge", () => ({ getSurcharges }));
+vi.mock("$app/data/customer_surcharge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/data/customer_surcharge")>()),
+  getSurcharges,
+}));
 
 const showAlert = vi.hoisted(() => vi.fn());
 const dismissAlert = vi.hoisted(() => vi.fn());
@@ -849,6 +852,35 @@ describe("createReducer surcharge refetches", () => {
     await act(() => vi.advanceTimersByTimeAsync(300));
     expect(requests).toHaveLength(2);
     expect(requests[1]?.payload).toMatchObject({ buyer_currency: "gbp" });
+  });
+});
+
+describe("createReducer custom fields in the link", () => {
+  // Keeps the debounced surcharge fetch from firing after the hook unmounts.
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    cleanup();
+    window.history.replaceState(null, "", "/");
+    vi.useRealTimers();
+  });
+
+  it("fills in the answers and leaves the terms for the buyer to accept", () => {
+    const termsUrl = "https://example.com/terms";
+    const query = new URLSearchParams({ Nickname: "gum", Extras: "true", [termsUrl]: "true" });
+    window.history.replaceState(null, "", `/checkout?${query.toString()}`);
+    const customField = { required: false, collect_per_product: false };
+    const products = initialArgs.products.map((product) => ({
+      ...product,
+      customFields: [
+        { ...customField, id: "text", type: "text" as const, name: "Nickname" },
+        { ...customField, id: "checkbox", type: "checkbox" as const, name: "Extras" },
+        { ...customField, id: "terms", type: "terms" as const, name: termsUrl },
+      ],
+    }));
+
+    const { result } = renderHook(() => createReducer({ ...initialArgs, products }));
+
+    expect(result.current[0].customFieldValues).toEqual({ text: "gum", checkbox: "true" });
   });
 });
 

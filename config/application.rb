@@ -111,6 +111,9 @@ module Gumroad
     # config.time_zone = "Central Time (US & Canada)"
     # config.eager_load_paths << Rails.root.join("extras")
 
+    # These classes subclass Temporal's, so they cannot load while the Gemfile leaves the gem out.
+    Rails.autoloaders.main.ignore(root.join("app/temporal")) unless Gem.loaded_specs.key?("temporalio")
+
     config.eager_load_paths += %w[./lib/utilities]
     config.eager_load_paths += %w[./lib/validators]
     config.eager_load_paths += %w[./lib/errors]

@@ -14,7 +14,7 @@ describe Purchase::LaterChargePresentmentService do
   let(:renewal_purchase) do
     # The membership_purchase factory flags purchases as the original subscription purchase by
     # default, so a renewal has to clear that bit explicitly — RecurringChargeWorker's charges
-    # are exactly the ones without it (Purchase.recurring_charge scope).
+    # are exactly the ones without it (Purchase.non_original_subscription_purchase scope).
     create(:membership_purchase, link: product, seller:, subscription:, merchant_account:, price_cents: 1000,
                                  is_original_subscription_purchase: false)
   end

@@ -86,13 +86,12 @@ describe Settings::TeamPresenter::MemberInfo::MembershipInfo do
                                      })
         end
 
-        context "when membership has wip role" do
+        context "when membership has the marketing role" do
           before do
-            # TODO: update once marketing role is no longer WIP
             other_team_membership.update_attribute(:role, TeamMembership::ROLE_MARKETING)
           end
 
-          it "includes wip role in options" do
+          it "includes the marketing role in options" do
             info = Settings::TeamPresenter::MemberInfo.build_membership_info(pundit_user:, team_membership: other_team_membership)
             expect(info.to_hash[:options]).to eq([
                                                    {

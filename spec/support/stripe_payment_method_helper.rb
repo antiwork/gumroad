@@ -2,8 +2,9 @@
 
 module StripePaymentMethodHelper
   EXPIRY_MM = "12"
-  EXPIRY_YYYY = Time.current.strftime("%Y")
-  EXPIRY_YY = Time.current.strftime("%y")
+  # Next year: a card of this year expires in the middle of a run that is open at midnight UTC on December 31.
+  EXPIRY_YYYY = 1.year.from_now.strftime("%Y")
+  EXPIRY_YY = EXPIRY_YYYY.last(2)
   EXPIRY_MMYY = "#{EXPIRY_MM}/#{EXPIRY_YY}"
 
   module ExtensionMethods
@@ -129,6 +130,11 @@ module StripePaymentMethodHelper
 
   def success_with_sca
     build(token: "tok_threeDSecure2Required")
+  end
+
+  # The bank asks the buyer at every payment, even after the card was saved (4000000000003063).
+  def success_with_sca_at_every_payment
+    build(payment_method_id: "pm_card_threeDSecureRequired")
   end
 
   def success_future_usage_set_up

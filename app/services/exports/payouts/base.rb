@@ -350,7 +350,7 @@ class Exports::Payouts::Base
         purchase.full_name,
         purchase.purchaser_email_or_email,
         -(btxn.refund.creator_tax_cents / 100.0).round(2),
-        -0.0, # TODO can be partial - what happens to shipping?
+        -0.0, # A refund does not record its shipping apart: it is in the amount below.
         gross_amount.round(2),
         gumroad_fee_amount.round(2),
         net_amount.round(2),
@@ -394,7 +394,7 @@ class Exports::Payouts::Base
         refund.purchase.full_name,
         refund.purchase.purchaser_email_or_email,
         -(refund.creator_tax_cents / 100.0).round(2),
-        -0.0, # TODO can be partial - what happens to shipping?
+        -0.0, # A refund does not record its shipping apart: it is in the amount below.
         -(refund.amount_cents / 100.0).round(2),
         (refund.fee_cents / 100.0).round(2),
         -(refund.amount_cents / 100.0).round(2) + (refund.fee_cents / 100.0).round(2),
@@ -412,7 +412,7 @@ class Exports::Payouts::Base
         refund.purchase.full_name,
         refund.purchase.purchaser_email_or_email,
         -(refund.creator_tax_cents / 100.0).round(2),
-        -0.0, # TODO can be partial - what happens to shipping?
+        -0.0, # A refund does not record its shipping apart: it is in the amount below.
         -(refund.amount_cents / 100.0).round(2),
         (refund.fee_cents / 100.0).round(2),
         -(refund.amount_cents / 100.0).round(2) + (refund.fee_cents / 100.0).round(2),

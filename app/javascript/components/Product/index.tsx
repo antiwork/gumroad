@@ -102,24 +102,26 @@ import { useOriginalLocation } from "$app/components/useOriginalLocation";
 import { useUserAgentInfo } from "$app/components/UserAgent";
 import { useRunOnce } from "$app/components/useRunOnce";
 
+const fileSummaryText = (summary: FileSummary, noun: string) =>
+  [
+    `${summary.count} ${summary.count === 1 ? noun : `${noun}s`}`,
+    ...(summary.formats.length > 0 ? [summary.formats.join(", ")] : []),
+    ...(summary.total_size !== null ? [FileUtils.getReadableFileSize(summary.total_size)] : []),
+  ].join(" · ");
+
 const FileSummaryNote = ({ product, optionId }: { product: Product; optionId: string | null }) => {
   const summaries = product.file_summaries;
   const summary = optionId ? (summaries?.options[optionId] ?? null) : (summaries?.product ?? null);
   if (!summary) return null;
-  const parts = [
-    `${summary.count} ${summary.count === 1 ? "file" : "files"}`,
-    ...(summary.formats.length > 0 ? [summary.formats.join(", ")] : []),
-    ...(summary.total_size !== null ? [FileUtils.getReadableFileSize(summary.total_size)] : []),
-  ];
   return (
     <p className="text-sm" role="note">
-      Includes: {parts.join(" · ")}
+      Includes: {fileSummaryText(summary, "file")}
     </p>
   );
 };
 
 // product.streamable covers every version. A null summary is a version without files, and physical
-// products and bundles have no summaries at all.
+// products and bundles have no summaries per version.
 const includesVideo = (product: Product, optionId: string | null) => {
   const summary = optionId ? product.file_summaries?.options[optionId] : undefined;
   return summary === undefined ? product.streamable : (summary?.has_video ?? false);
@@ -188,6 +190,8 @@ export type Product = {
   is_multiseat_license: boolean;
   is_licensed: boolean;
   hide_sold_out_variants?: boolean;
+  // Sent only when the seller hides it.
+  hide_wishlist_button?: boolean;
   // Sent only when the seller can choose a layout.
   product_layout?: ProductLayoutName;
   native_type: ProductNativeType;
@@ -736,6 +740,12 @@ export const Product = ({
               );
             })}
           </CartItemList>
+          {/* The bundle's own files. The products above say what they hold on their own pages. */}
+          {product.file_summaries?.product ? (
+            <p className="text-sm" role="note">
+              Plus {fileSummaryText(product.file_summaries.product, "extra file")}
+            </p>
+          ) : null}
         </section>
       ) : null}
       <section className="border-t border-border p-6">
@@ -955,7 +965,7 @@ export const Product = ({
                 pwywAmountIsAfterDiscount
                 ref={configurationSelectorRef}
               />
-              <FileSummaryNote product={product} optionId={selection.optionId} />
+              {isBundle ? null : <FileSummaryNote product={product} optionId={selection.optionId} />}
               {product.ppp_details && pppDiscounted ? (
                 <Alert role="status" variant="info">
                   This product supports purchasing power parity. Because you're located in{" "}

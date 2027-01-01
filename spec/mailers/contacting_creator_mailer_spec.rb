@@ -1666,6 +1666,18 @@ describe ContactingCreatorMailer do
         expect(ContactingCreatorMailer.notify(purchase.id).subject).to eq("New sale of #{product.name} for $10")
       end
 
+      context "when the price is not in USD" do
+        let(:product) { create(:product, price_cents: 10_00, price_currency_type: "eur") }
+
+        it "shows the tax to the cent as on the buyer's receipt" do
+          purchase.update!(displayed_price_currency_type: "eur", rate_converted_to_usd: 0.948,
+                           price_cents: 8_87, gumroad_tax_cents: 1_68, total_transaction_cents: 10_55,
+                           zip_tax_rate: create(:zip_tax_rate, country: "DE", combined_rate: 0.19))
+
+          expect(details).to include("Product price" => "€10", "VAT (19%, included)" => "€1.60", "Order total" => "€10")
+        end
+      end
+
       it "shows the tax that was taken off for a business" do
         purchase.update!(gumroad_tax_cents: 0, business_tax_removed_cents: 1_67, business_tax_removed_rate: "0.2", total_transaction_cents: 8_33, was_purchase_taxable: false, zip_tax_rate: nil)
 
@@ -2283,6 +2295,47 @@ describe ContactingCreatorMailer do
       expect(mail.body.encoded).to include "has elected to downgrade their subscription to #{product.name}"
       expect(mail.body.encoded).to include new_tier.name
       expect(mail.body.encoded).to include downgrade_date
+    end
+
+    it "names no tier for a membership without tiers" do
+      subscription = create(:membership_purchase, link: create(:subscription_product)).subscription
+      plan_change = subscription.subscription_plan_changes.create!(perceived_price_cents: 1599, recurrence: "yearly")
+
+      mail = ContactingCreatorMailer.subscription_downgraded(subscription.id, plan_change.id)
+
+      expect(mail.body.encoded.squish).to include "they will be charged $15.99 a year going forward."
+    end
+  end
+
+  describe "subscription_downgrade_taken_back" do
+    it "says which tier the customer keeps and what it costs" do
+      product = create(:membership_product_with_preset_tiered_pricing)
+      subscription = create(:membership_purchase, link: product, variant_attributes: [product.tiers.first], price_cents: 300).subscription
+
+      mail = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id)
+      body = mail.body.encoded.squish
+
+      expect(mail.to).to eq [subscription.seller.email]
+      expect(mail.subject).to eq "A subscription will not be downgraded."
+      expect(body).to include "has decided not to downgrade their #{product.name} subscription."
+      expect(body).to include "They will stay on tier First Tier at $3 a month."
+    end
+
+    it "says how many seats the customer keeps" do
+      product = create(:membership_product_with_preset_tiered_pricing, is_licensed: true, is_multiseat_license: true)
+      subscription = create(:membership_purchase, link: product, variant_attributes: [product.tiers.first], price_cents: 900, quantity: 3).subscription
+
+      body = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).body.encoded.squish
+
+      expect(body).to include "They will keep 3 seats on tier First Tier at $9 a month."
+    end
+
+    it "names no tier for a membership without tiers" do
+      subscription = create(:membership_purchase, link: create(:subscription_product)).subscription
+
+      body = ContactingCreatorMailer.subscription_downgrade_taken_back(subscription.id).body.encoded.squish
+
+      expect(body).to include "They will stay on their current plan at $1 a month."
     end
   end
 
@@ -4577,6 +4630,14 @@ describe ContactingCreatorMailer do
         expect(body).to include("refund your sales", "Check your account for refunds that did not come from you")
         expect(body).not_to include("change your products")
       end
+    end
+
+    it "names memberships only when the token has their own scope" do
+      access_token.update!(scopes: "manage_memberships")
+      expect(described_class.api_token_leaked(access_token.id, url).body.encoded).to include("change and cancel memberships", "Check your account for membership changes")
+
+      access_token.update!(scopes: "account")
+      expect(described_class.api_token_leaked(access_token.id, url).body.encoded).not_to include("memberships")
     end
 
     it "names everything an account token could do" do

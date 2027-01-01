@@ -8,7 +8,10 @@ export const Menu = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDi
     <div
       ref={ref}
       role="menu"
-      className={classNames("rounded border border-border bg-background py-2 text-foreground shadow", className)}
+      className={classNames(
+        "rounded border border-border bg-background py-2 text-foreground shadow mobile-app:rounded-3xl mobile-app:border-transparent mobile-app:shadow-xl",
+        className,
+      )}
       {...rest}
     />
   ),

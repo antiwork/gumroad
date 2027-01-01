@@ -117,6 +117,8 @@ describe "API v2 with a read-only access token", type: :request do
       "api/v2/resource_subscriptions#test_event" => "webhooks for sales the token can already read",
       # A read: it emails the seller a CSV of their own sales and changes nothing.
       "api/v2/sales#export" => "sends the seller their own sales",
+      # A read: it returns a URL and saves nothing.
+      "api/v2/checkout_links#create" => "builds a link from the seller's products",
     }
 
     write_routes = Rails.application.routes.routes.filter_map do |route|

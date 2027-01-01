@@ -774,12 +774,41 @@ class Installment < ApplicationRecord
       scheduled_at: state == SCHEDULED && installment_rule&.alive? ? installment_rule.to_be_published_at : nil,
       send_emails: send_emails?,
       shown_on_profile: shown_on_profile?,
+      filters: api_filters,
       audience_count: include_audience_count ? api_audience_members_count : nil,
       recipients_count: published? ? api_recipients_count : nil,
       url: published? ? public_page_location : nil,
       created_at:,
       updated_at:,
     }
+  end
+
+  # The active audience filters, in the names and formats `POST /v2/emails` accepts.
+  private def api_filters
+    products = {
+      bought_products: product_type? && bought_products == [link&.unique_permalink] ? nil : bought_products,
+      not_bought_products:,
+      waitlisted_products:,
+      affiliate_products:,
+    }.compact_blank
+    permalinks = products.values.flatten.uniq
+    ids_by_permalink = permalinks.any? ? Link.where(unique_permalink: permalinks).index_by(&:unique_permalink).transform_values(&:external_id) : {}
+
+    {
+      **products.transform_values { |values| values.map { ids_by_permalink[_1] || _1 } },
+      bought_variants:,
+      not_bought_variants:,
+      paid_more_than_cents:,
+      paid_less_than_cents:,
+      created_after: safe_parse_filter_date(created_after)&.iso8601,
+      created_before: safe_parse_filter_date(created_before)&.iso8601,
+      not_purchased_since: safe_parse_filter_date(not_purchased_since)&.iso8601,
+      bought_from:,
+      active_customers_only: ActiveModel::Type::Boolean.new.cast(active_customers_only),
+      minimum_license_uses:,
+      opened_post_id:,
+      not_clicked_post_id:,
+    }.compact_blank
   end
 
   # `skip_content_moderation` is for copy the platform wrote itself (the always-on workflow

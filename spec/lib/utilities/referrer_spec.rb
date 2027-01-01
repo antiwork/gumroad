@@ -54,4 +54,17 @@ describe Referrer do
       expect(Referrer.extract_domain(url)).to eq("bing.com")
     end
   end
+
+  describe ".name_for" do
+    it "gives known domains their name and keeps the others" do
+      expect(Referrer.name_for("t.co")).to eq("Twitter")
+      expect(Referrer.name_for(REFERRER_DOMAIN_FOR_GUMROAD_RECOMMENDED_PRODUCTS)).to eq("Recommended by Gumroad")
+      expect(Referrer.name_for("example.com")).to eq("example.com")
+    end
+
+    it "calls a missing domain direct" do
+      expect(Referrer.name_for(nil)).to eq("direct")
+      expect(Referrer.name_for("")).to eq("direct")
+    end
+  end
 end

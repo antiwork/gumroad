@@ -3108,60 +3108,33 @@ describe OrdersController, :vcr do
           product_2.user.update!(notification_endpoint: "https://example.com")
 
           product_2.update!(custom_permalink: "test_custom_permalink", price_cents: 0)
-          multiple_purchase_params[:url_parameters] = "{}"
         end
 
-        context "when url_parameters is empty and referrer contains product URL with query string" do
-          context "when query string param contains one value" do
-            it "sets url_parameters from referrer" do
-              multiple_purchase_params[:referrer] = short_link_url(product_2.custom_permalink, test: 1234, host: UrlService.domain_with_protocol)
+        it "sends no url_parameters when only the referrer has a query string" do
+          multiple_purchase_params[:referrer] = "#{product_2.long_url}?test=1234"
 
-              post :create, params: multiple_purchase_params
+          post :create, params: multiple_purchase_params
 
-              expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, { "test" => "1234" })
-            end
-          end
-
-          context "when query string param contains multiple values" do
-            it "sets url_parameters from referrer with values in an array" do
-              multiple_purchase_params[:referrer] = short_link_url(product_2.custom_permalink, host: UrlService.domain_with_protocol) + "?test=1234&test=5678"
-
-              post :create, params: multiple_purchase_params
-
-              expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, { "test" => ["1234", "5678"] })
-            end
-          end
-
-          context "when product URL is a subdomain URL" do
-            it "sets url_parameters from referrer" do
-              multiple_purchase_params[:referrer] = "#{product_2.long_url}?test=1234"
-
-              post :create, params: multiple_purchase_params
-
-              expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, { "test" => "1234" })
-            end
-          end
+          expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, nil)
         end
 
-        context "when url_paramers is empty and referrer doesn't contain a valid product url" do
-          it "doesn't set url_parameters from referrer" do
-            multiple_purchase_params[:referrer] = short_link_url(product_2.custom_permalink, test: 1234, host: "example-invalid-domain.com")
+        it "sends the url_parameters of a line item, as an object or as a JSON string" do
+          multiple_purchase_params[:line_items][0][:url_parameters] = { test: "abcd", plan: "pro" }
+          multiple_purchase_params[:line_items][1][:url_parameters] = { test: "efgh" }.to_json
+          product_1.user.update!(notification_endpoint: "https://example.com")
 
-            post :create, params: multiple_purchase_params
+          post :create, params: multiple_purchase_params, as: :json
 
-            expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, nil)
-          end
+          expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.second_to_last.id, { "test" => "abcd", "plan" => "pro" })
+          expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, { "test" => "efgh" })
         end
 
-        context "when url_parameters is set and referrer contains product URL with query string" do
-          it "sends the ping using the configured url_parameters" do
-            multiple_purchase_params[:referrer] = "#{product_2.long_url}?test=1234"
-            multiple_purchase_params[:url_parameters] = { test: "abcd" }.to_json
+        it "sends no url_parameters for an empty object" do
+          multiple_purchase_params[:line_items][1][:url_parameters] = {}
 
-            post :create, params: multiple_purchase_params
+          post :create, params: multiple_purchase_params, as: :json
 
-            expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, { "test" => "abcd" })
-          end
+          expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, nil)
         end
       end
 

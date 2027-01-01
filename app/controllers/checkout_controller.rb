@@ -149,8 +149,12 @@ class CheckoutController < ApplicationController
 
   private
     # `embed=true` is a checkout inside a frame on the seller's own site.
+    # A buyer can open the frame's address in a window of its own, which is the usual checkout. Browsers
+    # say `iframe` for a frame and `empty` for the page's own requests; older ones say nothing.
     def embedded_arrival?
-      params[:embed] == "true" && CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).embeddable?(params: checkout_params)
+      return false if params[:embed] != "true" || request.headers["Sec-Fetch-Dest"] == "document"
+
+      CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip).embeddable?(params: checkout_params)
     end
 
     # The page sends this back only after the arrival above allowed it. It keeps the buyer's saved
@@ -196,6 +200,7 @@ class CheckoutController < ApplicationController
       record_checkout_page_view(rendered_products)
       render inertia: "Checkout/Show", props: {
         embed: embedded,
+        several_link_codes: Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE),
         # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.
         # In the page rather than as a flash: a toast floats over the Checkout heading on a narrow
         # viewport. The page strips the link's params after the first render, so it shows once rather
@@ -203,6 +208,12 @@ class CheckoutController < ApplicationController
         sold_out_arrival: -> { checkout_presenter.sold_out_arrival_notice(params: checkout_params) },
         owned_in_cart: -> { checkout_presenter.owned_products_in_cart(cart: cart_presenter.cart) },
         cart: -> { cart_presenter.cart_props },
+        # The share URL changes on each save. A reload needs a stable key that cannot open the cart.
+        buyer_prefill: lambda {
+          if !embedded && Feature.active?(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE)
+            { cart_id: (ObfuscateIds.encrypt(cart_presenter.cart.id) if cart_presenter.cart&.persisted?) }
+          end
+        },
         # The in-app browser notice's "Copy link" copies this. The page strips its own query string
         # after the first render, so the address bar is a bare /checkout, which is an empty cart in the
         # browser the buyer pastes it into. A `cart_id` link carries the cart there (see
@@ -411,9 +422,9 @@ class CheckoutController < ApplicationController
     def checkout_params
       permitted = params.permit(
         :username, :product, :wishlist, :gift_wishlist_product,
-        :accepted_offer_id, :affiliate_id, :recommended_by, :recommender_model_name,
+        :accepted_offer_id, :affiliate_id, :affiliate_clicked_at, :recommended_by, :recommender_model_name,
         :option, :rent, :recurrence, :pay_in_installments, :renews_after_duration, :price, :quantity,
-        :call_start_time, :force_new_subscription, :clear_cart,
+        :call_start_time, :force_new_subscription, :clear_cart, :full_name, :country,
         product: []
       )
       # Rack keeps only the last of a repeated `product=a&product=b`, so read the list off the query.

@@ -74,7 +74,7 @@ export const WeeklyAvailabilityEditor = ({
           Add weekly hours
         </Button>
       </div>
-      <div className="grid gap-3 border-t border-border pt-4">
+      <div className="grid gap-3 border-t border-border pt-4 mobile-app:gap-4">
         <h3>Days off</h3>
         <p className="text-muted">Skip repeating hours on a specific date. Specific-date hours still apply.</p>
         <div className="flex flex-wrap items-center gap-2">

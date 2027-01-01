@@ -12,6 +12,13 @@ const AUDIENCE_PARAMETER_DESCRIPTION = [
   'Default: "audience"',
 ].join(" ");
 
+const IncludeAudienceCountParameter = () => (
+  <ApiParameter
+    name="include_audience_count"
+    description="(optional, true) Return the estimated audience size in audience_count"
+  />
+);
+
 const EmailResponseFields = () => (
   <ApiResponseFields>
     {renderFields([
@@ -104,6 +111,7 @@ export const GetEmails = () => (
     "scheduled_at": null,
     "send_emails": true,
     "shown_on_profile": false,
+    "filters": {},
     "audience_count": null,
     "recipients_count": null,
     "url": null,
@@ -121,6 +129,9 @@ export const GetEmail = () => (
     path="/emails/:id"
     description="Retrieve the details of a specific audience email. Requires the edit_emails or account scope."
   >
+    <ApiParameters>
+      <IncludeAudienceCountParameter />
+    </ApiParameters>
     <EmailResponseFields />
     <CodeSnippet caption="cURL example">
       {`curl https://api.gumroad.com/v2/emails/bfi_30HLgGWL8H2wo_Gzlg== \\
@@ -142,6 +153,7 @@ export const GetEmail = () => (
     "scheduled_at": null,
     "send_emails": true,
     "shown_on_profile": false,
+    "filters": {},
     "audience_count": null,
     "recipients_count": null,
     "url": null,
@@ -157,7 +169,7 @@ export const CreateEmail = () => (
   <ApiEndpoint
     method="post"
     path="/emails"
-    description="Create a draft audience email, or send it immediately by passing publish=true (or draft=false). Scheduling is done on an existing email via the schedule endpoint. Requires the edit_emails or account scope."
+    description="Create a draft audience email, or send it immediately by passing publish=true (or draft=false). Scheduling is done on an existing email via the schedule endpoint. Filters narrow the audience; a filter that is invalid or does not fit the audience returns an error and nothing is saved. Requires the edit_emails or account scope."
   >
     <ApiParameters>
       <ApiParameter name="subject" description="Email subject line" />
@@ -167,6 +179,75 @@ export const CreateEmail = () => (
       <ApiParameter name="link_id" description="Product permalink accepted when audience is product" />
       <ApiParameter name="publish" description="(optional, true to send immediately)" />
       <ApiParameter name="draft" description="(optional, false to send immediately)" />
+      <ApiParameter
+        name="send_emails"
+        description="(optional, true or false) Whether to email the audience. Default: true"
+      />
+      <ApiParameter
+        name="shown_on_profile"
+        description="(optional, true or false) Whether to show the post on your profile. Only for audience all. Default: false"
+      />
+      <ApiParameter
+        name="not_bought_products"
+        description="(optional) Array of product IDs or permalinks. Excludes people who bought any of them"
+      />
+      <ApiParameter
+        name="not_bought_variants"
+        description="(optional) Array of variant IDs. Excludes people who bought any of them"
+      />
+      <ApiParameter
+        name="bought_products"
+        description="(optional) Array of product IDs or permalinks. Only people who bought at least one. For audience customers or followers"
+      />
+      <ApiParameter
+        name="bought_variants"
+        description="(optional) Array of variant IDs. Only people who bought at least one. With bought_products, a match on either is enough. For audience customers or followers"
+      />
+      <ApiParameter
+        name="created_after"
+        description="(optional, YYYY-MM-DD) Only people who bought or signed up on or after this date"
+      />
+      <ApiParameter
+        name="created_before"
+        description="(optional, YYYY-MM-DD) Only people who bought or signed up on or before this date"
+      />
+      <ApiParameter
+        name="not_purchased_since"
+        description="(optional, YYYY-MM-DD) Excludes people who bought on or after this date. For audience all or followers"
+      />
+      <ApiParameter
+        name="waitlisted_products"
+        description="(optional) Array of product IDs or permalinks. Only people on the waitlist of at least one. For audience followers"
+      />
+      <ApiParameter
+        name="paid_more_than_cents"
+        description="(optional) Minimum purchase price in US dollar cents. For audience customers or product"
+      />
+      <ApiParameter
+        name="paid_less_than_cents"
+        description="(optional) Maximum purchase price in US dollar cents. For audience customers or product"
+      />
+      <ApiParameter
+        name="bought_from"
+        description="(optional) Purchase country by English name, like United States. For audience customers or product"
+      />
+      <ApiParameter
+        name="active_customers_only"
+        description="(optional, true or false) Excludes canceled subscribers. For audience customers or product"
+      />
+      <ApiParameter
+        name="minimum_license_uses"
+        description="(optional) Minimum number of license uses. For audience customers or product"
+      />
+      <ApiParameter
+        name="opened_post_id"
+        description="(optional) ID of an email you sent. Only people who opened it. For audience customers or product"
+      />
+      <ApiParameter
+        name="not_clicked_post_id"
+        description="(optional) ID of an email you sent. Only people who did not click it. For audience customers or product"
+      />
+      <IncludeAudienceCountParameter />
     </ApiParameters>
     <EmailResponseFields />
     <CodeSnippet caption="cURL example">
@@ -175,6 +256,8 @@ export const CreateEmail = () => (
   -d "subject=Launch update" \\
   -d "body=<p>Hello, world!</p>" \\
   -d "audience=all" \\
+  -d "not_bought_products[]=A-m3CDDC5dlrSdKZp0RFhA==" \\
+  -d "include_audience_count=true" \\
   -X POST`}
     </CodeSnippet>
     <CodeSnippet caption="Gumroad CLI">
@@ -197,7 +280,10 @@ export const CreateEmail = () => (
     "scheduled_at": null,
     "send_emails": true,
     "shown_on_profile": false,
-    "audience_count": null,
+    "filters": {
+      "not_bought_products": ["A-m3CDDC5dlrSdKZp0RFhA=="]
+    },
+    "audience_count": 1250,
     "recipients_count": null,
     "url": null,
     "created_at": "2026-06-17T12:00:00.000Z",
@@ -235,6 +321,7 @@ export const PreviewEmail = () => (
     "scheduled_at": null,
     "send_emails": true,
     "shown_on_profile": false,
+    "filters": {},
     "audience_count": null,
     "recipients_count": null,
     "url": null,
@@ -275,6 +362,7 @@ export const SendEmail = () => (
     "scheduled_at": null,
     "send_emails": true,
     "shown_on_profile": false,
+    "filters": {},
     "audience_count": null,
     "recipients_count": 0,
     "url": "https://seller.gumroad.com/p/launch-update",
@@ -322,6 +410,7 @@ export const ScheduleEmail = () => (
     "scheduled_at": "2026-07-01T18:00:00.000Z",
     "send_emails": true,
     "shown_on_profile": false,
+    "filters": {},
     "audience_count": null,
     "recipients_count": null,
     "url": null,
@@ -360,6 +449,7 @@ export const UnscheduleEmail = () => (
     "scheduled_at": null,
     "send_emails": true,
     "shown_on_profile": false,
+    "filters": {},
     "audience_count": null,
     "recipients_count": null,
     "url": null,

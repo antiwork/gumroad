@@ -61,6 +61,10 @@ export const recurrenceDurationLabels: Record<RecurrenceId, string> = {
 export const isSingleChargeDuration = (recurrenceId: RecurrenceId, durationInMonths: null | number): boolean =>
   durationInMonths === numberOfMonthsInRecurrence(recurrenceId);
 
+// How often a price is charged, for a membership whose number of charges the server already knows.
+export const formatRecurrence = (recurrenceId: RecurrenceId, isSingleCharge: boolean): string =>
+  isSingleCharge ? "once" : recurrenceLabels[recurrenceId];
+
 export type MembershipLengthChoice = { renews_by_default: boolean };
 
 // The length that bounds billing for one buyer. A buyer who picked "Renews automatically" on a

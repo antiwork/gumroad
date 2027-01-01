@@ -77,6 +77,7 @@ export type Customer = {
     cents_refundable: number;
     currency_type: CurrencyCode;
     recurrence: RecurrenceId | null;
+    is_single_charge: boolean;
     tip_cents: number | null;
   };
   quantity: number;
@@ -130,6 +131,17 @@ export type Customer = {
   } | null;
   download_count?: number | null;
 };
+
+export type PurchaseHistoryItem = Pick<
+  Customer,
+  "id" | "created_at" | "is_bundle_purchase" | "refunded" | "partially_refunded" | "chargedback"
+> & {
+  product: Pick<Customer["product"], "name">;
+  price: Pick<Customer["price"], "cents" | "currency_type" | "recurrence" | "is_single_charge">;
+  subscription: Pick<NonNullable<Customer["subscription"]>, "status" | "is_installment_plan"> | null;
+};
+
+export type PurchaseHistory = { count: number; purchases: PurchaseHistoryItem[] };
 
 export type Query = {
   page: number;

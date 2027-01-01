@@ -116,6 +116,105 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       )
     end
 
+    describe "purchase history" do
+      let(:other_product) { create(:product, user: seller, name: "Second book") }
+      let(:membership_product) { create(:membership_product, user: seller) }
+
+      def purchase_history(shown_purchase = purchase)
+        get :show, params: { purchase_id: shown_purchase.external_id }
+
+        expect(response).to be_successful
+        inertia.props[:purchase_history]
+      end
+
+      it "lists what the customer bought from the seller, newest first" do
+        refunded = create(:refunded_purchase, seller:, link: other_product, email: "buyer@example.com", created_at: 2.months.ago)
+        yesterday = create(:purchase, seller:, link: other_product, email: "buyer@example.com", created_at: 1.day.ago)
+        create(:purchase, seller:, link: other_product, email: "someone-else@example.com")
+        create(:purchase, email: "buyer@example.com")
+
+        history = purchase_history
+
+        expect(history[:count]).to eq(3)
+        expect(history[:purchases].map { [_1[:id], _1[:product][:name], _1[:refunded]] }).to eq(
+          [
+            [purchase.external_id, product.name, false],
+            [yesterday.external_id, "Second book", false],
+            [refunded.external_id, "Second book", true],
+          ]
+        )
+      end
+
+      it "lists the purchases that the sales list finds for the same email" do
+        email = purchase.email
+        membership = create(:membership_purchase, seller:, link: membership_product, email:)
+        create(:purchase, seller:, link: membership_product, email:, subscription: membership.subscription)
+        trial = create(:free_trial_membership_purchase, seller:, link: create(:membership_product, :with_free_trial_enabled, user: seller), email:)
+        create(:membership_purchase, seller:, link: membership_product, email:, is_archived_original_subscription_purchase: true)
+        bundle = create(:purchase, seller:, link: other_product, email:, is_bundle_purchase: true)
+        create(:purchase, seller:, link: product, email:, is_bundle_product_purchase: true)
+        create(:purchase, seller:, link: product, email:, is_commission_completion_purchase: true)
+        create(:free_purchase, :gift_receiver, seller:, link: product, email:)
+        create(:failed_purchase, seller:, link: product, email:)
+        index_model_records(Purchase)
+
+        get :paged, params: { page: 1, query: email }
+        listed = response.parsed_body["customers"].pluck("id")
+
+        expect(listed).to match_array([purchase, membership, trial, bundle].map(&:external_id))
+        history = purchase_history
+        expect(history[:purchases].pluck(:id)).to match_array(listed)
+        expect(history[:count]).to eq(4)
+      end
+
+      it "sends the newest rows and counts all of them" do
+        stub_const("CustomersController::PURCHASE_HISTORY_SIZE", 2)
+        create_list(:purchase, 2, seller:, link: other_product, email: purchase.email, created_at: 1.month.ago)
+
+        history = purchase_history
+
+        expect(history[:count]).to eq(3)
+        expect(history[:purchases].size).to eq(2)
+        expect(history[:purchases].first[:id]).to eq(purchase.external_id)
+      end
+
+      it "does not put purchases without an email together" do
+        purchases = create_list(:purchase, 2, seller:, link: product)
+        purchases.each { _1.update_columns(email: "") }
+
+        expect(purchase_history(purchases.first)).to eq(count: 0, purchases: [])
+      end
+
+      it "loads the products and subscriptions of all rows at once" do
+        email = purchase.email
+        installment_product = create(:product, :with_installment_plan, user: seller)
+        create_list(:purchase, 2, seller:, link: other_product, email:)
+        create_list(:membership_purchase, 2, seller:, link: membership_product, email:)
+        create_list(:installment_plan_purchase, 2, seller:, link: installment_product, email:)
+        purchase_history
+
+        queries = []
+        callback = lambda do |*, payload|
+          queries << payload[:sql] unless payload[:name] == "SCHEMA" || payload[:cached]
+        end
+        history = ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { purchase_history }
+
+        expect(history[:purchases].size).to eq(7)
+        # The shown purchase has no subscription and another product, and its own discount is left out,
+        # so each match comes from a row of the history.
+        {
+          "product" => /FROM `links`.*`links`\.`id` = (#{[other_product, membership_product, installment_product].map(&:id).join("|")})\b/m,
+          "subscription" => /FROM `subscriptions`.*`subscriptions`\.`id` = \d+/m,
+          "payment option" => /FROM `payment_options`.*`payment_options`\.`(id|subscription_id)` = \d+/m,
+          "installment plan snapshot" => /FROM `installment_plan_snapshots`.*`payment_option_id` = \d+/m,
+          "original purchase" => /SELECT `purchases`\.\* FROM `purchases` WHERE `purchases`\.`subscription_id` = \d+ AND \(\(`purchases`\.`flags`/m,
+          "discount" => /FROM `purchase_offer_code_discounts`.*`purchase_id` = (?!#{purchase.id}\b)\d+/m,
+        }.each do |label, per_row_pattern|
+          expect(label => queries.grep(per_row_pattern)).to eq(label => [])
+        end
+      end
+    end
+
     context "when the signed-in user lacks email-creation permission" do
       let(:support_user) { create(:user) }
 

@@ -39,6 +39,7 @@
   <% if Feature.active?(CheckoutPresenter::CLEAR_CART_LINK_FEATURE) %>
     <p>To start the customer from an empty cart, add <code>clear_cart=true</code> to the link, as described in <a href="#Start-with-an-empty-cart" target="_self">Start with an empty cart</a> below.</p>
   <% end %>
+  <p>To make these links from your own code, use our <a href="https://gumroad.com/api#checkout-links" target="_blank">checkout links API</a>. It returns an error if a product can't be sold through the link, a version doesn't exist, or a discount code doesn't cover any of the products.</p>
   <h3 id="Autofill-your-checkout-form-FmJK-">Autofill your checkout form</h3>
   <p>You can optionally autofill every field within the Gumroad checkout flow using URL parameters, including</p>
   <table>
@@ -51,6 +52,16 @@
         <td>Email</td>
         <td>?email=</td>
       </tr>
+      <% if Feature.active?(CheckoutPresenter::BUYER_PREFILL_LINK_FEATURE) %>
+        <tr>
+          <td>Full name</td>
+          <td>?full_name=</td>
+        </tr>
+        <tr>
+          <td>Country (two-letter code, like US or DE). Checkout uses the buyer’s saved country first.</td>
+          <td>?country=</td>
+        </tr>
+      <% end %>
       <tr>
         <td>Pay-what-you-want price</td>
         <td>?price=</td>
@@ -81,7 +92,7 @@
       </tr>
     </tbody>
   </table>
-  <p>Note: This will also work with our <a href="44-build-gumroad-into-your-website#overlay">overlay feature</a> and <a href="44-build-gumroad-into-your-website#custom-button">custom buttons on your website</a>.</p>
+  <p>Note: This will also work with our <a href="44-build-gumroad-into-your-website#overlay">overlay feature</a> and <a href="44-build-gumroad-into-your-website#custom-button">custom buttons on your website</a>, and in the link of a <a href="44-build-gumroad-into-your-website#checkout-on-your-website">checkout form on your website</a>.</p>
   <h3 id="Pay-in-installments-parameter-behavior-Ks9Lp">Pay in installments parameter behavior</h3>
   <p>When using the <code>pay_in_installments=true</code> parameter:</p>
   <ul>
@@ -122,6 +133,14 @@
   <ul>
     <li><a href="https://username.gumroad.com/%7BYourProductID%7D/%7BYourOfferCode%7D">https://username.gumroad.com/{YourProductID}/{YourDiscountCode}</a></li>
   </ul>
+  <% if Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE) %>
+    <h3 id="Several-products-and-discount-codes">Link to several products with their own discount codes</h3>
+    <p>To send a customer to checkout with several products, repeat the <code>product</code> parameter. To add discount codes, repeat the <code>code</code> parameter, up to 10 times. Each code applies to the products you chose for it in its settings. If two codes cover the same product, the customer gets the larger discount.</p>
+    <p>For example:</p>
+    <ul>
+      <li><code>https://gumroad.com/checkout?product=abcde&amp;product=fghij&amp;code=CODE1&amp;code=CODE2</code></li>
+    </ul>
+  <% end %>
   <% if Feature.active?(CheckoutPresenter::CLEAR_CART_LINK_FEATURE) %>
     <h3 id="Start-with-an-empty-cart">Start with an empty cart</h3>
     <p>Products a customer added to their cart earlier stay there when they open your checkout link. To show only the products in your link, add <code>clear_cart=true</code>. This removes everything else from their cart, including products from other creators.</p>

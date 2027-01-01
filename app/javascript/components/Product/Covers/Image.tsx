@@ -16,8 +16,9 @@ type Props = {
   // track, so with a 15-cover gallery the browser would otherwise fetch every one on
   // page load. The first stays eager because it is what the buyer lands on.
   loading: "eager" | "lazy";
-  // The size of a cover that leaves space in its panel, and how much larger the panel is; null when it fills the panel.
-  letterbox: { width: number; height: number; scaleToFill: number } | null;
+  // The size of a cover that leaves space in its panel, how much larger the panel is, and whether the space is on the left
+  // and right; null when it fills the panel.
+  letterbox: { width: number; height: number; scaleToFill: number; isNarrow: boolean } | null;
 };
 const Image = ({ cover, dimensions, frameIsShaped, productName, loading, letterbox }: Props) => {
   const [loadedCover, setLoadedCover] = React.useState<{ image: HTMLImageElement } | null>(null);
@@ -55,7 +56,9 @@ const Image = ({ cover, dimensions, frameIsShaped, productName, loading, letterb
           else addBackdrop();
         }}
       />
-      {loadedCover && letterbox ? <Backdrop cover={loadedCover} scaleToFill={letterbox.scaleToFill} /> : null}
+      {loadedCover && letterbox ? (
+        <Backdrop cover={loadedCover} scaleToFill={letterbox.scaleToFill} isNarrow={letterbox.isNarrow} />
+      ) : null}
     </>
   );
 };

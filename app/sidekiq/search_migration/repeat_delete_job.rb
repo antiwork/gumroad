@@ -8,11 +8,15 @@ class SearchMigration::RepeatDeleteJob
 
   PAGE_SIZE = 1_000
 
-  # The second time is for a copy that read the document before the delete and wrote it after.
+  # A copy may read the document before the delete and write it after. The first of these repeats
+  # is for the usual copy: WriteSwitch refuses writes until the document is gone. The second is for a
+  # slow one.
+  REPEAT_AFTER = [10.seconds, 5.minutes].freeze
+
   def self.enqueue(from, method, path, body)
     args = [from, method, path, body.as_json]
     perform_async(*args)
-    perform_in(5.minutes, *args)
+    REPEAT_AFTER.each { perform_in(_1, *args) }
   end
 
   def perform(from, method, path, body)

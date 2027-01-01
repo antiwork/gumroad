@@ -201,7 +201,7 @@ describe RetryPendingMandateChargeJob do
       end
 
       it "keeps the retry when a browser confirm's deadline failure cannot take the row lock" do
-        age_purchases(described_class::MAX_WAIT - 1.second)
+        age_purchases(described_class::MAX_WAIT - 1.minute)
         allow(ChargeProcessor).to receive(:get_setup_intent) do
           travel 2.minutes
           raise ChargeProcessorUnavailableError
@@ -247,7 +247,7 @@ describe RetryPendingMandateChargeJob do
 
       context "when the wait ends while this run is talking to Stripe" do
         before do
-          age_purchases(described_class::MAX_WAIT - 1.second)
+          age_purchases(described_class::MAX_WAIT - 1.minute)
           mandate_statuses["mandate_job_1"] = "active"
           outcomes[:charge] = ->(kwargs) { processing_outcome(kwargs) }
         end
@@ -469,7 +469,7 @@ describe RetryPendingMandateChargeJob do
       end
 
       it "fails it with the pending-mandate error when the wait ends during a temporary Stripe error" do
-        age_purchases(described_class::MAX_WAIT - 1.second)
+        age_purchases(described_class::MAX_WAIT - 1.minute)
         allow(ChargeProcessor).to receive(:get_setup_intent) do
           travel 2.minutes
           raise ChargeProcessorUnavailableError

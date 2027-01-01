@@ -25,6 +25,8 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockRouterPush }),
 }));
 
+jest.mock("@/components/library/purchase-menu", () => ({ PurchaseMenu: () => null }));
+
 jest.mock("expo-file-system", () => ({
   File: { downloadFileAsync: jest.fn() },
   Paths: { cache: "/cache" },
@@ -128,6 +130,15 @@ describe("DownloadScreen", () => {
     expect(mockSafeOpenURL).not.toHaveBeenCalled();
   });
 
+  it("opens a membership page in the browser, where the buyer can pay for another plan", () => {
+    render(<DownloadScreen />);
+    const membershipUrl = "https://example.com/subscriptions/abc/manage";
+
+    expect(getShouldStart()({ url: membershipUrl, navigationType: "click" })).toBe(false);
+    expect(mockSafeOpenURL).toHaveBeenCalledTimes(1);
+    expect(mockSafeOpenURL).toHaveBeenCalledWith(membershipUrl);
+  });
+
   it("opens a build's player page in the app's own player screen", () => {
     render(<DownloadScreen />);
     const shouldStart = getShouldStart();
@@ -179,6 +190,32 @@ describe("DownloadScreen", () => {
       expect(mockRouterPush).not.toHaveBeenCalled();
     },
   );
+
+  it("opens a product of a bundle on a purchase screen of its own", () => {
+    render(<DownloadScreen />);
+
+    expect(
+      getShouldStart()({
+        url: "https://example.com/d/loops?display=mobile_app&url_redirect_external_id=loops-id%3D%3D",
+        navigationType: "click",
+      }),
+    ).toBe(false);
+    expect(mockRouterPush).toHaveBeenCalledWith({
+      pathname: "/purchase/[token]",
+      params: { token: "loops", urlRedirectExternalId: "loops-id==" },
+    });
+    expect(mockSafeOpenURL).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://example.com/d/loops",
+    "https://example.com/d/test-token?display=mobile_app&url_redirect_external_id=redirect-id",
+  ])("keeps %s in the WebView", (url) => {
+    render(<DownloadScreen />);
+
+    expect(getShouldStart()({ url, navigationType: "click" })).toBe(true);
+    expect(mockRouterPush).not.toHaveBeenCalled();
+  });
 
   it("opens external web links outside the WebView", () => {
     render(<DownloadScreen />);

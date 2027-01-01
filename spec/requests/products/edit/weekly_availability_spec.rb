@@ -7,7 +7,6 @@ describe "Weekly Call availability editor", type: :system, js: true do
   let(:product) { create(:call_product, user: seller) }
 
   before do
-    Feature.activate_user(:product_edit_react, seller)
     login_as seller
   end
 

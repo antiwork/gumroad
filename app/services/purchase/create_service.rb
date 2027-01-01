@@ -3,7 +3,6 @@
 class Purchase::CreateService < Purchase::BaseService
   include CurrencyHelper
 
-  RESERVED_URL_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id].freeze
   INVENTORY_LOCK_ACQUISITION_TIMEOUT = 50.seconds
 
   # The checkout receipt renders line errors as HTML, so the link is built with an escaping helper.
@@ -234,11 +233,6 @@ class Purchase::CreateService < Purchase::BaseService
       purchase.charge!(off_session: purchase_params[:is_multi_buy]) unless purchase.is_part_of_combined_charge?
 
       raise Purchase::PurchaseInvalid, purchase.errors.full_messages[0] if purchase.errors.present?
-
-      # TODO(helen): remove after debugging potential offer code vulnerability
-      if purchase.displayed_price_cents == 0 && purchase.offer_code.present?
-        logger.info("Free purchase with offer code - purchaser_email: #{purchase.email} | offer_code: #{purchase_params[:discount_code]} | id: #{purchase.id} | params: #{params}")
-      end
     rescue Purchase::PurchaseInvalid => e
       if purchase.present?
         handle_purchase_failure
@@ -798,22 +792,13 @@ class Purchase::CreateService < Purchase::BaseService
       end
     end
 
-    def parse_url_parameters(url_parameters_string)
-      # Turns string into json object and removes reserved paramters
-      return nil if url_parameters_string.blank?
+    def parse_url_parameters(url_parameters)
+      return url_parameters.presence unless url_parameters.is_a?(String)
 
-      url_parameters_string.tr!("'", "\"") if /{ *'/.match?(url_parameters_string)
-      url_params = begin
-                     JSON.parse(url_parameters_string)
-                   rescue StandardError
-                     nil
-                   end
-      # TODO: Only filter on the frontend once the new checkout experience is rolled out
-      if url_params.present?
-        url_params.reject do |parameter_name, _parameter_value|
-          RESERVED_URL_PARAMETERS.include?(parameter_name)
-        end
-      end
+      url_parameters.tr!("'", "\"") if /{ *'/.match?(url_parameters)
+      JSON.parse(url_parameters)
+    rescue JSON::ParserError
+      nil
     end
 end
 

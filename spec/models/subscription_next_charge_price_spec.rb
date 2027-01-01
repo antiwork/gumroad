@@ -133,7 +133,7 @@ describe Subscription, "#next_charge_price_cents" do
       subscription.update!(charge_occurrence_count: 1)
 
       props = CheckoutPresenter.new(logged_in_user: buyer, ip: "127.0.0.1").subscription_manager_props(subscription: subscription.reload)
-      expect(props[:subscription]).to include(price: 0, next_charge_price: 0, remaining_charges_count: 0)
+      expect(props[:subscription]).to include(price: 0, next_charge_price: 0, remaining_charges_count: 0, is_single_charge: true)
     end
   end
 

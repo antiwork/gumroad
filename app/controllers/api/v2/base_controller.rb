@@ -34,6 +34,12 @@ class Api::V2::BaseController < ApplicationController
       render json: { success: false, message: "This endpoint requires the #{scopes.to_sentence(last_word_connector: ' or ')} scope." }, status: :forbidden
     end
 
+    # 403 with the standard v2 `{ success: false, message: ... }` body. Rendering from a
+    # before_action halts the request, so the action never runs for inactive accounts.
+    def render_account_inactive
+      render json: { success: false, message: "Your account is not active." }, status: :forbidden
+    end
+
     def fetch_product
       products = current_resource_owner.links
       @product = products.find_by_external_id(params[:link_id]) || products.find_by(unique_permalink: params[:link_id]) || error_with_object(:product, nil)
@@ -73,8 +79,7 @@ class Api::V2::BaseController < ApplicationController
       end
     end
 
-    # TODO we should return status code 404 Not Found when object is not found and 422 Unprocessable Entity when it's unable to be modified.
-    # There's a (small) chance this will break existing integrations, but should be improved in the next version of the API.
+    # This keeps status 200: existing integrations read `success`, and a 404 or a 422 could break them.
     def error_with_object(object_name, object)
       message = if object.present?
         if object.respond_to?(:errors) && object.errors.present?

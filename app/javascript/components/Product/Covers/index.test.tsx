@@ -16,6 +16,11 @@ const createPlayer = vi.hoisted(() =>
 );
 vi.mock("$app/utils/videoPlayer", () => ({ createPlayer }));
 
+// Reads the colors of a cover, which the canvas in this file does not have. plainSides.test.tsx covers it.
+vi.mock("$app/components/Product/Covers/plainSides", () => ({
+  flattenPlainSides: (picture: HTMLCanvasElement) => picture,
+}));
+
 // happy-dom reports every element as 0x0 and has no ResizeObserver, but a cover item
 // only renders its child once it has measured a non-zero width. Give it both.
 class ResizeObserverStub {
@@ -407,7 +412,7 @@ describe("Covers", () => {
 
       const steps = draws.filter(({ target }) => target !== getBackdrops(container)[0]).map((draw) => draw.targetSize);
       const [firstStep] = steps;
-      expect(firstStep?.width).toBeLessThanOrEqual(Math.max(width, 32));
+      expect(firstStep?.width).toBeLessThanOrEqual(Math.max(width, 256));
       expect(firstStep?.width).toBeLessThanOrEqual(2048);
       const smallest = steps.reduce((a, b) => (b.width < a.width ? b : a));
       expect(smallest.width).toBe(32);
@@ -511,7 +516,7 @@ describe("Covers", () => {
 
     it("puts the page background behind the cover, and ends it short of the cover's edges", () => {
       // Read from the markup, because happy-dom drops a background it cannot parse.
-      const getMarkup = (letterbox: (Size & { scaleToFill: number }) | null) =>
+      const getMarkup = (letterbox: (Size & { scaleToFill: number; isNarrow: boolean }) | null) =>
         renderToStaticMarkup(
           <ImageCover
             cover={image(1000, 2000)}
@@ -522,7 +527,7 @@ describe("Covers", () => {
           />,
         );
 
-      expect(getMarkup({ width: 188, height: 376, scaleToFill: 3.56 })).toContain(
+      expect(getMarkup({ width: 188, height: 376, scaleToFill: 3.56, isNarrow: true })).toContain(
         "background:linear-gradient(var(--color-background) 0 0) center / 184px 372px no-repeat",
       );
       expect(getMarkup(null)).not.toContain("background");

@@ -214,7 +214,7 @@ export default function SocialConnectionsPage() {
                   <Icon pack="brands" className="mt-0.5 size-5 shrink-0" />
                   {/* min-w-0 lets the handle truncate. Without it a long one wraps a character
                       per line once the actions have taken their width. */}
-                  <div className="grid min-w-0 gap-1">
+                  <div className="grid min-w-0 gap-1 mobile-app:gap-0.5">
                     <div className="font-bold">{name}</div>
                     {connected ? (
                       <FieldsetDescription className="flex items-center gap-1">

@@ -7,10 +7,9 @@ describe "Checkout link that lists several products", type: :request do
   let(:products) { create_list(:product, 3, user: seller) }
   let(:permalinks) { products.map(&:unique_permalink) }
 
-  def added_products
-    page = JSON.parse(CGI.unescapeHTML(response.body[/data-page="([^"]+)"/, 1]))
-    page.dig("props", "checkout", "add_products")
-  end
+  def checkout = JSON.parse(CGI.unescapeHTML(response.body[/data-page="([^"]+)"/, 1])).dig("props", "checkout")
+
+  def added_products = checkout["add_products"]
 
   def added_permalinks = added_products.map { _1.dig("product", "permalink") }
 
@@ -71,6 +70,30 @@ describe "Checkout link that lists several products", type: :request do
 
       visit_link("#{plain}&quantity[]=2&quantity[]=2&quantity[]=3")
       expect(added_quantities).to eq([nil, nil, nil])
+    end
+  end
+
+  describe "a link from the API" do
+    before do
+      Feature.activate(CheckoutPresenter::PRODUCT_LIST_LINES_FEATURE)
+      Feature.activate(CheckoutPresenter::CLEAR_CART_LINK_FEATURE)
+    end
+
+    it "fills the cart with the versions and quantities it was built from" do
+      category = create(:variant_category, link: products.second)
+      create(:variant, variant_category: category, name: "Small")
+      large = create(:variant, variant_category: category, name: "Large")
+
+      get Checkout::LinkBuilder.new(
+        seller:,
+        products: [products.first.external_id, { "product_id" => products.second.external_id, "variant_id" => large.external_id, "quantity" => 2 }],
+        clear_cart: true
+      ).url
+
+      expect(added_permalinks).to eq(permalinks.first(2))
+      expect(added_products.map { _1["option_id"] }).to eq([nil, large.external_id])
+      expect(added_quantities).to eq([nil, 2])
+      expect(checkout["clear_cart"]).to eq(true)
     end
   end
 end

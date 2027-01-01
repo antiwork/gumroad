@@ -254,6 +254,24 @@ describe Api::V2::OfferCodesController do
         expect(@product.offer_codes.alive.first.created_via_cli?).to be true
       end
 
+      it "refuses a cents amount the integer column cannot store instead of raising" do
+        expect do
+          post @action, params: @params.merge(offer_type: "cents", amount_off: 1e20), as: :json
+        end.not_to raise_error
+
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "One or more numeric values are out of range." })
+        expect(@product.reload.offer_codes.alive.count).to eq(0)
+      end
+
+      it "refuses a minimum amount the integer column cannot store instead of raising" do
+        expect do
+          post @action, params: @params.merge(offer_type: "cents", minimum_amount_cents: 1e20), as: :json
+        end.not_to raise_error
+
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "One or more numeric values are out of range." })
+        expect(@product.reload.offer_codes.alive.count).to eq(0)
+      end
+
       it "creates a new percent offer code" do
         post @action, params: @params.merge(offer_type: "percent")
 
@@ -495,6 +513,15 @@ describe Api::V2::OfferCodesController do
 
         result = response.parsed_body.deep_symbolize_keys
         expect(result).to eq(success: true, offer_code: @product.reload.offer_codes.alive.first.as_json(api_scopes: ["edit_products"]))
+      end
+
+      it "refuses an update with a value the integer column cannot store instead of raising" do
+        expect do
+          put @action, params: @params.merge(minimum_amount_cents: 1e20), as: :json
+        end.not_to raise_error
+
+        expect(response.parsed_body).to eq({ "success" => false, "message" => "One or more numeric values are out of range." })
+        expect(@offer_code.reload.minimum_amount_cents).to eq(nil)
       end
 
       it "does not update the code or amount_cents" do

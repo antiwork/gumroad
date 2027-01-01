@@ -146,6 +146,7 @@ const AddTeamMembersSection = ({
       }
     >
       <div
+        className="mobile-app:gap-y-4!"
         style={{
           display: "grid",
           gap: "var(--spacer-3)",

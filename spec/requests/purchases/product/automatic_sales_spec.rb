@@ -174,8 +174,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
     product = create(:product, user: seller, price_cents: 1000)
     membership = create(:membership_product_with_preset_tiered_pricing, user: seller, name: "Target membership",
                                                                         recurrence_price_values: [
-                                                                          { "monthly" => { enabled: true, price: 10 } },
-                                                                          { "monthly" => { enabled: true, price: 100 } },
+                                                                          { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                                          { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                                         ])
     owned_product = create(:product, user: seller, price_cents: 2000)
     renewal = seller.offer_codes.create!(code: "RENEW20", amount_percentage: 20, products: [membership],
@@ -225,8 +225,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
     def tiered_membership
       create(:membership_product_with_preset_tiered_pricing, user: seller, name: "Target membership",
                                                              recurrence_price_values: [
-                                                               { "monthly" => { enabled: true, price: 10 } },
-                                                               { "monthly" => { enabled: true, price: 100 } },
+                                                               { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                               { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                              ])
     end
 
@@ -494,7 +494,7 @@ describe "Automatic sales on product pages", type: :system, js: true do
     end
 
     it "advertises the existing-customer code on the option where it beats both purchasing power parity and the sale" do
-      seller.update!(purchasing_power_parity_enabled: true)
+      seller.update!(purchasing_power_parity_enabled: true, display_offer_code_field: true)
       product = create(:product, user: seller, name: "Target product", price_cents: 1000)
       editions = create(:variant_category, link: product, title: "Edition")
       create(:variant, variant_category: editions, name: "Basic", price_difference_cents: 0)
@@ -518,7 +518,10 @@ describe "Automatic sales on product pages", type: :system, js: true do
 
       expect(page).to have_cart_item("Target product")
       expect(page).to have_text("Total US$80", normalize_ws: true)
-      expect(page).to have_no_alert(text: "purchasing power parity discount is greater")
+      # Apply is disabled until the code in the link has its answer.
+      expect(page).to have_button("Apply")
+      # The toast hides itself after 5 seconds, so a waiting matcher would outlast it and pass.
+      expect(page).to have_no_alert(text: "larger one for your country", wait: 0)
     end
 
     def edit_cart_item(name, &block)
@@ -604,24 +607,27 @@ describe "Automatic sales on product pages", type: :system, js: true do
       expect(page).to have_button("Pay", disabled: false)
     end
 
-    it "keeps Pay closed until the save for a raised quantity returns" do
-      _product, profile_product = bulk_sale_product
+    it "holds a press on Pay until the save for a raised quantity returns, and orders nothing at the price before the sale" do
+      product, profile_product = bulk_sale_product
 
       login_as buyer
       open_from_profile(profile_product)
       product_page_cta.click
       expect(page).to have_text("Total US$8", normalize_ws: true)
-      expect(page).to have_button("Pay", disabled: false)
+      fill_checkout_form(product, logged_in_user: buyer)
 
       held = hold_cart_saves(2)
       edit_cart_item("Target product") { fill_in "Quantity", with: 2 }
       expect(held.wait(10)).to be(true)
       expect(page).to have_text("Total US$16", normalize_ws: true)
-      expect(page).not_to have_button("Pay", disabled: false, wait: 3)
+      click_on "Pay"
+      expect(page).to have_button("Updating total…", disabled: true)
 
       @release_cart_saves.set
       expect(page).to have_text("Total US$10", normalize_ws: true)
-      expect(page).to have_button("Pay", disabled: false)
+      expect(page).to have_text("The total changed, so you haven't been charged yet.")
+      expect(page).to have_button("Pay US$10")
+      expect(product.sales.count).to eq(0)
     end
 
     it "applies a held save for a raised quantity after a guest types their email" do
@@ -674,7 +680,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
 
       edit_cart_item("Target membership") { choose "First Tier" }
       expect(page).to have_text("Total US$5", normalize_ws: true)
-      expect(page).to have_no_alert(text: "purchasing power parity discount is greater")
+      # The toast hides itself after 5 seconds, so a waiting matcher would outlast it and pass.
+      expect(page).to have_no_alert(text: "larger one for your country", wait: 0)
     end
 
     # The product page leaves the code off its CTA once PPP wins, so this arrives by checkout link.
@@ -692,9 +699,10 @@ describe "Automatic sales on product pages", type: :system, js: true do
       login_as buyer
       visit checkout_path(product: product.unique_permalink, option: premium.external_id, quantity: 1, code: "SHOP5")
 
+      # SHOP5 itself loses to purchasing power parity, and the buyer is told so.
+      expect(page).to have_alert(text: "Discount not applied. You already get a larger one for your country.")
       expect(page).to have_cart_item("Target product")
       expect(page).to have_text("Total US$80", normalize_ws: true)
-      expect(page).to have_no_alert(text: "purchasing power parity discount is greater")
     end
   end
 
@@ -766,8 +774,8 @@ describe "Automatic sales on product pages", type: :system, js: true do
       seller.update!(purchasing_power_parity_enabled: true)
       membership = create(:membership_product_with_preset_tiered_pricing, user: seller, name: "Target membership",
                                                                           recurrence_price_values: [
-                                                                            { "monthly" => { enabled: true, price: 10 } },
-                                                                            { "monthly" => { enabled: true, price: 100 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                                            { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                                           ])
       seller.offer_codes.create!(code: "SHOP5", amount_cents: 500, currency_type: "usd", universal: true, products: [], auto_apply: true)
       PurchasingPowerParityService.new.set_factor("LV", 0.7)

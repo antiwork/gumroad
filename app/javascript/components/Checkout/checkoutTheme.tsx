@@ -1,7 +1,7 @@
 import { type StripeElementStyleVariant, type StripeElementsOptions } from "@stripe/stripe-js";
 import * as React from "react";
 
-import { getContrastColor, hexToRgb } from "$app/utils/color";
+import { getContrastColor, getMutedOpacity, hexToRgb } from "$app/utils/color";
 import { getCssVariable } from "$app/utils/styles";
 
 import { type CheckoutAppearance } from "$app/components/Checkout/appearance";
@@ -30,8 +30,10 @@ export const getApplicableCheckoutStyle = (checkoutStyle: CheckoutStyle | null |
     ? checkoutStyle
     : null;
 
-export const getCheckoutIndicatorCss = (theme: CheckoutTheme) =>
-  `:root { --indicator: ${hexToRgb(theme.indicator_color)}; }`;
+const mutedOpacity = (theme: CheckoutTheme) => getMutedOpacity(theme.text_color, theme.background_color);
+
+export const getCheckoutThemeCss = (theme: CheckoutTheme) =>
+  `:root { --indicator: ${hexToRgb(theme.indicator_color)}; --color-muted: rgb(${hexToRgb(theme.text_color)} / ${mutedOpacity(theme)}); }`;
 
 // The receipt must keep the theme the buyer actually checked out under. Re-deriving it live cannot
 // work: the purchase empties the cart and the follow-up save refreshes `checkoutStyle` to null, so
@@ -88,7 +90,7 @@ export const getCheckoutThemeColors = (theme: CheckoutTheme) => {
 
   return {
     text: `rgb(${text})`,
-    placeholder: `rgb(${text}, 0.5)`,
+    placeholder: `rgb(${text}, ${mutedOpacity(theme)})`,
     background: `rgb(${rgb(theme.background_color)})`,
     border: theme.border_color ?? `rgb(${text})`,
     accent: `rgb(${rgb(theme.accent_color)})`,

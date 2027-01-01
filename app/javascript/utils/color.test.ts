@@ -6,6 +6,7 @@ import {
   getAccessibleAccent,
   getContrastColor,
   getContrastRatio,
+  getMutedOpacity,
   hexToRgb,
   shiftAccentBrightness,
 } from "$app/utils/color";
@@ -97,6 +98,29 @@ describe("hexToRgb", () => {
     expect(hexToRgb("#f0a")).toBe("255 0 170");
     expect(hexToRgb("  #19FF1D  ")).toBe("25 255 29");
     expect(hexToRgb("not a colour")).toBe("0 0 0");
+  });
+});
+
+describe("getMutedOpacity", () => {
+  it("lets 40% of the background through where the text stays readable", () => {
+    expect(getMutedOpacity("#000000", "#ffffff")).toBe(0.6);
+    expect(getMutedOpacity("#000000", "#f4f4f0")).toBe(0.6);
+    expect(getMutedOpacity("#dddddd", "#242423")).toBe(0.6);
+  });
+
+  it("lets less through where there is less contrast to give away", () => {
+    expect(getMutedOpacity("#000000", "#ff90e8")).toBe(0.65);
+    expect(getMutedOpacity("#30313d", "#ffffff")).toBe(0.7);
+    expect(getMutedOpacity("#000", "#808080")).toBe(0.85);
+  });
+
+  it("uses the full colour of a pair that is too faint already", () => {
+    expect(getMutedOpacity("#999999", "#ffffff")).toBe(1);
+  });
+
+  it("keeps to 60% for a value that isn't a hex colour", () => {
+    expect(getMutedOpacity("#30313d", "transparent")).toBe(0.6);
+    expect(getMutedOpacity("black", "#ffffff")).toBe(0.6);
   });
 });
 

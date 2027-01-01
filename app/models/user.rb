@@ -284,6 +284,12 @@ class User < ApplicationRecord
   # Seller opt-in (checkout settings page): the seller's own free products rank alongside paid ones in
   # the checkout recommendation row. Read it through `ranks_free_products_at_checkout?`.
   attr_json_data_reader :recommend_free_products, default: false
+  # Seller setting (profile settings page): takes "Add to wishlist" off the seller's product pages.
+  # Read it through `hides_wishlist_button?`.
+  attr_json_data_reader :hide_wishlist_button, default: false
+  # The seller's upsells (their database IDs) in the order checkout offers them. Read it through
+  # `checkout_upsell_positions`.
+  attr_json_data_accessor :checkout_upsell_order, default: -> { [] }
   # Google Search Console's HTML-tag verification lives in json_data, not a `users` column:
   # docs/migrations.md freezes `users` against ALTER.
   attr_json_data_accessor :google_meta_tag
@@ -307,6 +313,16 @@ class User < ApplicationRecord
     set_json_data_for_attr("disable_buyer_refund_requests", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
+  # Seller setting: takes the app button and the iPhone app banner off the seller's download pages.
+  def hide_gumroad_app_links
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("hide_gumroad_app_links", default: false))
+  end
+  alias_method :hide_gumroad_app_links?, :hide_gumroad_app_links
+
+  def hide_gumroad_app_links=(value)
+    set_json_data_for_attr("hide_gumroad_app_links", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
   def disable_buyer_local_currency
     ActiveModel::Type::Boolean.new.cast(json_data_for_attr("disable_buyer_local_currency", default: false))
   end
@@ -314,6 +330,16 @@ class User < ApplicationRecord
 
   def disable_buyer_local_currency=(value)
     set_json_data_for_attr("disable_buyer_local_currency", ActiveModel::Type::Boolean.new.cast(value))
+  end
+
+  # See TaxInclusivePricing.
+  def tax_inclusive_pricing_enabled
+    ActiveModel::Type::Boolean.new.cast(json_data_for_attr("tax_inclusive_pricing_enabled", default: false))
+  end
+  alias_method :tax_inclusive_pricing_enabled?, :tax_inclusive_pricing_enabled
+
+  def tax_inclusive_pricing_enabled=(value)
+    set_json_data_for_attr("tax_inclusive_pricing_enabled", ActiveModel::Type::Boolean.new.cast(value) || false)
   end
 
   def email_sending_override
@@ -580,6 +606,7 @@ class User < ApplicationRecord
   before_create :enable_tipping
   before_create :enable_discover_boost
   before_create :enable_product_page_storefront
+  before_create :enable_tax_inclusive_pricing
   before_create :set_refund_fee_notice_shown
   before_create :set_refund_policy_enabled
   after_create :create_global_affiliate!
@@ -666,6 +693,10 @@ class User < ApplicationRecord
   after_update :update_alive_cart_email, if: :saved_change_to_email?
   # Inside the save, so an account change that moves a newsletter follow's outcome is ordered against retire!.
   after_save :fence_newsletter_cutover, if: :newsletter_eligibility_changed?
+  # The transition saves again to enable refunds, which replaces saved_changes before commit.
+  after_update if: -> { saved_change_to_user_risk_state?(to: "compliant") } do
+    AfterCommitEverywhere.after_commit { submit_newly_indexable_products if compliant? }
+  end
   after_commit :move_purchases_to_new_email, on: :update, if: :email_previously_changed?
   after_commit :make_affiliate_of_the_matching_approved_affiliate_requests, on: [:create, :update], if: ->(user) { user.confirmed_at_previously_changed? && user.confirmed? }
   after_commit :generate_subscribe_preview, on: [:create, :update], if: :should_subscribe_preview_be_regenerated?
@@ -706,6 +737,7 @@ class User < ApplicationRecord
     after_transition %i[suspended_for_fraud suspended_for_tos_violation not_reviewed] => %i[compliant on_probation], :do => :unblock_seller_ip!
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => :compliant, do: :enable_sellers_other_accounts
     after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :create_updated_stripe_apple_pay_domain
+    after_transition %i[suspended_for_fraud suspended_for_tos_violation] => %i[compliant on_probation], :do => :enqueue_subscribe_preview_refresh
     after_transition %i[suspended_for_fraud suspended_for_tos_violation flagged_for_fraud flagged_for_tos_violation] => %i[compliant on_probation],
                      :do => :remove_from_gmail_abuse_filter
 
@@ -1039,6 +1071,18 @@ class User < ApplicationRecord
 
   def account_active?
     alive? && !suspended?
+  end
+
+  # Spam accounts create pages in bulk and Google flags the whole domain for them, so a seller's
+  # pages stay out of search results until a human marks them compliant or they make a non-free sale.
+  def search_indexable?
+    compliant? || sales.successful.non_free.exists?
+  end
+
+  def submit_newly_indexable_products
+    SubmitSellerToIndexnowJob.perform_async(id) unless sales.successful.non_free.exists?
+  rescue => e
+    SubmitSellerToIndexnowJob.report_enqueue_failure(e, seller_id: id)
   end
 
   def is_name_invalid_for_email_delivery?
@@ -1584,7 +1628,7 @@ class User < ApplicationRecord
     end_time = DateTime.new(2024, 4, 5, 0, 0, 0, timezone_offset)
 
     sales_volume_on_gumroad_day = sales.non_free
-                                      .not_recurring_charge
+                                      .not_subscription_or_original_purchase
                                       .where(purchase_state: Purchase::NON_GIFT_SUCCESS_STATES)
                                       .where("purchases.created_at >= ? AND purchases.created_at < ?", start_time, end_time)
                                       .sum(:price_cents)
@@ -1793,6 +1837,20 @@ class User < ApplicationRecord
 
   def ranks_free_products_at_checkout?
     recommend_free_products && Feature.active?(:checkout_free_product_ranking, self)
+  end
+
+  def hide_wishlist_button=(value)
+    set_json_data_for_attr("hide_wishlist_button", ActiveModel::Type::Boolean.new.cast(value) || false)
+  end
+
+  def hides_wishlist_button?
+    hide_wishlist_button && Feature.active?(:wishlist_button_setting, self)
+  end
+
+  def checkout_upsell_positions
+    return {} unless Feature.active?(:checkout_upsell_order, self)
+
+    checkout_upsell_order.each_with_index.to_h
   end
 
   def account_level_refund_policy_enabled?
@@ -2202,6 +2260,12 @@ class User < ApplicationRecord
       self.product_page_storefront_enabled = true
     end
 
+    # New accounts only (gumroad-private#6988): existing sellers earn less from sales with tax when they
+    # turn this on, so it is their choice and must not be backfilled.
+    def enable_tax_inclusive_pricing
+      self.tax_inclusive_pricing_enabled = true
+    end
+
     def set_refund_fee_notice_shown
       self.refund_fee_notice_shown = true
     end
@@ -2251,6 +2315,7 @@ class User < ApplicationRecord
 
     def should_subscribe_preview_be_regenerated?
       previously_new_record? ||
+        (alive? && saved_change_to_deleted_at?) ||
         %w[name username bio].intersect?(saved_changes.keys) ||
         %w[font background_color highlight_color].intersect?(seller_profile.saved_changes.keys) ||
         avatar_changed

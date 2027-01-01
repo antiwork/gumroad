@@ -47,7 +47,7 @@ git config --system core.longpaths true
 
 ### Ruby
 
-Install the version specified in `.ruby-version` (e.g., 4.0.10) using `rbenv`:
+Install the version specified in `.ruby-version` (e.g., 4.1.0) using `rbenv`:
 
 ```bash
 # Base toolchain + rbenv
@@ -62,8 +62,8 @@ export PATH="$HOME/.rbenv/bin:$PATH"
 eval "$(rbenv init -)"
 
 # Install Ruby
-rbenv install 4.0.10
-rbenv global 4.0.10
+rbenv install 4.1.0
+rbenv global 4.1.0
 ```
 
 ### Node.js

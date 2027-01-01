@@ -1,5 +1,6 @@
 import { LineIcon } from "@/components/icon";
 import { StyledWebView } from "@/components/styled";
+import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Text } from "@/components/ui/text";
 import {
@@ -15,7 +16,7 @@ import { buildAuthenticatedWebViewUrl, isWebBuildContentPageUrl, isWebBuildPlaye
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView as BaseWebView } from "react-native-webview";
 import type { WebViewHttpErrorEvent } from "react-native-webview/lib/WebViewTypes";
@@ -156,20 +157,21 @@ const BuildPlayerScreen = () => {
         }}
       />
       <View style={{ paddingBottom: bottom }} className="absolute inset-x-0 bottom-0 flex-row justify-end">
-        <Pressable
+        <Button
+          variant="plain"
+          size="sm"
           onPress={isFullscreen ? exitFullscreen : () => void enterFullscreen()}
-          accessibilityRole="button"
           accessibilityLabel={isFullscreen ? "Exit full screen" : "Full screen"}
           testID={isFullscreen ? "exit-fullscreen-button" : "fullscreen-button"}
-          className="mr-4 flex-row items-center gap-2 rounded-full bg-player-overlay px-4 py-2"
+          className="mr-4 bg-player-overlay"
         >
           <LineIcon
             name={isFullscreen ? "fullscreen-exit" : "fullscreen"}
             size={20}
             className="text-player-foreground"
           />
-          <Text className="font-sans text-sm text-player-foreground">{isFullscreen ? "Exit" : "Full screen"}</Text>
-        </Pressable>
+          <Text className="text-player-foreground">{isFullscreen ? "Exit" : "Full screen"}</Text>
+        </Button>
       </View>
     </View>
   );

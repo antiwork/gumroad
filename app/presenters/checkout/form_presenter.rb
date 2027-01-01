@@ -21,6 +21,8 @@ class Checkout::FormPresenter
         # nil hides the switch
         recommend_free_products: Feature.active?(:checkout_free_product_ranking, seller) ? seller.recommend_free_products : nil,
         tipping_enabled: seller.tipping_enabled?,
+        # nil hides the switch
+        tax_inclusive_pricing_enabled: Feature.active?(TaxInclusivePricing::FEATURE, seller) ? seller.tax_inclusive_pricing_enabled? : nil,
         ach_payments_enabled: seller.ach_payments_enabled?,
         gifting_disabled: seller.gifting_disabled?,
         link_disabled: seller.link_disabled?,

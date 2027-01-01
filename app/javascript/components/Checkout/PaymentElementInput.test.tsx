@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { Stripe } from "@stripe/stripe-js";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,6 +35,7 @@ const elementsMounts = vi.hoisted<{
 const elementsRender = vi.hoisted<{
   options: {
     loader?: string;
+    paymentMethodCreation?: "manual";
     fonts?: unknown;
     setupFutureUsage?: "off_session";
     paymentMethodTypes?: string[];
@@ -59,6 +60,7 @@ const paymentElementRender = vi.hoisted<{
   onChange: ((event: { value: { type: string }; complete: boolean; empty: boolean }) => void) | null;
   onFocus: (() => void) | null;
   onLoadError: (() => void) | null;
+  onLoaderStart: (() => void) | null;
   onReady: (() => void) | null;
   mounted: boolean;
   slow: boolean;
@@ -67,6 +69,7 @@ const paymentElementRender = vi.hoisted<{
   onChange: null,
   onFocus: null,
   onLoadError: null,
+  onLoaderStart: null,
   onReady: null,
   mounted: false,
   slow: false,
@@ -121,17 +124,20 @@ vi.mock("@stripe/react-stripe-js", async () => {
       onChange,
       onFocus,
       onLoadError,
+      onLoaderStart,
     }: {
       onReady: () => void;
       options: { fields?: { billingDetails?: unknown } };
       onChange?: (event: { value: { type: string }; complete: boolean; empty: boolean }) => void;
       onFocus?: () => void;
       onLoadError?: () => void;
+      onLoaderStart?: () => void;
     }) => {
       paymentElementRender.options = options;
       paymentElementRender.onChange = onChange ?? null;
       paymentElementRender.onFocus = onFocus ?? null;
       paymentElementRender.onLoadError = onLoadError ?? null;
+      paymentElementRender.onLoaderStart = onLoaderStart ?? null;
       paymentElementRender.onReady = onReady;
       React.useEffect(() => {
         if (!paymentElementRender.slow) onReady();
@@ -162,7 +168,7 @@ vi.mock("$app/utils/styles", () => ({
     })[name] ?? "9 9 9",
 }));
 vi.mock("$app/components/DesignSettings", () => ({ useFont: () => ({ name: "Inter", url: "inter.woff2" }) }));
-vi.mock("$app/components/LoadingSpinner", () => ({ LoadingSpinner: () => null }));
+vi.mock("$app/components/LoadingSpinner", () => ({ LoadingSpinner: () => <div role="progressbar" /> }));
 vi.mock("$app/components/server-components/Alert", () => ({ showAlert: vi.fn() }));
 vi.mock("$app/components/ui/Fieldset", () => ({
   Fieldset: ({ children }: { children: React.ReactNode }) => children,
@@ -277,7 +283,7 @@ describe("PaymentElementInput", () => {
     ]);
     expect(elementsRender.options?.appearance?.variables).toMatchObject({
       colorText: "rgb(0,0,0)",
-      colorTextPlaceholder: "rgb(0,0,0, 0.5)",
+      colorTextPlaceholder: "rgb(0,0,0, 0.6)",
       colorBackground: "rgb(248,239,227)",
       colorDanger: "rgb(155,28,18)",
       colorPrimary: "rgb(0,0,0)",
@@ -656,6 +662,31 @@ describe("PaymentElementInput", () => {
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
   });
 
+  it("keeps the place of the card fields until Stripe has them, and its spinner only until Stripe draws there", () => {
+    paymentElementRender.slow = true;
+    const { container, rerender } = render(<PaymentElementInput {...props} amount={null} mountCurrency="usd" />);
+    const shown = () => ({
+      place: container.querySelector("[class*=min-h-]")?.className.match(/min-h-\S+/u)?.[0],
+      spinner: screen.queryByRole("progressbar") !== null,
+    });
+    const place = "min-h-[367px]";
+    expect(shown()).toEqual({ place, spinner: true });
+
+    rerender(<PaymentElementInput {...props} amount={1_625} mountCurrency="usd" />);
+    expect(shown()).toEqual({ place, spinner: true });
+
+    act(() => paymentElementRender.onLoaderStart?.());
+    expect(shown()).toEqual({ place, spinner: false });
+
+    act(() => paymentElementRender.onReady?.());
+    expect(shown()).toEqual({ place: undefined, spinner: false });
+
+    // Another currency needs new fields.
+    rerender(<PaymentElementInput {...props} amount={2_200} mountCurrency="cad" />);
+    expect(shown()).toEqual({ place, spinner: true });
+    paymentElementRender.slow = false;
+  });
+
   describe("in a frame on the seller's site", () => {
     const framed = (link = true) => (
       <EmbeddedCheckoutFrame>
@@ -672,12 +703,24 @@ describe("PaymentElementInput", () => {
       act(() => vi.advanceTimersByTime(after));
       return messages.mock.calls.some(([message]) => cast<{ type: string }>(message).type === "ready");
     };
+    let fieldsHeight = 0;
+    const fieldsGrowTo = (height: number) => {
+      fieldsHeight = height;
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+    };
+    const place = () => document.querySelector("[class*=min-h-]")?.className.match(/min-h-\S+/u)?.[0];
 
     beforeEach(() => {
       vi.useFakeTimers();
       messages.mockReset();
       vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
       paymentElementRender.slow = true;
+      fieldsHeight = 0;
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return Math.max(fieldsHeight, this.className.includes("min-h-") ? 232 : 0);
+      });
     });
 
     afterEach(() => {
@@ -686,11 +729,39 @@ describe("PaymentElementInput", () => {
       vi.useRealTimers();
     });
 
-    it("is ready when Stripe's fields are", () => {
+    it("is ready when all of Stripe's fields are there, and holds their place until then", () => {
       render(framed(false));
       expect(saysReady()).toBe(false);
 
+      // Stripe says that it is ready when its frame is as tall as one field.
+      fieldsHeight = 52;
       act(() => paymentElementRender.onReady?.());
+      expect(saysReady(500)).toBe(false);
+      expect(place()).toBe("min-h-[232px]");
+
+      fieldsGrowTo(240);
+      expect(place()).toBeUndefined();
+      expect(saysReady(200)).toBe(true);
+    });
+
+    it("gives the place up at once for fields that are smaller than it", () => {
+      render(framed(false));
+      fieldsHeight = 36;
+      act(() => paymentElementRender.onReady?.());
+      expect(place()).toBe("min-h-[232px]");
+
+      fieldsGrowTo(84);
+      expect(place()).toBeUndefined();
+    });
+
+    it("waits a second at most for fields that do not grow", () => {
+      render(framed(false));
+      act(() => paymentElementRender.onReady?.());
+      expect(saysReady(999)).toBe(false);
+      expect(place()).toBe("min-h-[232px]");
+
+      expect(saysReady(1)).toBe(false);
+      expect(place()).toBeUndefined();
       expect(saysReady(200)).toBe(true);
     });
 
@@ -699,6 +770,7 @@ describe("PaymentElementInput", () => {
       expect(saysReady()).toBe(false);
 
       act(() => paymentElementRender.onReady?.());
+      fieldsGrowTo(232);
       expect(saysReady(1_000)).toBe(false);
       expect(saysReady(200)).toBe(true);
     });
@@ -709,6 +781,15 @@ describe("PaymentElementInput", () => {
 
       act(() => paymentElementRender.onLoadError?.());
       expect(saysReady()).toBe(true);
+    });
+
+    it("spins in a place as tall as the card fields until they are there", () => {
+      render(framed());
+      expect(screen.getByRole("progressbar")).toBeTruthy();
+      expect(place()).toBe("min-h-[232px]");
+
+      act(() => paymentElementRender.onReady?.());
+      expect(screen.queryByRole("progressbar")).toBeNull();
     });
 
     it("leaves out Stripe's skeleton, which is taller than the fields, and only there", () => {
@@ -983,6 +1064,65 @@ describe("PaymentElementInput", () => {
     expect(elementsMounts.stripes).toHaveLength(2);
     expect(await elementsMounts.stripes[1]).toBe(platformStripe);
     expect(props.onReady.mock.lastCall?.[0]).toMatchObject({ mountCurrency: "usd" });
+  });
+
+  describe("when an accepted offer moves the cart from client-confirm to server-confirm", () => {
+    const platformOptions: PaymentElementClientConfirmConfig = { ...connectOptions, stripe_connect_account_id: null };
+
+    it("keeps the typed card, on an element created ready for the move", () => {
+      const { rerender } = render(
+        <PaymentElementInput
+          {...props}
+          mayChangeLane
+          elementsOptions={platformOptions}
+          amount={1_000}
+          mountCurrency="usd"
+        />,
+      );
+      // Stripe refuses createPaymentMethod on an element that was not created with this.
+      expect(elementsRender.options?.paymentMethodCreation).toBe("manual");
+
+      rerender(<PaymentElementInput {...props} mayChangeLane amount={2_000} mountCurrency="usd" />);
+
+      expect(elementsMounts.unmounts).toBe(0);
+      expect(elementsRender.options).toMatchObject({ paymentMethodCreation: "manual", paymentMethodTypes: ["card"] });
+    });
+
+    it.each([
+      { offer: "adds to", mayChangeLane: true },
+      { offer: "replaces", mayChangeLane: false },
+    ])("clears the ACH option when the offer $offer the product that made it", ({ mayChangeLane }) => {
+      const achOptions = { ...platformOptions, payment_method_types: ["card", "us_bank_account"] };
+      const { rerender } = render(
+        <PaymentElementInput
+          {...props}
+          mayChangeLane
+          elementsOptions={achOptions}
+          amount={1_000}
+          mountCurrency="usd"
+        />,
+      );
+      expect(elementsRender.options?.paymentMethodOptions).toEqual({
+        us_bank_account: { verification_method: "instant" },
+      });
+
+      rerender(<PaymentElementInput {...props} mayChangeLane={mayChangeLane} amount={2_000} mountCurrency="usd" />);
+
+      expect(elementsMounts.unmounts).toBe(0);
+      expect(elementsRender.options?.paymentMethodOptions).toEqual({});
+    });
+
+    it("remounts when the element was not created for it", () => {
+      const { rerender } = render(
+        <PaymentElementInput {...props} elementsOptions={platformOptions} amount={1_000} mountCurrency="usd" />,
+      );
+      expect(elementsRender.options?.paymentMethodCreation).toBeUndefined();
+
+      rerender(<PaymentElementInput {...props} amount={2_000} mountCurrency="usd" />);
+
+      expect(elementsMounts.unmounts).toBe(1);
+      expect(elementsRender.options?.paymentMethodCreation).toBe("manual");
+    });
   });
 
   it("uses the updated total when a cart edit makes a connected account eligible for Klarna", () => {

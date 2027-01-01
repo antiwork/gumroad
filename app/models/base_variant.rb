@@ -171,23 +171,36 @@ class BaseVariant < ApplicationRecord
   end
 
   # +subscribed+: the viewer already holds this tier, so a close doesn't apply to them.
-  def to_option(subscription_attrs: nil, subscribed: false)
+  # +use_loaded_counts+: for a page that has just loaded this record, so the count needs no query of its own.
+  def to_option(subscription_attrs: nil, subscribed: false, use_loaded_counts: false)
     {
       id: external_id,
       name: name == "Untitled" ? link.name : name || "",
-      quantity_left: !subscribed && closed_to_new_buyers? ? 0 : quantity_left,
+      quantity_left: !subscribed && closed_to_new_buyers? ? 0 : quantity_left(use_loaded_counts:),
       description: description || "",
       price_difference_cents:,
       recurrence_price_values: link.is_tiered_membership ? recurrence_price_values(subscription_attrs:) : nil,
       is_pwyw: !!customizable_price,
       duration_in_minutes:,
       **(ships_as_printed_edition? ? { requires_shipping: true } : {}),
+      **(current_lulu_edition ? { shippable_country_codes: } : {}),
     }
   end
 
   # A printed copy sold as one version of a digital product, so only its buyers give an address.
   def ships_as_printed_edition?
     is_printed_edition? && self.class.printed_editions_allowed?(owning_product)
+  end
+
+  # The Lulu setup of a version that Lulu prints now.
+  def current_lulu_edition
+    lulu_edition if ships_as_printed_edition? && Lulu.enabled_for?(owning_product)
+  end
+
+  # Where a new buyer of this printed copy can live: where the seller ships and, when Lulu prints it, where Lulu mails it.
+  def shippable_country_codes(quantity: 1)
+    codes = owning_product.shippable_country_codes
+    current_lulu_edition ? codes & current_lulu_edition.shippable_country_codes(quantity:) : codes
   end
 
   def self.printed_editions_allowed?(product)

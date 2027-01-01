@@ -2101,6 +2101,26 @@ describe Purchase::CreateService, :vcr do
       expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(Purchase.last.id, JSON.parse(params[:purchase][:url_parameters]))
     end
 
+    it "keeps the buyer's name and country from a checkout link" do
+      Feature.activate(:checkout_link_buyer_prefill)
+      params[:purchase][:url_parameters] = { full_name: "Jane Doe", country: "DE", source: "ad" }.to_json
+
+      purchase, _ = Purchase::CreateService.new(product:, params:).perform
+
+      expected = { "full_name" => "Jane Doe", "country" => "DE", "source" => "ad" }
+      expect(purchase.url_parameters).to eq(expected)
+      expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(purchase.id, expected)
+    end
+
+    it "takes 'url_parameters' as an object" do
+      params[:purchase][:url_parameters] = { "source" => "ad" }
+
+      purchase, _ = Purchase::CreateService.new(product:, params:).perform
+
+      expect(purchase.reload.url_parameters).to eq("source" => "ad")
+      expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(purchase.id, { "source" => "ad" })
+    end
+
     it "allows purchase even when 'url_parameters' contains an invalid json string" do
       params[:purchase][:url_parameters] = "{{"
 
@@ -2933,21 +2953,21 @@ describe Purchase::CreateService, :vcr do
         tier.save_recurring_prices!({
                                       BasePrice::Recurrence::YEARLY => {
                                         enabled: true,
-                                        price: "100"
+                                        price_cents: 100_00
                                       },
                                       BasePrice::Recurrence::MONTHLY => {
                                         enabled: true,
-                                        price: "10"
+                                        price_cents: 10_00
                                       }
                                     })
         second_tier.save_recurring_prices!(
           BasePrice::Recurrence::YEARLY => {
             enabled: true,
-            price: "120"
+            price_cents: 120_00
           },
           BasePrice::Recurrence::MONTHLY => {
             enabled: true,
-            price: "12"
+            price_cents: 12_00
           }
         )
         @yearly_price = product.prices.alive.find_by!(recurrence: BasePrice::Recurrence::YEARLY)
@@ -2981,13 +3001,13 @@ describe Purchase::CreateService, :vcr do
           tier.save_recurring_prices!({
                                         BasePrice::Recurrence::YEARLY => {
                                           enabled: true,
-                                          price: "100",
-                                          suggested_price: "120"
+                                          price_cents: 100_00,
+                                          suggested_price_cents: 120_00
                                         },
                                         BasePrice::Recurrence::MONTHLY => {
                                           enabled: true,
-                                          price: "10",
-                                          suggested_price: "12"
+                                          price_cents: 10_00,
+                                          suggested_price_cents: 12_00
                                         }
                                       })
           tier.update!(customizable_price: true)

@@ -3,6 +3,8 @@
 class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
   CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
+  SEVERAL_LINK_CODES_FEATURE = :checkout_link_several_codes
+  BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
   PRODUCT_LIST_LINES_FEATURE = :checkout_link_product_list_lines
@@ -30,7 +32,10 @@ class CheckoutPresenter
   def checkout_props(params:, browser_guid:, cart: nil, arrival_props: nil)
     geo = GeoIp.lookup(@ip)
     detected_country = geo.try(:country_name)
-    country = logged_in_user&.country || detected_country
+    prefill_enabled = Feature.active?(BUYER_PREFILL_LINK_FEATURE)
+    # Without a saved country, the street and region may not belong to the country we infer.
+    address_owner = logged_in_user unless prefill_enabled && logged_in_user&.country.blank?
+    country = address_owner&.country || detected_country
     detected_state = geo.try(:region_name) if [Compliance::Countries::USA, Compliance::Countries::CAN].any? { |country| country.common_name == detected_country }
     credit_card = logged_in_user&.credit_card
     saved_credit_card = CheckoutPresenter.saved_card(credit_card)
@@ -45,11 +50,11 @@ class CheckoutPresenter
       # can't be given it later, since by then the order request has already been refused.
       recaptcha_challenge_key: CheckoutRecaptcha.challenge_site_key,
       country: Compliance::Countries.find_by_name(country)&.alpha2,
-      state: logged_in_user&.state || detected_state,
-      address: logged_in_user ? {
-        street: logged_in_user.street_address,
-        zip: logged_in_user.zip_code,
-        city: logged_in_user.city,
+      state: address_owner&.state || detected_state,
+      address: address_owner ? {
+        street: address_owner.street_address,
+        zip: address_owner.zip_code,
+        city: address_owner.city,
       } : nil,
       saved_credit_card:,
       gift: nil,
@@ -60,7 +65,7 @@ class CheckoutPresenter
       default_tip_option: TipOptionsService.get_default_tip_option,
     }
 
-    props
+    prefill_enabled ? props.merge(link_buyer_props(params, props)) : props
   end
 
   # Which Stripe checkout surface this cart gets (CardElement, server-confirm Payment Element,
@@ -130,13 +135,14 @@ class CheckoutPresenter
     { message:, url: product.long_url }
   end
 
-  # Whether these products may be bought in a frame on the seller's own site. A wishlist brings
-  # products of sellers the link does not name, so it never opens there.
+  # Whether these products may be bought in a frame on the seller's own site. Until a seller lists a
+  # website, a site that already frames our checkout keeps the page it has. A wishlist brings products
+  # of sellers the link does not name, so it never opens there.
   def embeddable?(params:)
     return false if params[:wishlist].present? || params[:gift_wishlist_product].present?
 
     sellers = url_sellers(params)
-    sellers.any? && sellers.all? { Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
+    sellers.any? && sellers.all? { _1.embedded_checkout_sites.any? && Feature.active?(EMBEDDED_CHECKOUT_FEATURE, _1) }
   end
 
   def frame_ancestors(params:) = EmbeddedCheckoutSites.frame_ancestors(url_sellers(params))
@@ -215,6 +221,7 @@ class CheckoutPresenter
         ppp_details: product.ppp_details(@ip),
         upsell: product.available_upsell.present? ? {
           id: product.available_upsell.external_id,
+          position: product.user.checkout_upsell_positions[product.available_upsell.id],
           text: product.available_upsell.text.to_s,
           description: Rinku.auto_link(sanitize(product.available_upsell.description).to_s, :all, 'target="_blank" rel="noopener"'),
         } : nil,
@@ -241,7 +248,7 @@ class CheckoutPresenter
       pay_in_installments: cart_item[:pay_in_installments],
       **cart_item.slice(:renews_after_duration),
       force_new_subscription: (logged_in_user.present? || embedded) && (cart_item[:force_new_subscription] || false),
-      affiliate_id: params[:affiliate_id],
+      affiliate_id: credited_affiliate_id(params),
       recommended_by: params[:recommended_by],
       recommender_model_name: params[:recommender_model_name],
       accepted_offer: accepted_offer ? { id: accepted_offer.external_id, variant_id: accepted_offer&.variant&.external_id, discount: accepted_offer.redeemable_offer_code(quantity: cart_item[:quantity] || 1)&.discount_for_display(buyer: logged_in_user, product: accepted_offer.product) } : nil,
@@ -258,6 +265,7 @@ class CheckoutPresenter
     end
     if include_cross_sells
       selected_option_name = value[:product][:options].find { |option| option[:id] == option_id }&.[](:name)
+      upsell_positions = product.user.checkout_upsell_positions
       value[:product][:cross_sells] = product.available_cross_sells.filter_map do |cross_sell|
         offered_variant = cross_sell.offered_variant_for(selected_option_name)
         next unless cross_sell.offerable? &&
@@ -278,10 +286,12 @@ class CheckoutPresenter
         )
         {
           id: cross_sell.external_id,
+          position: upsell_positions[cross_sell.id],
           replace_selected_products: cross_sell.replace_selected_products,
           text: cross_sell.text.to_s,
           description: Rinku.auto_link(sanitize(cross_sell.description).to_s, :all, 'target="_blank" rel="noopener"'),
           offered_product: checkout_product(offered_product, offered_product_cart_item, affiliate_params_for(cross_sell), include_cross_sells: false, arrival: true),
+          offered_product_cross_sell_ids: offered_product.available_cross_sells.map(&:external_id),
           discount: cross_sell.redeemable_offer_code&.discount_for_display(buyer: logged_in_user, product: cross_sell.product),
           ratings: offered_product.display_product_reviews? ? {
             count: offered_product.reviews_count,
@@ -312,9 +322,10 @@ class CheckoutPresenter
       categories = categories.where(id: versions.map(&:variant_category_id))
     end
     variant_category = categories.first
-    options = variant_category ? variant_category.variants.in_order.alive.map do |variant|
+    # An option needs the prices of its tier and the recurrences the product sells. Load both once for all tiers.
+    options = variant_category ? variant_category.variants.in_order.alive.includes(:alive_prices, variant_category: { link: :alive_prices }).map do |variant|
       subscribed = !subscription.deactivated? && tier_attrs[:variants].include?(variant)
-      show_current_prices ? variant.to_option(subscribed:) : variant.to_option(subscription_attrs: tier_attrs, subscribed:)
+      variant.to_option(subscription_attrs: (tier_attrs unless show_current_prices), subscribed:, use_loaded_counts: true)
     end : []
     tier = versions.find { |version| version.variant_category_id == variant_category&.id } || versions.first
     # Manage lets the member change one category at a time.
@@ -415,6 +426,7 @@ class CheckoutPresenter
         # every charge already collected) tells the client to declare no agreement at all, which
         # a bare count couldn't distinguish from "renews forever".
         remaining_charges_count: subscription.has_fixed_length? ? subscription.remaining_charges_count : nil,
+        is_single_charge: subscription.single_charge?,
         is_in_free_trial: subscription.in_free_trial?,
         is_test: subscription.is_test_subscription,
         is_overdue_for_charge: subscription.overdue_for_charge?,
@@ -438,6 +450,15 @@ class CheckoutPresenter
   end
 
   private
+    # A checkout on the seller's website names the affiliate that the website remembers, and the time of that visit.
+    # It counts as long as our own cookie would.
+    def credited_affiliate_id(params)
+      return params[:affiliate_id] if params[:affiliate_clicked_at].blank?
+
+      affiliate = Affiliate.direct_or_global_affiliates.find_by_external_id_numeric(params[:affiliate_id].to_s.to_i)
+      params[:affiliate_id] if affiliate && params[:affiliate_clicked_at].to_s.to_i > affiliate.class.cookie_lifetime.ago.to_i
+    end
+
     # The seller showing another seller's product earns their affiliate commission on it.
     def affiliate_params_for(cross_sell)
       affiliation = cross_sell.affiliation
@@ -621,6 +642,18 @@ class CheckoutPresenter
       wishlist_product
     end
 
+    # The link can replace a location guess, but a saved country belongs to the buyer's address.
+    def link_buyer_props(params, props)
+      full_name = params[:full_name].to_s.strip.presence
+      country = params[:country].to_s.strip.upcase
+      link_props = { full_name: }.compact
+      return link_props if logged_in_user&.country.present? || country == props[:country] || !props[:countries].key?(country)
+
+      # The rest of the address belongs to the country it replaces. Canada starts on its first
+      # province, as when the buyer picks it from the list.
+      link_props.merge(country:, state: (props[:ca_provinces].first if country == Compliance::Countries::CAN.alpha2), address: nil)
+    end
+
     def checkout_common
       {
         discover_url: discover_url(protocol: PROTOCOL, host: DISCOVER_DOMAIN),
@@ -637,7 +670,7 @@ class CheckoutPresenter
     def product_common(product, recommended_by:, restrict_shipping_countries: true)
       paypal_account = product.user.merchant_account(PaypalChargeProcessor.charge_processor_id)
       buyer_currency_display = buyer_currency_display_props(product:, price_cents: product.price_cents, ip:)
-      shippable_country_codes = product.shippable_country_codes(restrict_to_supported_countries: restrict_shipping_countries)
+      shippable_country_codes = restrict_shipping_countries ? product.buyer_country_codes : product.shippable_country_codes(restrict_to_supported_countries: false)
 
       {
         permalink: product.unique_permalink,

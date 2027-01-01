@@ -16,6 +16,10 @@ jest.mock("@/lib/open-url", () => ({
 }));
 
 jest.mock("expo-router", () => ({
+  useFocusEffect: jest.fn(),
+  useNavigation: () => ({ dispatch: jest.fn() }),
+  usePreventRemove: jest.fn(),
+  useRouter: () => ({ push: jest.fn() }),
   Stack: {
     Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) => {
       const React = require("react");

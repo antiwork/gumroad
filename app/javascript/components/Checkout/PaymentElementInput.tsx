@@ -9,6 +9,7 @@ import {
 import * as React from "react";
 
 import { paymentElementBillingDetailsCollection } from "$app/data/card_payment_method_data";
+import { classNames } from "$app/utils/classNames";
 import { getCheckoutStripeInstance } from "$app/utils/stripe_loader";
 
 import { mergeStripeAppearance } from "$app/components/Checkout/appearance";
@@ -34,8 +35,8 @@ import { Fieldset } from "$app/components/ui/Fieldset";
 
 export type PaymentElementController = { stripe: Stripe; elements: StripeElements; mountCurrency: string };
 
-// Server-confirm and client-confirm integrations share the Payment Element; only
-// server-confirm sets payment_method_creation: "manual".
+// Server-confirm and client-confirm integrations share the Payment Element. Only server-confirm's
+// configuration sets payment_method_creation: "manual"; see mayChangeLane for the exception.
 type CheckoutPaymentElementOptions = PaymentElementConfig | PaymentElementClientConfirmConfig;
 
 type PaymentElementWallets = NonNullable<StripePaymentElementOptions["wallets"]> & { link?: "auto" | "never" };
@@ -70,6 +71,7 @@ const AccountPaymentElementInput = ({
   amount,
   mountCurrency,
   elementsOptions,
+  mayChangeLane = false,
   setupFutureUsage,
   walletsEnabled,
   flatLayout,
@@ -97,6 +99,10 @@ const AccountPaymentElementInput = ({
   // while a surcharge refresh is merely in flight.
   mountCurrency?: string | null | undefined;
   elementsOptions: CheckoutPaymentElementOptions;
+  // Accepting another seller's product in this cart moves it from client-confirm to server-confirm
+  // after the buyer has typed a card. With this set, the element is created so that both lanes can
+  // use it, and the move reaches it as an update instead of a remount that wipes the card.
+  mayChangeLane?: boolean | undefined;
   // Stripe requires the confirmation token to carry the same future-use contract as the deferred PaymentIntent.
   setupFutureUsage?: "off_session" | undefined;
   // Per-seller rollout flag (payment_element_wallets): show Apple Pay/Google Pay inside the
@@ -196,6 +202,7 @@ const AccountPaymentElementInput = ({
           amount={mountedAmount}
           currencyOverride={mountedCurrency}
           elementsOptions={elementsOptions}
+          mayChangeLane={mayChangeLane}
           setupFutureUsage={setupFutureUsage}
           flatLayout={flatLayout}
         >
@@ -219,11 +226,58 @@ const AccountPaymentElementInput = ({
           />
         </StripePaymentElementProvider>
       ) : (
-        <div className="bg-input flex min-h-16 items-center justify-center rounded border border-border p-4">
-          <LoadingSpinner />
-        </div>
+        <CardFieldsPlace compact={tabs} />
       )}
     </Fieldset>
+  );
+};
+
+const FIELDS_SHOW_AFTER_MS = 1_000;
+
+// Holds a place for the card fields until Stripe has them, so the page below does not jump. It is as tall as
+// Stripe's skeleton or, in a frame, which has none, as the least that the fields take, which Stripe puts on one
+// row where there is room. In pixels, because a given look can change the size of a rem while they load.
+const CardFieldsPlace = ({
+  compact,
+  hasSkeleton = false,
+  ready = false,
+  children,
+}: {
+  compact: boolean | undefined;
+  hasSkeleton?: boolean;
+  ready?: boolean;
+  children?: React.ReactNode;
+}) => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const fieldsRef = React.useRef<HTMLDivElement>(null);
+  const isFramed = useIsFramed();
+  const [isFilled, setIsFilled] = React.useState(!isFramed);
+  // Without a skeleton Stripe says that it is ready when only the first field shows. The others come a moment later.
+  // An observer would tell their height too late here: Chrome can stop painting a frame that does not show yet.
+  React.useEffect(() => {
+    const [place, fields] = [ref.current, fieldsRef.current];
+    if (!ready || isFilled || !place || !fields) return;
+    const [readyAt, placeHeight, firstHeight] = [Date.now(), place.clientHeight, fields.clientHeight];
+    const timer = setInterval(() => {
+      const hasGrown = fields.clientHeight > firstHeight || fields.clientHeight >= placeHeight;
+      if (hasGrown || Date.now() - readyAt >= FIELDS_SHOW_AFTER_MS) setIsFilled(true);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [ready, isFilled]);
+  useHoldsBackReady(ready && !isFilled);
+  const fieldsHeight = compact ? "min-h-[116px] @min-[752px]:min-h-[52px]" : "min-h-[232px] @min-[638px]:min-h-[146px]";
+  const height = isFramed ? fieldsHeight : "min-h-[367px]";
+  return (
+    <div className={isFramed ? "@container" : undefined}>
+      <div ref={ref} className={ready && isFilled ? undefined : classNames("relative flow-root", height)}>
+        {hasSkeleton || ready ? null : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <LoadingSpinner />
+          </div>
+        )}
+        <div ref={fieldsRef}>{children}</div>
+      </div>
+    </div>
   );
 };
 
@@ -274,6 +328,7 @@ const PaymentElementControllerInput = ({
   const stripe = useStripe();
   const elements = useElements();
   const [ready, setReady] = React.useState(false);
+  const [hasSkeleton, setHasSkeleton] = React.useState(false);
   // A load error destroys the element; react-stripe-js would still call update() on it for the
   // next option change (e.g. the debounced name prefill), which throws and blanks checkout.
   // Resets with the rest of this state when the provider's key remounts Elements.
@@ -322,7 +377,7 @@ const PaymentElementControllerInput = ({
 
   if (loadFailed) return null;
 
-  return (
+  const paymentElement = (
     <PaymentElement
       options={{
         readOnly: disabled ?? false,
@@ -393,6 +448,7 @@ const PaymentElementControllerInput = ({
         // element switches between payment and setup mode.
         ...(applePayOption ? { applePay: applePayOption } : {}),
       }}
+      onLoaderStart={() => setHasSkeleton(true)}
       onReady={() => setReady(true)}
       onLoadError={() => {
         setLoadFailed(true);
@@ -408,12 +464,18 @@ const PaymentElementControllerInput = ({
       }}
     />
   );
+  return (
+    <CardFieldsPlace compact={tabs} hasSkeleton={hasSkeleton} ready={ready}>
+      {paymentElement}
+    </CardFieldsPlace>
+  );
 };
 
 const StripePaymentElementProvider = ({
   amount,
   currencyOverride,
   elementsOptions,
+  mayChangeLane,
   setupFutureUsage,
   flatLayout,
   children,
@@ -421,6 +483,7 @@ const StripePaymentElementProvider = ({
   amount: number | null;
   currencyOverride?: string | null | undefined;
   elementsOptions: CheckoutPaymentElementOptions;
+  mayChangeLane: boolean;
   setupFutureUsage?: "off_session" | undefined;
   flatLayout: boolean;
   children: React.ReactNode;
@@ -445,6 +508,36 @@ const StripePaymentElementProvider = ({
     setCreation({ currency, capDroppedKey, amount });
   }
   const initialAmount = creation.amount;
+  const serverConfirm = "payment_method_creation" in elementsOptions;
+  const wantsManualCreation = serverConfirm || mayChangeLane;
+  // Stripe takes a new currency and method list on a live element, and keeps the typed card, but it
+  // lets only an element created with manual payment method creation make a payment method. So a new
+  // currency or a dropped method remounts, except on a manual element that an accepted offer moves to
+  // the other lane, and later in the card-only lane it moved to.
+  const remountKey = `${currency}-${capDroppedKey}`;
+  const [mounted, setMounted] = React.useState({
+    key: remountKey,
+    manualCreation: wantsManualCreation,
+    remountKey,
+    serverConfirm,
+    changedLane: false,
+  });
+  // A manual element serves both lanes, so it is kept when the cart stops needing one.
+  const needsManualCreation = wantsManualCreation && !mounted.manualCreation;
+  if (mounted.remountKey !== remountKey || mounted.serverConfirm !== serverConfirm || needsManualCreation) {
+    const changedLane = mounted.serverConfirm !== serverConfirm || (serverConfirm && mounted.changedLane);
+    const movedByOffer = mayChangeLane && mounted.manualCreation && changedLane;
+    const remounts = needsManualCreation || (mounted.remountKey !== remountKey && !movedByOffer);
+    setMounted({
+      key: remounts ? remountKey : mounted.key,
+      manualCreation: remounts ? wantsManualCreation : mounted.manualCreation,
+      remountKey,
+      serverConfirm,
+      // An offer can also replace the product that made it, so this holds for every element that stays.
+      changedLane: changedLane && !remounts,
+    });
+  }
+  const { manualCreation, changedLane: keptAcrossLanes } = mounted;
   const font = useFont();
   const checkoutTheme = useCheckoutTheme();
   const givenAppearance = useCheckoutAppearance()?.stripe ?? null;
@@ -473,11 +566,13 @@ const StripePaymentElementProvider = ({
       // session does not list.
       ...(paymentMethodTypes.includes(ACH_PAYMENT_METHOD_TYPE)
         ? { paymentMethodOptions: { us_bank_account: { verification_method: "instant" as const } } }
-        : {}),
-      // Stripe rejects createConfirmationToken({ elements }) when payment_method_creation is manual.
-      ...("payment_method_creation" in elementsOptions
-        ? { paymentMethodCreation: elementsOptions.payment_method_creation }
-        : {}),
+        : // elements.update() keeps an option that is left out, so an element kept across lanes clears it.
+          keptAcrossLanes
+          ? { paymentMethodOptions: {} }
+          : {}),
+      // Only an element created with "manual" can make the payment method server-confirm needs. It can
+      // also make a confirmation token, so a cart that may change lanes starts with it.
+      ...(manualCreation ? { paymentMethodCreation: "manual" as const } : {}),
       // Stripe's skeleton is taller than the fields, so a frame that follows our height would grow and shrink again.
       ...(isFramed ? { loader: "never" as const } : {}),
       fonts: stripeFonts,
@@ -561,6 +656,8 @@ const StripePaymentElementProvider = ({
       givenAppearance,
       initialAmount,
       isFramed,
+      keptAcrossLanes,
+      manualCreation,
       paymentMethodTypes,
       setupFutureUsage,
       stripeFonts,
@@ -575,7 +672,7 @@ const StripePaymentElementProvider = ({
     <Elements
       stripe={stripePromise}
       options={options}
-      key={`${elementsOptions.stripe_elements_mode}-${currency}-${setupFutureUsage ?? "none"}-${capDroppedKey}`}
+      key={`${elementsOptions.stripe_elements_mode}-${mounted.key}-${setupFutureUsage ?? "none"}-${manualCreation ? "manual" : "automatic"}`}
     >
       {children}
     </Elements>

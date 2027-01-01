@@ -38,7 +38,7 @@ export const updateSubscription = async (
 ): Promise<
   | { type: "done"; message: string; next: string | null }
   | { type: "recaptcha-required" }
-  | { type: "error"; message: string; restartAtCheckoutUrl?: string; expired?: boolean }
+  | { type: "error"; message: string; restartAtCheckoutUrl?: string; expired?: boolean; cardRefused?: boolean }
   | {
       type: "requires_card_action";
       client_secret: string;
@@ -79,6 +79,7 @@ export const updateSubscription = async (
       ...("restart_at_checkout_url" in responseData && responseData.restart_at_checkout_url
         ? { restartAtCheckoutUrl: responseData.restart_at_checkout_url }
         : {}),
+      cardRefused: responseData.card_refused ?? false,
     };
   }
   if (response.status === 404 && data.manage_session)
@@ -86,7 +87,13 @@ export const updateSubscription = async (
   return { type: "error", message: "Sorry, something went wrong." };
 };
 type UpdateSubscriptionResponse =
-  | { success: false; error_message: string; restart_at_checkout_url?: string; recaptcha_required?: boolean }
+  | {
+      success: false;
+      error_message: string;
+      restart_at_checkout_url?: string;
+      recaptcha_required?: boolean;
+      card_refused?: boolean;
+    }
   | { success: true; success_message: string; next?: string | null }
   | {
       success: true;

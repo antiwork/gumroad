@@ -247,7 +247,7 @@ describe "Purchasing power parity", type: :system, js: true do
           add_to_cart(@product, offer_code: @offer_code)
           fill_in "Discount code", with: @offer_code.code
           click_on "Apply"
-          expect(page).to_not have_alert(text: "The offer code will not be applied because the purchasing power parity discount is greater than the offer code discount for all products.")
+          expect(page).to_not have_alert(text: "Discount not applied. You already get a larger one for your country.")
           expect(page).to have_selector("[aria-label='Discount code']", text: @offer_code.code)
 
           check_out(@product, credit_card: { number: "4000004280000005" }, zip_code: nil)
@@ -267,7 +267,7 @@ describe "Purchasing power parity", type: :system, js: true do
         add_to_cart(@product)
         fill_in "Discount code", with: @offer_code.code
         click_on "Apply"
-        expect(page).to have_alert(text: "The offer code will not be applied because the purchasing power parity discount is greater than the offer code discount for all products.")
+        expect(page).to have_alert(text: "Discount not applied. You already get a larger one for your country.")
         expect(page).to_not have_selector("[aria-label='Discount code']", text: @offer_code.code)
 
         check_out(@product, credit_card: { number: "4000004280000005" }, zip_code: nil)
@@ -294,10 +294,10 @@ describe "Purchasing power parity", type: :system, js: true do
 
         fill_in "Discount code", with: @offer_code.code
         click_on "Apply"
-        expect(page).to have_alert(text: "The offer code will not be applied to some products for which the purchasing power parity discount is greater than the offer code discount.")
+        expect(page).to have_alert(text: "Discount not applied to some products. They already have a larger one for your country.")
         expect(page).to have_selector("[aria-label='Discount code']", text: @offer_code.code)
 
-        expect(page).to have_text("Discounts Purchasing power parity discount #{@offer_code.code} US$-14.09", normalize_ws: true)
+        expect(page).to have_text("Discounts Purchasing power parity discount #{@offer_code.code} -US$14.09", normalize_ws: true)
 
         check_out(@product, credit_card: { number: "4000004280000005" }, zip_code: nil)
 

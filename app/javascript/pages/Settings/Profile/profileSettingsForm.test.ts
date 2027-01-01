@@ -20,6 +20,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   profile_layout: "classic",
   product_page_storefront_enabled: false,
   hide_follow_form: false,
+  hide_wishlist_button: false,
   ...overrides,
 });
 
@@ -63,6 +64,15 @@ describe("profile settings synchronization", () => {
       ...incoming,
       banner_blob_id: "banner-2",
     });
+  });
+
+  it("includes hide_wishlist_button among dirty settings and keeps an unsaved change on a refresh", () => {
+    const baseline = settings();
+    const current = settings({ hide_wishlist_button: true });
+
+    expect(changedProfileSettings(current, baseline)).toEqual({ hide_wishlist_button: true });
+    expect(rebaseProfileSettings(current, baseline, settings()).hide_wishlist_button).toBe(true);
+    expect(rebaseProfileSettings(baseline, baseline, current).hide_wishlist_button).toBe(true);
   });
 
   it("includes hide_follow_form among dirty settings", () => {

@@ -193,6 +193,7 @@ class PurchasesController < ApplicationController
 
   def update_subscription
     previous_card_id = @subscription.credit_card_id
+    previous_terms = @subscription.next_payment_terms if @subscription.manage_session?(params[:manage_session])
     result =
       Subscription::UpdaterService.new(subscription: @subscription,
                                        gumroad_guid: cookies[:_gumroad_guid],
@@ -206,6 +207,8 @@ class PurchasesController < ApplicationController
       card_saved = Subscription.where(id: @subscription.id).pick(:credit_card_id) != previous_card_id
       log_new_card_outcome(card_saved:, success: result[:success])
     end
+    # Whoever approves a payment at the bank knows of the change, so that one needs no email.
+    notify_member_of_higher_price(previous_terms) if previous_terms && result[:success] && !result[:requires_card_action]
 
     render json: result
   end
@@ -568,6 +571,15 @@ class PurchasesController < ApplicationController
     def hide_layouts
       @body_id = "app"
       @on_purchases_page = @hide_layouts = true
+    end
+
+    # The seller's server gives out the link to this page, so the member may not be the one who used it.
+    def notify_member_of_higher_price(previous)
+      current = Subscription.find(@subscription.id).next_payment_terms
+      per_month = ->(terms) { terms[:price_cents].fdiv(BasePrice::Recurrence.number_of_months_in_recurrence(terms[:recurrence])) }
+      return unless current[:price_cents] > previous[:price_cents] || per_month.(current) > per_month.(previous)
+
+      CustomerLowPriorityMailer.subscription_price_raised(@subscription.id, previous:, current:).deliver_later(queue: "critical")
     end
 
     def authenticate_subscription!

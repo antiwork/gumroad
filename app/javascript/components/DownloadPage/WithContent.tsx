@@ -1,10 +1,16 @@
-import { ArrowLeft, ArrowRight, ListUl } from "@boxicons/react";
+import { ArrowLeft, ArrowRight, FileCode, ListUl } from "@boxicons/react";
 import { router } from "@inertiajs/react";
 import * as React from "react";
 
-import { getFolderArchiveDownloadUrl, getProductFileDownloadInfos, saveLastContentPage } from "$app/data/products";
+import {
+  bundleArchiveFailedMessage,
+  getFolderArchiveDownloadUrl,
+  getProductFileDownloadInfos,
+  saveLastContentPage,
+} from "$app/data/products";
 import { RichContent, RichContentPage } from "$app/parsers/richContent";
 import { assertDefined } from "$app/utils/assert";
+import { classNames } from "$app/utils/classNames";
 import FileUtils from "$app/utils/file";
 import { assertString } from "$app/utils/guards";
 import { purchaseConfirmationMessage } from "$app/utils/purchaseConfirmation";
@@ -29,7 +35,7 @@ import {
   RichContentView,
 } from "$app/components/Download/RichContent";
 import { TranscodingNoticeModal } from "$app/components/Download/TranscodingNoticeModal";
-import { ZipDownloadTray } from "$app/components/Download/ZipDownloads";
+import { startZipDownload, ZipDownloadTray } from "$app/components/Download/ZipDownloads";
 import { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { FileEmbed } from "$app/components/ProductEdit/ContentTab/FileEmbed";
 import { showAlert } from "$app/components/server-components/Alert";
@@ -56,6 +62,11 @@ const PageIcon = ({ iconKey }: { iconKey: PageIconType }) => {
   const Component = PAGE_ICON_COMPONENTS[iconKey];
   return <Component className="size-5 max-sm:shrink-0" aria-label={PAGE_ICON_LABELS[iconKey]} />;
 };
+
+// The app opens this URL on the product's own screen, and needs the ID to load its files there. An app that is not
+// updated yet loads the URL in the web view, where `display` keeps the web header out.
+const mobileAppProductUrl = ({ url, url_redirect_external_id }: { url: string; url_redirect_external_id: string }) =>
+  `${url}?${new URLSearchParams({ display: "mobile_app", url_redirect_external_id }).toString()}`;
 
 const ContentFilesContext = React.createContext<FileItem[] | null>(null);
 export const ContentFilesProvider = ContentFilesContext.Provider;
@@ -106,11 +117,20 @@ export type ContentProps = {
   license: License | null;
   content_items: (FileItem | FolderItem)[];
   commission_deliverables?: FileItem[];
-  bundle_products: { id: string; name: string; thumbnail_url: string | null; url: string }[];
+  bundle_products: {
+    id: string;
+    name: string;
+    thumbnail_url: string | null;
+    url: string;
+    url_redirect_external_id: string;
+  }[];
+  // The page of a bundle with files of its own: those come first, then the products in the bundle.
+  is_bundle_page: boolean;
   posts: Post[];
   video_transcoding_info: { transcode_on_first_sale: boolean } | null;
   custom_receipt: string | null;
   discord: { connected: boolean } | null;
+  hide_gumroad_app_links: boolean;
   ios_app_url: string;
   android_app_url: string;
   download_all_button: { name: string } | null;
@@ -297,34 +317,89 @@ export const WithContent = ({
     videoCastingEnabled: video_casting_enabled ?? false,
   };
 
+  const downloadAll = content.download_all_button;
+  // Not a fragment: that is truthy even when nothing in it renders, and Layout hides the product name on a phone
+  // whenever it gets header actions.
+  const headerActions = [
+    props.purchase && content.discord ? (
+      <DiscordButton
+        key="discord"
+        purchaseId={props.purchase.id}
+        token={props.token}
+        connected={content.discord.connected}
+      />
+    ) : null,
+    content.community_chat_url ? (
+      <Button key="community" asChild color="accent">
+        <a href={content.community_chat_url}>Community</a>
+      </Button>
+    ) : null,
+    content.hide_gumroad_app_links ? null : (
+      <OpenInAppButton key="app" iosAppUrl={content.ios_app_url} androidAppUrl={content.android_app_url} />
+    ),
+    downloadAll && content.is_bundle_page ? (
+      <Button
+        key="bundle-zip"
+        onClick={(event) => {
+          const zipPath = Routes.url_redirect_download_archive_path(props.token);
+          startZipDownload({
+            id: zipPath,
+            name: downloadAll.name,
+            fetchStatus: (signal) => getFolderArchiveDownloadUrl(zipPath, signal),
+            failedMessage: bundleArchiveFailedMessage,
+            returnFocusTo: event.currentTarget,
+          });
+        }}
+      >
+        <FileCode pack="filled" className="size-5" />
+        Download all
+      </Button>
+    ) : downloadAll ? (
+      <DownloadAllButton
+        key={props.token}
+        name={downloadAll.name}
+        zip_path={Routes.url_redirect_download_archive_path(props.token)}
+        getDropboxFiles={() =>
+          getProductFileDownloadInfos(
+            Routes.url_redirect_download_product_files_path(props.token, { all_post_files: true }),
+          )
+        }
+      />
+    ) : null,
+  ].filter((action) => action !== null);
+
+  const bundleProducts =
+    content.bundle_products.length > 0 ? (
+      <section
+        aria-label="Products in this bundle"
+        className={classNames("flex flex-col gap-4", content.is_bundle_page && "mt-4")}
+      >
+        {content.is_bundle_page ? <h3>Products in this bundle</h3> : null}
+        {content.bundle_products.map((bundleProduct) => (
+          <Card key={bundleProduct.id}>
+            <CardContent>
+              <div className="flex items-center gap-4">
+                {bundleProduct.thumbnail_url ? (
+                  <img src={bundleProduct.thumbnail_url} alt="" className="size-16 rounded object-cover" />
+                ) : null}
+                <h3>{bundleProduct.name}</h3>
+              </div>
+              <NavigationButton
+                href={props.is_mobile_app_web_view ? mobileAppProductUrl(bundleProduct) : bundleProduct.url}
+                color="accent"
+              >
+                View content
+              </NavigationButton>
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+    ) : null;
+
   return (
     <Layout
       {...props}
-      headerActions={
-        <>
-          {props.purchase && content.discord ? (
-            <DiscordButton purchaseId={props.purchase.id} token={props.token} connected={content.discord.connected} />
-          ) : null}
-          {content.community_chat_url ? (
-            <Button asChild color="accent">
-              <a href={content.community_chat_url}>Community</a>
-            </Button>
-          ) : null}
-          <OpenInAppButton iosAppUrl={content.ios_app_url} androidAppUrl={content.android_app_url} />
-          {content.download_all_button ? (
-            <DownloadAllButton
-              key={props.token}
-              name={content.download_all_button.name}
-              zip_path={Routes.url_redirect_download_archive_path(props.token)}
-              getDropboxFiles={() =>
-                getProductFileDownloadInfos(
-                  Routes.url_redirect_download_product_files_path(props.token, { all_post_files: true }),
-                )
-              }
-            />
-          ) : null}
-        </>
-      }
+      headerActions={headerActions.length > 0 ? headerActions : null}
       pageList={
         showPageList && isDesktop ? (
           <PageList aria-label="Table of Contents">
@@ -351,25 +426,7 @@ export const WithContent = ({
         <MediaUrlsProvider value={mediaUrlsValue}>
           <HasStoreThemeProvider value={has_store_theme}>
             <IsMobileAppViewProvider value={props.is_mobile_app_web_view}>
-              {content.bundle_products.length > 0 ? (
-                <div className="flex flex-col gap-4">
-                  {content.bundle_products.map((bundleProduct) => (
-                    <Card key={bundleProduct.id}>
-                      <CardContent>
-                        <div className="flex items-center gap-4">
-                          {bundleProduct.thumbnail_url ? (
-                            <img src={bundleProduct.thumbnail_url} alt="" className="size-16 rounded object-cover" />
-                          ) : null}
-                          <h3>{bundleProduct.name}</h3>
-                        </div>
-                        <NavigationButton href={bundleProduct.url} color="accent">
-                          View content
-                        </NavigationButton>
-                      </CardContent>
-                    </Card>
-                  ))}
-                </div>
-              ) : null}
+              {content.is_bundle_page ? null : bundleProducts}
               {content.rich_content_pages !== null &&
               activePage?.page_id !== COMMISSION_DOWNLOADS_PAGE_ID &&
               (content.commission_deliverables?.length ?? 0) > 0 ? (
@@ -407,6 +464,7 @@ export const WithContent = ({
               ) : content.content_items.length > 0 ? (
                 <DownloadFileList content_items={content.content_items} />
               ) : null}
+              {content.is_bundle_page ? bundleProducts : null}
             </IsMobileAppViewProvider>
           </HasStoreThemeProvider>
         </MediaUrlsProvider>

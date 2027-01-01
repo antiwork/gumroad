@@ -8,11 +8,17 @@ import { computeOfferDiscount } from "$app/data/offer_code";
 import type { CardProduct } from "$app/parsers/product";
 
 import { parseAppearance } from "$app/components/Checkout/appearance";
-import type { CartItem, CartState, Product as CartProduct } from "$app/components/Checkout/cartState";
+import {
+  getDiscountedPrice,
+  type CartItem,
+  type CartState,
+  type Product as CartProduct,
+} from "$app/components/Checkout/cartState";
 import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { EmbeddedCheckoutFrame } from "$app/components/Checkout/EmbeddedCheckoutFrame";
 import { Checkout } from "$app/components/Checkout/index";
 import { StateContext, type CheckoutPaymentConfig, type State } from "$app/components/Checkout/payment";
+import { showAlert } from "$app/components/server-components/Alert";
 
 vi.stubGlobal("Routes", new Proxy({}, { get: () => () => "#" }));
 
@@ -440,6 +446,41 @@ describe("Checkout buyer-currency line amounts", () => {
     discountCodes: [],
   });
 
+  const renderInstallmentCheckout = (surcharges: Partial<SurchargesResponse>) =>
+    renderCheckout(
+      buildState({
+        products: [
+          stateProduct({
+            price: 1_000,
+            payInInstallments: true,
+            installmentPlan: { numberOfInstallments: 3 },
+          }),
+        ],
+        surcharges: {
+          type: "loaded",
+          result: {
+            vat_id_valid: false,
+            has_vat_id_input: false,
+            shipping_rate_cents: 0,
+            tax_cents: 0,
+            tax_included_cents: 0,
+            subtotal: 1_000,
+            buyer_currency_quote: null,
+            ...surcharges,
+          },
+        },
+      }),
+      {
+        items: [
+          cartItem({
+            product: cartProduct({ installment_plan: { number_of_installments: 3 } }),
+            pay_in_installments: true,
+          }),
+        ],
+        discountCodes: [],
+      },
+    );
+
   it("renders each line from the server allocation so the visible lines sum exactly to the locked total", () => {
     const { getAllByLabelText, getAllByText } = renderCheckout(oddCentState(), oddCentCart());
 
@@ -468,63 +509,68 @@ describe("Checkout buyer-currency line amounts", () => {
   });
 
   it("renders the signed current-charge amount for an installment checkout", () => {
-    const state = buildState({
-      products: [
-        stateProduct({
-          price: 1_000,
-          payInInstallments: true,
-          installmentPlan: { numberOfInstallments: 3 },
-        }),
-      ],
-      surcharges: {
-        type: "loaded",
-        result: {
-          vat_id_valid: false,
-          has_vat_id_input: false,
-          shipping_rate_cents: 0,
-          tax_cents: 0,
-          tax_included_cents: 0,
-          subtotal: 1_000,
-          buyer_currency_quote: {
-            token: "quote-token",
-            currency: "cad",
-            canonical_total_cents: 1_000,
-            presentment_total_cents: 1_250,
-            charge_presentment_total_cents: 418,
-            future_installments_presentment_total_cents: 832,
-            rate: 1.25,
-            subunit_to_unit: 100,
-            expires_at: "2999-01-01T00:00:00Z",
-            line_allocations: [
-              {
-                permalink: "prod",
-                price_cents: 1_250,
-                tip_cents: 0,
-                tax_cents: 0,
-                shipping_cents: 0,
-                total_cents: 1_250,
-              },
-            ],
+    const { getByText } = renderInstallmentCheckout({
+      buyer_currency_quote: {
+        token: "quote-token",
+        currency: "cad",
+        canonical_total_cents: 1_000,
+        presentment_total_cents: 1_250,
+        charge_presentment_total_cents: 418,
+        rate: 1.25,
+        subunit_to_unit: 100,
+        expires_at: "2999-01-01T00:00:00Z",
+        line_allocations: [
+          {
+            permalink: "prod",
+            price_cents: 1_250,
+            tip_cents: 0,
+            tax_cents: 0,
+            shipping_cents: 0,
+            total_cents: 1_250,
           },
-        },
+        ],
       },
     });
-    const cart: CartState = {
-      items: [
-        cartItem({
-          product: cartProduct({ installment_plan: { number_of_installments: 3 } }),
-          pay_in_installments: true,
-        }),
-      ],
-      discountCodes: [],
-    };
-
-    const { getByText } = renderCheckout(state, cart);
 
     expect(getByText("Payment today")).toBeTruthy();
     expect(getByText("CA$4.18")).toBeTruthy();
     expect(getByText("Future installments")).toBeTruthy();
     expect(getByText("CA$8.32")).toBeTruthy();
+  });
+
+  it("shows each installment amount with its own tax", () => {
+    const taxed = { tax_cents: 55, charge_canonical_total_cents: 352 };
+
+    const canonical = renderInstallmentCheckout(taxed);
+    expect(canonical.getByText("US$3.52")).toBeTruthy();
+    expect(canonical.getByText("US$7.03")).toBeTruthy();
+    canonical.unmount();
+
+    const quoted = renderInstallmentCheckout({
+      ...taxed,
+      buyer_currency_quote: {
+        token: "quote-token",
+        currency: "cad",
+        canonical_total_cents: 1_055,
+        presentment_total_cents: 1_319,
+        charge_presentment_total_cents: 441,
+        rate: 1.25,
+        subunit_to_unit: 100,
+        expires_at: "2999-01-01T00:00:00Z",
+        line_allocations: [
+          {
+            permalink: "prod",
+            price_cents: 1_250,
+            tip_cents: 0,
+            tax_cents: 69,
+            shipping_cents: 0,
+            total_cents: 1_319,
+          },
+        ],
+      },
+    });
+    expect(quoted.getByText("CA$4.41")).toBeTruthy();
+    expect(quoted.getByText("CA$8.78")).toBeTruthy();
   });
 });
 
@@ -1404,7 +1450,7 @@ describe("Checkout order summary with the tax in the listed price", () => {
 
     expect(summaryRows(container)).toEqual([
       ["Subtotal", "US$10.00"],
-      ["VAT removed", "US$-1.67"],
+      ["VAT removed", "-US$1.67"],
       ["Total", "US$8.33"],
     ]);
   });
@@ -1864,6 +1910,16 @@ describe("Checkout layout while content loads", () => {
 });
 
 describe("Checkout summary when an item ships nowhere", () => {
+  it("shows how to correct a shipment without showing a total", () => {
+    const message = "Please lower the quantity to 2.";
+    const view = renderCheckout(buildState({ surcharges: { type: "shipping-unavailable", message } }), {
+      items: [cartItem()],
+      discountCodes: [],
+    });
+    expect(view.getByText(message)).toBeTruthy();
+    expect(view.queryByText("Total")).toBeNull();
+  });
+
   it("asks for the unshippable item to be removed while the country is still set", () => {
     const cart: CartState = {
       items: [cartItem(), cartItem({ product: cartProduct({ id: "lantern", permalink: "lantern", name: "Lantern" }) })],
@@ -2596,6 +2652,123 @@ describe("Checkout in a frame on the seller's site", () => {
   });
 });
 
+describe("Checkout link with several discount codes", () => {
+  const covers = (products: Record<string, ReturnType<typeof percent>>) => ({
+    valid: true as const,
+    products_data: products,
+  });
+  const refused = { valid: false as const, error_code: "invalid_offer" as const, error_message: "Sorry, not valid." };
+  const cart: CartState = {
+    items: [cartItem(), cartItem({ product: cartProduct({ id: "other-id", permalink: "other" }) })],
+    discountCodes: [],
+  };
+  const open = async (
+    query: string,
+    answers: Record<string, Awaited<ReturnType<typeof computeOfferDiscount>>>,
+    { several = true, ...props }: Partial<React.ComponentProps<typeof Checkout>> & { several?: boolean } = {},
+  ) => {
+    const updateCart = vi.fn<(updated: Partial<CartState>) => void>();
+    vi.mocked(showAlert).mockClear();
+    vi.mocked(computeOfferDiscount).mockClear();
+    vi.mocked(computeOfferDiscount).mockImplementation(({ code }) => Promise.resolve(answers[code] ?? refused));
+    window.history.replaceState({}, "", `/checkout?product=prod&product=other&${query}`);
+    const view = render(
+      <StateContext.Provider value={[buildState(), vi.fn()]}>
+        <Checkout discoverUrl="#" cart={cart} updateCart={updateCart} severalLinkCodes={several} {...props} />
+      </StateContext.Provider>,
+    );
+    await act(() => Promise.resolve());
+    return { view, updateCart };
+  };
+  const requestedCodes = () => vi.mocked(computeOfferDiscount).mock.calls.map(([{ code }]) => code);
+  const answers = { ONE: covers({ prod: percent(10) }), TWO: covers({ other: percent(20) }) };
+
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("applies each code to its own product in one cart update", async () => {
+    const { updateCart } = await open("code=ONE&code=TWO", answers);
+    expect(updateCart).toHaveBeenCalledTimes(1);
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [
+        { code: "ONE", products: { prod: percent(10) }, fromUrl: true },
+        { code: "TWO", products: { other: percent(20) }, fromUrl: true },
+      ],
+    });
+    expect(showAlert).not.toHaveBeenCalled();
+    expect(window.location.search).toBe("?product=prod&product=other");
+  });
+
+  it("uses only the first code while the feature is off", async () => {
+    const { updateCart } = await open("code=ONE&code=TWO", answers, { several: false });
+    expect(requestedCodes()).toEqual(["ONE"]);
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [{ code: "ONE", products: { prod: percent(10) }, fromUrl: true }],
+    });
+  });
+
+  it("applies the valid codes and names the one that is refused", async () => {
+    const { updateCart } = await open("code=BAD&code=TWO", answers);
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [{ code: "TWO", products: { other: percent(20) }, fromUrl: true }],
+    });
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith("BAD: Sorry, not valid.", "warning");
+  });
+
+  it("says a shared reason once for all the codes it is about", async () => {
+    const { updateCart } = await open("code=BAD&code=WORSE", answers);
+    expect(updateCart).not.toHaveBeenCalled();
+    expect(showAlert).toHaveBeenCalledTimes(1);
+    expect(showAlert).toHaveBeenCalledWith("BAD and WORSE: Sorry, not valid.", "error");
+  });
+
+  it("keeps every code that covers the same product, so the larger discount can win", async () => {
+    const { updateCart } = await open("code=BIG&code=ALL", {
+      BIG: covers({ prod: percent(50) }),
+      ALL: covers({ prod: percent(10), other: percent(10) }),
+    });
+    expect(updateCart).toHaveBeenCalledWith({
+      discountCodes: [
+        { code: "BIG", products: { prod: percent(50) }, fromUrl: true },
+        { code: "ALL", products: { prod: percent(10), other: percent(10) }, fromUrl: true },
+      ],
+    });
+  });
+
+  it.each(["code=BIG&code=ALL", "code=ALL&code=BIG"])("uses the larger discount on each line for %s", async (query) => {
+    const { updateCart } = await open(query, {
+      BIG: covers({ prod: percent(50) }),
+      ALL: covers({ prod: percent(10), other: percent(10) }),
+    });
+    const updated = { ...cart, ...updateCart.mock.calls[0]?.[0] };
+    expect(updated.items.map((item) => getDiscountedPrice(updated, item))).toMatchObject([
+      { price: 500, discount: { code: "BIG" } },
+      { price: 900, discount: { code: "ALL" } },
+    ]);
+  });
+
+  it("asks once for a repeated code, skips an empty one and stops at ten", async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `C${i}`);
+    await open(`code=C0&code=c0&code=&${many.map((code) => `code=${code}`).join("&")}`, {});
+    expect(requestedCodes()).toEqual(many.slice(0, 10));
+  });
+
+  it("shows the plain message and keeps what the buyer typed when a single code is refused", async () => {
+    const withField: CartState = {
+      ...cart,
+      items: cart.items.map((item) => ({ ...item, product: { ...item.product, has_offer_codes: true } })),
+    };
+    const { view, updateCart } = await open("", {}, { cart: withField });
+    const input = view.getByPlaceholderText("Discount code");
+    fireEvent.change(input, { target: { value: "BAD" } });
+    fireEvent.click(view.getByRole("button", { name: "Apply" }));
+    await act(() => Promise.resolve());
+    expect(showAlert).toHaveBeenCalledWith("Sorry, not valid.", "error");
+    expect(updateCart).not.toHaveBeenCalled();
+    expect(input).toHaveProperty("value", "BAD");
+  });
+});
+
 describe("Checkout in the look of the page around its frame", () => {
   const seat: CartProduct["options"][number] = {
     id: "seat",
@@ -2723,14 +2896,12 @@ describe("Checkout in the look of the page around its frame", () => {
       status: { type: "input", errors: new Set(["tip"]) },
     });
 
-    const today = renderLook(null, cart, state);
-    expect(today.getByLabelText("Tip").getAttribute("aria-invalid")).toBe("true");
-    expect(today.queryByText("Enter a tip amount.")).toBeNull();
-    cleanup();
-
-    const themed = renderLook({}, cart, state);
-    expect(themed.getByLabelText("Tip").getAttribute("aria-describedby")).toBe(
-      themed.getByText("Enter a tip amount.").id,
-    );
+    for (const appearance of [null, {}]) {
+      const checkout = renderLook(appearance, cart, state);
+      const tip = checkout.getByLabelText("Tip");
+      expect(tip.getAttribute("aria-invalid")).toBe("true");
+      expect(tip.getAttribute("aria-describedby")).toBe(checkout.getByText("Enter a tip amount.").id);
+      cleanup();
+    }
   });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   durationForSelection,
+  formatRecurrence,
   formatRecurrenceWithDuration,
   isSingleChargeDuration,
   renewalReminderNotice,
@@ -21,6 +22,13 @@ describe("isSingleChargeDuration", () => {
 
   it("returns false when the membership has no fixed duration", () => {
     expect(isSingleChargeDuration("yearly", null)).toBe(false);
+  });
+});
+
+describe("formatRecurrence", () => {
+  it("says once for a single charge, and names the period otherwise", () => {
+    expect(formatRecurrence("yearly", true)).toBe("once");
+    expect(formatRecurrence("yearly", false)).toBe("a year");
   });
 });
 

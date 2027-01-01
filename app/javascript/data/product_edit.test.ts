@@ -38,16 +38,7 @@ import { ResponseError } from "$app/utils/request";
 
 import type { Product } from "$app/components/ProductEdit/state";
 
-vi.mock("@tiptap/core", () => ({
-  Editor: class {
-    schema = { nodeFromJSON: () => ({}) };
-    destroy() {}
-  },
-  findChildren: () => [],
-}));
-vi.mock("$app/components/ProductEdit/ContentTab", () => ({ extensions: () => [] }));
 vi.mock("$app/components/ProductEdit/ContentTab/FileEmbed", () => ({ FileEmbed: { name: "fileEmbed" } }));
-vi.mock("$app/components/RichTextEditor", () => ({ baseEditorOptions: () => ({}) }));
 
 describe("filesForSave", () => {
   it("does not remove files from editor state before a hidden-content conflict retry", () => {
@@ -301,12 +292,12 @@ describe("saveProduct with files", () => {
     const storedUpload = { ...upload, id: "stored" };
     const changed = { ...existing, id: "edited", pdf_stamp_enabled: false };
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- fixture only carries the fields the save reads
-    const product = productWithFailedEmbed() as unknown as Parameters<typeof saveProduct>[2];
+    const product = productWithFailedEmbed() as unknown as Parameters<typeof saveProduct>[1];
     Object.assign(product, {
       files: [{ ...existing, pdf_stamp_enabled: false }, { ...changed, pdf_stamp_changed: true }, upload, storedUpload],
     });
 
-    await saveProduct("demo", "product-id", product, "usd", {
+    await saveProduct("demo", product, "usd", {
       keepAllFiles: true,
       storedFileIds: new Set(["saved-file", "edited", "stored"]),
     });
@@ -326,9 +317,9 @@ describe("saveProduct with files", () => {
     Object.assign(globalThis, { Routes: { link_path: () => "/p/demo" } });
     requestMock.mockReset().mockResolvedValue({ ok: true, status: 204 });
     // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- fixture only carries the fields the save reads
-    const product = productWithFailedEmbed() as unknown as Parameters<typeof saveProduct>[2];
+    const product = productWithFailedEmbed() as unknown as Parameters<typeof saveProduct>[1];
 
-    await saveProduct("demo", "product-id", product, "usd", { keepAllFiles: true });
+    await saveProduct("demo", product, "usd", { keepAllFiles: true });
 
     expect(requestMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -342,6 +333,36 @@ describe("saveProduct with files", () => {
             },
           ],
         }),
+      }),
+    );
+  });
+
+  it("sends only the files its pages embed, also those inside a folder", async () => {
+    Object.assign(globalThis, { Routes: { link_path: () => "/p/demo" } });
+    requestMock.mockReset().mockResolvedValue({ ok: true, status: 204 });
+    const savedFile = (id: string) => ({ id, status: { type: "saved" } });
+    const embed = (id: string) => ({ type: "fileEmbed", attrs: { id } });
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- fixture only carries the fields the save reads
+    const product = productWithFailedEmbed() as unknown as Parameters<typeof saveProduct>[1];
+    Object.assign(product, {
+      files: [savedFile("on-page"), savedFile("in-folder"), savedFile("on-no-page")],
+      rich_content: [
+        {
+          id: "page-1",
+          title: "Page",
+          description: {
+            type: "doc",
+            content: [embed("on-page"), { type: "fileEmbedGroup", content: [embed("in-folder")] }],
+          },
+        },
+      ],
+    });
+
+    await saveProduct("demo", product, "usd");
+
+    expect(requestMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ files: [savedFile("on-page"), savedFile("in-folder")] }),
       }),
     );
   });
@@ -365,7 +386,7 @@ describe("saveProduct with an unreadable response", () => {
       allow_installment_plan: false,
       product_refund_policy_enabled: false,
       refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: null },
-    }) as unknown as Parameters<typeof saveProduct>[2];
+    }) as unknown as Parameters<typeof saveProduct>[1];
   const respond = (response: object) => {
     Object.assign(globalThis, { Routes: { link_path: () => "/p/demo" } });
     requestMock.mockReset().mockResolvedValue(response);
@@ -375,7 +396,7 @@ describe("saveProduct with an unreadable response", () => {
   it("answers a failed response that is not JSON with a plain ResponseError", async () => {
     respond({ ok: false, status: 400, json: notJson });
 
-    const error = await saveProduct("demo", "product-id", minimalProduct(), "usd").catch((e: unknown) => e);
+    const error = await saveProduct("demo", minimalProduct(), "usd").catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ResponseError);
     expect(error).not.toBeInstanceOf(UnconfirmedSaveError);
@@ -387,7 +408,7 @@ describe("saveProduct with an unreadable response", () => {
   ])("tells the seller to reload when a successful response %s", async (_label, json) => {
     respond({ ok: true, status: 200, json });
 
-    const error = await saveProduct("demo", "product-id", minimalProduct(), "usd").catch((e: unknown) => e);
+    const error = await saveProduct("demo", minimalProduct(), "usd").catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(UnconfirmedSaveError);
     expect(error).toHaveProperty(
@@ -422,9 +443,9 @@ describe("saveProduct with membership tiers", () => {
       allow_installment_plan: false,
       product_refund_policy_enabled: false,
       refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: null },
-    } as unknown as Parameters<typeof saveProduct>[2];
+    } as unknown as Parameters<typeof saveProduct>[1];
 
-    await saveProduct("demo", "product-id", product, "usd");
+    await saveProduct("demo", product, "usd");
 
     expect(requestMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -460,9 +481,9 @@ describe("saveProduct with shipping exclusions", () => {
       product_refund_policy_enabled: false,
       refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: null },
       ...exclusions,
-    } as unknown as Parameters<typeof saveProduct>[2];
+    } as unknown as Parameters<typeof saveProduct>[1];
 
-    await saveProduct("demo", "product-id", product, "usd");
+    await saveProduct("demo", product, "usd");
 
     const [[{ data }]] = cast<[[{ data: Record<string, unknown> }]]>(requestMock.mock.calls);
     return data;
@@ -506,9 +527,9 @@ describe("saveProduct with a free trial", () => {
       product_refund_policy_enabled: false,
       refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: null },
       ...overrides,
-    } as unknown as Parameters<typeof saveProduct>[2];
+    } as unknown as Parameters<typeof saveProduct>[1];
 
-    await saveProduct("demo", "product-id", product, "usd", options);
+    await saveProduct("demo", product, "usd", options);
 
     const [[{ data }]] = cast<[[{ data: Record<string, unknown> }]]>(requestMock.mock.calls);
     return data;
@@ -569,9 +590,9 @@ describe("saveProduct with a refund policy", () => {
       product_refund_policy_enabled: false,
       refund_policy: { title: "No refunds allowed", max_refund_period_in_days: 0, fine_print: null },
       ...overrides,
-    } as unknown as Parameters<typeof saveProduct>[2];
+    } as unknown as Parameters<typeof saveProduct>[1];
 
-    await saveProduct("demo", "product-id", product, "usd", options);
+    await saveProduct("demo", product, "usd", options);
 
     const [[{ data }]] = cast<[[{ data: Record<string, unknown> }]]>(requestMock.mock.calls);
     return data;

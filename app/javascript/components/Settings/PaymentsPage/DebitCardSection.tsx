@@ -18,7 +18,7 @@ const DebitCardSection = ({
   setDebitCard: (debitCard: PayoutDebitCardData) => void;
 }) => (
   <>
-    <section className="grid gap-8">
+    <section className="grid gap-8 mobile-app:gap-4">
       <PayoutCreditCard saved_card={savedCard} is_form_disabled={isFormDisabled} setDebitCard={setDebitCard} />
     </section>
     {isBlockedByStripeConnect ? (

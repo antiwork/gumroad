@@ -175,6 +175,23 @@ describe MediaLocationsController do
       expect(MediaLocation.count).to eq(0)
     end
 
+    it "rejects an undecryptable url_redirect_id without raising" do
+      params = {
+        product_file_id: @product_file.external_id,
+        url_redirect_id: "bogusid",
+        purchase_id: @purchase.external_id,
+        platform: "web",
+        consumed_at: "2026-12-30T22:40:00Z",
+        location: 2,
+      }
+
+      post(:create, params:)
+
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).to be(false)
+      expect(MediaLocation.count).to eq(0)
+    end
+
     context "avoid creating new media_location if valid existing media_location is present" do
       it "updates existing media_location instead of creating a new one if it exists" do
         MediaLocation.create!(product_file_id: @product_file.id, product_id: @product.id, url_redirect_id: @url_redirect.id,
@@ -263,6 +280,48 @@ describe MediaLocationsController do
       post(:create, params:)
 
       expect(response.parsed_body["success"]).to be(false)
+    end
+
+    it "rejects an unparseable consumed_at without raising" do
+      MediaLocation.create!(product_file_id: @product_file.id, product_id: @product.id, url_redirect_id: @url_redirect.id,
+                            purchase_id: @purchase.id, platform: "web", consumed_at: "2015-09-10T00:26:50.000Z", location: 1)
+      params = {
+        product_file_id: @product_file.external_id,
+        url_redirect_id: @url_redirect.external_id,
+        purchase_id: @purchase.external_id,
+        platform: "web",
+        consumed_at: "not-a-time-zzz",
+        location: 2,
+      }
+
+      post(:create, params:)
+
+      expect(response).to be_successful
+      expect(response.parsed_body["success"]).to be(false)
+      expect(MediaLocation.count).to eq(1)
+      expect(MediaLocation.first.location).to eq(1)
+    end
+
+    it "rejects an out-of-range consumed_at and a non-string consumed_at without raising" do
+      MediaLocation.create!(product_file_id: @product_file.id, product_id: @product.id, url_redirect_id: @url_redirect.id,
+                            purchase_id: @purchase.id, platform: "web", consumed_at: "2015-09-10T00:26:50.000Z", location: 1)
+      base_params = {
+        product_file_id: @product_file.external_id,
+        url_redirect_id: @url_redirect.external_id,
+        purchase_id: @purchase.external_id,
+        platform: "web",
+        location: 2,
+      }
+
+      ["2026-13-45", ["a"], { "a" => "b" }].each do |consumed_at|
+        post(:create, params: base_params.merge(consumed_at:))
+
+        expect(response).to be_successful
+        expect(response.parsed_body["success"]).to be(false)
+      end
+
+      expect(MediaLocation.count).to eq(1)
+      expect(MediaLocation.first.location).to eq(1)
     end
 
     it "does not update media location if event is older than the one in db" do

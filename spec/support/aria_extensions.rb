@@ -69,7 +69,7 @@ end
 
 Capybara.add_selector(:tooltip, locator_type: [nil]) do
   xpath do |locator|
-    # TODO: Remove once incorrect locator_type raises an error instead of just logging a warning
+    # Capybara only logs a warning for a locator of the wrong type.
     raise "Tooltip does not support a locator, use the `text:` option instead" if locator.present?
     XPath.anywhere[XPath.attr(:role) == "tooltip"]
   end
@@ -81,7 +81,7 @@ end
 
 Capybara.add_selector(:status, locator_type: [nil]) do
   xpath do |locator|
-    # TODO: Remove once incorrect locator_type raises an error instead of just logging a warning
+    # Capybara only logs a warning for a locator of the wrong type.
     raise "Status does not support a locator, use the text: option" if locator.present?
     XPath.anywhere[XPath.attr(:role) == "status"]
   end
@@ -213,7 +213,7 @@ end
 
 # override table_row selector to support colspan
 class Capybara::Selector
-  # TODO: This appears not to work - see the empty header workaround in ProductsTable and MembershipsTable. We should investigate and fix the XPath.
+  # Cells may span columns. A header that spans columns matches only its first column.
   def position_considering_colspan(xpath)
     siblings = xpath.preceding_sibling
     siblings[XPath.attr(:colspan).inverse].count.plus(siblings.attr(:colspan).sum).plus(1)

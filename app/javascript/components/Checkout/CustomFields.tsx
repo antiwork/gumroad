@@ -3,6 +3,7 @@ import * as React from "react";
 
 import { CustomFieldDescriptor } from "$app/parsers/product";
 
+import { useTitleAboveWhenTooLong } from "$app/components/Checkout/appearance";
 import { Creator } from "$app/components/Checkout/cartState";
 import { Product, getCustomFieldKey, getErrors, isProcessing, useState } from "$app/components/Checkout/payment";
 import { Avatar } from "$app/components/ui/Avatar";
@@ -18,12 +19,13 @@ const CustomField = ({ field, fieldKey }: { field: CustomFieldDescriptor; fieldK
   const hasError = getErrors(state).has(`customFields.${fieldKey}`);
   const value = state.customFieldValues[fieldKey];
   const label = field.required ? field.name : `${field.name} (optional)`;
+  const titleRef = useTitleAboveWhenTooLong(label);
 
   switch (field.type) {
     case "text": {
       return (
         <Fieldset state={hasError ? "danger" : undefined}>
-          <FieldsetTitle>
+          <FieldsetTitle ref={titleRef}>
             <Label htmlFor={uid}>{label}</Label>
           </FieldsetTitle>
           <Input
@@ -73,10 +75,13 @@ const CustomField = ({ field, fieldKey }: { field: CustomFieldDescriptor; fieldK
               style={{ margin: 0 }}
               disabled={isProcessing(state)}
             />
-            I accept
-            <a href={field.name} target="_blank" rel="noreferrer">
-              Terms and Conditions
-            </a>
+            {/* One child: `Label` puts a gap between its children, on top of the space between the words. */}
+            <span className="min-w-0">
+              I accept{" "}
+              <a href={field.name} target="_blank" rel="noreferrer">
+                Terms and Conditions
+              </a>
+            </span>
           </Label>
           {hasError ? (
             <FieldsetDescription id={`${uid}-error`}>Please accept the Terms and Conditions.</FieldsetDescription>

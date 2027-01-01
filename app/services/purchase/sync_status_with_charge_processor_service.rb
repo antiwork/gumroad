@@ -151,7 +151,7 @@ class Purchase::SyncStatusWithChargeProcessorService
         Purchase::MarkSuccessfulService.new(purchase).perform
         true
       else
-        purchase.mark_failed! if mark_as_failed
+        fail_unpaid_purchase if mark_as_failed
         false
       end
     end
@@ -166,11 +166,30 @@ class Purchase::SyncStatusWithChargeProcessorService
     # have captured funds. Leave it recoverable rather than telling the buyer payment failed.
     # A giftee only mirrors its gifter, so a failed completion is retried rather than failed.
     unknown_paypal_outcome = purchase.charge&.buyer_approved_paypal_order? && !e.is_a?(ChargeProcessorInvalidRequestError)
+    return false if membership_change_intent?
+
     purchase.mark_failed! if mark_as_failed && !client_confirmed_charge? && !purchase.is_gift_receiver_purchase? && !unknown_paypal_outcome
     false
   end
 
   private
+    def membership_change_intent?
+      purchase.previous_original_purchase_id.present? && purchase.processor_payment_intent_id.present?
+    end
+
+    # A missing charge does not mean a buyer can no longer approve the intent.
+    def fail_unpaid_purchase
+      return purchase.mark_failed! unless membership_change_intent?
+      return Purchase::MarkFailedService.new(purchase).perform if charge_outcome.in?([:refunded, :disputed])
+
+      intent = ChargeProcessor.get_charge_intent(purchase.merchant_account, purchase.processor_payment_intent_id)
+      if intent&.canceled?
+        Purchase::MarkFailedService.new(purchase).perform
+      elsif intent && purchase.created_at < ChargeProcessor::TIME_TO_COMPLETE_SCA.ago && !intent.succeeded? && !intent.processing?
+        purchase.cancel_charge_intent!
+      end
+    end
+
     def client_confirmed_charge?
       purchase.charge&.client_confirmed?
     end

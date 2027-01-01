@@ -27,7 +27,7 @@ export const ProductItem = ({
       title={product.name}
       badge={
         label ? (
-          <Badge variant="muted">
+          <Badge>
             <Text>{label}</Text>
           </Badge>
         ) : null

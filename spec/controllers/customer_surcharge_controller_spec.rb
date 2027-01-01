@@ -651,6 +651,51 @@ describe CustomerSurchargeController, :vcr do
       ).to eq([allocation])
     end
 
+    describe "a shipped cart on the listed-price card lane" do
+      let(:gbp_product) { create(:physical_product, user: @user, price_currency_type: Currency::GBP, price_cents: 45_00) }
+
+      before do
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, @user)
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
+        gbp_product.shipping_destinations.destroy_all
+        gbp_product.shipping_destinations << create(:shipping_destination, country_code: "GB", one_item_rate_cents: 4_00, multiple_items_rate_cents: 4_00)
+        allow_any_instance_of(CurrencyHelper).to receive(:get_rate).with(Currency::GBP).and_return("0.8")
+      end
+
+      def calculate_shipped_cart
+        post "calculate_all", params: {
+          products: [{ permalink: gbp_product.unique_permalink, price: 56_25, listed_price_cents: 45_00, quantity: 1 }],
+          country: "GB",
+          buyer_currency: Currency::GBP,
+          payment_details_source: PurchasePaymentFlow::PAYMENT_ELEMENT,
+          payment_element_mount_currency: Currency::GBP,
+          payment_element_direct_listed_currency: Currency::GBP,
+          payment_method_list_token: listed_payment_method_list_token(gbp_product, rate: "0.8"),
+        }, as: :json
+        response.parsed_body
+      end
+
+      it "offers the listed currency and signs a total that includes shipping when the seller's shipping flag is on" do
+        Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_SHIPPING_FEATURE_NAME, @user)
+
+        body = calculate_shipped_cart
+
+        expect(body.fetch("available_buyer_currencies").map { _1["code"] }).to include(Currency::GBP)
+        allocation = body.fetch("direct_listed_line_allocations").sole
+        expect(allocation).to include("price_cents" => 45_00, "shipping_cents" => 4_00)
+        expect(allocation["total_cents"]).to eq(49_00 + allocation["tax_cents"])
+        expect(
+          Checkout::DirectListedAmountToken.verify(body.fetch("direct_listed_amount_token"), sellers: [@user], currency: Currency::GBP)
+        ).to eq([allocation])
+      end
+
+      it "does not offer the listed currency while the seller's shipping flag is off" do
+        body = calculate_shipped_cart
+
+        expect(body.fetch("available_buyer_currencies").map { _1["code"] }).not_to include(Currency::GBP)
+      end
+    end
+
     it "signs only the paid allocation when the Element displays a paid and free line" do
       Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
       paid_product = create(:product, user: @user, price_currency_type: Currency::CAD, price_cents: 10_00)
@@ -1283,6 +1328,44 @@ describe CustomerSurchargeController, :vcr do
     expect(quote.call(ebook)["shipping_rate_cents"]).to eq(0)
   end
 
+  it "quotes Lulu's rate for a version that Lulu prints, the same as the charge" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    %i[printed_editions lulu_printing].each { Feature.activate_user(_1, @user) }
+    paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
+    create(:lulu_edition, :passed, base_variant: paperback)
+    %w[US CA GB].each { |country_code| @product.shipping_destinations << create(:shipping_destination, country_code:, one_item_rate_cents: 20) }
+
+    [["US", "98039", 1, 629], ["US", "98039", 2, 767], ["US", "99501", 1, 823], ["CA", "M5V 2T6", 1, 1302], ["GB", "SW1A 2AA", 1, 522]].each do |country, postal_code, quantity, expected|
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: }], postal_code:, country: }, as: :json
+      purchase = build(:purchase, link: @product.reload, seller: @user, variant_attributes: [paperback], quantity:, zip_code: postal_code, country: Compliance::Countries.mapping[country])
+      purchase.send(:calculate_shipping)
+
+      expect(response.parsed_body["shipping_rate_cents"]).to eq(expected)
+      expect(purchase.shipping_cents).to eq(expected)
+    end
+  end
+
+  it "refuses an unavailable Lulu shipment before quoting a total" do
+    allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
+      "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
+    )
+    %i[printed_editions lulu_printing].each { Feature.activate_user(_1, @user) }
+    paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
+    create(:lulu_edition, :passed, base_variant: paperback)
+    @product.shipping_destinations << create(:shipping_destination, country_code: "US")
+
+    [["US", "98039", 3, "lower the quantity to 2"], ["US", "00901", 1, "ZIP code"], ["DE", "10115", 1, "country"], ["CA", "V6B 1A1", 1, "country"]].each do |country, postal_code, quantity, reason|
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: }], postal_code:, country: }, as: :json
+
+      expect(response).to have_http_status(422)
+      expect(response.parsed_body.fetch("shipping_error")).to include(reason)
+      expect(response.parsed_body).not_to have_key("shipping_rate_cents")
+      expect(response.parsed_body).not_to have_key("buyer_currency_quote")
+    end
+  end
+
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do
     allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return(
       "rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {}
@@ -1370,6 +1453,12 @@ describe CustomerSurchargeController, :vcr do
       expect(surcharges_for).to include(expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, subtotal: 10_00))
     end
 
+    it "adds the tax on top when the seller has the setting off" do
+      @user.update!(tax_inclusive_pricing_enabled: false)
+
+      expect(surcharges_for).to include(expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, subtotal: 10_00))
+    end
+
     it "keeps the total at the listed price where no tax is collected" do
       expect(surcharges_for(country: "MA", postal_code: nil)).to include(expected_surcharge_response(subtotal: 10_00))
     end
@@ -1390,11 +1479,24 @@ describe CustomerSurchargeController, :vcr do
     end
 
     it "keeps each seller's rule in a cart with several sellers" do
+      Feature.activate(TaxInclusivePricing::FEATURE)
       other_product = create(:product, price_cents: 10_00)
+      other_product.user.update!(tax_inclusive_pricing_enabled: false)
 
       expect(surcharges_for(@product, other_product)).to include(
         expected_surcharge_response(has_vat_id_input: true, tax_cents: 2_00, tax_included_cents: 1_67, subtotal: 20_00)
       )
+    end
+
+    it "names the cart lines that have the tax inside the price or taken off it" do
+      other_product = create(:product, price_cents: 10_00)
+      lines = { "inside" => @product, "on top" => other_product }.map { |uid, product| { uid:, permalink: product.unique_permalink, price: 10_00, quantity: 1 } }
+
+      expect(surcharges_for(*lines)).to include("tax_inclusive_line_uids" => ["inside"])
+      expect(surcharges_for(*lines, country: "MA", postal_code: nil)).to include("tax_inclusive_line_uids" => [])
+
+      allow_any_instance_of(VatValidationService).to receive(:process).and_return(true)
+      expect(surcharges_for(*lines, vat_id: "IE6388047V")).to include("tax_inclusive_line_uids" => ["inside"])
     end
 
     it "charges the listed price of the first installment now" do

@@ -4,6 +4,7 @@ class Order::CreateService
   include Order::ResponseHelpers
 
   LISTED_CURRENCY_RATE_EXPIRED_MESSAGE = "The listed-currency price changed or expired. Please refresh the page and try again."
+  TOTAL_CHANGED_MESSAGE = "The total just changed. Please review it and try again."
 
   attr_accessor :params, :buyer, :order, :manage_cookie_verifier, :embedded
 
@@ -48,6 +49,13 @@ class Order::CreateService
         error_response("The cart data is invalid. Please refresh and try again.")
       end
       return Order.new(purchaser: buyer), invalid_responses, []
+    end
+    # The whole order, so that the buyer sees the new total before any line of it is charged.
+    if tax_moved_out_of_prices?(line_items)
+      changed_responses = line_item_uids.index_with do
+        error_response(TOTAL_CHANGED_MESSAGE).merge(error_code: PurchaseErrorCode::CHECKOUT_TOTAL_CHANGED)
+      end
+      return Order.new(purchaser: buyer), changed_responses, []
     end
 
     discount_allocations = compute_discount_allocations(line_items)
@@ -108,7 +116,6 @@ class Order::CreateService
           product.find_offer_code(code: normalize_discount_code(line_item_params[:discount_code]))
         end
         purchase_params = build_purchase_params(
-          product,
           common_params
             .except(
               :billing_agreement_id, :paypal_order_id, :visual, :stripe_payment_method_id, :stripe_customer_id,
@@ -122,7 +129,7 @@ class Order::CreateService
             )
             .merge(line_item_params.except(
               :uid, :permalink, :once_per_cart_discount_cents, :once_per_cart_discount_rank,
-              :accepts_purchasing_power_parity_discount
+              :accepts_purchasing_power_parity_discount, :tax_included_in_price
             ))
             .merge({ cart_items: })
             .merge(
@@ -279,6 +286,15 @@ class Order::CreateService
   end
 
   private
+    # The seller can turn the setting off while a buyer has the checkout open. That buyer was shown a
+    # total with the tax inside the price, and this order would add the tax on top of it.
+    def tax_moved_out_of_prices?(line_items)
+      permalinks = line_items.filter_map { _1[:permalink] if ActiveModel::Type::Boolean.new.cast(_1[:tax_included_in_price]) }
+      return false if permalinks.empty?
+
+      Link.where(unique_permalink: permalinks).includes(:user).any? { |product| !TaxInclusivePricing.enabled_for?(product.user) }
+    end
+
     def compute_discount_allocations(line_items)
       links_by_permalink = Link.where(unique_permalink: line_items.map { _1[:permalink] }).index_by(&:unique_permalink)
       grouped_items = line_items
@@ -480,7 +496,7 @@ class Order::CreateService
       end
     end
 
-    def build_purchase_params(product, purchase_params)
+    def build_purchase_params(purchase_params)
       purchase_params = purchase_params.to_hash.symbolize_keys
 
       purchase_params[:purchase] = purchase_params[:purchase].symbolize_keys if purchase_params[:purchase].is_a? Hash
@@ -514,14 +530,6 @@ class Order::CreateService
         )
       end
 
-      # For some users, the product page reloads without the query string after loading the page. We are yet to identify why this happens.
-      # Meanwhile, we can set the url_parameters from referrer when it's missing in the request.
-      # Related GH issue: https://github.com/gumroad/web/issues/18190
-      # TODO (ershad): Remove parsing url_parameters from referrer after fixing the root issue.
-      if purchase_params[:url_parameters].blank? || purchase_params[:url_parameters] == "{}"
-        purchase_params[:url_parameters] = parse_url_parameters_from_referrer(product)
-      end
-
       force_new_subscription = purchase_params.delete(:force_new_subscription)
       restart_intent = purchase_params.delete(:restart_intent)
       gift_params = purchase_params.extract!(:giftee_email, :giftee_id, :gift_note, :hide_gifter)
@@ -539,19 +547,5 @@ class Order::CreateService
         force_new_subscription:,
         restart_intent:,
       }.merge(additional_params.to_hash.deep_symbolize_keys)
-    end
-
-    def parse_url_parameters_from_referrer(product)
-      return if params[:referrer].blank? || params[:referrer] == "direct"
-      return unless params[:referrer].match?(/\/l\/(#{product.unique_permalink}|#{product.custom_permalink})\?[[:alnum:]]+/)
-
-      # Do not parse the params if referrer URL doesn't contain a valid product URL domain
-      creator = product.user
-      valid_product_url_domains = VALID_REQUEST_HOSTS.map { |domain| "#{PROTOCOL}://#{domain}" }
-      valid_product_url_domains << creator.subdomain_with_protocol if creator.subdomain_with_protocol.present?
-      valid_product_url_domains << "#{PROTOCOL}://#{creator.custom_domain.domain}" if creator.custom_domain.present?
-      return unless valid_product_url_domains.any? { |product_url_domain| params[:referrer].starts_with?(product_url_domain) }
-
-      CGI.parse(URI.parse(params[:referrer]).query).transform_values { |values| values.length <= 1 ? values.first : values }.to_json
     end
 end

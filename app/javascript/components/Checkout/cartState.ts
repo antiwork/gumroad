@@ -84,6 +84,7 @@ export type Product = {
 
 export type Upsell = {
   id: string;
+  position: number | null;
   text: string;
   description: string;
 };
@@ -125,10 +126,13 @@ export type CartItem = {
 
 export type CrossSell = {
   id: string;
+  position: number | null;
   replace_selected_products: boolean;
   text: string;
   description: string;
   offered_product: ProductToAdd;
+  // The offers that the offered product carries too.
+  offered_product_cross_sell_ids: string[];
   discount: Discount | null;
   ratings: { average: number; count: number } | null;
 };
@@ -384,8 +388,8 @@ export const itemRequiresShipping = (item: CartItem) => item.product.require_shi
 export const getShippableCountryCodes = (item: CartItem) =>
   item.product.options.some((option) => option.requires_shipping) && !isPrintedEditionItem(item)
     ? []
-    : item.product.shippable_country_codes;
+    : (item.product.options.find((option) => option.id === item.option_id)?.shippable_country_codes ??
+      item.product.shippable_country_codes);
 
 export const itemShipsNowhere = (item: CartItem) =>
-  item.product.ships_nowhere === true ||
-  (isPrintedEditionItem(item) && item.product.shippable_country_codes.length === 0);
+  item.product.ships_nowhere === true || (isPrintedEditionItem(item) && getShippableCountryCodes(item).length === 0);

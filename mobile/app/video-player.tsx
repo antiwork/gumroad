@@ -1,5 +1,9 @@
+import { HeaderButton } from "@/components/header-button";
 import { LineIcon } from "@/components/icon";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { PressableRow } from "@/components/ui/pressable-row";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Text } from "@/components/ui/text";
 import { useRefToLatest } from "@/components/use-ref-to-latest";
@@ -34,15 +38,20 @@ import {
   FlatList,
   Modal,
   Platform,
-  Pressable,
   StyleSheet,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useCSSVariable } from "uniwind";
 import { StatusBar as ExpoStatusBar } from "expo-status-bar";
 
 const TIME_UPDATE_INTERVAL_SECONDS = 0.25;
 const ACCEPTED_SAMPLE_SECONDS = 1;
+const SUBTITLE_SIDE_MARGIN = 16;
+const SUBTITLE_BOTTOM_MARGIN = 96;
+const FULLSCREEN_HEADER_MARGIN = 12;
+const FULLSCREEN_PICKER_MARGIN = 24;
+const HEADER_BUTTON_CLASS_NAME = Platform.OS === "android" ? undefined : "size-11 items-center justify-center";
 
 const returnedBehindObservedTime = (baseline: number | null, lastObserved: number | null, position: number) =>
   baseline !== null &&
@@ -147,6 +156,11 @@ export default function VideoPlayerScreen() {
 
   const queryClient = useQueryClient();
   const { top, bottom, left, right } = useSafeAreaInsets();
+  const [playerColor, playerForegroundColor] = useCSSVariable(["--color-player", "--color-player-foreground"]);
+  const headerColors = {
+    headerStyle: { backgroundColor: playerColor as string },
+    headerTintColor: playerForegroundColor as string,
+  };
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
@@ -805,20 +819,23 @@ export default function VideoPlayerScreen() {
   ];
 
   const renderCaptionOption = ({ item }: { item: CaptionOption }, fullscreen = false) => (
-    <Pressable
+    <PressableRow
       onPress={() => selectCaptionTrack(item.select)}
       accessibilityRole="radio"
       accessibilityState={{ checked: item.isSelected }}
       className={cn(
-        "flex-row items-center justify-between px-4 py-3",
-        item.isSelected && (fullscreen ? "bg-white/10" : "bg-muted/20"),
+        "gap-3 px-4 py-4",
+        fullscreen && "active:bg-player-foreground/10",
+        item.isSelected && (fullscreen ? "bg-player-foreground/10" : "bg-secondary"),
       )}
     >
-      <Text className={cn("flex-1", fullscreen && "text-white", item.isSelected && "font-bold")}>{item.label}</Text>
+      <Text className={cn("flex-1", fullscreen && "text-player-foreground", item.isSelected && "font-bold")}>
+        {item.label}
+      </Text>
       {item.isSelected ? (
-        <LineIcon name="check" size={20} className={fullscreen ? "text-white" : "text-foreground"} />
+        <LineIcon name="check" size={20} className={fullscreen ? "text-player-foreground" : "text-foreground"} />
       ) : null}
-    </Pressable>
+    </PressableRow>
   );
 
   const enterExternalFullscreen = async () => {
@@ -900,7 +917,7 @@ export default function VideoPlayerScreen() {
 
   const videoSurfaceType = externalTracks.length > 0 ? "textureView" : "surfaceView";
   const renderVideoSurface = (fullscreen: boolean) => (
-    <View style={styles.videoSurface}>
+    <View className="flex-1">
       <VideoView
         key={videoSurfaceType}
         testID={fullscreen ? "fullscreen-video-player" : "video-player"}
@@ -938,84 +955,73 @@ export default function VideoPlayerScreen() {
       {currentCueText ? (
         <View
           pointerEvents="none"
-          style={[
-            styles.subtitleOverlay,
-            fullscreen
-              ? {
-                  left: left + 16,
-                  right: right + 16,
-                  bottom: bottom + 96,
-                }
-              : undefined,
-          ]}
+          className="absolute items-center"
+          style={{
+            left: (fullscreen ? left : 0) + SUBTITLE_SIDE_MARGIN,
+            right: (fullscreen ? right : 0) + SUBTITLE_SIDE_MARGIN,
+            bottom: (fullscreen ? bottom : 0) + SUBTITLE_BOTTOM_MARGIN,
+          }}
           testID="subtitle-overlay"
         >
-          <Text style={styles.subtitleText}>{currentCueText}</Text>
+          <Text className="overflow-hidden rounded-media bg-player-overlay px-2 py-1 text-center text-player-foreground">
+            {currentCueText}
+          </Text>
         </View>
       ) : null}
       {fullscreen ? (
         <View
-          style={[
-            styles.fullscreenHeader,
-            {
-              top: top + 12,
-              left: left + 12,
-              right: right + 12,
-            },
-          ]}
+          className="absolute flex-row justify-between"
+          style={{
+            top: top + FULLSCREEN_HEADER_MARGIN,
+            left: left + FULLSCREEN_HEADER_MARGIN,
+            right: right + FULLSCREEN_HEADER_MARGIN,
+          }}
           testID="fullscreen-header"
         >
-          <Pressable
+          <IconButton
             onPress={exitExternalFullscreen}
-            accessibilityRole="button"
             accessibilityLabel="Exit fullscreen"
-            style={styles.fullscreenAction}
+            className="bg-player-overlay"
           >
-            <LineIcon name="fullscreen-exit" size={24} className="text-white" />
-          </Pressable>
+            <LineIcon name="fullscreen-exit" size={24} className="text-player-foreground" />
+          </IconButton>
           {hasCaptionOptions ? (
-            <Pressable
+            <IconButton
               onPress={() => setFullscreenCaptionPickerOpen(true)}
-              accessibilityRole="button"
               accessibilityLabel="Captions"
               testID="fullscreen-captions-button"
-              style={styles.fullscreenAction}
+              className="bg-player-overlay"
             >
-              <LineIcon name="captions" size={24} className="text-white" />
-            </Pressable>
+              <LineIcon name="captions" size={24} className="text-player-foreground" />
+            </IconButton>
           ) : null}
         </View>
       ) : null}
       {fullscreen && fullscreenCaptionPickerOpen ? (
         <View
-          style={[
-            styles.fullscreenCaptionPicker,
-            {
-              paddingTop: top + 24,
-              paddingBottom: bottom + 24,
-              paddingLeft: left + 24,
-              paddingRight: right + 24,
-            },
-          ]}
+          className="absolute inset-0 z-10 items-center justify-center bg-player-overlay"
+          style={{
+            paddingTop: top + FULLSCREEN_PICKER_MARGIN,
+            paddingBottom: bottom + FULLSCREEN_PICKER_MARGIN,
+            paddingLeft: left + FULLSCREEN_PICKER_MARGIN,
+            paddingRight: right + FULLSCREEN_PICKER_MARGIN,
+          }}
           testID="fullscreen-caption-picker"
         >
-          <View style={styles.fullscreenCaptionPanel}>
-            <View style={styles.fullscreenCaptionHeader}>
-              <Text style={styles.fullscreenCaptionTitle}>Captions</Text>
-              <Pressable
-                onPress={() => setFullscreenCaptionPickerOpen(false)}
-                accessibilityRole="button"
-                accessibilityLabel="Close captions"
-                style={styles.fullscreenCaptionClose}
-              >
-                <LineIcon name="x" size={24} className="text-white" />
-              </Pressable>
+          <View className="max-h-4/5 w-full max-w-sm overflow-hidden rounded-surface bg-player-surface">
+            <View className="flex-row items-center justify-between py-1 pr-1 pl-4">
+              <Text accessibilityRole="header" className="text-lg font-bold text-player-foreground">
+                Captions
+              </Text>
+              <IconButton onPress={() => setFullscreenCaptionPickerOpen(false)} accessibilityLabel="Close captions">
+                <LineIcon name="x" size={24} className="text-player-foreground" />
+              </IconButton>
             </View>
             <FlatList
               data={captionOptions}
               keyExtractor={(item) => item.key}
               renderItem={(item) => renderCaptionOption(item, true)}
-              style={styles.fullscreenCaptionList}
+              className="grow-0"
             />
           </View>
         </View>
@@ -1033,7 +1039,7 @@ export default function VideoPlayerScreen() {
       onRequestClose={exitExternalFullscreen}
       onDismiss={handleExternalFullscreenDismiss}
     >
-      <View style={styles.container}>
+      <View className="flex-1 bg-player">
         <ExpoStatusBar style="light" verticalBarBehaviorIOS="disabled" />
         {renderVideoSurface(true)}
       </View>
@@ -1043,16 +1049,10 @@ export default function VideoPlayerScreen() {
   if (isLoading || !videoUrl) {
     return (
       <>
-        <View style={styles.container}>
+        <View className="flex-1 bg-player">
           <ExpoStatusBar style="light" />
-          <Stack.Screen
-            options={{
-              title: title ?? "Video",
-              headerStyle: { backgroundColor: "#000" },
-              headerTintColor: "#fff",
-            }}
-          />
-          <View style={styles.loadingContainer}>
+          <Stack.Screen options={{ title: title ?? "Video", ...headerColors }} />
+          <View className="flex-1 items-center justify-center">
             <LoadingSpinner size="large" />
           </View>
         </View>
@@ -1064,34 +1064,28 @@ export default function VideoPlayerScreen() {
   if (playbackError) {
     return (
       <>
-        <View style={styles.container}>
+        <View className="flex-1 bg-player">
           <ExpoStatusBar style="light" />
-          <Stack.Screen
-            options={{
-              title: title ?? "Video",
-              headerStyle: { backgroundColor: "#000" },
-              headerTintColor: "#fff",
-            }}
-          />
-          <View style={styles.errorContainer}>
-            <Text className="text-center text-lg font-semibold text-white">This video failed to load</Text>
-            <Text className="mt-2 text-center text-sm text-white/70">
+          <Stack.Screen options={{ title: title ?? "Video", ...headerColors }} />
+          <View className="flex-1 items-center justify-center gap-2 px-8">
+            <Text className="text-center text-lg font-bold text-player-foreground">This video failed to load</Text>
+            <Text className="text-center text-player-foreground/70">
               Try again, or download the file from the product page instead.
             </Text>
-            <Pressable
+            <Button
+              variant="primary"
               onPress={() => {
                 playbackRetryCountRef.current = 0;
                 setPlaybackError(null);
                 replayFromLastPosition();
               }}
-              accessibilityRole="button"
               accessibilityLabel="Try again"
               testID="retry-playback-button"
-              className="mt-6 rounded-full bg-accent px-5 py-3"
+              className="mt-2"
             >
-              <Text className="text-center text-sm font-semibold text-accent-foreground">Try again</Text>
-            </Pressable>
-            <Text className="mt-4 text-center text-xs text-white/50">{playbackError}</Text>
+              <Text>Try again</Text>
+            </Button>
+            <Text className="mt-2 text-center text-xs text-player-foreground/50">{playbackError}</Text>
           </View>
         </View>
         {externalFullscreenModal}
@@ -1101,38 +1095,37 @@ export default function VideoPlayerScreen() {
 
   return (
     <>
-      <View style={[styles.container, { paddingBottom: bottom }]} testID="video-player-container">
+      <View className="flex-1 bg-player" style={{ paddingBottom: bottom }} testID="video-player-container">
         <ExpoStatusBar style="light" verticalBarBehaviorIOS="disabled" />
         <Stack.Screen
           options={{
             title: title ?? "Video",
-            headerStyle: { backgroundColor: "#000" },
-            headerTintColor: "#fff",
+            ...headerColors,
             headerRight: hasCaptionOptions
               ? () => (
                   <View className="flex-row items-center">
                     {externalCaptionSelected ? (
-                      <Pressable
+                      <HeaderButton
+                        edge="end"
                         onPress={enterExternalFullscreen}
                         disabled={fullscreenTransitionPending}
-                        accessibilityRole="button"
                         accessibilityLabel="Enter fullscreen"
                         accessibilityState={{ disabled: fullscreenTransitionPending }}
                         testID="enter-fullscreen-button"
-                        className="p-2"
+                        className={HEADER_BUTTON_CLASS_NAME}
                       >
-                        <LineIcon name="fullscreen" size={24} className="text-white" />
-                      </Pressable>
+                        <LineIcon name="fullscreen" size={24} className="text-player-foreground" />
+                      </HeaderButton>
                     ) : null}
-                    <Pressable
+                    <HeaderButton
+                      edge="end"
                       onPress={() => setCaptionSheetOpen(true)}
-                      accessibilityRole="button"
                       accessibilityLabel="Captions"
                       testID="captions-button"
-                      className="p-2"
+                      className={HEADER_BUTTON_CLASS_NAME}
                     >
-                      <LineIcon name="captions" size={24} className="text-white" />
-                    </Pressable>
+                      <LineIcon name="captions" size={24} className="text-player-foreground" />
+                    </HeaderButton>
                   </View>
                 )
               : undefined,
@@ -1154,97 +1147,9 @@ export default function VideoPlayerScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#000",
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
   video: {
     flex: 1,
     width: "100%",
     height: "100%",
-  },
-  videoSurface: {
-    flex: 1,
-  },
-  fullscreenHeader: {
-    position: "absolute",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  fullscreenAction: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fullscreenCaptionPicker: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.75)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fullscreenCaptionPanel: {
-    width: "100%",
-    maxWidth: 360,
-    maxHeight: "80%",
-    overflow: "hidden",
-    borderRadius: 12,
-    backgroundColor: "#1c1c1e",
-  },
-  fullscreenCaptionHeader: {
-    minHeight: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "rgba(255, 255, 255, 0.2)",
-    paddingLeft: 16,
-    paddingRight: 6,
-  },
-  fullscreenCaptionTitle: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  fullscreenCaptionClose: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fullscreenCaptionList: {
-    flexGrow: 0,
-  },
-  subtitleOverlay: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    bottom: 96,
-    alignItems: "center",
-  },
-  subtitleText: {
-    backgroundColor: "rgba(0, 0, 0, 0.7)",
-    color: "#fff",
-    fontSize: 16,
-    lineHeight: 22,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    textAlign: "center",
-    overflow: "hidden",
-    borderRadius: 4,
   },
 });

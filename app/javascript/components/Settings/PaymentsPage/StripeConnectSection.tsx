@@ -59,7 +59,7 @@ const StripeConnectSection = ({
   });
 
   return (
-    <section className="grid gap-8">
+    <section className="grid gap-8 mobile-app:gap-4">
       {stripeConnect.has_connected_stripe ? (
         <>
           <div className="grid gap-4">

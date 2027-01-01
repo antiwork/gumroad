@@ -6,8 +6,8 @@ import {
   type CheckoutStyle,
   type CheckoutTheme,
   getApplicableCheckoutStyle,
-  getCheckoutIndicatorCss,
   getCheckoutThemeColors,
+  getCheckoutThemeCss,
   shouldInvertNativePayPalButton,
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
@@ -41,6 +41,11 @@ describe("getCheckoutThemeColors", () => {
     expect(getCheckoutThemeColors(theme("#ffffff")).border).toBe(getCheckoutThemeColors(theme("#ffffff")).text);
     expect(getCheckoutThemeColors({ ...theme("#ffffff"), border_color: "#2c2c31" }).border).toBe("#2c2c31");
   });
+
+  it("keeps placeholders readable on the background of the theme", () => {
+    expect(getCheckoutThemeColors(theme("#ffffff")).placeholder).toBe("rgb(0,0,0, 0.6)");
+    expect(getCheckoutThemeColors(theme("#ff90e8")).placeholder).toBe("rgb(0,0,0, 0.65)");
+  });
 });
 
 describe("getApplicableCheckoutStyle", () => {
@@ -61,10 +66,10 @@ describe("getApplicableCheckoutStyle", () => {
   });
 });
 
-describe("getCheckoutIndicatorCss", () => {
-  it("exposes the floored indicator at the seller style's root scope", () => {
-    expect(getCheckoutIndicatorCss({ ...theme("#ffffff"), accent_color: "#ffffff", indicator_color: "#949494" })).toBe(
-      ":root { --indicator: 148 148 148; }",
+describe("getCheckoutThemeCss", () => {
+  it("exposes the floored indicator and readable secondary text at the seller style's root scope", () => {
+    expect(getCheckoutThemeCss({ ...theme("#ff90e8"), accent_color: "#ff90e8", indicator_color: "#949494" })).toBe(
+      ":root { --indicator: 148 148 148; --color-muted: rgb(0 0 0 / 0.65); }",
     );
   });
 });

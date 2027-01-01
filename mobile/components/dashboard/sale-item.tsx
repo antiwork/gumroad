@@ -1,7 +1,7 @@
 import { SalePurchase } from "@/components/dashboard/use-sales-analytics";
 import { ListRow } from "@/components/list-row";
+import { Badge } from "@/components/ui/badge";
 import { Text } from "@/components/ui/text";
-import { Badge } from "../ui/badge";
 
 export const SaleItem = ({ sale, onPress }: { sale: SalePurchase; onPress: () => void }) => (
   <ListRow
@@ -22,19 +22,19 @@ export const SaleItem = ({ sale, onPress }: { sale: SalePurchase; onPress: () =>
 const StatusBadge = ({ sale }: { sale: SalePurchase }) => {
   if (sale.chargedback)
     return (
-      <Badge variant="destructive" className="rounded-full">
+      <Badge destructive>
         <Text>Chargedback</Text>
       </Badge>
     );
   if (sale.refunded)
     return (
-      <Badge variant="muted">
+      <Badge>
         <Text>Refunded</Text>
       </Badge>
     );
   if (sale.partially_refunded)
     return (
-      <Badge variant="muted">
+      <Badge>
         <Text>Partially refunded</Text>
       </Badge>
     );

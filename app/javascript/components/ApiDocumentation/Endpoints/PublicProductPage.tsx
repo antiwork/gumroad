@@ -47,7 +47,7 @@ export const GetPublicProductPage = () => (
           name: "display_price",
           type: "object",
           description:
-            "What this visitor would see on the product page: discount applied and converted to the visitor's currency (from their IP, or ?currency=) when checkout can charge in it. Keys: price, price_cents, currency_code, localized, plus original_price and original_price_cents when discounted, and options for products with variants. Tax is not included; it is calculated at checkout from the buyer's billing country. Call it from the visitor's browser: a server-side call returns your server's currency. Responses are never cached.",
+            "What this visitor would see on the product page: discount applied and converted to the visitor's currency (from their IP, or ?currency=) when checkout can charge in it. Keys: price, price_cents, currency_code, localized, plus original_price and original_price_cents when discounted, and options for products with variants. Checkout adds tax from the buyer's billing country. When the seller includes tax in their prices, buyers outside the US and Canada pay this price and no tax is added. Call it from the visitor's browser: a server-side call returns your server's currency. Responses are never cached.",
         },
         { name: "is_pay_what_you_want", type: "boolean", description: "Whether the buyer can name their price" },
         {

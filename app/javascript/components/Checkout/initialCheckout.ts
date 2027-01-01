@@ -21,6 +21,7 @@ const GUMROAD_PARAMS = [
   "price",
   "recommended_by",
   "affiliate_id",
+  "affiliate_clicked_at",
   "referrer",
   "rent",
   "recommender_model_name",
@@ -29,12 +30,21 @@ const GUMROAD_PARAMS = [
   "renews_after_duration",
   "force_new_subscription",
   "clear_cart",
+  "code",
+  "wanted",
+  "email",
+  "as_modal",
+  "as_embed",
+  "debug",
   // The lists of a link that names several products.
   "product[]",
   "option[]",
   "variant[]",
   "quantity[]",
 ];
+
+const sellerUrlParameters = (entries: Iterable<[string, string]>): Record<string, string> =>
+  Object.fromEntries([...entries].filter(([key]) => !GUMROAD_PARAMS.includes(key)));
 
 // A buyer holds at most one tier/billing period of a recurring product, so arriving with a
 // different option replaces that line instead of adding a second subscription to the order.
@@ -59,9 +69,6 @@ const addProduct = ({
 }) => {
   const existing = findLineToReplace(cart, product);
 
-  const urlParameters: Record<string, string> = {};
-  for (const [key, value] of url.searchParams.entries()) if (!GUMROAD_PARAMS.includes(key)) urlParameters[key] = value;
-
   const option = product.product.options.find(({ id }) => id === product.option_id);
   const newItem = {
     ...product,
@@ -69,7 +76,7 @@ const addProduct = ({
       product.quantity || 1,
       (option ? option.quantity_left : product.product.quantity_remaining) ?? Infinity,
     ),
-    url_parameters: urlParameters,
+    url_parameters: sellerUrlParameters(url.searchParams.entries()),
     referrer: referrer || "direct",
     recommender_model_name: url.searchParams.get("recommender_model_name"),
   };
@@ -121,6 +128,8 @@ export const computeInitialCheckout = ({
   documentReferrer: string;
 }): InitialCheckout => {
   const initialCart = clearCart ? newCartState() : (cart ?? newCartState());
+  // A cart saved before all of these names were filtered here can still hold some of them.
+  for (const item of initialCart.items) item.url_parameters = sellerUrlParameters(Object.entries(item.url_parameters));
   const urlReferrer = url.searchParams.get("referrer");
   const referrer = urlReferrer && decodeURIComponent(urlReferrer);
   const returnUrl = referrer || documentReferrer;

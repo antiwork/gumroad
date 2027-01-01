@@ -35,7 +35,8 @@ export const NewProductButton = ({ bottomInset }: { bottomInset: number }) => {
       accessibilityRole="button"
       accessibilityLabel="New product"
       onPress={openCreateProduct}
-      className="absolute"
+      // Glass answers a touch by itself; the plain circle dims like every other button.
+      className={hasLiquidGlass ? "absolute" : "absolute active:opacity-60"}
       style={{ right, bottom: bottomInset + bottom }}
     >
       {hasLiquidGlass ? (

@@ -65,6 +65,24 @@ describe CheckoutController, type: :controller, inertia: true do
       end
     end
 
+    describe "an affiliate that the seller's website remembers" do
+      let(:product) { create(:product) }
+      let(:direct) { create(:direct_affiliate, seller: product.user, products: [product]) }
+      let(:global) { create(:user).global_affiliate }
+
+      def credited(affiliate, clicked_at)
+        get :show, params: { product: product.unique_permalink, affiliate_id: affiliate.external_id_numeric, affiliate_clicked_at: clicked_at.to_i }
+        inertia.props[:checkout][:add_products].sole[:affiliate_id]
+      end
+
+      it "counts as long as our cookie for that kind of affiliate" do
+        expect(credited(direct, 29.days.ago)).to eq(direct.external_id_numeric.to_s)
+        expect(credited(direct, 31.days.ago)).to be_nil
+        expect(credited(global, 6.days.ago)).to eq(global.external_id_numeric.to_s)
+        expect(credited(global, 8.days.ago)).to be_nil
+      end
+    end
+
     describe "cart_share_url" do
       let(:browser_guid) { SecureRandom.uuid }
 
@@ -226,7 +244,7 @@ describe CheckoutController, type: :controller, inertia: true do
       it "counts an arrival that fits once a membership arrival collapses the saved cart's tiers" do
         stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
         other_seller.update!(disable_third_party_analytics: true)
-        membership = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price: 3 } } })
+        membership = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price_cents: 3_00 } } })
         first_tier, second_tier, third_tier = membership.tiers
         cart = cart_with
         create(:cart_product, cart:, product: membership, option: first_tier)
@@ -410,6 +428,23 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:checkout][:clear_cart]).to be(false)
     end
 
+    it "tells the page to read several discount codes only while the feature is on" do
+      get :show
+      expect(inertia.props[:several_link_codes]).to be(false)
+
+      Feature.activate(:checkout_link_several_codes)
+      get :show
+      expect(inertia.props[:several_link_codes]).to be(true)
+    end
+
+    it "prefills the name and country a link gives" do
+      Feature.activate(:checkout_link_buyer_prefill)
+
+      get :show, params: { full_name: "Jane Doe", country: "de" }
+
+      expect(inertia.props[:checkout]).to include(full_name: "Jane Doe", country: "DE")
+    end
+
     it "skips what a product list cannot add" do
       product = create(:product, user: seller)
 
@@ -434,6 +469,7 @@ describe CheckoutController, type: :controller, inertia: true do
       before do
         cookies[:_gumroad_guid] = browser_guid
         Feature.activate_user(:embedded_checkout, seller)
+        seller.update!(embedded_checkout_sites: ["https://example.com"])
       end
 
       it "opens with the link's product alone and leaves the buyer's saved cart as it is" do
@@ -672,7 +708,7 @@ describe CheckoutController, type: :controller, inertia: true do
 
       it "sends no styles when a membership arrival collapses the saved cart's tiers to fit another seller's product" do
         stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
-        membership = create(:membership_product_with_preset_tiered_pricing, user: branded_seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price: 3 } } })
+        membership = create(:membership_product_with_preset_tiered_pricing, user: branded_seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price_cents: 3_00 } } })
         first_tier, second_tier, third_tier = membership.tiers
         cart = cart_with
         create(:cart_product, cart:, product: membership, option: first_tier)

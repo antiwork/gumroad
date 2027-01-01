@@ -369,7 +369,7 @@ class AssetPreviewTest < ActiveSupport::TestCase
     second = asset_preview.url_from_file(style: :retina)
 
     assert_equal first, second
-    assert_equal Rails.cache.read("attachment_#{asset_preview.file.id}_original_url"), first
+    assert_equal asset_preview.file.url, first
     assert_includes ProcessAssetPreviewRetinaWorker.jobs.map { _1["args"] }, [asset_preview.id]
   end
 
@@ -397,6 +397,39 @@ class AssetPreviewTest < ActiveSupport::TestCase
     asset_preview.generate_retina_variant!
 
     assert_equal asset_preview.retina_variant.url, asset_preview.url_from_file(style: :retina)
+  end
+
+  test "url_from_file does not cache the URL of an original" do
+    asset_preview = create_asset_preview
+
+    assert_equal asset_preview.file.url, asset_preview.url_from_file(style: :original)
+    assert_not Rails.cache.exist?("attachment_#{asset_preview.file.id}_original_url")
+  end
+
+  test "url_from_file caches the retina URL for a limited time when the variants are not loaded" do
+    asset_preview = create_asset_preview
+    asset_preview.generate_retina_variant!
+    cache_key = "attachment_#{asset_preview.file.id}_retina_url"
+    Rails.cache.delete(cache_key)
+    asset_preview = AssetPreview.find(asset_preview.id)
+
+    assert_equal asset_preview.retina_variant.url, asset_preview.url_from_file(style: :retina)
+    assert Rails.cache.exist?(cache_key)
+
+    travel_to(AssetPreview::RETINA_URL_CACHE_TTL.from_now + 1.second) do
+      assert_not Rails.cache.exist?(cache_key)
+    end
+  end
+
+  test "url_from_file does not cache the retina URL when the variants are preloaded" do
+    asset_preview = create_asset_preview
+    asset_preview.generate_retina_variant!
+    cache_key = "attachment_#{asset_preview.file.id}_retina_url"
+    Rails.cache.delete(cache_key)
+    asset_preview = AssetPreview.includes(file_attachment: { blob: { variant_records: { image_attachment: :blob } } }).find(asset_preview.id)
+
+    assert_equal asset_preview.retina_variant.url, asset_preview.url_from_file(style: :retina)
+    assert_not Rails.cache.exist?(cache_key)
   end
 
   test "creating an image cover enqueues retina variant processing" do

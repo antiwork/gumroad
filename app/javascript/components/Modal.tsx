@@ -31,7 +31,7 @@ export const Modal = ({
         aria-modal={modal}
         // Centred with margins, not `translate`: browsers without that property left the dialog half off-screen.
         className={classNames(
-          "fixed inset-0 z-51 m-auto flex h-fit max-h-[90%] w-fit max-w-[min(43.75rem,100%-2rem)] min-w-[min(20rem,100%-2rem)] flex-col gap-4 overflow-y-auto rounded border border-border bg-background p-8 shadow-lg max-sm:p-4 dark:shadow-none",
+          "fixed inset-0 z-51 m-auto flex h-fit max-h-[90%] w-fit max-w-[min(43.75rem,100%-2rem)] min-w-[min(20rem,100%-2rem)] flex-col gap-4 overflow-y-auto rounded border border-border bg-background p-8 shadow-lg max-sm:p-4 dark:shadow-none mobile-app:rounded-3xl mobile-app:border-transparent mobile-app:shadow-xl",
           className,
         )}
         onOpenAutoFocus={(e) => {
@@ -47,7 +47,7 @@ export const Modal = ({
       >
         {title ? (
           <div className="flex items-start justify-between gap-4">
-            <Dialog.Title>{title}</Dialog.Title>
+            <Dialog.Title data-slot="dialog-title">{title}</Dialog.Title>
             {allowClose ? (
               <Dialog.Close className="-m-3 shrink-0 cursor-pointer p-3 text-base all-unset" aria-label="Close">
                 <X className="size-5" />

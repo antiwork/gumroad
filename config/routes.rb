@@ -161,6 +161,7 @@ Rails.application.routes.draw do
         end
       end
       resources :upsells, only: [:index, :show, :create, :update, :destroy]
+      resources :checkout_links, only: [:create]
       resources :utm_links, only: [:index, :show, :create, :update, :destroy] do
         member do
           put "disable"
@@ -681,8 +682,6 @@ Rails.application.routes.draw do
       post "login", to: "logins#create"
       post "login/passkey/options", to: "logins/passkeys#options", as: :login_passkey_options
       post "login/passkey", to: "logins/passkeys#create", as: :login_passkey
-      # TODO: Keeping both routes for now to support legacy GET requests until all logout links are migrated to DELETE(inertia).
-      get "logout", to: "logins#destroy"
       delete "logout", to: "logins#destroy"
       scope "/users" do
         get "/check_twitter_link", to: "users/oauth#check_twitter_link"
@@ -867,6 +866,10 @@ Rails.application.routes.draw do
         get :affiliate_product, on: :collection
         get :statistics, on: :member
 
+        collection do
+          resource :order, only: %i[show update], module: :upsells, as: :upsells_order
+        end
+
         scope module: :upsells do
           resource :pause, only: [:create, :destroy]
         end
@@ -896,8 +899,6 @@ Rails.application.routes.draw do
       end
 
       get :export, on: :collection
-      # TODO: Remove when `:react_customers_page` is enabled
-      post :export, on: :collection
       resources :pings, controller: "purchases/pings", only: [:create]
       resource :product, controller: "purchases/product", only: [:show]
       resources :variants, controller: "purchases/variants", param: :variant_id, only: [:update]
@@ -1007,12 +1008,14 @@ Rails.application.routes.draw do
     resources :bundles, only: [] do
       scope module: :bundles do
         resource :product, only: [:edit, :update], controller: "product" do
-          # Its own request: the product form is the bundle save, and a retained file is not
-          # part of it. See Bundles::ProductController#remove_file.
+          # Their own requests: the product form is the bundle save, and the bundle's own files are
+          # not part of it. See Bundles::ProductController#add_file and #remove_file.
+          post :add_file
           post :remove_file
         end
         resource :content, only: [:edit, :update], controller: "content" do
           post :update_purchases_content
+          post :remove_text
         end
         resource :receipt, only: [:edit, :update], controller: "receipt"
         resource :share, only: [:edit, :update], controller: "share"

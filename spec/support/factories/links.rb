@@ -253,8 +253,8 @@ My email is test@gmail.com <i>Reach out and say hi!</i>
         transient do
           recurrence_price_values do
             [
-              { "monthly": { enabled: true, price: 3 } },
-              { "monthly": { enabled: true, price: 5 } }
+              { "monthly": { enabled: true, price_cents: 3_00 } },
+              { "monthly": { enabled: true, price_cents: 5_00 } }
             ]
           end
         end
@@ -283,8 +283,8 @@ My email is test@gmail.com <i>Reach out and say hi!</i>
           recurrence_values = BasePrice::Recurrence.all.index_with do |recurrence_key|
             {
               enabled: true,
-              price: "500",
-              suggested_price: "600"
+              price_cents: 500_00,
+              suggested_price_cents: 600_00
             }
           end
           first_tier.save_recurring_prices!(recurrence_values)

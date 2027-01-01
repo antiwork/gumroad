@@ -72,6 +72,16 @@ describe BundlesController, inertia: true do
       expect(bundle_product2.quantity).to eq(1)
     end
 
+    context "when the process started before the new year" do
+      around { |example| travel_to(Time.current.next_year) { example.run } }
+
+      it "names the year bundle after the year that just ended" do
+        get :create_from_email, params: { type: Product::BundlesMarketing::YEAR_BUNDLE, price: 100, products: [product.external_id] }
+
+        expect(Link.last.name).to eq("#{Time.current.year - 1} Bundle")
+      end
+    end
+
     context "when the link carries a bundle type the marketing email never sends" do
       it "creates nothing and redirects to the products page with an alert" do
         expect do

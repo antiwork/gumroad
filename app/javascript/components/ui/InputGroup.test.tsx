@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
+import { Textarea } from "$app/components/ui/Textarea";
 
 afterEach(cleanup);
 
@@ -67,5 +68,41 @@ describe("InputGroup", () => {
     const { className } = groupOf(screen.getByLabelText("Amount"));
     expect(className).not.toContain("cursor-not-allowed");
     expect(className).not.toContain("forced-colors:border-dashed");
+  });
+
+  it("takes the fill away in the app from fields that cannot change", () => {
+    render(
+      <>
+        <Input aria-label="Editable" />
+        <Input aria-label="Read-only" readOnly />
+        <Textarea aria-label="Read-only text" readOnly />
+        <Input aria-label="Disabled" disabled />
+        <InputGroup>
+          <Input aria-label="Grouped" />
+        </InputGroup>
+        <InputGroup disabled>
+          <Input aria-label="Disabled group" disabled />
+        </InputGroup>
+      </>,
+    );
+    const classesOf = (label: string) => screen.getByLabelText(label).className.split(" ");
+    const groupClassesOf = (label: string) => groupOf(screen.getByLabelText(label)).className.split(" ");
+
+    expect(classesOf("Editable")).toEqual(
+      expect.arrayContaining(["mobile-app:bg-active-bg", "mobile-app:border-transparent"]),
+    );
+    expect(groupClassesOf("Grouped")).toEqual(
+      expect.arrayContaining(["mobile-app:bg-active-bg", "mobile-app:border-transparent"]),
+    );
+    for (const classes of [classesOf("Read-only"), classesOf("Read-only text"), groupClassesOf("Disabled group")]) {
+      expect(classes).toContain("mobile-app:bg-transparent");
+      expect(classes).not.toContain("mobile-app:bg-active-bg");
+      expect(classes).not.toContain("mobile-app:border-transparent");
+    }
+    expect(groupClassesOf("Disabled group")).toContain("mobile-app:border-dashed");
+    expect(classesOf("Disabled")).toEqual(
+      expect.arrayContaining(["mobile-app:disabled:bg-transparent", "mobile-app:disabled:border-dashed"]),
+    );
+    expect(classesOf("Disabled group")).toContain("mobile-app:disabled:border-none");
   });
 });
