@@ -437,6 +437,15 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:several_link_codes]).to be(true)
     end
 
+    it "offers the action that opens a product's files only while the feature is on" do
+      get :show
+      expect(inertia.props[:open_files_action]).to be(false)
+
+      Feature.activate(:library_open_files)
+      get :show
+      expect(inertia.props[:open_files_action]).to be(true)
+    end
+
     it "lets an emptied cart lead back to the store only while the feature is on" do
       get :show
       expect(inertia.props[:empty_cart_store_link]).to be(false)

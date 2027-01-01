@@ -2338,11 +2338,13 @@ class Subscription < ApplicationRecord
       Comment.where(purchase: from).update_all(purchase_id: to.id)
     end
 
-    # The new card never needs a mandate, so clear what a former Indian card left.
     def replace_card_after_approval!(charge)
       giftee_added_card = credit_card_id.nil? && gift? && !is_resubscription_pending_confirmation?
-      update!(credit_card: charge.credit_card)
-      clear_indian_card_mandate_state!(expected_credit_card_id: credit_card_id)
+      update!(credit_card: charge.credit_card,
+              stripe_mandate_id: charge.membership_mandate_awaiting_approval,
+              renewal_disabled_due_to_indian_card_mandate: false,
+              indian_card_mandate_hold_pending: false,
+              indian_card_mandate_requires_reauthorization: false)
       pending = charge.account_card_awaiting_approval
       if pending && user && pending["user_id"] == user.id
         user.with_lock do
@@ -2350,6 +2352,7 @@ class Subscription < ApplicationRecord
         end
       end
       charge.membership_card_awaiting_approval = nil
+      charge.membership_mandate_awaiting_approval = nil
       charge.account_card_awaiting_approval = nil
       after_commit { CustomerLowPriorityMailer.subscription_giftee_added_card(id).deliver_later } if giftee_added_card
     end

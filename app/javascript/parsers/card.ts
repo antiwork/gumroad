@@ -23,6 +23,7 @@ export const cardTypeNames: Record<CreditCardType, string> = {
 };
 
 export type SavedCreditCard = {
+  id?: string;
   type: CreditCardType;
   number: string;
   expiration_date: string | null;

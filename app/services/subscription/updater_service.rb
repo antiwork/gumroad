@@ -131,10 +131,11 @@ class Subscription::UpdaterService
       params[:offer_code].present?
     end
     mandate_billing_info_changed = mandate_billing_info_changed?
+    saved_card = params[:account_card] || subscription.credit_card_to_charge
     check_saved_card_mandate_terms_after_update = (plan_or_price_changed || discount_changed || mandate_billing_info_changed) && use_existing_card? &&
       subscription.india_card_mandate_reliability_enabled? &&
-      subscription.credit_card_to_charge&.stripe_charge_processor? &&
-      subscription.credit_card_to_charge.requires_mandate?
+      saved_card&.stripe_charge_processor? &&
+      saved_card.requires_mandate?
     mandate_terms_before_update = if check_saved_card_mandate_terms_after_update
       subscription.indian_card_mandate_terms(
         billing_info: original_purchase.slice(:country, :state, :zip_code),
@@ -165,11 +166,15 @@ class Subscription::UpdaterService
         end
 
         # Update card if necessary
-        unless use_existing_card?
+        if params[:account_card] || !use_existing_card?
           had_saved_card = subscription.credit_card.present?
           former_card = subscription.slice(*Subscription::RENEWAL_CARD_ATTRIBUTES)
           former_account_card_id = subscription.user&.credit_card_id
+        end
 
+        if params[:account_card]
+          update_subscription_credit_card!(params[:account_card], clear_mandate_stop: true)
+        elsif !use_existing_card?
           # (a) Get chargeable. Return if error
           error_message = get_chargeable
           if error_message.present?
@@ -204,6 +209,11 @@ class Subscription::UpdaterService
           validate_perceived_prices_match
         end
 
+        # Checkout omits the card for free orders. Verify the new plan before reusing any saved method.
+        if params[:checkout_without_payment] && (should_charge_user? || future_subscription_charge?)
+          raise Subscription::UpdateFailed, "Your membership price has changed. Refresh checkout and select your payment method again."
+        end
+
         if replacement_card.present?
           mandate_validation = validate_indian_card_mandate!(replacement_card)
           associate_replacement_card!(replacement_card, had_saved_card:, **mandate_validation)
@@ -219,7 +229,7 @@ class Subscription::UpdaterService
         # no chargeable card (e.g. free memberships) have nothing to reject, and
         # a new payment method supplied at checkout has already been validated
         # and associated with the subscription above, so it is covered here too.
-        if is_resubscribing || had_indian_card_mandate_stop
+        if (is_resubscribing || had_indian_card_mandate_stop) && !params[:checkout_without_payment]
           card_to_charge = subscription.credit_card_to_charge
           if card_to_charge.present? && !subscription.link.user.supports_card?(card_to_charge.as_json)
             error_message = if card_to_charge.charge_processor_id == PaypalChargeProcessor.charge_processor_id
@@ -303,7 +313,9 @@ class Subscription::UpdaterService
               if result[:requires_card_action]
                 upgrade_purchase.membership_card_action = true
                 upgrade_purchase.reauthorize_mandate_on_restart = true if is_resubscribing && saved_card_mandate_terms_changed
-                hold_replacement_card!(former_card, former_account_card_id) if former_card && upgrade_purchase.ask_buyer_when_bank_requires
+                if former_card && (params[:account_card] || upgrade_purchase.ask_buyer_when_bank_requires)
+                  hold_replacement_card!(former_card, former_account_card_id)
+                end
               else
                 # The plan is already active, but a reversal before settlement can still undo it.
                 upgrade_purchase.approved_membership_purchase_id = subscription.original_purchase.id
@@ -691,6 +703,8 @@ class Subscription::UpdaterService
 
     # The new card replaces the former one in Subscription#complete_pending_plan_change!, once the bank approves.
     def hold_replacement_card!(former_card, former_account_card_id)
+      # Keep the selected card's verified mandate with the charge until the bank approves it.
+      upgrade_purchase.membership_mandate_awaiting_approval = subscription.stripe_mandate_id if params[:account_card] && subscription.stripe_mandate_id.present?
       subscription.update!(former_card)
       upgrade_purchase.membership_card_awaiting_approval = true
       member = subscription.user
