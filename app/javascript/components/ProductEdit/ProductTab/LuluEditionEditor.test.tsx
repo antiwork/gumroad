@@ -539,7 +539,9 @@ describe("LuluEditionEditor", () => {
 
       const notice = screen.getByRole("status").textContent;
       expect(notice).toContain("while the seller's own Stripe account is connected.");
-      expect(notice).toContain("Only the seller can disconnect it.");
+      expect(notice).toContain(
+        "To print with Lulu, ask the seller to disconnect the account in their payment settings.",
+      );
       expect(screen.queryByRole("link")).toBeNull();
     });
   });

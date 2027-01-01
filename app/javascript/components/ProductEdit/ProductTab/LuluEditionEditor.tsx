@@ -421,7 +421,10 @@ const StripeAccountNotice = ({ hasEdition }: { hasEdition: boolean }) => {
       <p>
         {hasEdition ? "Buyers can't order" : "Lulu can't print"} this version while{" "}
         {isCollaborator ? "the seller's" : "your"} own Stripe account is connected. Card payments go straight to that
-        account, so Gumroad can't pay Lulu from the sale.{isCollaborator ? " Only the seller can disconnect it." : null}
+        account, so Gumroad can't pay Lulu from the sale.
+        {isCollaborator
+          ? " To print with Lulu, ask the seller to disconnect the account in their payment settings."
+          : null}
       </p>
       {isCollaborator ? null : (
         <p className="mt-2">
