@@ -1112,6 +1112,50 @@ describe PaypalPayoutProcessor do
       expect(described_class.early_payouts_blocked?).to be(true)
     end
 
+    it "keeps a newer shortage when an earlier request finishes last" do
+      older_payment = payout
+      newer_payment = payout(correlation_id: "newer")
+      WebMock.stub_request(:post, PAYPAL_ENDPOINT).to_return do
+        described_class.handle_paypal_event("unique_id_0" => newer_payment.id, "status_0" => "Failed", "reason_code_0" => "1002", "masspay_txn_id_0" => "txn")
+        { body: accepted }
+      end
+
+      described_class.perform_payments([older_payment])
+
+      expect(described_class.early_payouts_blocked?).to be(true)
+    end
+
+    it "retries a failed shortage write without submitting the payout again" do
+      request = stub_paypal(short_balance)
+      attempts = 0
+      allow($redis).to receive(:set).and_wrap_original do |method, key, *args, **kwargs|
+        if key == RedisKey.paypal_payout_balance_short
+          attempts += 1
+          raise Redis::CannotConnectError if attempts == 1
+        end
+        method.call(key, *args, **kwargs)
+      end
+
+      described_class.perform_payments([payout])
+
+      expect(request).to have_been_requested.once
+      expect(described_class.early_payouts_blocked?).to be(true)
+      expect($redis.ttl(RedisKey.paypal_payout_balance_short)).to be_within(5).of(1.day.to_i)
+    end
+
+    it "keeps the refusal when Redis stays offline" do
+      request = stub_paypal(short_balance)
+      payment = payout
+      allow($redis).to receive(:set).and_call_original
+      expect($redis).to receive(:set).with(RedisKey.paypal_payout_balance_short, anything, ex: 1.day.to_i).twice.and_raise(Redis::CannotConnectError)
+      expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
+
+      described_class.perform_payments([payment])
+
+      expect(request).to have_been_requested.once
+      expect(payment.reload).to have_attributes(state: "failed", failure_reason: Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT)
+    end
+
     it "no longer counts the balance as short once PayPal accepts a payout" do
       stub_paypal(short_balance)
       described_class.perform_payments([payout])
@@ -1123,14 +1167,14 @@ describe PaypalPayoutProcessor do
 
     it "leaves an accepted payout processing when Redis fails" do
       stub_paypal(accepted)
-      allow($redis).to receive(:del).and_raise(Redis::CannotConnectError)
+      allow($redis).to receive(:eval).and_raise(Redis::CannotConnectError)
       expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Redis::CannotConnectError))
       payment = payout
 
       expect { described_class.perform_payments([payment]) }.not_to raise_error
       expect(payment.reload.state).to eq("processing")
     ensure
-      allow($redis).to receive(:del).and_call_original
+      allow($redis).to receive(:eval).and_call_original
     end
   end
 
