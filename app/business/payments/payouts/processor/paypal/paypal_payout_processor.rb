@@ -316,14 +316,8 @@ class PaypalPayoutProcessor
   def self.process_payments(payments)
     regular_payments = []
     split_mode_payments = []
-    blocked_sellers = Payment.stripe_debt_unresolved.where(user_id: payments.map(&:user_id)).distinct.pluck(:user_id).to_set
 
     payments.each do |payment|
-      if blocked_sellers.include?(payment.user_id)
-        payment.mark_failed!(Payment::FailureReason::STRIPE_DEBT_PENDING) unless payment.correlation_id.present? || payment.was_created_in_split_mode?
-        next
-      end
-
       user = payment.user
 
       if user.should_paypal_payout_be_split? && payment.amount_cents > split_payment_by_cents(user)
@@ -333,7 +327,10 @@ class PaypalPayoutProcessor
       end
     end
 
+    # Other sellers' split payouts can take several requests. Check each hold at dispatch.
     split_mode_payments.each do |payment|
+      next if exclude_unresolved_stripe_debts([payment]).empty?
+
       perform_split_payment(payment)
     rescue => e
       Rails.logger.error "Error processing payment #{payment.id} => #{e.class.name}: #{e.message}"
@@ -342,8 +339,22 @@ class PaypalPayoutProcessor
       next
     end
 
+    regular_payments = exclude_unresolved_stripe_debts(regular_payments)
     perform_payments(regular_payments) if regular_payments.present?
   end
+
+  def self.exclude_unresolved_stripe_debts(payments)
+    blocked_sellers = Payment.uncached do
+      Payment.stripe_debt_unresolved.where(user_id: payments.map(&:user_id)).distinct.pluck(:user_id).to_set
+    end
+    payments.reject do |payment|
+      next false unless blocked_sellers.include?(payment.user_id)
+
+      payment.mark_failed!(Payment::FailureReason::STRIPE_DEBT_PENDING) unless payment.correlation_id.present? || payment.was_created_in_split_mode?
+      true
+    end
+  end
+  private_class_method :exclude_unresolved_stripe_debts
 
   def self.perform_payments(payments)
     mass_pay_params = paypal_auth_params

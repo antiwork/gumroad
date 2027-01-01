@@ -544,6 +544,22 @@ describe PaypalPayoutProcessor do
 
     let(:payments) { [payment1, payment2, payment3, payment4, payment5, payment6, payment7, payment8, payment9, payment10] }
 
+    it "checks for Stripe debt holds that start while another seller receives a split payout" do
+      payment3.update!(correlation_id: nil)
+      payment5.update!(correlation_id: nil)
+      expect(described_class).to receive(:perform_split_payment).once.with(payment2) do
+        [payment3, payment5].each do |blocked|
+          create(:payment, user: blocked.user, processor: PayoutProcessorType::STRIPE, state: "creating", stripe_debt_unresolved: true)
+        end
+      end
+      expect(described_class).to receive(:perform_payments).with([payment6])
+
+      described_class.process_payments([payment2, payment3, payment5, payment6])
+
+      expect(payment3.reload.failure_reason).to eq(Payment::FailureReason::STRIPE_DEBT_PENDING)
+      expect(payment5.reload.failure_reason).to eq(Payment::FailureReason::STRIPE_DEBT_PENDING)
+    end
+
     it "calls payout methods with the correct payments" do
       allow(described_class).to receive(:perform_payments).with(anything)
       allow(described_class).to receive(:perform_split_payment).with(anything)
