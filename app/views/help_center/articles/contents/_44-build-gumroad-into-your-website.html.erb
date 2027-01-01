@@ -113,7 +113,7 @@ checkout.addEventListener("purchase", (event) =&gt; {
   </ul>
   <p>To open the page in a new tab instead, leave out <code class="inline-code">embed=true</code>. <code class="inline-code">step</code>, <code class="inline-code">noun</code>, and <code class="inline-code">#appearance=</code> only work in the iframe.</p>
   <h4 id="membership-confirmation">Members confirm before they pay more</h4>
-  <p>When a change makes a membership cost more, now or later, or starts an ended one again, we email the member a link. The membership and the card stay as they are until the member opens the link and confirms on Gumroad. A new card, a cheaper plan, fewer seats, and canceling need no email.</p>
+  <p>When a change makes a membership cost more, now or later, or restarts one that was canceled or whose payment failed, we email the member a link. The membership and the card stay as they are until the member opens the link and confirms on Gumroad. A new card, a cheaper plan, fewer seats, and canceling need no email.</p>
   <h4 id="membership-events">Messages from the iframe</h4>
   <p>The iframe sends <code class="inline-code">loaded</code>, <code class="inline-code">height</code>, <code class="inline-code">ready</code>, and <code class="inline-code">scroll-into-view</code>, like the <a href="#checkout-events">checkout iframe</a>. It also sends:</p>
   <ul>

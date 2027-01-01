@@ -172,7 +172,8 @@ export const CreateManageSession = () => (
         </p>
         <p>
           The link works for one hour. Only give it to the person who pays. When a change makes the membership cost
-          more, or starts an ended one again, we email the member and nothing changes until they confirm.
+          more, or restarts one that was canceled or whose payment failed, we email the member and nothing changes until
+          they confirm.
         </p>
         <p>
           You can also{" "}
