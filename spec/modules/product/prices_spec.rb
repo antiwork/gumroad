@@ -1076,7 +1076,7 @@ describe Product::Prices do
     context "missing price" do
       it "raises an error" do
         invalid_values = @recurrence_price_values
-        invalid_values[BasePrice::Recurrence::MONTHLY].delete(:price)
+        invalid_values[BasePrice::Recurrence::MONTHLY].delete(:price_cents)
 
         expect do
           @product.save_recurring_prices!(invalid_values)

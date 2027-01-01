@@ -866,7 +866,7 @@ describe Variant do
     context "missing price" do
       it "raises an error" do
         invalid_values = @recurrence_price_values
-        invalid_values[BasePrice::Recurrence::MONTHLY].delete(:price)
+        invalid_values[BasePrice::Recurrence::MONTHLY].delete(:price_cents)
 
         expect do
           @variant.save_recurring_prices!(invalid_values)
@@ -876,7 +876,7 @@ describe Variant do
 
     context "with price that is too low" do
       it "raises an error" do
-        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price] = "0.98"
+        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price_cents] = 98
 
         expect do
           @variant.save_recurring_prices!(@recurrence_price_values)
@@ -886,7 +886,7 @@ describe Variant do
 
     context "with price that is too high" do
       it "raises an error" do
-        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price] = "1000000"
+        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price_cents] = 1_000_000_00
 
         expect do
           @variant.save_recurring_prices!(@recurrence_price_values)
