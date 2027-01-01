@@ -705,7 +705,7 @@ export const useManagedSubscription = ({
         if (now.next_charge_price === price) onOfferTaken(offer.done);
         else onRefused?.();
       },
-      onError: () => showAlert("Sorry, something went wrong.", "error"),
+      onError: () => showAlert("We couldn't save this. Please try again.", "error"),
     });
   };
 

@@ -17,14 +17,14 @@ class Subscription::AcceptCancellationOfferService
     token = lock.lock
     return { success: false, error_message: "Your membership is still updating. Please try again shortly." } unless token
 
-    old_plan, new_plan = subscription.with_lock do
+    old_plan, old_price, new_plan = subscription.with_lock do
       offer = Subscription::CancellationOffer.new(subscription)
       raise Subscription::UpdateFailed, "This offer is no longer available." unless offer.available?
       raise Subscription::UpdateFailed, "This offer just changed. Check it and try again." unless offer.price_cents == price_cents && offer.payments == payments
 
-      [subscription.original_purchase, apply!(offer)]
+      [subscription.original_purchase, offer.regular_price_cents, apply!(offer)]
     end
-    notify_seller_apps(old_plan, new_plan)
+    notify_seller_apps(old_plan, new_plan, old_price:)
     { success: true }
   rescue ActiveRecord::RecordInvalid, Subscription::UpdateFailed => e
     Rails.logger.info("AcceptCancellationOffer: subscription #{subscription.external_id}: #{e.message}")
@@ -46,8 +46,9 @@ class Subscription::AcceptCancellationOfferService
       )
     end
 
-    # Apps that follow a member's price hear about it the way they hear about a plan change.
-    def notify_seller_apps(old_plan, new_plan)
+    # Apps that follow a member's price hear about it the way they hear about a plan change. The old price is what the
+    # next payment was going to be: the old plan still has the price of a discount that has ended.
+    def notify_seller_apps(old_plan, new_plan, old_price:)
       subscription.send_updated_notifification_webhook(
         plan_change_type: "downgrade",
         effective_as_of: subscription.end_time_of_last_paid_period,
@@ -55,7 +56,7 @@ class Subscription::AcceptCancellationOfferService
         new_recurrence: subscription.recurrence,
         old_tier: old_plan.tier || subscription.link.default_tier,
         new_tier: new_plan.tier || subscription.link.default_tier,
-        old_price: old_plan.displayed_price_cents,
+        old_price:,
         new_price: new_plan.displayed_price_cents,
         old_quantity: old_plan.quantity,
         new_quantity: new_plan.quantity,

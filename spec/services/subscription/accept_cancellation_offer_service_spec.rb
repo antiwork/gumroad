@@ -86,6 +86,18 @@ describe Subscription::AcceptCancellationOfferService do
     expect(params).to include("type" => "downgrade", "old_plan" => hash_including("price_cents" => 10_00), "new_plan" => hash_including("price_cents" => 7_50))
   end
 
+  it "tells them the regular price as the old one when an earlier discount has ended" do
+    half_off = create(:percentage_offer_code, user: seller, code: "half", products: [product], amount_percentage: 50)
+    signup = membership.original_purchase
+    signup.update!(offer_code: half_off, displayed_price_cents: 5_00)
+    signup.create_purchase_offer_code_discount!(offer_code: half_off, offer_code_amount: 50, offer_code_is_percent: true, pre_discount_minimum_price_cents: 10_00, duration_in_billing_cycles: 1)
+
+    expect(accept).to eq(success: true)
+
+    expect(PostToPingEndpointsWorker.jobs.sole["args"].last).to include("old_plan" => hash_including("price_cents" => 10_00), "new_plan" => hash_including("price_cents" => 7_50))
+    expect(renew(4)).to eq([7_50, 7_50, 7_50, 10_00])
+  end
+
   context "when the discount has no end" do
     let(:discount) { { amount_percentage: 25, duration_in_billing_cycles: nil } }
 

@@ -380,7 +380,21 @@ const CancelStep = ({
   const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing, offer, acceptOffer, acceptingOffer } =
     managed;
   const busy = unsubscribing || acceptingOffer;
-  const [refused, setRefused] = React.useState(false);
+  // What the member pressed on when the server refused it.
+  const [refusedTerms, setRefusedTerms] = React.useState<string | null>(null);
+  let refusal = "This offer is no longer available.";
+  if (offer) {
+    refusal =
+      offer.terms === refusedTerms
+        ? "We couldn't save this. Please try again."
+        : "This offer just changed. Check it and try again.";
+  }
+  const offerGone = refusedTerms !== null && !offer;
+  const keepButton = (
+    <Button disabled={busy} onClick={onKeep}>
+      {offer ? "Back" : `Keep ${subscriptionEntity}`}
+    </Button>
+  );
 
   return (
     <>
@@ -395,29 +409,25 @@ const CancelStep = ({
         </p>
         {offer ? <p className="text-sm">{offer.terms}</p> : null}
       </div>
-      {refused ? (
-        <Alert variant="danger">
-          {offer ? "We couldn't save this. Check the offer and try again." : "This offer is no longer available."}
-        </Alert>
-      ) : null}
+      {refusedTerms === null ? null : <Alert variant="danger">{refusal}</Alert>}
       {offer ? (
         <Button
           color="primary"
           disabled={busy}
           onClick={() => {
-            setRefused(false);
-            acceptOffer(() => setRefused(true));
+            setRefusedTerms(null);
+            acceptOffer(() => setRefusedTerms(offer.terms));
           }}
         >
           {acceptingOffer ? "Saving..." : offer.label}
         </Button>
       ) : null}
+      {/* It takes the place of the offer's button, so that a second press there doesn't cancel. */}
+      {offerGone ? keepButton : null}
       <Button color={offer ? undefined : "primary"} disabled={busy} onClick={unsubscribe}>
         {unsubscribing ? "Cancelling..." : `Cancel ${subscriptionEntity}`}
       </Button>
-      <Button disabled={busy} onClick={onKeep}>
-        {offer ? "Back" : `Keep ${subscriptionEntity}`}
-      </Button>
+      {offerGone ? null : keepButton}
     </>
   );
 };

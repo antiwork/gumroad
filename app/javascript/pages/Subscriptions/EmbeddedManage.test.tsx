@@ -756,18 +756,23 @@ describe("EmbeddedManage", () => {
 
     // The frame gets no cookies, so the server's own message never arrives.
     it("says so and tells the app nothing when the server refuses the offer", async () => {
-      const tryAgain = "We couldn't save this. Check the offer and try again.";
+      const buttons = () => screen.getAllByRole("button").map(({ textContent }) => textContent);
       await openOffer();
+      await press("Keep it for US$9 a month");
+      expect(screen.getByRole("alert").textContent).toBe("We couldn't save this. Please try again.");
+
       const changed = { cancellation_offer: { ...offered.cancellation_offer, price: 1000 } };
       inertia.serverProps = pageProps({ subscription: changed });
       await press("Keep it for US$9 a month");
-      expect(screen.getByRole("alert").textContent).toBe(tryAgain);
+      expect(screen.getByRole("alert").textContent).toBe("This offer just changed. Check it and try again.");
       expect(words()).toContain("your next 2 payments, from Jan 30, 2099, are US$10 instead of US$12.");
+      expect(buttons().slice(-3)).toEqual(["Keep it for US$10 a month", "Cancel membership", "Back"]);
 
       inertia.serverProps = pageProps();
       await press("Keep it for US$10 a month");
       expect(screen.getByRole("alert").textContent).toBe("This offer is no longer available.");
-      expect(screen.queryByRole("button", { name: /^Keep it/u })).toBeNull();
+      // A second press on the same place keeps the membership.
+      expect(buttons().slice(-2)).toEqual(["Keep membership", "Cancel membership"]);
       expect(sent("updated")).toHaveLength(0);
       expect(words()).not.toContain("Saved.");
 
