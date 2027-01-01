@@ -26,7 +26,7 @@ describe "The seller's offer to a member who is about to cancel", :js, type: :sy
     end
 
     expect(page).to have_alert(text: "Saved. Your next payment, on May 1, 2020, is $2.")
-    expect(page).to have_no_modal
+    expect(page).to_not have_modal
     expect(page).to have_text("You pay $2 a month for 3 more payments. After that, it's $3 a month.")
     expect(@subscription.reload).to be_alive(include_pending_cancellation: false)
     expect(@subscription.offer_code).to eq(offer_code)
