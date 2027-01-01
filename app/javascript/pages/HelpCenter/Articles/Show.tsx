@@ -4,6 +4,7 @@ import * as React from "react";
 import { cast } from "$app/utils/cast";
 
 import { CategorySidebar } from "$app/components/HelpCenterPage/CategorySidebar";
+import { articleBanner, categorySticker } from "$app/components/HelpCenterPage/illustrations";
 import { mountHelpVideos } from "$app/components/HelpCenterPage/mountHelpVideos";
 import { ArticleCategory, SidebarCategory } from "$app/components/HelpCenterPage/types";
 
@@ -151,6 +152,9 @@ const elementContainingText = (root: HTMLElement, text: string): HTMLElement | n
 export default function HelpCenterArticle() {
   const { article, sidebar_categories } = cast<Props>(usePage().props);
   const contentRef = React.useRef<HTMLDivElement>(null);
+  // An article with its own banner shows that; every other article shows the sticker of its category.
+  const banner = articleBanner(article.slug);
+  const sticker = banner ? undefined : categorySticker(article.category.slug);
 
   React.useEffect(() => {
     const container = contentRef.current;
@@ -292,7 +296,19 @@ export default function HelpCenterArticle() {
       <div className="flex max-w-7xl flex-col-reverse gap-8 md:flex-row md:gap-16">
         <CategorySidebar categories={sidebar_categories} activeSlug={article.category.slug} />
         <div className="flex-1 grow rounded-sm border border-[rgb(var(--parent-color)/var(--border-alpha))] bg-[rgb(var(--filled))] p-8">
-          <h2 className="mb-6 text-3xl font-bold">{article.title}</h2>
+          <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center">
+            {sticker ? <img src={sticker} alt="" width={56} height={56} className="size-14 shrink-0" /> : null}
+            <h2 className="text-3xl font-bold">{article.title}</h2>
+          </div>
+          {banner ? (
+            <img
+              src={banner.src}
+              alt={banner.alt}
+              width={640}
+              height={280}
+              className="mb-6 h-auto w-full max-w-prose rounded-sm border border-black"
+            />
+          ) : null}
           <div
             ref={contentRef}
             className="scoped-tailwind-preflight prose dark:prose-invert"

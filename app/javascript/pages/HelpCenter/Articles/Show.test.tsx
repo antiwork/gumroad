@@ -4,6 +4,8 @@ import { act, cleanup, render } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { articleBanner, categorySticker } from "$app/components/HelpCenterPage/illustrations";
+
 import HelpCenterArticleModule from "./Show";
 
 type VisitOptions = { onCancel?: () => void; onError?: () => void };
@@ -41,11 +43,19 @@ const reloadPage = async () => {
   HelpCenterArticle = (await import("./Show")).default;
 };
 
-const renderArticle = ({ slug, content }: { slug: string; content: string }) => {
+const renderArticle = ({
+  slug,
+  content,
+  categorySlug = "getting-paid",
+}: {
+  slug: string;
+  content: string;
+  categorySlug?: string;
+}) => {
   mocks.usePage.mockReturnValue({
     url: window.location.pathname,
     props: {
-      article: { title: "Article", slug, content, category: { slug: "getting-paid", title: "Getting paid", url: "/" } },
+      article: { title: "Article", slug, content, category: { slug: categorySlug, title: "Getting paid", url: "/" } },
       sidebar_categories: [],
     },
   });
@@ -631,5 +641,31 @@ describe("HelpCenterArticle", () => {
     await flushFrames();
 
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("shows the banner of an article that has one, with its alt text", () => {
+    const { container } = renderArticle({
+      slug: "66-gumroads-fees",
+      content: "<p>Fees.</p>",
+      categorySlug: "320-get-paid",
+    });
+
+    const pictures = container.querySelectorAll("img");
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]?.getAttribute("src")).toBe(articleBanner("66-gumroads-fees")?.src);
+    expect(pictures[0]?.getAttribute("alt")).toContain("10% + $0.50");
+  });
+
+  it("shows the sticker of the category on an article without a banner", () => {
+    const { container } = renderArticle({
+      slug: "260-your-payout-settings-page",
+      content: "<p>Payout settings.</p>",
+      categorySlug: "320-get-paid",
+    });
+
+    const pictures = container.querySelectorAll("img");
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]?.getAttribute("src")).toBe(categorySticker("320-get-paid"));
+    expect(pictures[0]?.getAttribute("alt")).toBe("");
   });
 });
