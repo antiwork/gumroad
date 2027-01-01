@@ -679,7 +679,6 @@ export const useManagedSubscription = ({
   const offer =
     subscription.cancellation_offer &&
     describeCancellationOffer(subscription.cancellation_offer, {
-      seller: product.creator.name,
       entity: subscriptionEntity,
       recurrence: subscription.recurrence,
       date: formattedSubscriptionEndDate,

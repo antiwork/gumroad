@@ -730,7 +730,7 @@ describe("EmbeddedManage", () => {
       await openOffer(address);
       const steps = window.history.length;
       expect(words()).toContain(
-        "Cancel your membership?You keep 3 seats until Jan 30, 2099 and pay nothing more.Seller offers you a lower price. Your next 2 payments, from Jan 30, 2099, are US$9 instead of US$12. After that, you pay US$12 a month again.",
+        "Cancel your membership?You keep 3 seats until Jan 30, 2099 and pay nothing more.If you stay, your next 2 payments, from Jan 30, 2099, are US$9 instead of US$12. After that, you pay US$12 a month again.",
       );
       await press("Back");
       expect(document.activeElement?.textContent).toBe("Cancel membership");

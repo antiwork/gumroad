@@ -21,7 +21,7 @@ describe "The seller's offer to a member who is about to cancel", :js, type: :sy
 
   it "keeps the member at the lower price for the next payments" do
     within_modal "Keep your membership for $2 a month?" do
-      expect(page).to have_text("Your next 3 payments, from May 1, 2020, are $2 instead of $3. After that, you pay $3 a month again.")
+      expect(page).to have_text("If you stay, your next 3 payments, from May 1, 2020, are $2 instead of $3. After that, you pay $3 a month again.")
       click_on "Keep it for $2 a month"
     end
 

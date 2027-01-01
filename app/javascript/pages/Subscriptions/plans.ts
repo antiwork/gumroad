@@ -46,27 +46,27 @@ export type CancellationOffer = { price: number; regular_price: number; payments
 export const describeCancellationOffer = (
   { price, regular_price, payments }: CancellationOffer,
   {
-    seller,
     entity,
     recurrence,
     date,
     formatPrice,
-  }: { seller: string; entity: string; recurrence: RecurrenceId; date: string; formatPrice: (cents: number) => string },
+  }: { entity: string; recurrence: RecurrenceId; date: string; formatPrice: (cents: number) => string },
 ) => {
   const period = recurrenceLabels[recurrence];
   const regular = formatPrice(regular_price);
   // "$8 a month" would promise more than one payment.
   const lower = price === 0 ? "free" : payments === 1 ? formatPrice(price) : `${formatPrice(price)} ${period}`;
-  let terms = `From ${date}, you pay ${price === 0 ? "nothing" : `${lower} instead of ${regular}`}.`;
+  let terms = `you pay ${price === 0 ? "nothing" : `${lower} instead of ${regular}`} from ${date}.`;
   if (payments !== null) {
     const which =
-      payments === 1 ? `Your next payment, on ${date}, is` : `Your next ${payments} payments, from ${date}, are`;
+      payments === 1 ? `your next payment, on ${date}, is` : `your next ${payments} payments, from ${date}, are`;
     terms = `${which} ${formatPrice(price)} instead of ${regular}. After that, you pay ${regular} ${period} again.`;
   }
 
   return {
     title: `Keep your ${entity} for ${lower}?`,
-    terms: `${seller} offers you a lower price. ${terms}`,
+    // The embedded page says it right after "You … pay nothing more", which is what happens if they cancel.
+    terms: `If you stay, ${terms}`,
     label: `Keep it for ${lower}`,
     done:
       price === 0

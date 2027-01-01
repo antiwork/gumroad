@@ -642,7 +642,7 @@ describe("SubscriptionsManage when a member is about to cancel", () => {
     press("Cancel membership");
 
     expect(question().textContent).toContain(
-      "Seller offers you a lower price. Your next 3 payments, from Jan 30, 2099, are $4 instead of $5. After that, you pay $5 a month again.",
+      "If you stay, your next 3 payments, from Jan 30, 2099, are $4 instead of $5. After that, you pay $5 a month again.",
     );
     press("Close");
     expect(screen.queryByRole("dialog")).toBeNull();
