@@ -6,7 +6,7 @@
 # blocking again.
 #
 # block_buyer! writes several PlatformBlock rows under the purchase lock, and a second
-# fraud-refund run for the same buyer deadlocks with it on the platform_blocks unique
+# fraud-refund run for the same buyer can deadlock with it on the platform_blocks unique
 # index (Sentry GUMROAD-2KT family). InnoDB rolls the whole transaction back, so the retry
 # wraps the transaction and not one statement inside it.
 class BlockFraudBuyerJob
