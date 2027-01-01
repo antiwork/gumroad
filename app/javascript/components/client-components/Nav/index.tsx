@@ -37,7 +37,7 @@ import NavbarFooter from "$app/components/client-components/Nav/footer";
 import { HeaderNav, PhoneCreateMenu } from "$app/components/client-components/Nav/header";
 import { CloseOnNavigate } from "$app/components/CloseOnNavigate";
 import { useCurrentSeller } from "$app/components/CurrentSeller";
-import { useAppDomain, useDiscoverUrl } from "$app/components/DomainSettings";
+import { useAppDomain, useDiscoverSearchUrl, useDiscoverUrl } from "$app/components/DomainSettings";
 import { useLoggedInUser } from "$app/components/LoggedInUser";
 import { Nav as NavFramework, NavSection } from "$app/components/Nav";
 import { OmnibarDialog, OmnibarTrigger, useOmnibar } from "$app/components/Omnibar";
@@ -129,6 +129,8 @@ export const ClientNavLink = ({
 // Keys match DashboardNav::CORE_ITEMS / PROMOTABLE_ITEMS — the server records promotions under these
 // names, so renaming one here needs the same rename in app/models/dashboard_nav.rb.
 const CORE_ITEMS = ["home", "products", "sales", "payouts", "discover"];
+// What an account that only buys comes for. Everything else stays one click away.
+const BUYER_ITEMS = ["library", "discover"];
 
 export type NavItem = {
   key: string;
@@ -163,6 +165,9 @@ export const Nav = (props: Props) => {
   const loggedInUser = useLoggedInUser();
   const currentSeller = useCurrentSeller();
   const discoverUrl = useDiscoverUrl();
+  const discoverSearchUrl = useDiscoverSearchUrl();
+  // Their own account only: a team member works in the seller's store, whatever it has sold.
+  const buyerNav = !!loggedInUser?.buyerNav && !!currentSeller?.isBuyer && currentSeller.id === loggedInUser.id;
   const teamMemberships = loggedInUser?.teamMemberships;
 
   React.useEffect(() => {
@@ -328,10 +333,17 @@ export const Nav = (props: Props) => {
   const promoted = new Set(loggedInUser?.promotedNavItems ?? []);
   // The page being viewed is pinned regardless of its promotion state, which covers the render that
   // races the promotion write and keeps the current row out of the overflow.
+  // A buyer's promotions do not count: most are seller pages opened while looking for products to buy.
   const isPinned = (item: NavItem) =>
-    CORE_ITEMS.includes(item.key) || promoted.has(item.key) || matchesCurrentPath(item);
+    (buyerNav ? BUYER_ITEMS.includes(item.key) : CORE_ITEMS.includes(item.key) || promoted.has(item.key)) ||
+    matchesCurrentPath(item);
 
-  const visibleItems = navItems.filter((item) => item.visible);
+  const allowedItems = navItems.filter((item) => item.visible);
+  const isBuyerItem = (item: NavItem) => BUYER_ITEMS.includes(item.key);
+  const visibleItems = buyerNav
+    ? [...allowedItems.filter(isBuyerItem), ...allowedItems.filter((item) => !isBuyerItem(item))]
+    : allowedItems;
+  const pinned = visibleItems.filter(isPinned);
   const overflow = visibleItems.filter((item) => !isPinned(item));
 
   const omnibar = useOmnibar();
@@ -374,24 +386,23 @@ export const Nav = (props: Props) => {
       id: "new-email",
       title: "New email",
       href: Routes.new_email_url(routeParams),
-      allowed: policies?.installment.create,
+      allowed: !buyerNav && policies?.installment.create,
     },
     {
       id: "new-workflow",
       title: "New workflow",
       href: Routes.new_workflow_url(routeParams),
-      allowed: policies?.workflow.create,
+      allowed: !buyerNav && policies?.workflow.create,
     },
   ].flatMap(({ allowed, ...action }) => (allowed ? [{ ...action, keywords: "create add" }] : []));
 
-  const pinned = visibleItems.filter(isPinned);
   // On trial: a horizontal header on wide screens. Phones keep the drawer either way.
   const headerNav = !!loggedInUser?.headerNav;
   // Kept from the top bar trial, for its sellers: on a phone, the wordmark and a create menu in the black bar.
   const phoneBar = !!loggedInUser?.dashboardTrial && !headerNav;
   // The header drops links from the end when it runs out of room, so the core ones go first.
   const isCore = (item: NavItem) => CORE_ITEMS.includes(item.key);
-  const headerLinks = [...pinned.filter(isCore), ...pinned.filter((item) => !isCore(item))];
+  const headerLinks = buyerNav ? pinned : [...pinned.filter(isCore), ...pinned.filter((item) => !isCore(item))];
   // The header's create button leads with what the section being viewed makes, since the pages
   // no longer carry a "New email" or "New workflow" button of their own.
   const sectionAction = { emails: "new-email", workflows: "new-workflow" }[
@@ -485,6 +496,7 @@ export const Nav = (props: Props) => {
         actions={actions}
         pageSearch={pageSearch}
         agents={agents}
+        discoverSearchUrl={buyerNav ? discoverSearchUrl : null}
       />
     </>
   );
