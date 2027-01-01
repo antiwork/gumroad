@@ -14,6 +14,21 @@ describe StripeConnectAccountLinker do
     expect(owner.reload.stripe_connect_account.charge_processor_merchant_id).to eq("acct_connect")
   end
 
+  it "queues a payout pause check when the link retires a Gumroad-managed account" do
+    managed_account = create(:merchant_account, user: owner)
+
+    expect(linker.link).to eq(:linked)
+
+    expect(managed_account.reload).not_to be_alive
+    expect(ReconcileStripePayoutsPauseForSellerJob).to have_enqueued_sidekiq_job(owner.id)
+  end
+
+  it "does not queue a payout pause check when no account was retired" do
+    expect(linker.link).to eq(:linked)
+
+    expect(ReconcileStripePayoutsPauseForSellerJob.jobs).to be_empty
+  end
+
   it "does not queue domain registration when the account was not linked" do
     allow(linker).to receive(:link_under_lock).and_return(:inactive)
     expect(CreateStripeApplePayDomainWorker).not_to receive(:perform_async)
