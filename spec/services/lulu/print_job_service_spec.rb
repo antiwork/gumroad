@@ -92,6 +92,18 @@ describe Lulu::PrintJobService do
       expect(ErrorNotifier).to have_received(:notify).with("A sold copy will not be printed", lulu_print_job_id: job.id, reason: "postcode: not valid")
     end
 
+    it "keeps the job in the scheduled sweep until the seller email is queued" do
+      job.purchase.update!(street_address: "a" * 40)
+      delivery = ContactingCreatorMailer.printed_copy_missing(job.id)
+      allow(ContactingCreatorMailer).to receive(:printed_copy_missing).and_return(delivery)
+      allow(delivery).to receive(:deliver_later).and_return(false)
+
+      expect { perform }.to raise_error(ActiveJob::EnqueueError)
+      expect(job.reload.status).to eq("pending")
+      allow(delivery).to receive(:deliver_later).and_call_original
+      expect { 2.times { perform } }.to have_enqueued_mail(ContactingCreatorMailer, :printed_copy_missing).once.with(job.id)
+    end
+
     it "sends nothing when a file is gone or the address does not fit, and tells the team each time" do
       allow_any_instance_of(described_class).to receive(:signed_download_url_for_s3_key_and_filename).and_raise(Aws::S3::Errors::NotFound.new(nil, ""))
       perform
@@ -173,6 +185,17 @@ describe Lulu::PrintJobService do
       expect(api).to have_received(:print_job).twice
     end
 
+    it "retries a shipment email when the queue refused it" do
+      lulu_says("SHIPPED", tracking_urls: [tracking_url])
+      delivery = CustomerLowPriorityMailer.printed_copy_shipped(job.id)
+      allow(CustomerLowPriorityMailer).to receive(:printed_copy_shipped).and_return(delivery)
+      allow(delivery).to receive(:deliver_later).and_raise(ActiveJob::EnqueueError)
+
+      expect { perform }.to raise_error(ActiveJob::EnqueueError)
+      allow(delivery).to receive(:deliver_later).and_call_original
+      expect { perform }.to have_enqueued_mail(CustomerLowPriorityMailer, :printed_copy_shipped).once.with(job.id)
+    end
+
     it "tells the buyer once that a copy was shipped, and marks the sale as shipped" do
       lulu_says("SHIPPED", tracking_urls: [tracking_url])
 
@@ -182,6 +205,16 @@ describe Lulu::PrintJobService do
 
       job.update!(status: "in_production")
       expect { perform }.not_to have_enqueued_mail(CustomerLowPriorityMailer, :printed_copy_shipped)
+    end
+
+    it "uses the shipment that another worker saved after this worker loaded the purchase" do
+      expect(job.purchase.shipment).to be_nil
+      other_worker = Purchase.find(job.purchase_id)
+      create(:shipment, purchase: other_worker, tracking_url: "https://seller.example/parcel")
+      lulu_says("SHIPPED", tracking_urls: [tracking_url])
+
+      expect { perform }.not_to change(Shipment, :count)
+      expect(job.purchase.reload.shipment).to have_attributes(ship_state: "shipped", tracking_url: "https://seller.example/parcel")
     end
 
     it "leaves a bundle to the seller to mark as shipped when the seller sends one of its books" do
@@ -237,6 +270,14 @@ describe Lulu::PrintJobService do
       expect(job.purchase.lulu_print_jobs.count).to eq(1)
     end
 
+    it "sends the mail about a missing copy after the seller got the cost back" do
+      lulu_says("CANCELED")
+      now = Time.current
+
+      expect { perform }.to have_enqueued_mail(ContactingCreatorMailer, :printed_copy_missing).with(job.id).at(a_value > now + 2.seconds)
+      expect(ContactingCreatorMailer.printed_copy_missing(job.id).body.encoded).to include("back into your Gumroad balance")
+    end
+
     it "does nothing more for a refunded sale" do
       refund!
       %w[REJECTED CANCELED].each do |name|
@@ -266,6 +307,19 @@ describe Lulu::PrintJobService do
 
       travel_to(3.days.from_now) { perform }
       expect(ErrorNotifier).to have_received(:notify).once.with("A sold copy is stuck at Lulu", lulu_print_job_id: job.id, status: "unpaid")
+    end
+
+    it "does not cancel a copy when another worker has already seen it in production" do
+      refund!
+      allow(api).to receive(:print_job) do
+        LuluPrintJob.find(job.id).update!(status: "in_production")
+        created.merge("status" => { "name" => "UNPAID" })
+      end
+
+      expect(api).not_to receive(:cancel_print_job)
+      perform
+
+      expect(job.reload.status).to eq("in_production")
     end
 
     it "keeps the end that another worker saved" do
@@ -338,6 +392,26 @@ describe Lulu::PrintJobService do
       job.purchase.update!(chargeback_reversed: true)
       2.times { perform }
       expect(seller.reload.unpaid_balance_cents).to eq(14_84)
+    end
+
+    it "reports a refunded copy even if the next status is shipped" do
+      job.update!(lulu_id: "4711", status: "production_delayed", submitted_at: Time.current)
+      refund!
+      lulu_says("SHIPPED")
+
+      2.times { perform }
+
+      expect(ErrorNotifier).to have_received(:notify).once.with("Lulu prints a refunded copy", lulu_print_job_id: job.id, status: "shipped")
+    end
+
+    it "tells the team once when the refund comes after printing starts" do
+      job.update!(lulu_id: "4711", status: "in_production", submitted_at: Time.current)
+      refund!
+      lulu_says("IN_PRODUCTION")
+
+      2.times { perform }
+
+      expect(ErrorNotifier).to have_received(:notify).once.with("Lulu prints a refunded copy", lulu_print_job_id: job.id, status: "in_production")
     end
 
     it "tries to cancel until Lulu prints the copy, and then tells the team once" do

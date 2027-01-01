@@ -516,7 +516,7 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     context "when a Stripe webhook resumes payouts while the request is running" do
       before do
         user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE, payouts_paused_by_user: true)
-        allow(controller).to receive(:update_user_compliance_info).and_wrap_original do |original, *args|
+        allow_any_instance_of(UpdateUserComplianceInfo).to receive(:process).and_wrap_original do |original, *args|
           result = original.call(*args)
           # Another process clears the Stripe pause after this request loaded the seller.
           User.find(user.id).update!(payouts_paused_internally: false, payouts_paused_by: nil)
@@ -2161,6 +2161,70 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         expect(response).to redirect_to(settings_payments_path)
         expect(session[:inertia_errors][:base].first).to include("couldn't find the branch this account number belongs to")
         expect(session[:inertia_errors][:field]).to eq("account_number")
+      end
+    end
+
+    describe "changing the legal country and bank account together" do
+      include_context "with Stripe API stubs"
+
+      context "when the seller becomes eligible for the recipient agreement" do
+        let(:user) { create(:user) }
+        let(:request_params) do
+          {
+            user: { is_business: true, business_country: "SM", country: "IT" },
+            bank_account: {
+              type: SanMarinoBankAccount.name,
+              bank_code: "BASMSMSM",
+              account_number: "SM86U0322509800000000270100",
+              account_number_confirmation: "SM86U0322509800000000270100",
+              account_holder_full_name: "Example Seller",
+            },
+          }
+        end
+
+        before do
+          allow(Rails.env).to receive(:production?).and_return(true)
+          create(:user_compliance_info, user:, country: "Italy")
+          sign_in user
+        end
+
+        it "saves the new country and bank together" do
+          allow(StripeMerchantAccountManager).to receive(:create_account)
+          put :update, params: request_params
+
+          expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("SM")
+          expect(user.active_bank_account).to be_a(SanMarinoBankAccount)
+        end
+
+        it "rolls back the bank if the new country fails validation" do
+          allow(UpdateUserComplianceInfo).to receive(:new).and_return(instance_double(UpdateUserComplianceInfo, process: { success: false, error_message: "Invalid address" }))
+          expect { put :update, params: request_params }.not_to change(BankAccount, :count)
+          expect(session[:inertia_errors][:base]).to eq(["Invalid address"])
+          expect(user.comments.where(content: "Invalid address", author_id: GUMROAD_ADMIN_ID).count).to eq(1)
+          expect(user.reload.alive_user_compliance_info.legal_entity_country_code).to eq("IT")
+        end
+      end
+
+      it "checks the IBAN against the new business country before replacing the bank" do
+        allow(Rails.env).to receive(:production?).and_return(true)
+        user = create(:user)
+        create(:user_compliance_info, user:, country: "San Marino")
+        sign_in user
+        iban = "SM86U0322509800000000270100"
+
+        expect do
+          put :update, params: {
+            user: { is_business: true, business_country: "IT", country: "SM" },
+            bank_account: {
+              type: EuropeanBankAccount.name,
+              account_number: iban,
+              account_number_confirmation: iban,
+              account_holder_full_name: "Example Seller",
+            },
+          }
+        end.not_to change(BankAccount, :count)
+
+        expect(session[:inertia_errors][:base].first).to include("We can't pay out to an IBAN from San Marino")
       end
     end
 

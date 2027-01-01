@@ -1716,10 +1716,9 @@ describe("checkout in a frame on the seller's site", () => {
     await pay();
 
     expect(mocks.saveUrls).toEqual(["/checkout?embed=true"]);
-    const { embed, eventAttributes, lineItems } = orderRequest(0);
+    const { embed, lineItems } = orderRequest(0);
     expect(embed).toBe(true);
-    expect(eventAttributes.url_parameters).toBe("");
-    expect(JSON.parse(cast<string>(lineItems[0]?.urlParameters))).toEqual({ company: "acme" });
+    expect(lineItems[0]?.urlParameters).toEqual({ company: "acme" });
   });
 
   it("keeps its address, so a reload opens the same checkout, and asks for no recommendations", async () => {

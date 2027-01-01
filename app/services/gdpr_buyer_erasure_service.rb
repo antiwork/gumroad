@@ -133,7 +133,8 @@ class GdprBuyerErasureService
         return []
       end
 
-      shared = Purchase.where(browser_guid: candidate).where.not(id: @purchase_ids).distinct.pluck(:browser_guid)
+      # A gift recipient's purchase holds the giver's cookie, so it says nothing about the recipient's device.
+      shared = Purchase.not_is_gift_receiver_purchase.where(browser_guid: candidate).where.not(id: @purchase_ids).distinct.pluck(:browser_guid)
       candidate - shared
     end
 
@@ -331,8 +332,9 @@ class GdprBuyerErasureService
     end
 
     def anonymize_gifts!
-      counts[:gifts_as_giftee] = Gift.where(giftee_email: email).update_all(giftee_email: @anonymized_email)
-      counts[:gifts_as_gifter] = Gift.where(gifter_email: email).update_all(gifter_email: @anonymized_email)
+      gift_counts = GdprGiftAnonymizer.new(email:, anonymized_email: @anonymized_email, purchase_ids: @purchase_ids, purchase_pii:).anonymize!
+      counts.merge!(gift_counts.slice(:gifts_as_giftee, :gifts_as_gifter, :gift_purchases))
+      counts[:purchase_versions] += gift_counts[:versions]
     end
 
     def anonymize_imported_customers!

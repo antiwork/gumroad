@@ -546,6 +546,12 @@ export const Checkout = ({
           willSaveCard: saveCardSuppressesBuyerCurrencyQuote(state),
           paymentMethod: state.paymentMethod,
         });
+  // A cart that is quoted with an installment plan holds nothing else, so what its total leaves after today's
+  // charge is the later installments with their tax.
+  const futureInstallmentsPresentmentCents =
+    buyerCurrencyDisplay && futureInstallmentsWithoutTipsTotal > 0
+      ? buyerCurrencyDisplay.presentmentTotalCents - buyerCurrencyDisplay.chargePresentmentTotalCents
+      : null;
   // The buyer-currency amounts every row of the table renders from, so the visible numbers
   // sum exactly to the locked total the buyer is charged. An unusable allocation makes
   // buyerCurrencyDisplay null above, keeping every row and the submitted token canonical.
@@ -679,8 +685,7 @@ export const Checkout = ({
     ...(commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0
       ? [
           buyerCurrencyDisplay?.chargePresentmentTotalCents ?? toDisplayedCents(total == null ? 0 : paymentSplit.today),
-          buyerCurrencyDisplay?.futureInstallmentsPresentmentTotalCents ??
-            toDisplayedCents(futureInstallmentsWithoutTipsTotal),
+          futureInstallmentsPresentmentCents ?? toDisplayedCents(paymentSplit.futureInstallments),
           toDisplayedCents(paymentSplit.completion),
         ]
       : []),
@@ -1125,7 +1130,9 @@ export const Checkout = ({
                     />
                     <CurrencyRefusalNotice summaryCurrencyCode={localCurrency?.currencyCode ?? "usd"} />
                     {commissionCompletionTotal > 0 || futureInstallmentsWithoutTipsTotal > 0 ? (
-                      <div className={classNames("grid gap-4 border-t border-border p-4", compact && "gap-1.5")}>
+                      <div
+                        className={classNames("grid gap-4 border-t border-border p-4 sm:px-5", compact && "gap-1.5")}
+                      >
                         <CartPriceItem
                           title="Payment today"
                           price={
@@ -1150,13 +1157,11 @@ export const Checkout = ({
                           <CartPriceItem
                             title="Future installments"
                             price={
-                              buyerCurrencyDisplay?.futureInstallmentsPresentmentTotalCents != null
-                                ? formatPresentmentCents(
-                                    buyerCurrencyDisplay.futureInstallmentsPresentmentTotalCents,
-                                    buyerCurrencyDisplay,
-                                    { noCentsIfWhole },
-                                  )
-                                : formatCheckoutPrice(futureInstallmentsWithoutTipsTotal, localCurrency, {
+                              buyerCurrencyDisplay && futureInstallmentsPresentmentCents != null
+                                ? formatPresentmentCents(futureInstallmentsPresentmentCents, buyerCurrencyDisplay, {
+                                    noCentsIfWhole,
+                                  })
+                                : formatCheckoutPrice(paymentSplit.futureInstallments, localCurrency, {
                                     noCentsIfWhole,
                                   })
                             }

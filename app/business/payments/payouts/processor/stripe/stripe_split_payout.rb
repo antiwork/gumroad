@@ -103,9 +103,9 @@ module StripeSplitPayout
     elsif statuses.all? { _1.in?(%w[failed canceled not_sent]) }
       failed_payout = payouts.compact.find { _1["status"] == "failed" }
       if failed_payout
-        StripePayoutProcessor.handle_stripe_event_payout_failed(payment, failure_reason: failed_payout["failure_code"].presence)
+        StripePayoutProcessor.handle_stripe_event_payout_failed(payment, stripe_payouts: payouts.compact, failure_reason: failed_payout["failure_code"].presence)
       elsif payment.processing?
-        StripePayoutProcessor.handle_stripe_event_payout_cancelled(payment)
+        StripePayoutProcessor.handle_stripe_event_payout_cancelled(payment, stripe_payouts: payouts.compact)
       else
         return attention_message(payment, statuses)
       end

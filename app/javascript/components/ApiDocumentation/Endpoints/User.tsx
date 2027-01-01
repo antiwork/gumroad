@@ -185,6 +185,45 @@ const ProfileCustomHtmlDocumentation = () => (
       <code>data-gumroad-action="buy"</code> and the <code>gumroad:checkout</code> bridge don't apply. Link to your
       products or profile sections instead.
     </p>
+    <h5>Values that last between visits</h5>
+    <p>
+      To remember something small about a visitor, such as a popup they closed or the language they picked, use{" "}
+      <code>window.gumroadStorage</code>. It keeps the value in the visitor's browser, for your profile page only.
+      Anything your script puts in <code>localStorage</code>, <code>sessionStorage</code> or a cookie is gone on the
+      next load.
+    </p>
+    <CodeSnippet caption="Show a popup once per visitor">
+      {`<div id="popup" hidden>Join my newsletter</div>
+<script>
+  (async () => {
+    if (await window.gumroadStorage?.getItem("popup-seen")) return;
+    document.getElementById("popup").hidden = false;
+    await window.gumroadStorage?.setItem("popup-seen", "yes");
+  })();
+</script>`}
+    </CodeSnippet>
+    <ul>
+      <li>
+        <code>getItem(key)</code>, <code>setItem(key, value)</code> and <code>removeItem(key)</code> each return a
+        promise. <code>getItem</code> resolves with the saved text, or <code>null</code> when there is none. The other
+        two resolve with <code>true</code> when they worked and <code>false</code> when they didn't.
+      </li>
+      <li>
+        A key is 1 to 64 letters, numbers, dots, dashes or underscores. A value is text of up to 1,024 characters. Each
+        visitor's browser keeps up to 32 keys for your page.
+      </li>
+      <li>
+        Call <code>gumroadStorage</code> from a script in your HTML, not only from a file it loads. Gumroad adds it only
+        when your HTML contains that name.
+      </li>
+      <li>
+        Saving works only on your published profile page, not in previews. Product landing pages and standalone pages
+        don't have <code>gumroadStorage</code>. The <code>?.</code> in the example keeps your script running there.
+      </li>
+      <li>
+        Your custom domain and your <code>gumroad.com</code> subdomain each keep their own values.
+      </li>
+    </ul>
     <h5>Your catalogue as JSON</h5>
     <p>
       Your profile page is served with a <code>&lt;script type="application/json" id="gumroad-data"&gt;</code> blob

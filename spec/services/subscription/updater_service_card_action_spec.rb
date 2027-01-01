@@ -6,7 +6,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
   include ManageSubscriptionHelpers
 
   let(:user) { create(:user) }
-  let(:bank_did_not_approve) { "Your bank did not approve this payment, so you were not charged. Use a different card to complete this update." }
+  let(:bank_did_not_approve) { "Your bank did not approve this payment, so you were not charged. Use a different card and try again." }
 
   before do
     setup_subscription(is_multiseat_license: true)
@@ -20,7 +20,7 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
     Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
   end
 
-  def change_plan(quantity: 1, product_price: @quarterly_product_price, tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month)
+  def change_plan(quantity: 1, product_price: @quarterly_product_price, tier: @new_tier, tier_price: @new_tier_quarterly_price, upgrade_price: @new_tier_quarterly_upgrade_cost_after_one_month, card: { use_existing_card: true })
     Subscription::UpdaterService.new(
       subscription: Subscription.find(@subscription.id),
       gumroad_guid: "abc123",
@@ -28,13 +28,17 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
         price_id: product_price.external_id,
         variants: [tier.external_id],
         quantity:,
-        use_existing_card: true,
         perceived_price_cents: tier_price.price_cents * quantity,
         perceived_upgrade_price_cents: upgrade_price,
+        **card,
       },
       logged_in_user: user,
       remote_ip: "11.22.33.44",
     ).perform
+  end
+
+  def change_plan_on_new_card(**params)
+    change_plan(card: StripePaymentMethodHelper.success_with_sca_at_every_payment.to_stripejs_params.merge(params))
   end
 
   def pending_purchase
@@ -74,6 +78,15 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
       expect(result).to eq(success: false, error_message: bank_did_not_approve, card_refused: true)
       expect(pending_purchase).to be_nil
       expect(@subscription.reload.original_purchase).to eq(@original_purchase)
+    end
+
+    it "keeps the former card when the member types in a new one",
+       vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_types_in_a_new_card" } do
+      former_card = @subscription.credit_card
+
+      expect(change_plan_on_new_card).to eq(success: false, error_message: bank_did_not_approve, card_refused: true)
+
+      expect(@subscription.reload.credit_card).to eq(former_card)
     end
   end
 
@@ -662,6 +675,100 @@ describe Subscription::UpdaterService, "when the bank asks the buyer at every pa
 
       expect(plan_change_notifications.size).to eq(1)
       expect(plan_change_notifications.first.last).to include("type" => "downgrade")
+    end
+
+    context "when the member types in a new card",
+            vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_types_in_a_new_card" } do
+      before do
+        Feature.activate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, @product.user)
+        @former_card = @subscription.credit_card
+      end
+
+      it "changes the card and drops the former mandate as soon as the buyer approves" do
+        @subscription.update!(stripe_mandate_id: "mandate_former", renewal_disabled_due_to_indian_card_mandate: true, indian_card_mandate_requires_reauthorization: true)
+        expect(change_plan_on_new_card).to include(requires_card_action: true)
+        new_card = pending_purchase.credit_card
+        expect(new_card).not_to eq(@former_card)
+        expect(@subscription).to have_attributes(credit_card: @former_card, stripe_mandate_id: "mandate_former", indian_card_mandate_requires_reauthorization: true)
+
+        allow_any_instance_of(Purchase).to receive(:funds_held_by_gumroad?).and_return(false)
+        allow_any_instance_of(Purchase).to receive(:confirm_charge_intent!) { |purchase| purchase.update!(stripe_transaction_id: "ch_awaiting_settlement") }
+        expect(confirm).to be_nil
+
+        expect(pending_purchase).to be_present
+        expect(@subscription).to have_attributes(
+          credit_card: new_card, stripe_mandate_id: nil, renewal_disabled_due_to_indian_card_mandate: false, indian_card_mandate_requires_reauthorization: false
+        )
+      end
+
+      it "keeps the former card and its paused mandate when the buyer does not approve" do
+        mandate = { stripe_mandate_id: "mandate_former", renewal_disabled_due_to_indian_card_mandate: true, indian_card_mandate_hold_pending: true }
+        @subscription.update!(mandate)
+        change_plan_on_new_card
+
+        expect(refuse_in_browser).to eq(bank_did_not_approve)
+
+        expect(@subscription.reload).to have_attributes(credit_card: @former_card, **mandate)
+      end
+
+      it "keeps the former card when the membership was canceled before the buyer approved" do
+        change_plan_on_new_card
+        allow(ChargeProcessor).to receive(:cancel_payment_intent!).and_raise(ChargeProcessorError)
+        @subscription.reload.cancel_effective_immediately!(by_buyer: true)
+
+        expect(confirm_canceled_payment).to include("change was canceled")
+
+        expect(@subscription.reload.credit_card).to eq(@former_card)
+      end
+
+      it "mails the recipient of a gift about the new card only after they approve" do
+        create(:gift, giftee_email: @user.email, gifter_purchase: @original_purchase, link: @product)
+        @original_purchase.update!(is_gift_sender_purchase: true)
+        @subscription.update!(credit_card: nil, user: nil)
+
+        expect { change_plan_on_new_card }.not_to have_enqueued_mail(CustomerLowPriorityMailer, :subscription_giftee_added_card)
+        expect(@subscription.reload.credit_card).to be_nil
+
+        expect { approve_in_browser }.to have_enqueued_mail(CustomerLowPriorityMailer, :subscription_giftee_added_card).with(@subscription.id)
+      end
+
+      it "keeps a card another checkout saves while the bank processes this payment",
+         vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_pays_from_the_card_declined_email" } do
+        other_card = @former_card
+        allow_any_instance_of(described_class).to receive(:charge_user!).and_wrap_original do |method, *args|
+          method.call(*args).tap { @user.update!(credit_card: other_card) }
+        end
+        change_plan_on_new_card(declined: true)
+        expect(@user.reload.credit_card).to eq(other_card)
+        approve_in_browser
+        expect(@user.reload.credit_card).to eq(other_card)
+      end
+
+      it "keeps a card another checkout saves while the member approves",
+         vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_pays_from_the_card_declined_email" } do
+        change_plan_on_new_card(declined: true)
+        new_card = pending_purchase.credit_card
+        other_card = @former_card
+        @user.update!(credit_card: other_card)
+
+        approve_in_browser
+
+        expect(@subscription.reload.credit_card).to eq(new_card)
+        expect(@user.reload.credit_card).to eq(other_card)
+      end
+
+      it "changes the card of the account only after approval when the member pays from the \"card declined\" email",
+         vcr: { cassette_name: "Subscription_UpdaterService_when_the_bank_asks_the_buyer_at_every_payment/when_the_feature_is_on/when_the_member_pays_from_the_card_declined_email" } do
+        change_plan_on_new_card(declined: true)
+        new_card = pending_purchase.credit_card
+        expect(@subscription.credit_card).to eq(@former_card)
+        expect(@user.reload.credit_card).to eq(@credit_card)
+
+        approve_in_browser
+
+        expect(@subscription.reload.credit_card).to eq(new_card)
+        expect(@user.reload.credit_card).to eq(new_card)
+      end
     end
 
     context "when the member has already stopped renewal",

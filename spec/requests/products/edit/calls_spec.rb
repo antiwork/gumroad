@@ -16,8 +16,6 @@ describe "Calls Edit", type: :system, js: true do
 
   include_context "with switching account to user as admin for seller"
 
-  before { Feature.activate_user(:product_edit_react, seller) }
-
   it "adds and saves an hour from the previous interval's exact minute" do
     zone = ActiveSupport::TimeZone[seller.timezone]
     create(:call_availability, call:, start_time: zone.parse("2026-10-22 09:00"), end_time: zone.parse("2026-10-22 10:30"))
