@@ -1144,6 +1144,13 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     expect(inertia.visit).not.toHaveBeenCalled();
   });
 
+  it("says what the member keeps when they ask to take back a cheaper plan", async () => {
+    renderManage({ ...waiting(), manage_session: "signed" });
+    fireEvent.click(screen.getByRole("radio", { name: "Crew" }));
+    expect(await screen.findByText("You keep your current plan only if you confirm.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Email me a link to confirm" })).toBeTruthy();
+  });
+
   it("does not ask before a cheaper plan", async () => {
     renderManage({ ...waiting({ change: null }), manage_session: "signed" });
     fireEvent.click(screen.getByRole("radio", { name: "Starter" }));

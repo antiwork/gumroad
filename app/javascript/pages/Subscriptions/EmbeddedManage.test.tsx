@@ -266,9 +266,7 @@ describe("EmbeddedManage", () => {
   it("opens with the seats that the seller's app asks for, and asks the member by email before they pay more", async () => {
     await open(pageProps(), "/manage?manage_session=signed&embed=true&quantity=5");
 
-    expect(words()).toMatch(
-      /Due if you confirm todayUS\$8\.08After thatUS\$20 a monthWe make this change only if you confirm\./u,
-    );
+    expect(words()).toMatch(/Due if you confirm todayUS\$8\.08After thatUS\$20 a monthEmail me a link/u);
     // The member pays on Gumroad's own page.
     expect(words()).not.toContain("4242");
     mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link to h*l." });
@@ -286,7 +284,6 @@ describe("EmbeddedManage", () => {
     );
     expect(sent("updated")).toHaveLength(0);
     await waitFor(() => expect(note("Email the link again")).toBe("We emailed a link to h*l."));
-    expect(words()).not.toContain("We make this change only if you confirm.");
     expect(refusals()).toEqual([]);
     // The page needs its session and `embed` to open again, but not the number that it opened with.
     expect(window.location.search).toBe("?manage_session=signed&embed=true");
@@ -433,6 +430,7 @@ describe("EmbeddedManage", () => {
     expect(button("Change membership").disabled).toBe(true);
 
     fireEvent.click(button("More seats"));
+    await waitFor(() => expect(words()).toContain("You keep 3 seats only if you confirm."));
     mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
     await press(askLabel);
     await waitFor(() => expect(words()).toContain("We emailed a link."));
@@ -587,7 +585,7 @@ describe("EmbeddedManage", () => {
     expect(screen.queryByRole("button", { name: "Cancel membership" })).toBeNull();
     // It starts again with the seats that are paid, not with the number that the app asked for.
     await waitFor(() => expect(button(restartLabel).disabled).toBe(false));
-    expect(words()).toContain("We make this change only if you confirm.");
+    expect(words()).toContain("Due if you restart today");
     expect(screen.getByLabelText("Seats")).toHaveProperty("value", "3");
     // A restart waits for the member too, also with fewer seats.
     fireEvent.click(button("Fewer seats"));

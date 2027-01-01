@@ -739,6 +739,7 @@ export default function SubscriptionsManage() {
     coveredRestart,
     declareRecurring,
     scheduledNotice,
+    takesBackChange,
     asksMember,
     confirmsRequest,
     payLabel,
@@ -847,7 +848,11 @@ export default function SubscriptionsManage() {
           <CardContent>
             {totalPrice
               ? `You'll be charged ${formatUSDCentsWithExpandedCurrencySymbol(totalPrice)} if you confirm today.`
-              : "We make this change only if you confirm."}
+              : restartable
+                ? `Your ${subscriptionEntity} restarts only if you confirm.`
+                : takesBackChange
+                  ? "You keep your current plan only if you confirm."
+                  : "We make this change only if you confirm."}
           </CardContent>
         ) : totalPrice !== null && (totalPrice > 0 || isResubscribing) ? (
           <CardContent>

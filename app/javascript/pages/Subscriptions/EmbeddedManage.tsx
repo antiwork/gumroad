@@ -116,7 +116,7 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
   ];
   let note: string | null = null;
   // The button only sends the email. The rest of the words are about a change that the button makes.
-  if (managed.asksMember) note = "We make this change only if you confirm.";
+  if (managed.asksMember) note = takesBack && !managed.restartable ? `You keep ${kept} only if you confirm.` : null;
   else if (managed.discountNotice) note = managed.discountNotice.trim();
   else if (amountDueToday > 0)
     note = `A new ${period ?? "billing period"} starts today.${
@@ -321,7 +321,7 @@ const Bill = ({
       <div className="flex items-baseline justify-between gap-4">
         <span>
           <span className="align-baseline font-semibold">
-            {managed.asksMember ? "Due if you confirm today" : "Due today"}
+            {managed.asksMember ? `Due if you ${managed.restartable ? "restart" : "confirm"} today` : "Due today"}
           </span>
           {vat > 0 ? (
             <span className="align-baseline text-sm text-muted">{`${managed.asksMember ? ", including" : " with"} ${formatUSDCentsWithExpandedCurrencySymbol(vat)} tax`}</span>
