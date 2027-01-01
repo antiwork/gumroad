@@ -1,4 +1,5 @@
 import { ProfileLayoutName } from "$app/parsers/profile";
+import { getAccessibleAccent, getContrastColor, hexToRgb } from "$app/utils/color";
 
 export type ProfileSettingsForm = {
   name: string | null;
@@ -15,6 +16,20 @@ export type ProfileSettingsForm = {
   hide_follow_form: boolean;
   // null while the feature is off for this seller.
   hide_wishlist_button: boolean | null;
+};
+
+export const profileThemeColors = (backgroundColor: string, highlightColor: string) => {
+  const accentColors = getAccessibleAccent(highlightColor);
+  const textColor = getContrastColor(backgroundColor);
+
+  return {
+    "--accent": hexToRgb(highlightColor),
+    "--accent-with-text": hexToRgb(accentColors.accent),
+    "--contrast-accent": hexToRgb(accentColors.text),
+    "--filled": hexToRgb(backgroundColor),
+    "--color": hexToRgb(textColor),
+    "--contrast-primary": hexToRgb(getContrastColor(textColor)),
+  };
 };
 
 export const changedProfileSettings = (

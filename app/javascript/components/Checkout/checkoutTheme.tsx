@@ -17,8 +17,6 @@ export type CheckoutTheme = {
   border_color?: string;
   font_family: string;
   border_radius: string;
-  // Only a checkout design of the seller's own sets it. A rem length, e.g. "0.28rem".
-  spacing?: string;
 };
 
 export type CheckoutStyle = {
@@ -35,9 +33,7 @@ export const getApplicableCheckoutStyle = (checkoutStyle: CheckoutStyle | null |
 const mutedOpacity = (theme: CheckoutTheme) => getMutedOpacity(theme.text_color, theme.background_color);
 
 export const getCheckoutThemeCss = (theme: CheckoutTheme) =>
-  `:root { --indicator: ${hexToRgb(theme.indicator_color)}; --color-muted: rgb(${hexToRgb(theme.text_color)} / ${mutedOpacity(theme)}); }${
-    theme.spacing ? ` [data-slot=checkout-page] { --spacing: ${theme.spacing}; }` : ""
-  }`;
+  `:root { --indicator: ${hexToRgb(theme.indicator_color)}; --color-muted: rgb(${hexToRgb(theme.text_color)} / ${mutedOpacity(theme)}); }`;
 
 // The receipt must keep the theme the buyer actually checked out under. Re-deriving it live cannot
 // work: the purchase empties the cart and the follow-up save refreshes `checkoutStyle` to null, so

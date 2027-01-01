@@ -72,13 +72,6 @@ describe("getCheckoutThemeCss", () => {
       ":root { --indicator: 148 148 148; --color-muted: rgb(0 0 0 / 0.65); }",
     );
   });
-
-  it("sets the spacing of the checkout page only when the seller chose one", () => {
-    expect(getCheckoutThemeCss(theme("#ffffff"))).not.toContain("--spacing");
-    expect(getCheckoutThemeCss({ ...theme("#ffffff"), spacing: "0.28rem" })).toContain(
-      "[data-slot=checkout-page] { --spacing: 0.28rem; }",
-    );
-  });
 });
 
 describe("useCheckoutStyle", () => {

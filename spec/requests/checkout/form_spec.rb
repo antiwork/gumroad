@@ -13,52 +13,6 @@ describe("Checkout form page", type: :system, js: true) do
     let(:path) { checkout_form_path }
   end
 
-  describe "design" do
-    it "gives the checkout page its own look and returns it to the store's look" do
-      Feature.activate_user(CheckoutDesign::FEATURE, seller)
-      seller.seller_profile.update!(font: "Domine")
-      product = create(:product, user: seller)
-
-      visit checkout_form_path
-      expect(page).to_not have_selector("[role=radiogroup][aria-label=Font]")
-      check "Give checkout its own design"
-      find("[role=radio]", text: "Roboto Mono").click
-      find("[role=radio]", text: "Dark").click
-      find("[role=radio]", text: "Square").click
-      find("[role=radio]", text: "Compact").click
-      click_on "Save changes"
-      expect(page).to have_alert(text: "Changes saved!")
-      expect(seller.reload.checkout_design).to eq(
-        "enabled" => true,
-        "font" => "Roboto Mono",
-        "background_color" => "#000000",
-        "highlight_color" => "#ffffff",
-        "border_radius" => "none",
-        "spacing" => "compact",
-      )
-
-      checkout_look = <<~JS
-        (() => {
-          const style = getComputedStyle(document.querySelector("[data-slot=checkout-page]"));
-          return [style.fontFamily.split(",")[0].replaceAll('"', ""), parseFloat(style.getPropertyValue("--spacing"))];
-        })()
-      JS
-      visit checkout_path(product: product.unique_permalink)
-      expect(page).to have_button("Pay")
-      expect(page.evaluate_script(checkout_look)).to eq(["Roboto Mono", 0.22])
-      expect(page.evaluate_script("getComputedStyle(document.body).backgroundColor")).to eq("rgb(0, 0, 0)")
-
-      visit checkout_form_path
-      uncheck "Give checkout its own design"
-      click_on "Save changes"
-      expect(page).to have_alert(text: "Changes saved!")
-
-      visit checkout_path(product: product.unique_permalink)
-      expect(page).to have_button("Pay")
-      expect(page.evaluate_script(checkout_look)).to eq(["Domine", 0.25])
-    end
-  end
-
   describe "discounts" do
     it "allows updating the visibility of the offer code field" do
       visit checkout_form_path

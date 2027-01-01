@@ -550,12 +550,9 @@ const StripePaymentElementProvider = ({
     checkoutTheme?.font_family ?? `${font.name}, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
   const stripeFonts = useCheckoutStripeFonts(font);
   const borderRadius = checkoutTheme?.border_radius ?? "4px";
-  const spacingUnit = checkoutTheme?.spacing ?? "0.25rem";
 
-  const options = React.useMemo<StripeElementsOptions>(() => {
-    // Stripe's fields keep the gaps of ours, which Tailwind sizes in multiples of the same unit.
-    const spaces = (count: number) => `${Number((parseFloat(spacingUnit) * count).toFixed(4))}rem`;
-    return {
+  const options = React.useMemo<StripeElementsOptions>(
+    () => ({
       mode: elementsOptions.stripe_elements_mode,
       currency,
       ...(initialAmount === null ? {} : { amount: initialAmount }),
@@ -585,9 +582,9 @@ const StripePaymentElementProvider = ({
           fontSizeBase: "1rem",
           fontSizeSm: "0.875rem",
           fontLineHeight: "1.375",
-          spacingUnit,
-          gridRowSpacing: spaces(4),
-          gridColumnSpacing: spaces(4),
+          spacingUnit: "0.25rem",
+          gridRowSpacing: "1rem",
+          gridColumnSpacing: "1rem",
           colorText: colors.text,
           colorTextPlaceholder: colors.placeholder,
           colorBackground: colors.background,
@@ -610,7 +607,7 @@ const StripePaymentElementProvider = ({
                   borderRadius,
                   // Match the flat PayPal row appended below the element (p-4 in
                   // FlatPayPalRow), so every payment-method row has the same height.
-                  padding: spaces(4),
+                  padding: "1rem",
                 },
               }
             : {
@@ -626,7 +623,7 @@ const StripePaymentElementProvider = ({
             borderColor: colors.border,
             boxShadow: "none",
             minHeight: "3rem",
-            padding: `${spaces(3)} ${spaces(4)}`,
+            padding: "0.75rem 1rem",
           },
           ".Input:focus": {
             boxShadow: "none",
@@ -644,28 +641,28 @@ const StripePaymentElementProvider = ({
             color: colors.text,
             fontSize: "1rem",
             fontWeight: "400",
-            marginBottom: spaces(2),
+            marginBottom: "0.5rem",
           },
         },
       }),
-    };
-  }, [
-    borderRadius,
-    colors,
-    currency,
-    elementsOptions,
-    flatLayout,
-    fontFamily,
-    givenAppearance,
-    initialAmount,
-    isFramed,
-    keptAcrossLanes,
-    manualCreation,
-    paymentMethodTypes,
-    setupFutureUsage,
-    spacingUnit,
-    stripeFonts,
-  ]);
+    }),
+    [
+      borderRadius,
+      colors,
+      currency,
+      elementsOptions,
+      flatLayout,
+      fontFamily,
+      givenAppearance,
+      initialAmount,
+      isFramed,
+      keptAcrossLanes,
+      manualCreation,
+      paymentMethodTypes,
+      setupFutureUsage,
+      stripeFonts,
+    ],
+  );
 
   return (
     // The key includes the effective mount currency so a currency change (e.g. the buyer-currency

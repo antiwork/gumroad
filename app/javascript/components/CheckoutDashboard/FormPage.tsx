@@ -9,12 +9,6 @@ import { PLACEHOLDER_CARD_PRODUCT, PLACEHOLDER_CART_ITEM } from "$app/utils/cart
 
 import { Button } from "$app/components/Button";
 import { CartItem } from "$app/components/Checkout/cartState";
-import {
-  type CheckoutDesign,
-  type CheckoutDesignOptions,
-  checkoutDesignPreview,
-} from "$app/components/CheckoutDashboard/checkoutDesign";
-import { CheckoutDesignSection } from "$app/components/CheckoutDashboard/CheckoutDesignSection";
 import { CheckoutPreview } from "$app/components/CheckoutDashboard/CheckoutPreview";
 import { Layout, Page } from "$app/components/CheckoutDashboard/Layout";
 import PayPalConnectSection, { PayPalConnect } from "$app/components/CheckoutDashboard/PayPalConnectSection";
@@ -57,7 +51,6 @@ type FormData = {
     gifting_disabled: boolean;
     link_disabled: boolean;
     paypal_card_funding_disabled: boolean;
-    checkout_design: CheckoutDesign | null;
   };
   custom_fields: CustomFieldWithKey[];
 };
@@ -76,9 +69,7 @@ export type FormPageProps = {
     gifting_disabled: boolean;
     link_disabled: boolean;
     paypal_card_funding_disabled: boolean;
-    checkout_design: CheckoutDesign | null;
   };
-  checkout_design_options: CheckoutDesignOptions | null;
   cart_item: CartItem | null;
   card_product: CardProduct | null;
   custom_fields: CustomField[];
@@ -99,9 +90,7 @@ const FormPage = ({
     gifting_disabled,
     link_disabled,
     paypal_card_funding_disabled,
-    checkout_design,
   },
-  checkout_design_options,
   cart_item,
   card_product,
   custom_fields,
@@ -130,7 +119,6 @@ const FormPage = ({
       gifting_disabled,
       link_disabled,
       paypal_card_funding_disabled,
-      checkout_design,
     },
     custom_fields: custom_fields.map(addKey),
   });
@@ -208,8 +196,6 @@ const FormPage = ({
   const linkDisabled = form.data.user.link_disabled;
   const paypalCardFundingDisabled = form.data.user.paypal_card_funding_disabled;
 
-  const checkoutDesign = form.data.user.checkout_design;
-
   const productOptions = React.useMemo(
     () => products.filter((product) => !product.archived).map((product) => ({ id: product.id, label: product.name })),
     [products],
@@ -231,14 +217,6 @@ const FormPage = ({
     >
       <WithPreviewSidebar className="flex-1">
         <div>
-          {checkoutDesign && checkout_design_options ? (
-            <CheckoutDesignSection
-              design={checkoutDesign}
-              options={checkout_design_options}
-              onChange={(checkout_design) => updateUserData({ checkout_design })}
-              disabled={!loggedInUser?.policies.checkout_form.update}
-            />
-          ) : null}
           <section className="space-y-4 border-b border-border p-4 md:p-8">
             <header className="flex items-center justify-between">
               <h2>Custom fields</h2>
@@ -574,11 +552,6 @@ const FormPage = ({
             recommendationType !== "no_recommendations" ? { ...cardProduct, co_purchase: true } : undefined
           }
           stripeLinkEnabled={!linkDisabled}
-          design={
-            checkoutDesign && checkout_design_options
-              ? checkoutDesignPreview(checkoutDesign, checkout_design_options)
-              : undefined
-          }
         />
       </WithPreviewSidebar>
     </Layout>

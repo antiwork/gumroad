@@ -25,9 +25,7 @@ describe Checkout::FormPresenter do
               gifting_disabled: false,
               link_disabled: false,
               paypal_card_funding_disabled: false,
-              checkout_design: nil,
             },
-            checkout_design_options: nil,
             cart_item: nil,
             card_product: nil,
             custom_fields: [],
@@ -87,29 +85,6 @@ describe Checkout::FormPresenter do
 
         seller.update!(tax_inclusive_pricing_enabled: false)
         expect(presenter.form_props[:user][:tax_inclusive_pricing_enabled]).to eq(false)
-      end
-    end
-
-    context "when the seller can design the checkout page" do
-      before { Feature.activate_user(CheckoutDesign::FEATURE, seller) }
-
-      it "starts from the store theme and then returns the saved design" do
-        seller.seller_profile.update!(font: "Domine", highlight_color: "#009a49")
-        store_theme = { font: "Domine", background_color: "#ffffff", highlight_color: "#009a49", border_radius: "small" }
-
-        props = presenter.form_props
-        expect(props[:user][:checkout_design]).to eq(store_theme.merge(enabled: false, spacing: "standard"))
-        expect(props[:checkout_design_options]).to eq(
-          fonts: SellerProfile::FONT_CHOICES,
-          fonts_css_source: SellerProfile.seller_fonts_css_source,
-          border_radii: SellerProfile::BORDER_RADIUS_CHOICES,
-          spacings: CheckoutDesign::SPACING_CHOICES,
-          store_theme:,
-        )
-
-        design = { enabled: true, font: "Inter", background_color: "#000000", highlight_color: "#ffffff", border_radius: "none", spacing: "compact" }
-        seller.update!(checkout_design: design)
-        expect(presenter.form_props[:user][:checkout_design]).to eq(design)
       end
     end
 

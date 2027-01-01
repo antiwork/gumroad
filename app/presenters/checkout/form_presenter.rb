@@ -27,10 +27,7 @@ class Checkout::FormPresenter
         gifting_disabled: seller.gifting_disabled?,
         link_disabled: seller.link_disabled?,
         paypal_card_funding_disabled: seller.paypal_card_funding_disabled?,
-        # nil hides the section
-        checkout_design: CheckoutDesign.released_to?(seller) ? CheckoutDesign.for_editing(seller).attributes.symbolize_keys : nil,
       },
-      checkout_design_options:,
       cart_item: cart_product.present? ? CheckoutPresenter.new(logged_in_user: nil, ip: nil).checkout_product(cart_product, cart_product.cart_item({}), {}).merge({ quantity: 1, url_parameters: {}, referrer: "" }) : nil,
       custom_fields: seller.custom_fields.not_is_post_purchase.map(&:as_json),
       card_product: cart_product.present? ? ProductPresenter.card_for_web(product: cart_product) : nil,
@@ -41,18 +38,6 @@ class Checkout::FormPresenter
   end
 
   private
-    def checkout_design_options
-      return unless CheckoutDesign.released_to?(pundit_user.seller)
-
-      {
-        fonts: SellerProfile::FONT_CHOICES,
-        fonts_css_source: SellerProfile.seller_fonts_css_source,
-        border_radii: SellerProfile::BORDER_RADIUS_CHOICES,
-        spacings: CheckoutDesign::SPACING_CHOICES,
-        store_theme: pundit_user.seller.seller_profile.slice(*CheckoutDesign::THEME_ATTRIBUTES).symbolize_keys,
-      }
-    end
-
     def paypal_connect
       seller = pundit_user.seller
       show_paypal_connect = Pundit.policy!(pundit_user, [:settings, :payments, seller]).paypal_connect? && seller.paypal_connect_enabled?

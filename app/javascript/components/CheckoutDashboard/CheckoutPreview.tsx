@@ -4,9 +4,7 @@ import { CardProduct } from "$app/parsers/product";
 
 import { Checkout } from "$app/components/Checkout";
 import { CartItem } from "$app/components/Checkout/cartState";
-import { CheckoutThemeProvider } from "$app/components/Checkout/checkoutTheme";
 import { StateContext as PaymentStateContext, createReducer } from "$app/components/Checkout/payment";
-import { type checkoutDesignPreview } from "$app/components/CheckoutDashboard/checkoutDesign";
 import { Preview } from "$app/components/Preview";
 import { PreviewChrome, PreviewSidebar } from "$app/components/PreviewSidebar";
 
@@ -15,7 +13,6 @@ export const CheckoutPreview = ({
   cartItem,
   recommendedProduct,
   stripeLinkEnabled = true,
-  design,
 }: {
   children?: React.ReactNode;
   cartItem: CartItem;
@@ -23,7 +20,6 @@ export const CheckoutPreview = ({
   // The preview builds its own card-element config, so the settings page hands it the seller's
   // current Link setting; surfaces that don't (the upsell preview) keep Link on as they always had.
   stripeLinkEnabled?: boolean;
-  design?: ReturnType<typeof checkoutDesignPreview> | undefined;
 }) => {
   const paymentState = React.useMemo<ReturnType<typeof createReducer>>(
     () => [
@@ -115,21 +111,19 @@ export const CheckoutPreview = ({
       {/* This is a synthetic sample cart, so there is no public URL that shows this exact
           preview. Showing /checkout here would point to the seller's persisted cart instead. */}
       <PreviewChrome title="Checkout preview">
-        <Preview scaleFactor={0.4} {...(design ? { style: design.style } : {})}>
-          <CheckoutThemeProvider value={design?.theme ?? null}>
-            <PaymentStateContext.Provider value={paymentState}>
-              <Checkout
-                discoverUrl=""
-                cart={{
-                  items: [cartItem],
-                  discountCodes: [],
-                }}
-                updateCart={() => {}}
-                recommendedProducts={recommendedProduct ? [recommendedProduct] : []}
-              />
-              {children}
-            </PaymentStateContext.Provider>
-          </CheckoutThemeProvider>
+        <Preview scaleFactor={0.4}>
+          <PaymentStateContext.Provider value={paymentState}>
+            <Checkout
+              discoverUrl=""
+              cart={{
+                items: [cartItem],
+                discountCodes: [],
+              }}
+              updateCart={() => {}}
+              recommendedProducts={recommendedProduct ? [recommendedProduct] : []}
+            />
+            {children}
+          </PaymentStateContext.Provider>
         </Preview>
       </PreviewChrome>
     </PreviewSidebar>

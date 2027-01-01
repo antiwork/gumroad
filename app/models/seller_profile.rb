@@ -132,11 +132,6 @@ class SellerProfile < ApplicationRecord
     end
   end
 
-  # An unsaved copy of this theme with the checkout page's own look on top.
-  def with_checkout_design(design)
-    dup.tap { _1.assign_attributes(design.theme_attributes) }
-  end
-
   # Whether the seller still has the look every store starts with, so has chosen none.
   def default_theme?
     DEFAULT_THEME.all? { |attribute, default| self[attribute].to_s.casecmp?(default) }
@@ -266,13 +261,7 @@ class SellerProfile < ApplicationRecord
   def custom_style_cache_name
     # v5 invalidated CSS compiled before persisted style values were checked as a complete string.
     # Without the bump, a previously cached injection could outlive a repaired database row.
-    name = "users/#{seller_id}/custom_styles_v5"
-    return name if persisted?
-
-    # A copy made by with_checkout_design must not fill the store's own entry, and nothing clears its
-    # entry on a save, so the name follows the values.
-    theme = slice(*DEFAULT_THEME.keys).values
-    "#{name}/#{Digest::SHA256.hexdigest(theme.to_json)}"
+    "users/#{seller.id}/custom_styles_v5"
   end
 
   def validate_json_data

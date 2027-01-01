@@ -276,9 +276,7 @@ class CheckoutController < ApplicationController
       return unless seller_ids.one?
 
       seller = User.find_by(id: seller_ids.first)
-      design = CheckoutDesign.applied_to(seller) if seller
       profile = seller&.seller_profile
-      profile = profile.with_checkout_design(design) if design
       css = profile&.custom_styles.presence
       return unless css
 
@@ -293,8 +291,7 @@ class CheckoutController < ApplicationController
           danger_color: profile.danger_color,
           font_family: profile.font_family,
           border_radius: profile.border_radius_css,
-          spacing: design&.spacing_css,
-        }.compact,
+        },
       }
     rescue SassC::SyntaxError
       # A template compilation bug must not break the shared payment surface. Persisted values are
