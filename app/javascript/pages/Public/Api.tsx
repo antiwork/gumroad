@@ -77,7 +77,7 @@ import {
   GetSale,
   GetSales,
 } from "$app/components/ApiDocumentation/Endpoints/Sales";
-import { GetSubscribers, GetSubscriber } from "$app/components/ApiDocumentation/Endpoints/Subscribers";
+import { CreateManageSession, GetSubscribers, GetSubscriber } from "$app/components/ApiDocumentation/Endpoints/Subscribers";
 import { GetTaxForms, DownloadTaxForm } from "$app/components/ApiDocumentation/Endpoints/TaxForms";
 import { CreateThumbnail, DeleteThumbnail } from "$app/components/ApiDocumentation/Endpoints/Thumbnails";
 import {
@@ -295,6 +295,7 @@ export default function Api() {
               <ApiResource name="Subscribers" id="subscribers">
                 <GetSubscribers />
                 <GetSubscriber />
+                <CreateManageSession />
               </ApiResource>
 
               <ApiResource name="Licenses" id="licenses">

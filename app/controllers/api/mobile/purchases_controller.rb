@@ -87,10 +87,6 @@ class Api::Mobile::PurchasesController < Api::Mobile::BaseController
   end
 
   private
-    def library_owner
-      impersonated_user || account_holder
-    end
-
     # Same rule as the web library: an unconfirmed account may not see purchases made with its address.
     def require_confirmed_user
       return if library_owner.confirmed?

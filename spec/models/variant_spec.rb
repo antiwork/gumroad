@@ -748,14 +748,13 @@ describe Variant do
       @recurrence_price_values = {
         BasePrice::Recurrence::MONTHLY => {
           enabled: true,
-          price: "20",
-          suggested_price: "25",
-          suggested_price_cents: 2500,
+          price_cents: 20_00,
+          suggested_price_cents: 25_00,
         },
         BasePrice::Recurrence::YEARLY => {
           enabled: true,
           price_cents: 9999,
-          suggested_price: ""
+          suggested_price_cents: nil
         },
         BasePrice::Recurrence::BIANNUALLY => { enabled: false }
       }
@@ -830,13 +829,13 @@ describe Variant do
         updated_recurrence_prices = @recurrence_price_values.merge(
           BasePrice::Recurrence::MONTHLY => {
             enabled: true,
-            price: "25",
-            suggested_price: "30"
+            price_cents: 25_00,
+            suggested_price_cents: 30_00
           },
           BasePrice::Recurrence::QUARTERLY => {
             enabled: true,
-            price: "70",
-            suggested_price: "75"
+            price_cents: 70_00,
+            suggested_price_cents: 75_00
           }
         )
 
@@ -867,7 +866,7 @@ describe Variant do
     context "missing price" do
       it "raises an error" do
         invalid_values = @recurrence_price_values
-        invalid_values[BasePrice::Recurrence::MONTHLY].delete(:price)
+        invalid_values[BasePrice::Recurrence::MONTHLY].delete(:price_cents)
 
         expect do
           @variant.save_recurring_prices!(invalid_values)
@@ -877,7 +876,7 @@ describe Variant do
 
     context "with price that is too low" do
       it "raises an error" do
-        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price] = "0.98"
+        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price_cents] = 98
 
         expect do
           @variant.save_recurring_prices!(@recurrence_price_values)
@@ -887,7 +886,7 @@ describe Variant do
 
     context "with price that is too high" do
       it "raises an error" do
-        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price] = "1000000"
+        @recurrence_price_values[BasePrice::Recurrence::MONTHLY][:price_cents] = 1_000_000_00
 
         expect do
           @variant.save_recurring_prices!(@recurrence_price_values)

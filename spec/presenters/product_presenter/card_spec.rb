@@ -310,8 +310,8 @@ describe ProductPresenter::Card do
 
       it "does not issue per-row tier-price queries for tiered memberships" do
         recurrence_price_values = [
-          { "monthly" => { enabled: true, price: 5 }, "yearly" => { enabled: true, price: 50 } },
-          { "monthly" => { enabled: true, price: 10 }, "yearly" => { enabled: true, price: 100 } },
+          { "monthly" => { enabled: true, price_cents: 5_00 }, "yearly" => { enabled: true, price_cents: 50_00 } },
+          { "monthly" => { enabled: true, price_cents: 10_00 }, "yearly" => { enabled: true, price_cents: 100_00 } },
         ]
         products = Array.new(2) do
           create(:membership_product_with_preset_tiered_pricing,
@@ -416,12 +416,12 @@ describe ProductPresenter::Card do
       let(:product) do
         recurrence_price_values = [
           {
-            "monthly" => { enabled: true, price: 10 },
-            "yearly" => { enabled: true, price: 100 }
+            "monthly" => { enabled: true, price_cents: 10_00 },
+            "yearly" => { enabled: true, price_cents: 100_00 }
           },
           {
-            "monthly" => { enabled: true, price: 2.99 },
-            "yearly" => { enabled: true, price: 19.99 }
+            "monthly" => { enabled: true, price_cents: 2_99 },
+            "yearly" => { enabled: true, price_cents: 19_99 }
           }
         ]
         create(:membership_product_with_preset_tiered_pricing, user: creator, recurrence_price_values:, subscription_duration: "yearly")
@@ -445,6 +445,22 @@ describe ProductPresenter::Card do
         data = described_class.new(product: product_with_offer_code).for_web
         expect(data[:price_cents]).to eq 9_00 # 1000 - 10% discount = 900
         expect(data[:original_price_cents]).to eq 10_00
+      end
+
+      it "takes the discount from the price it shows in the buyer's currency" do
+        creator.update!(disable_buyer_local_currency: false)
+        allow(Feature).to receive(:active?).and_call_original
+        [:buyer_local_currency, Checkout::BuyerCurrencyEligibility::FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME].each do |flag|
+          allow(Feature).to receive(:active?).with(flag, creator).and_return(true)
+        end
+        allow(Checkout::PagePrice).to receive(:stored_rate).with("eur").and_return(BigDecimal("1.17"))
+        allow_any_instance_of(described_class).to receive(:buyer_currency_for_ip).and_return("eur")
+
+        data = described_class.new(product: product_with_offer_code).for_web(request:)
+
+        # $10 is €8.55, shown as €9.
+        expect(data[:buyer_local_original_price_cents]).to eq 9_00
+        expect(data[:buyer_currency_display][:buyer_local_price_cents]).to eq 8_10
       end
 
       context "when the code is limited to options" do

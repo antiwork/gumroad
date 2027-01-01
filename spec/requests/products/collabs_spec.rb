@@ -27,13 +27,13 @@ describe "Collabs", type: :system, js: true do
     # Products
 
     # 1. Owned by user
-    let!(:collab_1) { create(:product, :is_collab, user:, price_cents: 10_00, collaborator_cut: 30_00, created_at: 1.month.ago) }
+    let!(:collab_1) { create(:product, :is_collab, name: "Photo course", user:, price_cents: 10_00, collaborator_cut: 30_00, created_at: 1.month.ago) }
     let!(:membership_collab_1) { create(:membership_product_with_preset_tiered_pricing, :is_collab, name: "My membership", user:, collaborator_cut: 50_00, created_at: 2.months.ago) }
 
     # 2. Owned by others
-    let!(:collab_2) { create(:product, :is_collab, user: seller_1, price_cents: 20_00, collaborator_cut: 25_00, collaborator: seller_1_collaborator, created_at: 3.months.ago) }
-    let!(:collab_3) { create(:product, :is_collab, user: seller_2, collaborator_cut: 50_00, collaborator: seller_2_collaborator, created_at: 4.months.ago) } # no purchases
-    let!(:membership_collab_2) { create(:membership_product_with_preset_tiered_pricing, :is_collab, user: seller_2, collaborator_cut: 25_00, collaborator: seller_2_collaborator, created_at: 5.months.ago) }
+    let!(:collab_2) { create(:product, :is_collab, name: "Drum samples", user: seller_1, price_cents: 20_00, collaborator_cut: 25_00, collaborator: seller_1_collaborator, created_at: 3.months.ago) }
+    let!(:collab_3) { create(:product, :is_collab, name: "Icon pack", user: seller_2, collaborator_cut: 50_00, collaborator: seller_2_collaborator, created_at: 4.months.ago) } # no purchases
+    let!(:membership_collab_2) { create(:membership_product_with_preset_tiered_pricing, :is_collab, name: "Their membership", user: seller_2, collaborator_cut: 25_00, collaborator: seller_2_collaborator, created_at: 5.months.ago) }
 
     # Purchases
     let!(:collab_1_purchase_1) { create(:purchase_in_progress, seller: user, link: collab_1, affiliate: collab_1.collaborator) }
@@ -134,10 +134,7 @@ describe "Collabs", type: :system, js: true do
       end
     end
 
-    # TODO (shan) Re-enable once server-side sorting properly works for all columns (may need additional tweaks)
-    xdescribe "product sorting" do
-      include_context "with products and memberships"
-
+    describe "product sorting", :sidekiq_inline, :elasticsearch_wait_for_refresh do
       it_behaves_like "a table with sorting", "Products" do
         before do
           visit(products_collabs_path)
@@ -146,34 +143,34 @@ describe "Collabs", type: :system, js: true do
         let!(:default_order) { [collab_1, collab_2, collab_3] }
         let!(:columns) do
           {
-            "Name" => [collab_1, collab_2, collab_3],
-            "Price" => [collab_1, collab_2, collab_3],
-            "Cut" => [collab_1, collab_2, collab_3],
-            "Sales" => [collab_1, collab_2, collab_3],
-            "Revenue" => [collab_1, collab_2, collab_3],
+            "Name" => [collab_2, collab_3, collab_1],
+            "Price" => [collab_3, collab_1, collab_2],
+            "Cut" => [collab_2, collab_3, collab_1],
+            "Sales" => [collab_3, collab_2, collab_1],
+            "Revenue" => [collab_3, collab_2, collab_1],
           }
         end
+        let!(:boolean_columns) { {} }
       end
     end
 
-    xdescribe "membership sorting" do
-      include_context "with products and memberships"
-
+    describe "membership sorting", :sidekiq_inline, :elasticsearch_wait_for_refresh do
       it_behaves_like "a table with sorting", "Memberships" do
         before do
           visit(products_collabs_path)
         end
 
-        let!(:default_order) { [collab_membership_1, collab_membership_2] }
+        let!(:default_order) { [membership_collab_1, membership_collab_2] }
+        # No "Price": both start at the same price.
         let!(:columns) do
           {
-            "Name" => [collab_membership_1, collab_membership_2],
-            "Price" => [collab_membership_1, collab_membership_2],
-            "Cut" => [collab_membership_1, collab_membership_2],
-            "Members" => [collab_membership_1, collab_membership_2],
-            "Revenue" => [collab_membership_1, collab_membership_2],
+            "Name" => [membership_collab_1, membership_collab_2],
+            "Cut" => [membership_collab_2, membership_collab_1],
+            "Members" => [membership_collab_2, membership_collab_1],
+            "Revenue" => [membership_collab_2, membership_collab_1],
           }
         end
+        let!(:boolean_columns) { {} }
       end
     end
   end

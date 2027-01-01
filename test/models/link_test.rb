@@ -2052,7 +2052,7 @@ class LinkTest < ActiveSupport::TestCase
 
   test "default_price returns the recurrence-matched price for a tiered membership product" do
     recurrence_price_values = Array.new(2) do
-      { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 2 }, BasePrice::Recurrence::YEARLY => { enabled: true, price: 2 } }
+      { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 2_00 }, BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 2_00 } }
     end
     product = create_membership_product_with_preset_tiered_pricing(subscription_duration: BasePrice::Recurrence::YEARLY, recurrence_price_values:)
     yearly_price = product.prices.alive.find_by!(recurrence: BasePrice::Recurrence::YEARLY)
@@ -4130,8 +4130,8 @@ class LinkTest < ActiveSupport::TestCase
     default_tier.prices.alive.each(&:mark_deleted!)
     product.prices.alive.each(&:mark_deleted!)
     default_tier.save_recurring_prices!(
-      BasePrice::Recurrence::YEARLY => { enabled: true, price: "10" },
-      BasePrice::Recurrence::MONTHLY => { enabled: true, price: "1" }
+      BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 10_00 },
+      BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 1_00 }
     )
     product.update_column(:subscription_duration, BasePrice::Recurrence::QUARTERLY)
     product.reload

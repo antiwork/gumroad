@@ -198,8 +198,8 @@ describe OfferCodesController do
     let(:membership) do
       create(:membership_product_with_preset_tiered_pricing, user: seller,
                                                              recurrence_price_values: [
-                                                               { "monthly" => { enabled: true, price: 10 } },
-                                                               { "monthly" => { enabled: true, price: 100 } },
+                                                               { "monthly" => { enabled: true, price_cents: 10_00 } },
+                                                               { "monthly" => { enabled: true, price_cents: 100_00 } },
                                                              ])
     end
 

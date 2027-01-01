@@ -31,6 +31,20 @@ describe Order::ResponseHelpers do
       )
     end
 
+    it "shows a product's name in the message as the seller typed it" do
+      response = test_instance.send(:error_response, "Tips <b>& Tricks</b> isn't currently for sale.")
+
+      expect(response[:error_message]).to eq("Tips &lt;b&gt;&amp; Tricks&lt;/b&gt; isn't currently for sale.")
+    end
+
+    it "keeps the link in a message that is marked as safe HTML" do
+      message = Purchase::CreateService.restart_not_requested_message(usd_product)
+
+      response = test_instance.send(:error_response, message)
+
+      expect(Capybara.string(response[:error_message]).find_link("product page")[:href]).to eq(usd_product.long_url)
+    end
+
     it "returns formatted price using USD total transaction cents" do
       purchase = create(:failed_purchase, link: eur_product, total_transaction_cents: 25_00, error_code: "generic_decline")
 

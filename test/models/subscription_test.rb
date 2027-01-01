@@ -77,22 +77,22 @@ class SubscriptionTest < ActiveSupport::TestCase
 
     recurrence_price_values = [
       {
-        BasePrice::Recurrence::MONTHLY => { enabled: true, price: 3 },
-        BasePrice::Recurrence::QUARTERLY => { enabled: true, price: 5.99 },
-        BasePrice::Recurrence::YEARLY => { enabled: true, price: 10 },
-        BasePrice::Recurrence::EVERY_TWO_YEARS => { enabled: true, price: 18 },
+        BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 3_00 },
+        BasePrice::Recurrence::QUARTERLY => { enabled: true, price_cents: 5_99 },
+        BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 10_00 },
+        BasePrice::Recurrence::EVERY_TWO_YEARS => { enabled: true, price_cents: 18_00 },
       },
       {
-        BasePrice::Recurrence::MONTHLY => { enabled: true, price: 5 },
-        BasePrice::Recurrence::QUARTERLY => { enabled: true, price: 10.50 },
-        BasePrice::Recurrence::YEARLY => { enabled: true, price: 20 },
-        BasePrice::Recurrence::EVERY_TWO_YEARS => { enabled: true, price: 35 },
+        BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 5_00 },
+        BasePrice::Recurrence::QUARTERLY => { enabled: true, price_cents: 10_50 },
+        BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 20_00 },
+        BasePrice::Recurrence::EVERY_TWO_YEARS => { enabled: true, price_cents: 35_00 },
       },
       {
-        BasePrice::Recurrence::MONTHLY => { enabled: true, price: 2.50 },
-        BasePrice::Recurrence::QUARTERLY => { enabled: true, price: 4 },
-        BasePrice::Recurrence::YEARLY => { enabled: true, price: 7.75 },
-        BasePrice::Recurrence::EVERY_TWO_YEARS => { enabled: true, price: 15 },
+        BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 2_50 },
+        BasePrice::Recurrence::QUARTERLY => { enabled: true, price_cents: 4_00 },
+        BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 7_75 },
+        BasePrice::Recurrence::EVERY_TWO_YEARS => { enabled: true, price_cents: 15_00 },
       },
     ]
     @product = if recommendable
@@ -865,8 +865,8 @@ class SubscriptionTest < ActiveSupport::TestCase
       charge_section_setup
       buyer = create_user
       product = create_membership_product_with_preset_tiered_pricing(recurrence_price_values: [
-                                                                       { "monthly": { enabled: true, price: 5 } },
-                                                                       { "monthly": { enabled: true, price: 8 } }
+                                                                       { "monthly": { enabled: true, price_cents: 5_00 } },
+                                                                       { "monthly": { enabled: true, price_cents: 8_00 } }
                                                                      ])
       indian_cc = CreditCard.create(build_chargeable(card: StripePaymentMethodHelper.success_indian_card_mandate), nil, buyer)
       indian_cc.update!(
@@ -901,8 +901,8 @@ class SubscriptionTest < ActiveSupport::TestCase
       charge_section_setup
       buyer = create_user
       product = create_membership_product_with_preset_tiered_pricing(recurrence_price_values: [
-                                                                       { "monthly": { enabled: true, price: 5 } },
-                                                                       { "monthly": { enabled: true, price: 8 } }
+                                                                       { "monthly": { enabled: true, price_cents: 5_00 } },
+                                                                       { "monthly": { enabled: true, price_cents: 8_00 } }
                                                                      ])
       indian_cc = CreditCard.create(build_chargeable(card: StripePaymentMethodHelper.cancelled_indian_card_mandate), nil, buyer)
       indian_cc.update!(
@@ -4083,8 +4083,8 @@ class SubscriptionTest < ActiveSupport::TestCase
 
   test "#current_billing_period_seconds returns the correct number of seconds for a quarterly subscription starting in January" do
     product = create_membership_product_with_preset_tiered_pricing(subscription_duration: "quarterly", recurrence_price_values: [
-                                                                     { "quarterly": { enabled: true, price: 3 } },
-                                                                     { "quarterly": { enabled: true, price: 5 } }
+                                                                     { "quarterly": { enabled: true, price_cents: 3_00 } },
+                                                                     { "quarterly": { enabled: true, price_cents: 5_00 } }
                                                                    ])
     purchase = create_membership_purchase(link: product, succeeded_at: Time.utc(2021, 0o1, 0o1))
     assert_equal (31 + 28 + 31) * SECONDS_PER_DAY, purchase.subscription.current_billing_period_seconds
@@ -4092,8 +4092,8 @@ class SubscriptionTest < ActiveSupport::TestCase
 
   test "#current_billing_period_seconds returns the correct number of seconds for a quarterly subscription starting in June" do
     product = create_membership_product_with_preset_tiered_pricing(subscription_duration: "quarterly", recurrence_price_values: [
-                                                                     { "quarterly": { enabled: true, price: 3 } },
-                                                                     { "quarterly": { enabled: true, price: 5 } }
+                                                                     { "quarterly": { enabled: true, price_cents: 3_00 } },
+                                                                     { "quarterly": { enabled: true, price_cents: 5_00 } }
                                                                    ])
     purchase = create_membership_purchase(link: product, succeeded_at: Time.utc(2021, 0o6, 0o1))
     assert_equal (30 + 31 + 31) * SECONDS_PER_DAY, purchase.subscription.current_billing_period_seconds

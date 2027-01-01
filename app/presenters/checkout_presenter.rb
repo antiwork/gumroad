@@ -668,6 +668,10 @@ class CheckoutPresenter
     def product_common(product, recommended_by:, restrict_shipping_countries: true)
       paypal_account = product.user.merchant_account(PaypalChargeProcessor.charge_processor_id)
       buyer_currency_display = buyer_currency_display_props(product:, price_cents: product.price_cents, ip:)
+      exchange_rate = get_rate(product.price_currency_type).to_f / (is_currency_type_single_unit?(product.price_currency_type) ? 100 : 1)
+      if !product.price_currency_type.to_s.casecmp?(Currency::USD) && Checkout::PagePrice.enabled_for?(product.user)
+        page_rate_token = Checkout::PagePrice.sign_exchange_rate(product.price_currency_type, exchange_rate)
+      end
       shippable_country_codes = restrict_shipping_countries ? product.buyer_country_codes : product.shippable_country_codes(restrict_to_supported_countries: false)
 
       {
@@ -691,7 +695,8 @@ class CheckoutPresenter
         # page and the dashboard preview) and so never see checkoutPayment.stripe_link_enabled.
         link_disabled: product.user.link_disabled?,
         custom_fields: product.custom_field_descriptors,
-        exchange_rate: get_rate(product.price_currency_type).to_f / (is_currency_type_single_unit?(product.price_currency_type) ? 100 : 1),
+        exchange_rate:,
+        **(page_rate_token ? { page_rate_token: } : {}),
         is_tiered_membership: product.is_tiered_membership,
         is_legacy_subscription: product.is_legacy_subscription?,
         pwyw: product.customizable_price ? { suggested_price_cents: product.suggested_price_cents } : nil,

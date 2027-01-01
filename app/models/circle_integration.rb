@@ -5,6 +5,7 @@ class CircleIntegration < Integration
   INTEGRATION_DETAILS.each { |detail| attr_json_data_accessor detail }
 
   validates_presence_of :api_key
+  validates_format_of :api_key, without: /[[:cntrl:]]/, message: "cannot contain line breaks or control characters"
 
   def as_json(*)
     super.merge(api_key:)

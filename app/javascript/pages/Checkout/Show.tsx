@@ -570,6 +570,7 @@ const CheckoutIndexPage = () => {
         // discounts. Keep that basis stable when a limited discount changes only today's charge.
         listedPriceCents: item.price * item.quantity,
         listedChargePriceCents: price,
+        pageRateToken: item.product.page_rate_token,
         discountCode: discount?.type === "code" ? discount.code : null,
         renewalPriceCents: item.recurrence ? Math.round(convertToUSD(item, renewalPrice)) : null,
         payInInstallments: item.pay_in_installments,
@@ -691,8 +692,6 @@ const CheckoutIndexPage = () => {
         eventAttributes: {
           plugins: getPlugins(),
           friend: document.querySelector<HTMLInputElement>(".friend")?.value ?? null,
-          // Elsewhere the address bar is clean by now; a frame keeps the seller's link in it.
-          url_parameters: embedded ? "" : window.location.search,
           locale: navigator.language,
         },
         embed: embedded,
@@ -804,8 +803,7 @@ const CheckoutIndexPage = () => {
               affiliateId: item.affiliate_id,
               customFields: buildCustomFieldValues(item.product.custom_fields, state.customFieldValues, item.product),
               withdrawalConsent: getAgreedWithdrawalConsent(state, item.product.permalink),
-              // TODO: Pass item.url_parameters (Record<string, string>) here after new checkout experience is rolled out
-              urlParameters: JSON.stringify(item.url_parameters),
+              urlParameters: item.url_parameters,
               referrer: item.referrer,
             };
           });

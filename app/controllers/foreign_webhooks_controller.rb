@@ -1,13 +1,21 @@
 # frozen_string_literal: true
 
 class ForeignWebhooksController < ApplicationController
+  # The last three accounts send no new email. They still report opens, clicks and spam
+  # complaints on the creators' emails that went out through them.
   SENDGRID_WEBHOOK_PUBLIC_KEY_ENV_VARS = %w[
     SENDGRID_GR_CREATORS_WEBHOOK_PUBLIC_KEY
     SENDGRID_GR_CUSTOMERS_WEBHOOK_PUBLIC_KEY
     SENDGRID_GR_CUSTOMERS_LEVEL_2_WEBHOOK_PUBLIC_KEY
     SENDGRID_GUMROAD_FOLLOWER_CONFIRMATION_WEBHOOK_PUBLIC_KEY
     SENDGRID_GUMROAD_TRANSACTIONS_WEBHOOK_PUBLIC_KEY
+    SENDGRID_GUMROAD_CREATOR_PRODUCTION_WEBHOOK_PUBLIC_KEY
+    SENDGRID_GR_CREATORS_PRODUCTION_WEBHOOK_PUBLIC_KEY
+    SENDGRID_GR_CREATORS_PRODUCTION_2_WEBHOOK_PUBLIC_KEY
   ].freeze
+  # SendGrid sends an event again for up to 24 hours until we answer 2xx, and a later try can carry
+  # the time and signature of the first. A shorter limit loses the events of an outage.
+  SENDGRID_WEBHOOK_MAX_AGE = 25.hours
 
   # Version 1 signs with SHA1. Every topic that posts here must have SignatureVersion=2.
   SNS_SIGNATURE_VERSION = "2"
@@ -236,8 +244,9 @@ class ForeignWebhooksController < ApplicationController
       return "Missing signature" if signature.blank?
       return "Missing timestamp" if timestamp.blank?
 
-      timestamp_dt = Time.at(timestamp.to_i)
-      return "Timestamp too old" if (Time.current.utc - timestamp_dt).abs > 5.minutes
+      signed_at = Time.zone.at(timestamp.to_i)
+      return "Timestamp too old" if signed_at < SENDGRID_WEBHOOK_MAX_AGE.ago
+      return "Timestamp in the future" if signed_at > 5.minutes.from_now
 
       event_webhook = SendGrid::EventWebhook.new
       verified = public_keys.any? do |public_key|

@@ -158,6 +158,7 @@ module RendersCustomHtmlPages
   STORAGE_MAX_KEY_LENGTH = 64
   STORAGE_MAX_VALUE_LENGTH = 1024
   STORAGE_TIMEOUT_MS = 5000
+  STORAGE_BRIDGE_GLOBAL = "gumroadStorage"
 
   STORAGE_BRIDGE_SCRIPT = <<~HTML
     <script data-cfasync="false" data-gumroad-storage-bridge>
@@ -187,7 +188,7 @@ module RendersCustomHtmlPages
             window.parent.postMessage({ type: "gumroad:storage", token: token, action: action, key: key, value: value }, "*", [channel.port2]);
           });
         }
-        window.gumroadStorage = Object.freeze({
+        window.#{STORAGE_BRIDGE_GLOBAL} = Object.freeze({
           getItem: function (key) { return send("get", key).then(function (d) { return d.success ? d.value : null; }); },
           setItem: function (key, value) { return send("set", key, value).then(function (d) { return d.success === true; }); },
           removeItem: function (key) { return send("remove", key).then(function (d) { return d.success === true; }); }
@@ -924,6 +925,12 @@ module RendersCustomHtmlPages
       return "" unless HexColorValidator.safe_for_css?(color)
 
       "html{background:#{color}}"
+    end
+
+    # With storage the frame loads by script, so a page that never calls it keeps
+    # the plain iframe and still shows when scripts are off.
+    def custom_html_uses_storage?(user)
+      Feature.active?(:custom_page_storage_bridge, user) && user.custom_html.to_s.include?(STORAGE_BRIDGE_GLOBAL)
     end
 
     # Runs right after the iframe element, while the frame still holds its
