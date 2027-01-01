@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
-import { renderHook } from "@testing-library/react";
+import { cleanup, render, renderHook, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import {
+  EmailAttachments,
   FileAction,
+  FileItem,
   FilesDispatchProvider,
+  FilesProvider,
+  mapEmailFilesToFileState,
   useUploadFiles,
   useUploadSubtitles,
 } from "$app/components/EmailAttachments";
@@ -38,6 +42,7 @@ vi.mock("$app/components/S3UploadConfig", () => ({
 }));
 
 afterEach(() => {
+  cleanup();
   scheduledUploads.length = 0;
   cancelUpload.mockReset();
   alerts.length = 0;
@@ -90,4 +95,47 @@ it("drops an attachment row and alerts when its upload fails", () => {
   scheduledUploads[0]?.onError?.();
   expect(alerts).toEqual([{ message: "Could not upload huge.zip. Please try again.", level: "error" }]);
   expect(dispatched).toContainEqual({ type: "remove-file", fileId: started.file.id });
+});
+
+it("lists a saved attachment under its display name", () => {
+  const savedFile: FileItem = {
+    id: "file-1",
+    display_name: "Album notes",
+    description: null,
+    extension: "PDF",
+    file_size: 1024,
+    is_pdf: true,
+    pdf_stamp_enabled: false,
+    is_streamable: false,
+    stream_only: false,
+    is_transcoding_in_progress: false,
+    url: "https://s3.example/file-1/original/album-notes-final.pdf",
+    subtitle_files: [],
+    thumbnail: null,
+  };
+  render(
+    <FilesDispatchProvider value={() => undefined}>
+      <FilesProvider value={mapEmailFilesToFileState([savedFile], "email-1")}>
+        <EmailAttachments emailId="email-1" isStreamOnly={false} setIsStreamOnly={() => undefined} />
+      </FilesProvider>
+    </FilesDispatchProvider>,
+  );
+
+  expect(screen.getByText("Album notes")).toBeTruthy();
+});
+
+it("names a new attachment after the chosen file, without the extension", () => {
+  const dispatched: FileAction[] = [];
+  const { result } = renderHook(() => useUploadFiles(), {
+    wrapper: ({ children }: { children: React.ReactNode }) => (
+      <FilesDispatchProvider value={(action) => dispatched.push(action)}>{children}</FilesDispatchProvider>
+    ),
+  });
+  if (!result.current) throw new Error("uploader hook returned null");
+
+  result.current("email-1", [new File(["x"], "Album notes.pdf", { type: "application/pdf" })]);
+
+  const started = dispatched.find((action) => action.type === "start-file-upload");
+  if (started?.type !== "start-file-upload") throw new Error("upload did not start");
+  expect(started.file).toMatchObject({ display_name: "Album notes", extension: "PDF" });
 });

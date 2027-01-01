@@ -20,6 +20,10 @@ describe Product::SaveIntegrationsService do
     end
   end
 
+  def saved_values(integration_params)
+    integration_params.except("integration_details").merge(integration_params["integration_details"])
+  end
+
   describe ".perform" do
     shared_examples "manages integrations" do
       it "adds a new integration" do
@@ -34,7 +38,7 @@ describe Product::SaveIntegrationsService do
         expect(product_integration.integration).to eq(integration)
         expect(product_integration.product).to eq(product)
         expect(integration.type).to eq(Integration.type_for(integration_name))
-        new_integration_params.each do |key, value|
+        saved_values(new_integration_params).each do |key, value|
           expect(integration.send(key)).to eq(value)
         end
       end
@@ -53,7 +57,7 @@ describe Product::SaveIntegrationsService do
         expect(product_integration.integration).to eq(integration)
         expect(product_integration.product).to eq(product)
         expect(integration.type).to eq(Integration.type_for(integration_name))
-        modified_integration_params.each do |key, value|
+        saved_values(modified_integration_params).each do |key, value|
           expect(integration.send(key)).to eq(value)
         end
       end
@@ -89,8 +93,8 @@ describe Product::SaveIntegrationsService do
 
     describe "circle integration" do
       let(:integration_name) { "circle" }
-      let(:new_integration_params) { { "api_key" => GlobalConfig.get("CIRCLE_API_KEY"), "community_id" => "0", "space_group_id" => "0", "keep_inactive_members" => false } }
-      let(:modified_integration_params) { { "api_key" => "modified_api_key", "community_id" => "1", "space_group_id" => "1", "keep_inactive_members" => true } }
+      let(:new_integration_params) { { "api_key" => GlobalConfig.get("CIRCLE_API_KEY"), "keep_inactive_members" => false, "integration_details" => { "community_id" => "0", "space_group_id" => "0" } } }
+      let(:modified_integration_params) { { "api_key" => "modified_api_key", "keep_inactive_members" => true, "integration_details" => { "community_id" => "1", "space_group_id" => "1" } } }
 
       it_behaves_like "manages integrations"
     end
@@ -98,8 +102,8 @@ describe Product::SaveIntegrationsService do
     describe "discord integration" do
       let(:server_id) { "0" }
       let(:integration_name) { "discord" }
-      let(:new_integration_params) { { "server_id" => server_id, "server_name" => "Gaming", "username" => "gumbot", "keep_inactive_members" => false } }
-      let(:modified_integration_params) { { "server_id" => "1", "server_name" => "Tech", "username" => "techuser", "keep_inactive_members" => true } }
+      let(:new_integration_params) { { "keep_inactive_members" => false, "integration_details" => { "server_id" => server_id, "server_name" => "Gaming", "username" => "gumbot" } } }
+      let(:modified_integration_params) { { "keep_inactive_members" => true, "integration_details" => { "server_id" => "1", "server_name" => "Tech", "username" => "techuser" } } }
 
       it_behaves_like "manages integrations"
 
@@ -140,16 +144,16 @@ describe Product::SaveIntegrationsService do
 
     describe "zoom integration" do
       let(:integration_name) { "zoom" }
-      let(:new_integration_params) { { "user_id" => "0", "email" => "test@zoom.com", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token" } }
-      let(:modified_integration_params) { { "user_id" => "1", "email" => "test2@zoom.com", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token" } }
+      let(:new_integration_params) { { "integration_details" => { "user_id" => "0", "email" => "test@zoom.com", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token" } } }
+      let(:modified_integration_params) { { "integration_details" => { "user_id" => "1", "email" => "test2@zoom.com", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token" } } }
 
       it_behaves_like "manages integrations"
     end
 
     describe "google calendar integration" do
       let(:integration_name) { "google_calendar" }
-      let(:new_integration_params) { { "calendar_id" => "0", "calendar_summary" => "Holidays", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token", "email" => "hi@gmail.com" } }
-      let(:modified_integration_params) { { "calendar_id" => "1", "calendar_summary" => "Meetings", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token", "email" => "hi@gmail.com" } }
+      let(:new_integration_params) { { "integration_details" => { "calendar_id" => "0", "calendar_summary" => "Holidays", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token", "email" => "hi@gmail.com" } } }
+      let(:modified_integration_params) { { "integration_details" => { "calendar_id" => "1", "calendar_summary" => "Meetings", "access_token" => "test_access_token", "refresh_token" => "test_refresh_token", "email" => "hi@gmail.com" } } }
 
       it_behaves_like "manages integrations"
 
@@ -250,12 +254,12 @@ describe Product::SaveIntegrationsService do
         it "does not disconnect an active integration merely omitted from a submitted payload" do
           # circle is submitted, discord is omitted — under the contract that
           # omission is not a deletion.
-          circle_params = { "circle" => { "api_key" => "key", "community_id" => "0", "space_group_id" => "0" } }
+          circle_params = { "circle" => { "api_key" => "key", "integration_details" => { "community_id" => "0", "space_group_id" => "0" } } }
           contract = contract_for({ integrations: circle_params, editor_revision: current_revision })
 
           expect_any_instance_of(DiscordIntegration).not_to receive(:disconnect!)
           expect do
-            described_class.perform(product, circle_params.deep_dup, contract:)
+            described_class.perform(product, circle_params, contract:)
           end.to change { product.active_integrations.count }.by(1) # circle added
 
           expect(product.active_integrations.map(&:name)).to match_array ["circle", "discord"]
