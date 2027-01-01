@@ -108,7 +108,6 @@ module WithProductFiles
           file_params.delete(:size)
         end
         file_params.delete(:folder_id) if file_params[:folder_id].nil? && !(product_file.folder&.alive?)
-        # TODO(product_edit_react) remove fallback
         subtitle_files_params = extract_subtitle_files_params!(file_params)
         thumbnail_signed_id = extract_thumbnail_signed_id!(file_params)
         product_file.update!(file_params)

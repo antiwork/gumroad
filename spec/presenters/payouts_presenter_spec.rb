@@ -295,5 +295,24 @@ describe PayoutsPresenter do
         expect(result).to include(page: 1)
       end
     end
+
+    it "serves page 1 when the seller has no completed payouts and asks for page 2" do
+      user = create(:user, user_risk_state: "compliant")
+      instance = described_class.new(seller: user, params: ActionController::Parameters.new(page: "2"))
+
+      result = instance.pagination_data
+
+      expect(result).to include(page: 1)
+    end
+
+    it "keeps the requested page when the seller has enough payouts for it" do
+      user = create(:user, user_risk_state: "compliant")
+      create_list(:payment_completed, 5, user: user)
+      instance = described_class.new(seller: user, params: ActionController::Parameters.new(page: "2"))
+
+      result = instance.pagination_data
+
+      expect(result).to include(page: 2, pages: 2)
+    end
   end
 end

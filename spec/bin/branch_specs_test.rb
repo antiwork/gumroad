@@ -259,6 +259,26 @@ check(
   expect_specs: %w[spec/models/widget_spec.rb],
 )
 
+check(
+  "migration checkers, their tests, and workflow do not escalate",
+  base_files: {
+    "bin/check-migration-versions" => "old",
+    "spec/bin/check_migration_versions_test.rb" => "old",
+    "bin/check-migration-column-drops" => "old",
+    "spec/bin/check_migration_column_drops_test.rb" => "old",
+    "app/models/widget.rb" => "old",
+    "spec/models/widget_spec.rb" => SPEC_STUB,
+  },
+  head_files: {
+    "bin/check-migration-versions" => "new",
+    "spec/bin/check_migration_versions_test.rb" => "new",
+    "bin/check-migration-column-drops" => "new",
+    "spec/bin/check_migration_column_drops_test.rb" => "new",
+    "app/models/widget.rb" => "new",
+  },
+  expect_specs: %w[spec/models/widget_spec.rb],
+)
+
 # Hung-checkout files are standalone ruby + a workflow that only invokes
 # them, so they must not trip the mapping-gap escalate the way an unmapped
 # helper would. Sibling model+spec so the run is not an empty selection.

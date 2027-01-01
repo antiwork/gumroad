@@ -483,7 +483,7 @@ describe Subscription::RestartAtCheckoutService do
 
     describe "lapsed multi-seat yearly member restarting on one monthly seat" do
       it "restarts on the monthly plan at the one-seat price the buyer saw" do
-        prices = { monthly: { enabled: true, price: 3 }, yearly: { enabled: true, price: 10 } }
+        prices = { monthly: { enabled: true, price_cents: 3_00 }, yearly: { enabled: true, price_cents: 10_00 } }
         membership = create(:membership_product_with_preset_tiered_pricing, is_multiseat_license: true, recurrence_price_values: [prices, prices])
         tier = membership.default_tier
         monthly_price = membership.prices.alive.find_by!(recurrence: BasePrice::Recurrence::MONTHLY)

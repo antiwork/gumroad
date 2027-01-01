@@ -45,16 +45,17 @@ describe Checkout::PagePrice do
 
         expect(JSON.parse(price.to_json)).to eq(pricing)
         shared_case["prices"].each do |example|
-          expect(price.amount_cents(example["listed"])).to eq(example["price"]), "listed #{example["listed"]}"
+          undiscounted_cents = example["undiscounted"] || example["listed"]
+          expect(price.amount_cents(example["listed"], undiscounted_cents:)).to eq(example["price"]), "listed #{example["listed"]} of #{undiscounted_cents}"
         end
       end
     end
   end
 
   describe ".for" do
-    it "converts with the stored Stripe rate and gives the price the seller's ending" do
+    it "converts with the stored Stripe rate and makes the price clean" do
       expect(page_price).to have_attributes(currency: Currency::CAD, fx_rate: BigDecimal("0.8"), rate: 1.25)
-      # $9.99 converts to CA$12.49, and the listed price ends in 99.
+      # $9.99 converts to CA$12.49.
       expect(page_price.amount_cents(9_99)).to eq(11_99)
     end
 
@@ -66,6 +67,14 @@ describe Checkout::PagePrice do
       product.update_columns(price_currency_type: Currency::GBP)
 
       expect(page_price.exchange_rate).to eq(0.75)
+    end
+
+    it "takes the kind of price from the listed currency, not from its US dollar value" do
+      product.update_columns(price_currency_type: Currency::GBP)
+
+      # £7.99 is $10.65 and converts to CA$13.31. £8 is $10.67 and converts to CA$13.34.
+      expect(page_price.amount_cents(7_99)).to eq(12_99)
+      expect(page_price.amount_cents(8_00)).to eq(13_00)
     end
 
     it "keeps the listed price of a product that is already in the buyer's currency" do
@@ -97,7 +106,7 @@ describe Checkout::PagePrice do
       expect(page_price).to be_nil
     end
 
-    it "adds no ending when the seller turned endings off" do
+    it "keeps the exact converted price when the seller turned clean prices off" do
       seller.update!(disable_buyer_currency_rounding: true)
 
       expect(page_price.amount_cents(9_99)).to eq(12_49)

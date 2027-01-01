@@ -89,7 +89,7 @@ export type PurchaseLineItemPayload = {
   affiliateId: string | null;
   customFields: CustomFields;
   withdrawalConsent?: { version: string; immediateSupply: boolean; lossOfRight: boolean } | null;
-  urlParameters: string | null;
+  urlParameters: Record<string, string>;
   referrer: string;
   isPppDiscounted: boolean;
   acceptsPppDiscount?: boolean;
@@ -135,7 +135,6 @@ export type StartCartPurchaseRequestPayload = {
   eventAttributes: {
     plugins: string | null;
     friend: string | null;
-    url_parameters: string | null;
     locale: string | null;
   };
   lineItems: PurchaseLineItemPayload[];
@@ -290,7 +289,6 @@ export const createPurchasesRequestData = (
   const data: Record<string, unknown> = {
     plugins: payload.eventAttributes.plugins,
     friend: payload.eventAttributes.friend,
-    url_parameters: payload.eventAttributes.url_parameters,
     locale: payload.eventAttributes.locale,
     email: payload.email,
     tax_country_election: payload.taxCountryElection || "",

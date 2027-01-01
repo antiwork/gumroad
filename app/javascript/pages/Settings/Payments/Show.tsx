@@ -313,6 +313,7 @@ type PaymentsPageProps = {
   buyer_local_currency_enabled: boolean;
   disable_buyer_local_currency: boolean;
   buyer_currency_charging_enabled: boolean;
+  buyer_currency_clean_prices_enabled: boolean;
   disable_buyer_currency_rounding: boolean;
   can_manage_beneficial_owners: boolean;
   legal_guardian: LegalGuardianProps;
@@ -334,6 +335,9 @@ export default function PaymentsPage() {
   const page = usePage();
   const props = cast<PaymentsPageProps>(page.props);
   const errors = cast<{ base?: string[]; field?: string; status?: "info" } | undefined>(page.props.errors);
+  const cleanPricesLabel = props.buyer_currency_clean_prices_enabled
+    ? "Show rounded prices in local currency"
+    : "Keep price endings in local currency";
 
   const [clientErrorMessage, setClientErrorMessage] = React.useState<ErrorMessageInfo | null>(null);
   const formRef = React.useRef<HTMLDivElement & HTMLFormElement>(null);
@@ -1697,7 +1701,9 @@ export default function PaymentsPage() {
                 label="Show buyers their local currency on product pages"
               />
               <FieldsetDescription>
-                Buyers see an approximate price in their local currency in place of your set price.{" "}
+                {props.buyer_currency_clean_prices_enabled
+                  ? "Buyers see prices in their local currency in place of your set price."
+                  : "Buyers see an approximate price in their local currency in place of your set price."}{" "}
                 {props.buyer_currency_charging_enabled
                   ? "When this is on, buyers can also choose the currency they pay in at checkout. Your earnings and payouts are unchanged."
                   : "Checkout still uses USD."}
@@ -1708,16 +1714,14 @@ export default function PaymentsPage() {
                 <Switch
                   checked={!form.data.disable_buyer_currency_rounding}
                   onChange={(e) => form.setData("disable_buyer_currency_rounding", !e.target.checked)}
-                  aria-label="Keep price endings in local currency"
+                  aria-label={cleanPricesLabel}
                   disabled={props.is_form_disabled}
-                  label="Keep price endings in local currency"
+                  label={cleanPricesLabel}
                 />
                 <FieldsetDescription>
-                  Buyers charged in their own currency see the ending of the USD total rather than the exact converted
-                  amount: a $9.99 total shows €8.99 instead of €8.53, and a $10 total shows €9. When tax is added, the
-                  ending mirrored is the taxed total's, so a buyer paying in their own currency sees the same ending a
-                  buyer paying in USD would. Your earnings, taxes and payouts are unchanged — the difference is absorbed
-                  on our side.
+                  {props.buyer_currency_clean_prices_enabled
+                    ? "A $9.99 product shows as €8.99 instead of €8.53. Your earnings from the sale stay the same whether the price is rounded up or down. Turn this off to show the exact converted amount."
+                    : "Buyers charged in their own currency see the ending of the USD total rather than the exact converted amount: a $9.99 total shows €8.99 instead of €8.53, and a $10 total shows €9. When tax is added, the ending mirrored is the taxed total's, so a buyer paying in their own currency sees the same ending a buyer paying in USD would. Your earnings, taxes and payouts are unchanged — the difference is absorbed on our side."}
                 </FieldsetDescription>
               </Fieldset>
             ) : null}

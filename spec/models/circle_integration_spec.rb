@@ -29,6 +29,14 @@ describe CircleIntegration do
     end
   end
 
+  describe "api_key format" do
+    it "rejects a key that contains a line break" do
+      integration = build(:circle_integration, api_key: "x\r\nX-Injected: 1")
+      expect(integration).not_to be_valid
+      expect(integration.errors[:api_key]).to include("cannot contain line breaks or control characters")
+    end
+  end
+
   describe ".is_enabled_for" do
     it "returns true if a circle integration is enabled on the product" do
       product = create(:product, active_integrations: [create(:circle_integration)])

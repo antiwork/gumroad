@@ -128,7 +128,7 @@ class Pages::ProductPrices
       # Re-gating on product shape here made this blob keep a membership in GBP while the grid
       # alongside it showed the visitor's currency. Recurring shapes keep their wording:
       # localized_price_formatted composes the recurrence suffix back in.
-      display = buyer_currency_display_props(product:, price_cents:, ip:, preferred_currency:)
+      display = buyer_currency_display_props(product:, price_cents:, undiscounted_price_cents: base_price_cents, ip:, preferred_currency:)
 
       if display[:display_mode] == "buyer_local" && display[:buyer_local_price_cents].present?
         customizable = option ? option[:customizable] : product.has_customizable_price_option?

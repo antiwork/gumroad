@@ -114,7 +114,8 @@ class UpdatePayoutMethod
     BANK_ACCOUNT_TYPES
   end
 
-  def initialize(user_params:, seller:)
+  def initialize(user_params:, seller:, legal_country_after_save: nil)
+    @legal_country_after_save = legal_country_after_save
     @params = user_params
     @user = seller
   end
@@ -245,6 +246,7 @@ class UpdatePayoutMethod
       bank_account.user = user
       bank_account.account_holder_full_name = params[:bank_account][:account_holder_full_name]
       bank_account.account_number = account_number
+      bank_account.legal_country_after_save = @legal_country_after_save if bank_account.is_a?(IbanBankAccount)
       bank_account.account_number_last_four = account_number.last(4)
       bank_account.account_type = params[:bank_account][:account_type] if params[:bank_account][:account_type].present?
       return [nil, bank_account_error_for(bank_account)] unless bank_account.valid?

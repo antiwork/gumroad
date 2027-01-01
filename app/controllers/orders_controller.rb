@@ -541,7 +541,7 @@ class OrdersController < ApplicationController
         :save_shipping_address, :card_expiry_month, :card_expiry_year, :stripe_status, :visual,
         :billing_agreement_id, :paypal_order_id, :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id,
         :braintree_transient_customer_store_key, :braintree_device_data, :use_existing_card, :paymentToken,
-        :url_parameters, :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
+        :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
         # A membership listed in the buyer's own currency pays through #create, so both endpoints need these.
         :payment_element_mount_currency, :payment_method_list_token,
         # The browser reports a client-side tokenization/setup failure (e.g. a failed 3DS on the
@@ -555,7 +555,7 @@ class OrdersController < ApplicationController
                      :was_discover_fee_charged, :price_cents, :tax_cents, :gumroad_tax_cents, :shipping_cents, :price_id, :affiliate_id, :url_parameters, :is_purchasing_power_parity_discounted, :accepts_purchasing_power_parity_discount,
                      :recommender_model_name, :tip_cents, :pay_in_installments, :renews_after_duration, :force_new_subscription, :restart_intent, :confirmed_duplicate_purchase,
                      :withdrawal_consent_version, :immediate_supply_consent, :loss_of_right_acknowledged, :tax_included_in_price,
-                     custom_fields: [:id, :value], variants: [], perceived_free_trial_duration: [:unit, :amount], accepted_offer: [:id, :original_variant_id, :original_product_id],
+                     url_parameters: {}, custom_fields: [:id, :value], variants: [], perceived_free_trial_duration: [:unit, :amount], accepted_offer: [:id, :original_variant_id, :original_product_id],
                      bundle_products: [:product_id, :variant_id, :quantity, custom_fields: [:id, :value]]])
     end
 

@@ -70,6 +70,9 @@ class LinksController < ApplicationController
 
   layout "inertia", only: %i[index new show cart_items_count edit]
 
+  # Reload an older bundle before it calculates option prices with the new rounding rules.
+  inertia_config version: -> { "buyer-pricing-v2" if action_name == "show" && Checkout::PagePrice.enabled_for?(@product&.user) }
+
   def index
     authorize Link
 
@@ -703,20 +706,20 @@ class LinksController < ApplicationController
           @product.suggested_price_cents = coffee_variants.filter_map { _1[:price_difference_cents] }.max
         end
 
-        # TODO clean this up
-        rich_content = product_permitted_params[:rich_content] || []
-        rich_content_params = [*rich_content]
-        product_permitted_params[:variants].each { rich_content_params.push(*_1[:rich_content]) } if product_permitted_params[:variants].present?
-        rich_content_params = rich_content_params.flat_map { _1[:description] = _1.dig(:description, :content) }
+        product_pages = product_permitted_params[:rich_content] || []
+        variant_pages = (product_permitted_params[:variants] || []).flat_map { _1[:rich_content] || [] }
+        submitted_pages = [*product_pages, *variant_pages]
+        # The editor submits a page as a whole document, but a page stores only the document's nodes.
+        submitted_pages.each { _1[:description] = _1.dig(:description, :content) }
         rich_contents_to_keep = []
         file_id_mappings = SaveFilesService.perform(
-          @product, product_permitted_params, rich_content_params,
+          @product, product_permitted_params, submitted_pages.flat_map { _1[:description] },
           contract: product_save_contract,
           preserved_file_ids: kept_pages.flat_map(&:embedded_product_file_ids_in_order).to_set
         )
         save_id_mappings[:files].merge!(file_id_mappings) if file_id_mappings.present?
         existing_rich_contents = @product.alive_rich_contents.to_a
-        rich_content.each.with_index do |product_rich_content, index|
+        product_pages.each.with_index do |product_rich_content, index|
           rich_content = existing_rich_contents.find { |c| c.external_id === product_rich_content[:id] } || @product.alive_rich_contents.build
           product_rich_content[:description] = SaveContentUpsellsService.new(seller: @product.user, content: product_rich_content[:description], old_content: rich_content.description || []).from_rich_content
           rich_content.assign_attributes(title: product_rich_content[:title].presence, description: product_rich_content[:description].presence || [], position: index)

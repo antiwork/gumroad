@@ -61,7 +61,10 @@ class FlagFollowHarvesterJob
 
   private
     def notice_given_for_this_closure?(seller)
-      seller.comments.where(author_name: NOTICE_AUTHOR_NAME, created_at: Follower::ConfirmRateGate::WINDOW.ago..).exists?
+      # A seller we told the form is open again must hear about the next closure, also within WINDOW.
+      reopened_at = seller.comments.where(author_name: FollowFormReopenedNoticeJob::REOPENED_AUTHOR_NAME).maximum(:created_at)
+      since = [Follower::ConfirmRateGate::WINDOW.ago, reopened_at].compact.max
+      seller.comments.where(author_name: NOTICE_AUTHOR_NAME, created_at: since..).exists?
     end
 
     def evidence_for(stats)

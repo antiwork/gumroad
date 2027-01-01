@@ -19,10 +19,6 @@ class Order::CreateService
 
   PARAMS_TO_REMOVE_IF_BLANK = [:full_name, :email].freeze
 
-  # Checkout leaves Gumroad's own link parameters out in the browser (GUMROAD_PARAMS in
-  # initialCheckout.ts). Parameters read from the referrer never pass through there.
-  RESERVED_REFERRER_PARAMETERS = %w[code wanted referrer email as_modal as_embed debug affiliate_id affiliate_clicked_at].freeze
-
   # Terminal states a purchase can reach that mean its attempt is over and bought nothing. Used to
   # decide whether the buyer's cart survives a wholly-failed checkout. It lists every way a purchase
   # can end badly at checkout time — an ordinary decline, a declined preorder card authorization, a
@@ -120,7 +116,6 @@ class Order::CreateService
           product.find_offer_code(code: normalize_discount_code(line_item_params[:discount_code]))
         end
         purchase_params = build_purchase_params(
-          product,
           common_params
             .except(
               :billing_agreement_id, :paypal_order_id, :visual, :stripe_payment_method_id, :stripe_customer_id,
@@ -501,7 +496,7 @@ class Order::CreateService
       end
     end
 
-    def build_purchase_params(product, purchase_params)
+    def build_purchase_params(purchase_params)
       purchase_params = purchase_params.to_hash.symbolize_keys
 
       purchase_params[:purchase] = purchase_params[:purchase].symbolize_keys if purchase_params[:purchase].is_a? Hash
@@ -535,14 +530,6 @@ class Order::CreateService
         )
       end
 
-      # For some users, the product page reloads without the query string after loading the page. We are yet to identify why this happens.
-      # Meanwhile, we can set the url_parameters from referrer when it's missing in the request.
-      # Related GH issue: https://github.com/gumroad/web/issues/18190
-      # TODO (ershad): Remove parsing url_parameters from referrer after fixing the root issue.
-      if purchase_params[:url_parameters].blank? || purchase_params[:url_parameters] == "{}"
-        purchase_params[:url_parameters] = parse_url_parameters_from_referrer(product)
-      end
-
       force_new_subscription = purchase_params.delete(:force_new_subscription)
       restart_intent = purchase_params.delete(:restart_intent)
       gift_params = purchase_params.extract!(:giftee_email, :giftee_id, :gift_note, :hide_gifter)
@@ -560,22 +547,5 @@ class Order::CreateService
         force_new_subscription:,
         restart_intent:,
       }.merge(additional_params.to_hash.deep_symbolize_keys)
-    end
-
-    def parse_url_parameters_from_referrer(product)
-      return if params[:referrer].blank? || params[:referrer] == "direct"
-      return unless params[:referrer].match?(/\/l\/(#{product.unique_permalink}|#{product.custom_permalink})\?[[:alnum:]]+/)
-
-      # Do not parse the params if referrer URL doesn't contain a valid product URL domain
-      creator = product.user
-      valid_product_url_domains = VALID_REQUEST_HOSTS.map { |domain| "#{PROTOCOL}://#{domain}" }
-      valid_product_url_domains << creator.subdomain_with_protocol if creator.subdomain_with_protocol.present?
-      valid_product_url_domains << "#{PROTOCOL}://#{creator.custom_domain.domain}" if creator.custom_domain.present?
-      return unless valid_product_url_domains.any? { |product_url_domain| params[:referrer].starts_with?(product_url_domain) }
-
-      CGI.parse(URI.parse(params[:referrer]).query)
-        .except(*RESERVED_REFERRER_PARAMETERS)
-        .transform_values { |values| values.length <= 1 ? values.first : values }
-        .to_json
     end
 end

@@ -1,0 +1,595 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Fails when a branch's new migration removes or renames a column that the
+# release on the base branch still reads.
+#
+# The release already serving traffic selects columns by name from the list it
+# cached at boot. A migration that drops a column in the same deploy as the code
+# that stops reading it therefore breaks the previous release until the new one
+# takes over. docs/migrations.md rule 8 already requires two deploys: add the
+# column to the model's `ignored_columns`, deploy, then remove the column and
+# the entry. This check is what makes CI enforce the first step.
+# antiwork/gumroad-private#7134.
+#
+# Reads migration and model source as text from both refs; never evaluates it.
+#
+#   bin/check-migration-column-drops [BASE_REF] [HEAD_REF]
+#
+# Refs default to origin/main and HEAD.
+#
+# Exit codes are a contract, because callers gate a required status on them:
+# 0 clean, 1 a finding, 2 the check could not run (bad ref, git failure).
+
+require "open3"
+
+BASE_REF = ARGV[0] || "origin/main"
+HEAD_REF = ARGV[1] || "HEAD"
+
+EXIT_FINDING = 1
+EXIT_OPERATIONAL = 2
+
+class OperationalError < StandardError; end
+
+MIGRATION_FILENAME = /\A[0-9]+_[_a-z0-9]*\.?[_a-z0-9]*\.rb\z/
+LITERAL = /\A(?::([A-Za-z_][A-Za-z0-9_]*)|["']([A-Za-z_][A-Za-z0-9_]*)["'])\z/
+SQL_KEYWORDS = %w[index primary foreign key constraint partition column to].freeze
+DIRECT_SUPERCLASSES = %w[ApplicationRecord ActiveRecord::Base].freeze
+
+def git(*args)
+  out = IO.popen(["git", *args], err: File::NULL, &:read)
+  raise OperationalError, "git #{args.join(' ')} failed" unless $?.success?
+  out
+end
+
+# Reads many objects ("ref:path") through one `git cat-file --batch`. Works in
+# a partial clone (blob:none): git fetches the blobs on demand.
+def read_blobs(object_names)
+  return {} if object_names.empty?
+
+  Open3.popen3("git", "cat-file", "--batch") do |stdin, stdout, stderr, wait|
+    err_reader = Thread.new { stderr.read }
+    begin
+      stdin.binmode
+      stdin.write(object_names.join("\n") + "\n")
+    rescue Errno::EPIPE
+      raise OperationalError, "git cat-file --batch exited before reading its input"
+    ensure
+      stdin.close
+    end
+
+    out = {}
+    object_names.each do |name|
+      header = stdout.gets
+      raise OperationalError, "git cat-file --batch ended early at #{name}" if header.nil?
+
+      parts = header.split(" ")
+      raise OperationalError, "git cat-file could not read #{name}" unless parts[1] == "blob"
+
+      size = parts[2].to_i
+      data = "".b
+      while data.bytesize < size
+        chunk = stdout.read(size - data.bytesize)
+        raise OperationalError, "git cat-file --batch ended early at #{name}" if chunk.nil?
+
+        data << chunk
+      end
+      stdout.read(1)
+      out[name] = data.force_encoding("UTF-8")
+    end
+    err_reader.join
+    wait.value
+    out
+  end
+end
+
+def migration_names_at(ref)
+  git("ls-tree", "--name-only", "#{ref}:db/migrate").lines(chomp: true).select { |n| MIGRATION_FILENAME.match?(n) }
+end
+
+# table => [columns] from db/schema.rb at ref, or nil when there is none.
+def schema_columns_at(ref)
+  return nil if git("ls-tree", "--name-only", ref, "--", "db/schema.rb").strip.empty?
+
+  tables = {}
+  current = nil
+  git("show", "#{ref}:db/schema.rb").each_line do |line|
+    if (m = line.match(/^\s*create_table\s+"([^"]+)"/))
+      current = m[1]
+      tables[current] = []
+    elsif current && (m = line.match(/^\s*t\.(?:[a-z_]+)\s+["']([^"']+)["']/))
+      tables[current] << m[1]
+    elsif current && line.match?(/^\s*end\s*$/)
+      current = nil
+    end
+  end
+  tables
+end
+
+# --- model source ------------------------------------------------------------
+
+# Drops a "#" comment outside quotes from one line of Ruby.
+def strip_line_comment(line)
+  out = +""
+  quote = nil
+  i = 0
+  while i < line.length
+    ch = line[i]
+    if quote
+      out << ch
+      if ch == "\\" && quote != "'"
+        out << line[i + 1].to_s
+        i += 2
+        next
+      elsif ch == quote
+        quote = nil
+      end
+    elsif ch == '"' || ch == "'"
+      quote = ch
+      out << ch
+    elsif ch == "#"
+      break
+    else
+      out << ch
+    end
+    i += 1
+  end
+  out
+end
+
+def strip_comments(src)
+  src.each_line.map { |line| strip_line_comment(line) }.join
+end
+
+def underscore(word)
+  word.gsub("::", "/")
+      .gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2')
+      .gsub(/([a-z\d])([A-Z])/, '\1_\2')
+      .tr("-", "_")
+      .downcase
+end
+
+def pluralize(word)
+  return word.sub(/y\z/, "ies") if word.match?(/[^aeiou]y\z/)
+  return "#{word}es" if word.match?(/(s|x|z|ch|sh)\z/)
+
+  "#{word}s"
+end
+
+def derive_table(class_name)
+  parts = class_name.split("::")
+  base = parts.pop
+  prefix = parts.map { |p| underscore(p) }.join("_")
+  table = pluralize(underscore(base))
+  prefix.empty? ? table : "#{prefix}_#{table}"
+end
+
+# The initializer `%w[...]` or bracket list that starts at or after `start`,
+# and the position just after it.
+def literal_snippet(src, start)
+  i = start
+  i += 1 while i < src.length && (src[i] == " " || src[i] == "\t")
+  if (m = src[i..].to_s.match(/\A%[wi]([\[({<|!\/])/))
+    opener = m[1]
+    closer = { "[" => "]", "(" => ")", "{" => "}", "<" => ">", "|" => "|", "!" => "!", "/" => "/" }[opener]
+    j = i + m.end(0)
+    depth = 1
+    while j < src.length
+      if opener != closer && src[j] == opener
+        depth += 1
+      elsif src[j] == closer
+        depth -= 1
+        return [src[(i + 2)...j], j + 1] if depth.zero?
+      end
+      j += 1
+    end
+    return [src[(i + 2)..], src.length]
+  end
+
+  if ["[", "(", "{"].include?(src[i])
+    open = src[i]
+    close = { "[" => "]", "(" => ")", "{" => "}" }[open]
+    depth = 0
+    quote = nil
+    j = i
+    while j < src.length
+      ch = src[j]
+      if quote
+        if ch == "\\" && quote != "'"
+          j += 2
+          next
+        end
+        quote = nil if ch == quote
+      elsif ch == "'" || ch == '"'
+        quote = ch
+      elsif ch == open
+        depth += 1
+      elsif ch == close
+        depth -= 1
+        return [src[i..j], j + 1] if depth.zero?
+      end
+      j += 1
+    end
+    return [src[i..], src.length]
+  end
+
+  j = i
+  j += 1 while j < src.length && src[j] != "\n"
+  [src[i...j], j]
+end
+
+def ignored_columns_in(src)
+  cols = []
+  pos = 0
+  while (m = src.match(/ignored_columns\s*(?:\+=|=|<<|\+)\s*/, pos))
+    snippet, finish = literal_snippet(src, m.end(0))
+    snippet.scan(/[A-Za-z_][A-Za-z0-9_]*/).each do |word|
+      next if %w[w i self ignored_columns freeze].include?(word)
+
+      cols << word
+    end
+    pos = [finish, m.end(0) + 1].max
+  end
+  cols.uniq
+end
+
+# table => [{ class_name:, path:, ignored: [columns] }] from app/models at ref.
+def models_by_table(ref)
+  paths = git("ls-tree", "-r", "--name-only", ref, "app/models").lines(chomp: true).select { |p| p.end_with?(".rb") }
+  blobs = read_blobs(paths.map { |p| "#{ref}:#{p}" })
+
+  classes = {}
+  blobs.each do |object_name, src|
+    path = object_name.split(":", 2).last
+    clean = strip_comments(src)
+    m = clean.match(/^\s*class\s+([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)\s*<\s*([A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*)/)
+    next unless m
+
+    classes[m[1]] = {
+      path: path,
+      superclass: m[2],
+      explicit_table: clean[/self\.table_name\s*=\s*["']([^"']+)["']/, 1],
+      ignored: ignored_columns_in(clean),
+      abstract: clean.match?(/self\.abstract_class\s*=\s*true/),
+    }
+  end
+
+  tables = {}
+  resolved = {}
+  loop do
+    changed = false
+    classes.each do |name, info|
+      next if resolved.key?(name)
+      next if info[:abstract]
+
+      table =
+        if info[:explicit_table]
+          info[:explicit_table]
+        elsif DIRECT_SUPERCLASSES.include?(info[:superclass])
+          derive_table(name)
+        elsif resolved.key?(info[:superclass])
+          resolved[info[:superclass]][:table]
+        end
+      next if table.nil?
+
+      resolved[name] = info.merge(table: table)
+      changed = true
+    end
+    break unless changed
+
+    if resolved.empty?
+      break
+    end
+  end
+
+  resolved.each do |name, info|
+    (tables[info[:table]] ||= []) << { class_name: name, path: info[:path], ignored: info[:ignored] }
+  end
+  tables
+end
+
+# --- migration source --------------------------------------------------------
+
+# Blanks out `def down` bodies (and reversible `dir.down` blocks). Those undo a
+# migration; only the forward direction runs against the release on the base.
+def mask_down(src)
+  lines = src.lines
+  out = +""
+  i = 0
+  while i < lines.size
+    if (m = lines[i].match(/^(\s*)(?:def\s+(?:self\.)?down\b|dir\.down\b)/))
+      indent = m[1]
+      one_line = lines[i].match?(/def\s+(?:self\.)?down\s*=/) ||
+                 (lines[i].match?(/\bend\s*$/) && !lines[i].match?(/\bdo\b/))
+      out << "\n"
+      i += 1
+      next if one_line
+
+      while i < lines.size
+        if lines[i].match?(/\A#{Regexp.escape(indent)}end\b/)
+          i += 1
+          break
+        end
+        i += 1
+      end
+      next
+    end
+    out << lines[i]
+    i += 1
+  end
+  out
+end
+
+# The argument text of a method call whose name ends just before `pos`.
+def call_args(text, pos)
+  i = pos
+  i += 1 while i < text.length && text[i].match?(/\s/)
+  paren = text[i] == "("
+  i += 1 if paren
+  start = i
+  depth = 0
+  quote = nil
+  while i < text.length
+    ch = text[i]
+    if quote
+      if ch == "\\" && quote != "'"
+        i += 2
+        next
+      end
+      quote = nil if ch == quote
+    elsif ch == '"' || ch == "'"
+      quote = ch
+    elsif ch == "[" || ch == "{" || ch == "("
+      depth += 1
+    elsif ch == "]" || ch == "}"
+      depth -= 1 if depth.positive?
+    elsif ch == ")"
+      return text[start...i] if paren && depth.zero?
+
+      depth -= 1 if depth.positive?
+    elsif ch == "\n" && depth.zero? && !paren
+      break
+    elsif !paren && depth.zero? && ch == " " && text[(i + 1)..].match?(/\Ado\b/)
+      break
+    end
+    i += 1
+  end
+  text[start...i]
+end
+
+def split_args(text)
+  args = []
+  current = +""
+  depth = 0
+  quote = nil
+  text.each_char do |ch|
+    if quote
+      current << ch
+      quote = nil if ch == quote
+    elsif ch == '"' || ch == "'"
+      quote = ch
+      current << ch
+    elsif ["[", "{", "("].include?(ch)
+      depth += 1
+      current << ch
+    elsif ["]", "}", ")"].include?(ch)
+      depth -= 1
+      current << ch
+    elsif ch == "," && depth.zero?
+      args << current.strip
+      current = +""
+    else
+      current << ch
+    end
+  end
+  args << current.strip unless current.strip.empty?
+  args
+end
+
+def literal_value(arg)
+  m = LITERAL.match(arg.to_s.strip)
+  m && (m[1] || m[2])
+end
+
+# [[table, column, :remove | :rename], ...] for the forward direction of one
+# migration's source.
+def column_changes(src)
+  text = mask_down(strip_comments(src))
+  changes = []
+
+  # change_table :t do |t| ... end -- block bodies are scanned separately, and
+  # blanked out of `text` so the bare-call scan does not read `t.remove` as a
+  # call on a table named `t`.
+  lines = text.lines
+  i = 0
+  while i < lines.size
+    if (m = lines[i].match(/\bchange_table\b/))
+      top_indent = lines[i][/\A\s*/]
+      head = lines[i].dup
+      j = i + 1
+      while !head.match?(/\bdo\b/) && j < lines.size && (j - i) < 3
+        head << lines[j]
+        j += 1
+      end
+      table = literal_value(split_args(call_args(head, m.end(0))).first)
+      i = j
+      body = +""
+      while i < lines.size
+        if lines[i].match?(/\A#{Regexp.escape(top_indent)}end\b/)
+          i += 1
+          break
+        end
+        body << lines[i]
+        i += 1
+      end
+      scan_change_table(table, body, changes) if table
+      lines.fill("\n", j...i)
+      next
+    end
+    i += 1
+  end
+  text = lines.join
+
+  scan_calls(text, changes)
+  scan_sql(text, changes)
+  changes.uniq
+end
+
+def scan_change_table(table, body, changes)
+  body.scan(/\bt\.(remove_columns|remove_column|remove)\b/) do
+    args = split_args(call_args(body, Regexp.last_match.end(0)))
+    args.each do |arg|
+      col = literal_value(arg)
+      break if col.nil?
+
+      changes << [table, col, :remove]
+    end
+  end
+
+  body.scan(/\bt\.rename\b/) do
+    args = split_args(call_args(body, Regexp.last_match.end(0)))
+    old = literal_value(args[0])
+    changes << [table, old, :rename] if old && literal_value(args[1])
+  end
+
+  body.scan(/\bt\.(remove_references|remove_belongs_to)\b/) do
+    match = Regexp.last_match
+    args = split_args(call_args(body, match.end(0)))
+    name = literal_value(args[0])
+    next unless name
+
+    changes << [table, "#{name}_id", :remove]
+    changes << [table, "#{name}_type", :remove] if match[0].include?("references") || args.any? { |a| a.match?(/polymorphic:\s*true/) }
+  end
+
+  body.scan(/\bt\.remove_timestamps\b/) do
+    changes << [table, "created_at", :remove]
+    changes << [table, "updated_at", :remove]
+  end
+end
+
+def scan_calls(text, changes)
+  text.scan(/\b(remove_columns|remove_column|rename_column|remove_references|remove_belongs_to|remove_timestamps)\b/) do
+    method = Regexp.last_match(1)
+    # `t.remove_timestamps` inside a change_table block is handled with its
+    # table by scan_change_table; without the dot it is a bare statement.
+    next if Regexp.last_match.begin(0).positive? && text[Regexp.last_match.begin(0) - 1] == "."
+
+    args = split_args(call_args(text, Regexp.last_match.end(0)))
+    table = literal_value(args[0])
+    next unless table
+
+    case method
+    when "remove_column"
+      col = literal_value(args[1])
+      changes << [table, col, :remove] if col
+    when "remove_columns"
+      args[1..].to_a.each do |arg|
+        col = literal_value(arg)
+        break if col.nil?
+
+        changes << [table, col, :remove]
+      end
+    when "rename_column"
+      old = literal_value(args[1])
+      changes << [table, old, :rename] if old && literal_value(args[2])
+    when "remove_references", "remove_belongs_to"
+      name = literal_value(args[1])
+      if name
+        changes << [table, "#{name}_id", :remove]
+        changes << [table, "#{name}_type", :remove] if args.any? { |a| a.match?(/polymorphic:\s*true/) }
+      end
+    when "remove_timestamps"
+      changes << [table, "created_at", :remove]
+      changes << [table, "updated_at", :remove]
+    end
+  end
+end
+
+def scan_sql(text, changes)
+  offset = 0
+  while (m = text.match(/ALTER\s+TABLE\s+(?:`?[A-Za-z_][A-Za-z0-9_]*`?\.)?`?([A-Za-z_][A-Za-z0-9_]*)`?/i, offset))
+    table = m[1]
+    finish = text.index(/ALTER\s+TABLE/i, m.end(0)) || text.length
+    segment = text[m.end(0)...finish]
+
+    segment.scan(/DROP\s+(?:COLUMN\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?/i) do |col|
+      c = col[0]
+      next if SQL_KEYWORDS.include?(c.downcase)
+
+      changes << [table, c, :remove]
+    end
+    segment.scan(/RENAME\s+(?:COLUMN\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?\s+TO\s+`?([A-Za-z_][A-Za-z0-9_]*)`?/i) do |old, _new|
+      next if SQL_KEYWORDS.include?(old.downcase)
+
+      changes << [table, old, :rename]
+    end
+    segment.scan(/CHANGE\s+(?:COLUMN\s+)?`?([A-Za-z_][A-Za-z0-9_]*)`?\s+`?([A-Za-z_][A-Za-z0-9_]*)`?/i) do |old, new_name|
+      next if SQL_KEYWORDS.include?(old.downcase) || old == new_name
+
+      changes << [table, old, :rename]
+    end
+    offset = m.end(0)
+  end
+end
+
+# --- run ---------------------------------------------------------------------
+
+begin
+  base_migrations = migration_names_at(BASE_REF)
+  head_migrations = migration_names_at(HEAD_REF)
+  new_names = (head_migrations - base_migrations).sort
+  base_models = models_by_table(BASE_REF)
+  base_schema = schema_columns_at(BASE_REF)
+  new_sources = read_blobs(new_names.map { |name| "#{HEAD_REF}:db/migrate/#{name}" })
+rescue OperationalError => e
+  warn "Migration column drop check could not run: #{e.message}"
+  exit EXIT_OPERATIONAL
+end
+
+failures = []
+seen = {}
+new_sources.each do |object_name, src|
+  path = object_name.split(":", 2).last
+  column_changes(src).each do |table, column, verb|
+    key = [table, column]
+    next if seen[key]
+
+    seen[key] = true
+    # A column the base schema does not have cannot be in the running
+    # release's cached column list; nothing to protect.
+    next if base_schema && !(base_schema[table] || []).include?(column)
+
+    models = base_models[table]
+    next if models && models.any? { |model| model[:ignored].include?(column) }
+
+    action = verb == :rename ? "renames" : "removes"
+    detail =
+      if models
+        model = models.first
+        <<~DETAIL.chomp
+          #{model[:class_name]} (#{model[:path]}) on #{BASE_REF} does not ignore it. The
+          release on #{BASE_REF} still lists this column in its queries, so the deploy
+          that runs this migration errors on it. Add the column to
+          `self.ignored_columns` on that model in its own pull request, deploy it, then
+          remove the column and the entry (docs/migrations.md rule 8).
+        DETAIL
+      else
+        <<~DETAIL.chomp
+          No model in app/models on #{BASE_REF} maps to table `#{table}`, so nothing
+          there ignores this column yet. Add it to the model's `self.ignored_columns`
+          and deploy before this migration runs (docs/migrations.md rule 8).
+        DETAIL
+      end
+    failures << "#{path} #{action} #{table}.#{column}\n  #{detail}\n"
+  end
+end
+
+if failures.empty?
+  puts "Migration column drops OK: #{new_names.size} new migration(s) against #{BASE_REF}, nothing removed or renamed that #{BASE_REF} still reads."
+  exit 0
+end
+
+warn "Migration column drop check failed (#{HEAD_REF} against #{BASE_REF}):\n\n"
+failures.each { |f| warn "#{f}\n" }
+exit EXIT_FINDING

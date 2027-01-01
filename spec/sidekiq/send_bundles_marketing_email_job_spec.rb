@@ -61,6 +61,16 @@ describe SendBundlesMarketingEmailJob do
       ).once
     end
 
+    context "when the process started before the new year" do
+      around { |example| travel_to(Time.current.next_year) { example.run } }
+
+      it "fills the year bundle with products of the year that just ended" do
+        expect do
+          described_class.new.perform
+        end.to have_enqueued_mail(CreatorMailer, :bundles_marketing).with(seller_id: seller.id, bundles:).once
+      end
+    end
+
     context "when a bundle doesn't have at least two products" do
       before do
         products[..2].each { _1.update!(created_at: Time.new(2022, 1, 1)) }

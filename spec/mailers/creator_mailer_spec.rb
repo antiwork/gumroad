@@ -89,6 +89,16 @@ describe CreatorMailer do
       expect(body).to have_text("$249.99")
       expect(body).to have_link("Edit and launch", href: create_from_email_bundles_url(type: Product::BundlesMarketing::EVERYTHING_BUNDLE, price: 249_99, products: [5, 6]))
     end
+
+    context "when the process started before the new year" do
+      around { |example| travel_to(Time.current.next_year) { example.run } }
+
+      it "names the year bundle after the year that just ended" do
+        mail = CreatorMailer.bundles_marketing(seller_id: seller.id, bundles:)
+
+        expect(mail.body.encoded).to have_text("#{Time.current.year - 1} Bundle")
+      end
+    end
   end
 
   describe "#year_in_review" do

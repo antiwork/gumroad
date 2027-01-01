@@ -10,6 +10,7 @@ class Subscription::UpdaterService
   MANDATE_PENDING_SAVED_CARD_RETRY_MESSAGE = "Your bank is still confirming your saved card for recurring payments. You haven't been charged, and nothing was changed. Please try again once your bank confirms."
   HELD_MANDATE_ENDED_MESSAGE = "We could not verify this card for recurring payments. Please use a different payment method."
   BANK_STILL_ASKING_MESSAGE = "Your last payment is still pending. If your bank asks for approval, complete that step before trying again."
+  MEMBER_CONFIRMATION_MESSAGE = "Confirm this change with the link in the email that we send. Nothing changes until then."
   PRICE_TOO_LARGE_MESSAGE = "Sorry, the price entered is too large."
   # Buyer-submitted amounts, coerced to Integer in #initialize, that can end up on the new purchase's price_cents.
   PRICE_PARAMS = %i[price_range perceived_price_cents perceived_upgrade_price_cents submitted_pre_discount_price_cents].freeze
@@ -21,8 +22,9 @@ class Subscription::UpdaterService
                 :card_data_handling_mode, :card_data_handling_error, :chargeable,
                 :api_notification_sent, :indian_card_mandate_pending, :had_indian_card_mandate_stop
 
-  def initialize(subscription:, params:, logged_in_user:, gumroad_guid:, remote_ip:, manage_cookie_verified: false)
+  def initialize(subscription:, params:, logged_in_user:, gumroad_guid:, remote_ip:, manage_cookie_verified: false, member_confirms_raises: false)
     @subscription = subscription
+    @member_confirms_raises = member_confirms_raises
     @manage_cookie_verified = manage_cookie_verified
     @params = params
     @logged_in_user = logged_in_user
@@ -94,6 +96,10 @@ class Subscription::UpdaterService
     if is_resubscribing && subscription.is_installment_plan? && subscription.charges_completed?
       return { success: false, error_message: "This installment plan has already been completed and cannot be restarted." }
     end
+
+    # Before anything reaches a payment processor: a raise that waits for the member saves no card either.
+    unconfirmed = result_for_unconfirmed_raise if @member_confirms_raises
+    return unconfirmed if unconfirmed
 
     result = nil
     terminated_or_scheduled_for_termination = subscription.termination_date.present?
@@ -194,26 +200,7 @@ class Subscription::UpdaterService
           end
         end
 
-        if !same_plan_and_price? || (is_resubscribing && discount_changed) || seller_price_changed
-          archive_other_unarchived_originals! if is_resubscribing
-          self.new_purchase = subscription.update_current_plan!(
-            new_variants: variants,
-            new_price: price,
-            new_quantity: params[:quantity],
-            perceived_price_cents: purchase_perceived_price_cents(original_discount),
-            offer_code: params[:offer_code],
-            clear_discount: params[:clear_discount],
-            clear_deleted_discount: should_clear_original_discount?,
-            authenticated_offer_code_buyer: logged_in_user,
-            submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents] || params[:price_range],
-            pre_discount_unit_price_cents: params[:pre_discount_unit_price_cents],
-            once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
-            purchasing_power_parity_country: (params[:purchasing_power_parity_country] if purchasing_power_parity_restart?),
-            tax_inclusive_pricing: params[:tax_inclusive_pricing],
-          )
-          subscription.reload
-
-        end
+        update_plan!(original_discount) if !same_plan_and_price? || (is_resubscribing && discount_changed) || seller_price_changed
 
         if !same_plan_and_price? || overdue_for_charge
           # Validate that prices matches what the user was shown for prorated upgrade
@@ -263,7 +250,7 @@ class Subscription::UpdaterService
           replaced_change_ids = changes.not_applied.ids if should_charge_user?
           changes.update_all(deleted_at: Time.current)
         end
-        drop_scheduled_plan_change! if ActiveModel::Type::Boolean.new.cast(params[:keep_current_plan]) && same_plan_and_price?
+        drop_scheduled_plan_change! if keep_current_plan? && same_plan_and_price?
 
         if !apply_plan_change_immediately?
           # If not an upgrade or changing plans during trial period, roll back changes
@@ -411,6 +398,71 @@ class Subscription::UpdaterService
   end
 
   private
+    # Stops an update that would make the member pay more, now or at a renewal, and says what they were asked to accept.
+    # The price comes from the plan change itself, which is then rolled back.
+    def result_for_unconfirmed_raise
+      current_terms = subscription.next_payment_terms(authenticated_offer_code_buyer: logged_in_user)
+      requested = nil
+      ActiveRecord::Base.transaction do
+        update_plan!(original_purchase.purchase_offer_code_discount, skip_preparing_for_charge: true) if !same_plan_and_price? || (is_resubscribing && price_changed?)
+        validate_perceived_prices_match if !same_plan_and_price? || overdue_for_charge
+        new_terms = {
+          price_cents: new_price_cents,
+          regular_price_cents: subscription.regular_price_cents(authenticated_offer_code_buyer: logged_in_user),
+          recurrence: new_recurrence,
+        }
+        if raises_payments?(current_terms, new_terms)
+          requested = new_terms.merge(
+            quantity: params[:quantity] || original_purchase.quantity,
+            option_id: new_tier&.external_id,
+            restart: is_resubscribing,
+            keeps_plan: same_plan_and_price?,
+          )
+        end
+        raise ActiveRecord::Rollback
+      end
+      { success: false, requires_member_confirmation: true, error_message: MEMBER_CONFIRMATION_MESSAGE, requested: } if requested
+    rescue ActiveRecord::RecordInvalid, Subscription::UpdateFailed => e
+      { success: false, error_message: e.message }
+    ensure
+      self.new_purchase = nil
+      self.original_purchase = subscription.reload.original_purchase
+    end
+
+    def raises_payments?(current_terms, new_terms)
+      return true if is_resubscribing || (upgrade? && should_charge_user?)
+      return false if same_plan_and_price? && (subscription.scheduled_plan_change.nil? || !(overdue_for_charge || keep_current_plan?))
+
+      # While a discount lasts, a dearer plan can cost the same as the current one.
+      [:price_cents, :regular_price_cents].any? do |price|
+        new_terms[price] > current_terms[price] ||
+          price_per_month(new_terms[price], new_terms[:recurrence]) > price_per_month(current_terms[price], current_terms[:recurrence])
+      end
+    end
+
+    def price_per_month(cents, recurrence) = cents.fdiv(BasePrice::Recurrence.number_of_months_in_recurrence(recurrence))
+
+    def update_plan!(original_discount, **options)
+      archive_other_unarchived_originals! if is_resubscribing
+      self.new_purchase = subscription.update_current_plan!(
+        new_variants: variants,
+        new_price: price,
+        new_quantity: params[:quantity],
+        perceived_price_cents: purchase_perceived_price_cents(original_discount),
+        offer_code: params[:offer_code],
+        clear_discount: params[:clear_discount],
+        clear_deleted_discount: should_clear_original_discount?,
+        authenticated_offer_code_buyer: logged_in_user,
+        submitted_pre_discount_price_cents: params[:submitted_pre_discount_price_cents] || params[:price_range],
+        pre_discount_unit_price_cents: params[:pre_discount_unit_price_cents],
+        once_per_cart_discount_allocation: params[:once_per_cart_discount_allocation],
+        purchasing_power_parity_country: (params[:purchasing_power_parity_country] if purchasing_power_parity_restart?),
+        tax_inclusive_pricing: params[:tax_inclusive_pricing],
+        **options,
+      )
+      subscription.reload
+    end
+
     def validate_params
       price_error = submitted_price_range_error
       return price_error if price_error.present?
@@ -1001,6 +1053,10 @@ class Subscription::UpdaterService
     def original_recurrence
       original_price.recurrence
     end
+
+    def new_recurrence = price&.recurrence || original_recurrence
+
+    def keep_current_plan? = ActiveModel::Type::Boolean.new.cast(params[:keep_current_plan])
 
     def card_action_enabled?
       Feature.active?(:membership_card_action, product.user)

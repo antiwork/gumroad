@@ -208,7 +208,6 @@ class TranscodeVideoForStreamingWorker
       request.basic_auth(GlobalConfig.get("GRMC_API_KEY"), "")
       request.content_type = "application/json"
       request.body = {
-        # TODO(kyle): Verify that it's safe to use global ID here.
         id: streamable.id.to_s,
         s3_video_uri: "s3://#{S3_BUCKET}/#{original_video_key}",
         video_url: (grmc_source_video_link(original_video_key) if Feature.active?(:grmc_cloudfront_source)),

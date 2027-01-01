@@ -72,7 +72,6 @@ const requestData: StartCartPurchaseRequestPayload = {
   eventAttributes: {
     plugins: null,
     friend: null,
-    url_parameters: null,
     locale: "en-US",
   },
   recaptchaResponse: null,
@@ -101,7 +100,7 @@ const requestData: StartCartPurchaseRequestPayload = {
       recommenderModelName: null,
       affiliateId: null,
       customFields: [],
-      urlParameters: null,
+      urlParameters: {},
       referrer: "direct",
       isPppDiscounted: false,
       forceNewSubscription: false,

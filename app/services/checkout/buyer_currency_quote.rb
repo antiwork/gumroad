@@ -67,7 +67,7 @@ class Checkout::BuyerCurrencyQuote
                         :charge_shipping_cents, :later_charge_kind,
                         :later_charge_price_cents, :listed_currency_rate,
                         :australian_gst,
-                        :quantity, :listed_line_price_cents,
+                        :quantity, :listed_line_price_cents, :undiscounted_line_price_cents, :page_rate_token,
                         :included_tax_cents, :included_tax_rate, :removed_tax_cents, :removed_tax_rate,
                         :charge_included_tax_cents, :charge_removed_tax_cents,
                         keyword_init: true) do
@@ -97,7 +97,7 @@ class Checkout::BuyerCurrencyQuote
                             charge_tax_result: nil, charge_tip_cents: nil, charge_shipping_usd_cents: nil,
                             later_charge_kind: nil, later_charge_price_cents: nil, charge_now: true,
                             listed_currency_rate: nil, uid: nil, line_index: nil,
-                            quantity: nil, listed_line_price_cents: nil)
+                            quantity: nil, listed_line_price_cents: nil, undiscounted_line_price_cents: nil, page_rate_token: nil)
       price_cents = tax_result.price_cents.to_i
       # The submitted price and tip are buyer-controlled request params. A crafted
       # negative price would make clamp's bounds invalid (min > max) and raise, and a
@@ -147,8 +147,10 @@ class Checkout::BuyerCurrencyQuote
         later_charge_kind:,
         later_charge_price_cents:,
         listed_currency_rate:,
-        quantity: quantity.is_a?(String) || quantity.is_a?(Numeric) ? quantity.to_i : nil,
-        listed_line_price_cents: listed_line_price_cents.is_a?(String) || listed_line_price_cents.is_a?(Numeric) ? listed_line_price_cents.to_i : nil,
+        quantity: integer_param(quantity),
+        page_rate_token:,
+        listed_line_price_cents: integer_param(listed_line_price_cents),
+        undiscounted_line_price_cents: integer_param(undiscounted_line_price_cents),
         australian_gst: !seller_responsible && tax_cents.positive? && Charge::PresentmentAllocator.australian_gst_rate?(tax_result.zip_tax_rate),
         # Part of the tax above, for a listed price that includes it. price_cents never holds tax.
         included_tax_cents: tax_result.included_tax_cents.to_i,
@@ -168,6 +170,11 @@ class Checkout::BuyerCurrencyQuote
       end
     end
     private_class_method :seller_responsible_for?
+
+    def self.integer_param(value)
+      value.to_i if value.is_a?(String) || value.is_a?(Numeric)
+    end
+    private_class_method :integer_param
 
     def canonical_component_cents
       [price_cents, tip_cents, seller_tax_cents, gumroad_tax_cents, shipping_cents]
@@ -369,6 +376,23 @@ class Checkout::BuyerCurrencyQuote
     raise InvalidToken, "total mismatch" unless signed_charge_total_cents == canonical_total_cents.to_i
     raise InvalidToken, "stripe account mismatch" unless charge_payload.fetch("stripe_account_id") == merchant_account.charge_processor_merchant_id
     raise InvalidToken, "line items mismatch" unless signed_charge_line_items == normalize_canonical_line_items(canonical_line_items)
+    if charge_payload["canonical_line_components"].is_a?(Array)
+      charge_payload.fetch("canonical_line_components").zip(canonical_line_items).each do |signed, item|
+        next unless signed.key?("quantity")
+
+        purchase = item[:purchase]
+        raise InvalidToken, "quantity mismatch" unless purchase && purchase.quantity == signed["quantity"]
+        if signed.key?("listed_line_price_cents")
+          listed = purchase.displayed_price_cents - purchase.tip&.value_cents.to_i
+          raise InvalidToken, "listed price mismatch" unless listed == signed["listed_line_price_cents"]
+        end
+        next unless signed.key?("undiscounted_line_price_cents")
+
+        # The USD total alone cannot prove which tier or discount the buyer chose.
+        full_price = purchase.minimum_paid_price_cents_per_unit_before_discount * purchase.quantity
+        raise InvalidToken, "price before discount mismatch" unless full_price == signed["undiscounted_line_price_cents"]
+      end
+    end
     if charge_payload.key?("later_charge_presentments")
       signed_later_charges = charge_payload.fetch("later_charge_presentments").map do |presentment|
         [presentment.fetch("permalink").to_s, presentment.fetch("canonical_price_cents").to_i]
@@ -558,7 +582,7 @@ class Checkout::BuyerCurrencyQuote
     # A negative component means the submitted request was malformed (prices and tips
     # are sanitized above, but defense in depth: never lock a quote whose lines could
     # not represent a real cart).
-    return false if line_items.any? { |line| line.to_h.except(:permalink, :uid, :product, :later_charge_kind, :listed_currency_rate, :australian_gst).values.compact.any?(&:negative?) }
+    return false if line_items.any? { |line| line.to_h.except(:permalink, :uid, :product, :later_charge_kind, :listed_currency_rate, :australian_gst, :page_rate_token).values.compact.any?(&:negative?) }
     # A line item can carry a nil product when the caller built it from a product lookup
     # that found nothing (seen from an ad-hoc QA script — Sentry GUMROAD-Z5). The surcharge
     # endpoint already withholds the quote for unknown products, but the service must not
@@ -990,14 +1014,19 @@ class Checkout::BuyerCurrencyQuote
 
           [line_item.permalink.to_s, line_item.charge_canonical_total_cents.to_i]
         end,
-        canonical_line_components: charge_line_items.filter_map do |line_item|
+        canonical_line_components: charge_line_items.each_with_index.filter_map do |line_item, index|
           next if line_item.charge_canonical_total_cents.zero?
 
           components = line_item.charge_canonical_component_cents
+          page_price = page_allocation&.page_prices&.fetch(index)
           {
             uid: line_item.uid.presence,
             line_index: line_item.line_index,
             permalink: line_item.permalink.to_s,
+            quantity: ([line_item.quantity.to_i, 1].max if page_allocation),
+            listed_line_price_cents: (line_item.listed_line_price_cents if page_price && !line_item.product.price_currency_type.to_s.casecmp?(Currency::USD)),
+            # Only a price ending uses the original price. A buyer can choose more than the minimum otherwise.
+            undiscounted_line_price_cents: (line_item.undiscounted_line_price_cents if page_price&.ending),
             price_cents: components[0].to_i,
             tip_cents: components[1].to_i,
             seller_tax_cents: components[2].to_i,

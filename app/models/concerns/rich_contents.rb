@@ -39,7 +39,8 @@ module RichContents
     alive_rich_contents.sort_by(&:position).map do |content|
       {
         id: content.external_id,
-        # TODO (product_edit_react) remove duplicate ID
+        # Same value as `id`: the product editor reads `id`, the download page and the mobile app
+        # read `page_id`.
         page_id: content.external_id,
         title: content.title,
         variant_id:,
