@@ -338,10 +338,10 @@ class Installment < ApplicationRecord
       if preloaded_purchase_email_info != :not_preloaded
         action_at_from_email_info(preloaded_purchase_email_info)
       else
-        action_at_for_purchase(purchase.original_purchase)
+        action_at_for_purchase(purchase.mobile_post_recipient)
       end
     elsif subscription.present?
-      action_at_for_purchase(subscription.original_purchase)
+      action_at_for_purchase(subscription.mobile_purchase)
     end
     {
       files_data:,
@@ -701,7 +701,7 @@ class Installment < ApplicationRecord
   # Public: Returns the url redirect to be used for follower or audience installments.
   # These two types of installments have one single url redirect that is not tied to any individual follower/purchase.
   def follower_or_audience_url_redirect
-    url_redirects.where(purchase_id: nil).last
+    url_redirects.where(purchase_id: nil, subscription_id: nil, imported_customer_id: nil).last
   end
 
   # NOTE: This method is now only used in one place (PostPresenter), and shouldn't be expected to create any new records:
@@ -1191,6 +1191,66 @@ class Installment < ApplicationRecord
     is_purchase_relevant && purchase_passes_filters(purchase)
   end
 
+  def available_to_mobile_purchase?(purchase)
+    return false if purchase.nil? || purchase.seller_id != user.id
+    library = Purchase.for_library.not_rental_expired
+    deliveries = CreatorContactingCustomersEmailInfo.where(installment_id: id, state: %w[sent delivered opened])
+
+    # The cancellation workflow sends its post after the membership stops granting access.
+    if member_cancellation_trigger?
+      return purchase.subscription_id.present? && library.not_fully_refunded.exists?(id: purchase.id) && deliveries.exists?(purchase_id: purchase.id)
+    end
+
+    return false unless library.can_access_content.exists?(id: purchase.id)
+    return false if purchase.stripe_refunded? && !purchase.has_paid_renewal_for_mobile_posts?
+    return available_to_mobile_audience?(purchase.email) if audience_type?
+    return false unless seller_or_product_or_variant_type?
+
+    # A matching product alone cannot prove a workflow ran or a buyer opened an earlier email.
+    return true if workflow_id.nil? && !behavior_filtered? && eligible_purchase?(purchase)
+
+    # A buyer can still open an email after the seller changes the audience.
+    return true if deliveries.exists?(purchase_id: [purchase.id, purchase.subscription&.mobile_purchase&.id].compact)
+
+    # The library groups seller posts across purchases at the same address.
+    return false unless seller_type? && workflow_id.nil? && !single_recipient_email? && purchase.email.present?
+
+    purchases = Purchase.where(seller_id: purchase.seller_id, email: purchase.email)
+                        .all_success_states.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_is_gift_sender_purchase
+    deliveries.where(purchase_id: purchases.select(:id)).exists?
+  end
+
+  def available_to_mobile_audience?(email)
+    return false if email.blank? || needs_purchase_to_access_content?
+    return true if audience_type? && shown_on_profile?
+    return true if sent_post_emails.exists?(email:)
+    return false if workflow_id.present? || behavior_filtered?
+
+    # Use the same audience as the sender, but only evaluate this reader.
+    member_id = AudienceMember.where(seller_id: user.id, email:).pick(:id)
+    return false unless member_id
+
+    AudienceMember.filter(seller_id: user.id, ids: [member_id], params: audience_members_filter_params).exists?
+  end
+
+  def eligible_imported_customer?(customer)
+    return false if customer.importing_user_id != user.id || single_recipient_email?
+    return false unless seller_type? || audience_type? || (product_type? && link_id.present? && link_id == customer.link_id)
+    return true if sent_post_emails.exists?(email: customer.email)
+    return false if workflow_id.present? || behavior_filtered?
+
+    if not_purchased_since.present?
+      return false if customer.purchase_date.nil? || customer.purchase_date >= not_purchased_since
+      return false if AudienceMember.exists?(seller_id: user.id, email: customer.email, max_purchase_created_at: not_purchased_since..)
+    end
+
+    product = customer.link
+    return false if product && Array(not_bought_products).include?(product.unique_permalink)
+
+    seller_post_passes_filters(email: customer.email, min_created_at: customer.purchase_date, max_created_at: customer.purchase_date,
+                               product_permalinks: [product&.unique_permalink].compact, license_uses: customer.license&.uses)
+  end
+
   def affiliate_product_name
     return unless is_affiliate_product_post?
     Link.find_by(unique_permalink: affiliate_products.first)&.name
@@ -1430,6 +1490,10 @@ class Installment < ApplicationRecord
   class PreviewEmailError < StandardError
   end
 
+  def needs_purchase_to_access_content?
+    ![AUDIENCE_TYPE, FOLLOWER_TYPE, AFFILIATE_TYPE].include?(installment_type)
+  end
+
   private
     # message, no name or file is ok
     # if name or file, then need the other
@@ -1491,10 +1555,6 @@ class Installment < ApplicationRecord
         :name,
         [:name, :id]
       ]
-    end
-
-    def needs_purchase_to_access_content?
-      ![AUDIENCE_TYPE, FOLLOWER_TYPE, AFFILIATE_TYPE].include?(installment_type)
     end
 
     def shown_on_profile_only_for_confirmed_users

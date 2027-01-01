@@ -1920,6 +1920,13 @@ class Subscription < ApplicationRecord
     BasePrice::Recurrence.seconds_in_recurrence(recurrence)
   end
 
+  # Converting a gift moves billing to the payer and clears the sender flag.
+  # The gift still identifies the purchase that owns the content.
+  def mobile_purchase
+    gift = true_original_purchase&.gift_given
+    gift ? gift.giftee_purchase : original_purchase
+  end
+
   def subscription_mobile_json_data
     return nil unless alive?
 
@@ -1930,7 +1937,7 @@ class Subscription < ApplicationRecord
       recurring_amount: original_purchase.formatted_display_price
     }
     json_data[:subscription_data] = subscription_data
-    purchase = original_purchase
+    purchase = mobile_purchase
     if purchase
       json_data[:purchase_id] = purchase.external_id
       json_data[:purchased_at] = purchase.created_at
@@ -1942,7 +1949,10 @@ class Subscription < ApplicationRecord
   end
 
   def updates_mobile_json_data
-    original_purchase.product_installments.map { |installment| installment.installment_mobile_json_data(purchase: original_purchase, subscription: self) }
+    purchase = mobile_purchase
+    return [] unless purchase
+
+    purchase.product_installments.map { |installment| installment.installment_mobile_json_data(purchase:, subscription: self) }
   end
 
   # Returns true if no new charge is needed else false
