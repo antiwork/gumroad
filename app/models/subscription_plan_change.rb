@@ -47,6 +47,12 @@ class SubscriptionPlanChange < ApplicationRecord
     from("(" + subquery_sqls.join(" UNION ") + ") AS #{table_name}")
   }
 
+  # What a payment costs once a discount that can end has ended: the listed price, also where buyers name their own.
+  def undiscounted_price_cents
+    listed_price = tier.prices.alive.is_buy.find_by(recurrence:) if subscription.link.is_tiered_membership?
+    listed_price ? listed_price.price_cents * quantity : perceived_price_cents
+  end
+
   def claim_price_change_notification
     with_lock do
       next if notified_subscriber_at.present?

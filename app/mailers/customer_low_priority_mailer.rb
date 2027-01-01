@@ -210,7 +210,11 @@ class CustomerLowPriorityMailer < ApplicationMailer
     end
     @subject = "Confirm that you want to #{@asked_to}"
     purchase = @subscription.original_purchase
-    @current_price, @new_price = [@subscription.next_payment_terms, requested].map { |terms| price_with_tax_note(purchase, terms[:price_cents], recurrence: terms[:recurrence]) }
+    @current_price, @new_price = [@subscription.next_payment_terms, requested].map do |terms|
+      terms.values_at(:price_cents, :regular_price_cents).uniq
+        .map { |price_cents| price_with_tax_note(purchase, price_cents, recurrence: terms[:recurrence]) }
+        .join(" until your discount ends, then ")
+    end
     if @product.is_tiered_membership? && @product.tiers.alive.many?
       @tier_name = BaseVariant.find_by_external_id(requested[:option_id])&.name
       current_tier_name = @subscription.tier&.name

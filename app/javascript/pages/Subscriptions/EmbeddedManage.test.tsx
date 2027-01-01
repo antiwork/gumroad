@@ -299,6 +299,62 @@ describe("EmbeddedManage", () => {
     expect(words()).not.toContain("We emailed a link");
   });
 
+  // $1 off each seat, for two more payments.
+  const discount = {
+    type: "fixed",
+    cents: 100,
+    product_ids: null,
+    expires_at: null,
+    minimum_quantity: null,
+    duration_in_billing_cycles: null,
+    minimum_amount_cents: null,
+  };
+  const discounted = {
+    price: 900,
+    original_price: 900,
+    prorated_discount_price_cents: 894,
+    discount,
+    option_discounts: { seat: discount },
+    remaining_discount: { payments: 2, regular_price: 1200 },
+  };
+
+  it("says what the member pays once their discount has ended when it asks them by email", async () => {
+    mocks.tax = 31;
+    await open(pageProps({ subscription: discounted }));
+    expect(words()).not.toContain("your discount ends");
+
+    fireEvent.click(button("More seats"));
+    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    expect(words()).toMatch(
+      /Due if you confirm today, including US\$0\.31 taxUS\$3\.37After thatUS\$12 a month plus tax/u,
+    );
+    expect(note(askLabel)).toBe("When your discount ends, you pay US$16 a month plus tax.");
+  });
+
+  it("says that the server asked where only the server knows that a discount gets smaller", async () => {
+    const free = { ...discount, type: "percent", percents: 100, tiered: true };
+    await open(
+      pageProps({
+        subscription: {
+          ...discounted,
+          price: 0,
+          original_price: 0,
+          prorated_discount_price_cents: 0,
+          discount: free,
+          option_discounts: { seat: free },
+          remaining_discount: null,
+        },
+      }),
+    );
+    fireEvent.click(button("More seats"));
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    await press("Change to 4 seats");
+
+    await waitFor(() => expect(note("Email the link again")).toBe("We emailed a link."));
+    expect(sent("confirmation_sent")).toHaveLength(1);
+    expect(sent("updated")).toHaveLength(0);
+  });
+
   it("takes a payment that is due, and tells the app when it is done", async () => {
     await open(pageProps(overdue));
     expect(note("Pay US$12")).toBe("A new month starts today.");

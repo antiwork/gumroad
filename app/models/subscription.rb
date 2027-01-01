@@ -275,6 +275,19 @@ class Subscription < ApplicationRecord
     original_purchase.displayed_price_cents_before_offer_code(include_deleted: true) || original_purchase.displayed_price_cents
   end
 
+  # What a payment costs once a limited code has ended, or a tiered code has reached its last tier.
+  # A membership with a fixed length can make its last payment before that.
+  def regular_price_cents(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
+    payments_after_next = remaining_charges_count - 1 if has_fixed_length?
+    limited = !is_installment_plan && original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles.present?
+    code_ends = limited && !(payments_after_next && discount_applies_to_next_charge?(charges_before: payments_after_next))
+    return renewal_pre_discount_total_cents if code_ends && reuse_original_discount_on_next_charge?
+
+    price_cents = current_subscription_price_cents(authenticated_offer_code_buyer:)
+    last_payment_at = payments_after_next ? [renews_at, Time.current].max + payments_after_next * period : 100.years.from_now
+    [price_cents, next_charge_price_cents(authenticated_offer_code_buyer:, as_of: last_payment_at)].max
+  end
+
   # True only when the subscription renews at $0 for good: the next charge is free and the
   # discount that makes it free has no end. A limited-duration code charges the pre-discount
   # price once its cycles run out, so its receipt keeps the payment section.
@@ -2232,12 +2245,21 @@ class Subscription < ApplicationRecord
   # What the buyer chose for the next renewal. A new price that the seller set is not theirs to take back.
   def scheduled_plan_change = subscription_plan_changes.alive.not_applied.not_for_product_price_change.last
 
-  # The listed price of the next payment, with the change that the buyer scheduled.
-  def next_payment_terms
+  # The listed price of the next payment, and of a payment after the discount has ended, with the change that the buyer scheduled.
+  def next_payment_terms(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
+    terms = {
+      price_cents: current_subscription_price_cents(authenticated_offer_code_buyer:),
+      regular_price_cents: regular_price_cents(authenticated_offer_code_buyer:),
+      recurrence:,
+    }
     plan_change = scheduled_plan_change
+    return terms unless plan_change
+
+    has_discount_that_ends = terms[:regular_price_cents] != terms[:price_cents]
     {
-      price_cents: plan_change&.perceived_price_cents || current_subscription_price_cents,
-      recurrence: plan_change&.recurrence || recurrence,
+      price_cents: plan_change.perceived_price_cents,
+      regular_price_cents: has_discount_that_ends ? plan_change.undiscounted_price_cents : plan_change.perceived_price_cents,
+      recurrence: plan_change.recurrence,
     }
   end
 

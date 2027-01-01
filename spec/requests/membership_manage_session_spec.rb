@@ -209,6 +209,61 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(scheduled.reload).not_to be_deleted
     end
 
+    describe "with a discount code" do
+      # Before the discount, the member pays $5 for each of 2 seats.
+      def give_discount(offer_code, price_cents:)
+        purchase = membership.original_purchase
+        purchase.update!(offer_code:, displayed_price_cents: price_cents)
+        purchase.create_purchase_offer_code_discount!(
+          offer_code:,
+          offer_code_amount: offer_code.amount,
+          offer_code_is_percent: offer_code.is_percent?,
+          pre_discount_minimum_price_cents: 5_00,
+          duration_in_billing_cycles: offer_code.duration_in_billing_cycles
+        )
+        membership.reload
+      end
+
+      def percent_off(amount_percentage, **code) = create(:percentage_offer_code, user: seller, products: [product], amount_percentage:, **code)
+
+      it "asks before a change that is free until the discount ends, and dearer after it" do
+        first_year_free = [{ "months" => 0, "amount_percentage" => 100 }, { "months" => 12, "amount_percentage" => 0 }]
+        give_discount(create(:tiered_offer_code, user: seller, products: [product], amount_percentage: 100, ownership_duration_tiers: first_year_free), price_cents: 0)
+        before = terms
+        session = manage_session
+        expect { update_membership(manage_session: session, **plan(tier: higher_tier, perceived_price_cents: 0)) }.to ask_the_member(price_cents: 0, regular_price_cents: 16_00)
+        expect(terms).to eq(before)
+        expect { expect(update_membership(manage_session: session, **plan(tier: lower_tier, perceived_price_cents: 0)).parsed_body).to include("success" => true) }.not_to any_question
+        expect(membership.reload).to have_attributes(tier: lower_tier, current_subscription_price_cents: 0, regular_price_cents: 6_00)
+      end
+
+      it "asks before a change that costs less until the discount ends, and more after it" do
+        give_discount(create(:offer_code, user: seller, products: [product], amount_cents: 2_00, duration_in_billing_cycles: 3), price_cents: 6_00)
+        expect do
+          update_membership(manage_session:, **plan(tier: lower_tier, quantity: 4, perceived_price_cents: 4_00))
+        end.to ask_the_member(price_cents: 4_00, regular_price_cents: 12_00)
+        expect(membership.reload.scheduled_plan_change).to be_nil
+      end
+
+      it "asks nobody about a dearer plan that a discount without an end keeps free" do
+        give_discount(percent_off(100), price_cents: 0)
+        expect { expect(update_membership(manage_session:, **plan(tier: higher_tier, perceived_price_cents: 0)).parsed_body).to include("success" => true) }.not_to any_question
+        expect(membership.reload.tier).to eq(higher_tier)
+      end
+
+      it "measures a new change against the scheduled one with and without the discount" do
+        give_discount(percent_off(50, duration_in_billing_cycles: 3), price_cents: 5_00)
+        scheduled = create(:subscription_plan_change, subscription: membership, tier: lower_tier, recurrence: "monthly", quantity: 2, perceived_price_cents: 3_00)
+        session = manage_session
+        expect { update_membership(manage_session: session, **plan(perceived_price_cents: 5_00), keep_current_plan: true) }.to ask_the_member(price_cents: 5_00, regular_price_cents: 10_00, keeps_plan: true)
+        expect(scheduled.reload).not_to be_deleted
+        { 2 => 3_00, 1 => 1_50 }.each do |quantity, price_cents|
+          expect { expect(update_membership(manage_session: session, **plan(tier: lower_tier, quantity:, perceived_price_cents: price_cents)).parsed_body).to include("success" => true) }.not_to any_question
+          expect(membership.reload.scheduled_plan_change).to have_attributes(tier: lower_tier, quantity:, perceived_price_cents: price_cents)
+        end
+      end
+    end
+
     it "asks nobody about a cheaper plan, the same plan or an unpaid renewal of the same plan" do
       session = manage_session
       expect { expect(update_membership(manage_session: session, **plan).parsed_body).to include("success" => true) }.not_to any_question

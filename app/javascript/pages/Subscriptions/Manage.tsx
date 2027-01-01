@@ -356,11 +356,27 @@ export const useManagedSubscription = ({
         : Math.max(price - subscription.prorated_discount_price_cents, getMinPriceCents(product.currency_code));
 
   // The seller's app opened this page, so the member agrees to a higher price in an email first. The server decides.
+  // It also knows when a discount gets smaller over the years, which this page does not.
   const nextTerms = scheduled_change ?? subscription;
-  const isHigher =
-    price > nextTerms.price ||
-    price / numberOfMonthsInRecurrence(selection.recurrence ?? subscription.recurrence) >
-      nextTerms.price / numberOfMonthsInRecurrence(nextTerms.recurrence);
+  // While a discount lasts, a dearer plan can cost the same or less. So what a payment costs after it counts, too.
+  const endingDiscount = subscription.remaining_discount?.payments ? subscription.remaining_discount : null;
+  const regularPrice = !endingDiscount
+    ? price
+    : samePlanAndPrice
+      ? endingDiscount.regular_price
+      : priceCents * selection.quantity;
+  const nextRegularPrice = !endingDiscount
+    ? nextTerms.price
+    : scheduled_change
+      ? applyPlanChangeSelection(configurationSelectorProduct, {}, null, toSelection(scheduled_change)).priceCents *
+        scheduled_change.quantity
+      : endingDiscount.regular_price;
+  const months = numberOfMonthsInRecurrence(selection.recurrence ?? subscription.recurrence);
+  const nextMonths = numberOfMonthsInRecurrence(nextTerms.recurrence);
+  const isHigher = [
+    { chosen: price, next: nextTerms.price },
+    { chosen: regularPrice, next: nextRegularPrice },
+  ].some(({ chosen, next }) => chosen > next || chosen / months > next / nextMonths);
   const asksMember =
     manage_session !== null &&
     (restartable ||
@@ -694,6 +710,7 @@ export const useManagedSubscription = ({
       pwywMinimumPriceCents: subscriptionPWYWMinimumUnitPrice(priceCents, discountedPriceCents, pricingDiscount),
     },
     price,
+    regularPrice,
     amountDueToday,
     renewalPrice,
     recurrence,

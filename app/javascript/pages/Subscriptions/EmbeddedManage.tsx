@@ -114,10 +114,16 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
   const period = { monthly: "month", yearly: "year", quarterly: null, biannually: null, every_two_years: null }[
     recurrence
   ];
+  const formatPayment = (cents: number) =>
+    `${managed.formatPlanPrice(cents)} ${formatRecurrence(recurrence, subscription.is_single_charge)}${managed.addsTaxToPrice ? " plus tax" : ""}`;
+  const keepsIfConfirmed = managed.asksMember && takesBack && !managed.restartable;
   let note: string | null = null;
   // The button only sends the email. The rest of the words are about a change that the button makes.
-  if (managed.asksMember) note = takesBack && !managed.restartable ? `You keep ${kept} only if you confirm.` : null;
-  else if (managed.discountNotice) note = managed.discountNotice.trim();
+  if (keepsIfConfirmed) note = `You keep ${kept} only if you confirm.`;
+  else if (managed.asksMember) {
+    if (managed.regularPrice > managed.price)
+      note = `When your discount ends, you pay ${formatPayment(managed.regularPrice)}.`;
+  } else if (managed.discountNotice) note = managed.discountNotice.trim();
   else if (amountDueToday > 0)
     note = `A new ${period ?? "billing period"} starts today.${
       managed.price - unused === amountDueToday && unused > 0
@@ -150,7 +156,15 @@ const describeChange = (managed: Managed, method: ReturnType<typeof getMethod>) 
     note = note ? `${note} ${reason}` : reason;
   }
 
-  return { label, done, note, nextPayment, showsRenewal: chargesLeft !== 0 && managed.renewalPrice > 0, unchanged };
+  return {
+    label,
+    done,
+    note,
+    noteStandsOut: keepsIfConfirmed,
+    nextPayment,
+    renewal: chargesLeft !== 0 && managed.renewalPrice > 0 ? formatPayment(managed.renewalPrice) : null,
+    unchanged,
+  };
 };
 
 /** One card whose parts are divided by its own lines. Where the app around is the card, a line between the parts is enough. */
@@ -313,7 +327,7 @@ const Bill = ({
   asked: string | null;
   noteId: string;
 }) => {
-  const { totalPrice, vat, renewalPrice, recurrence } = managed;
+  const { totalPrice, vat } = managed;
   const loading = totalPrice === null;
 
   return (
@@ -333,20 +347,19 @@ const Bill = ({
           <span className="shrink-0 font-semibold">{formatUSDCentsWithExpandedCurrencySymbol(totalPrice)}</span>
         )}
       </div>
-      {words.showsRenewal ? (
+      {words.renewal ? (
         <div className="flex items-baseline justify-between gap-4 text-sm text-muted">
           <span>{words.nextPayment ? `From ${words.nextPayment}` : "After that"}</span>
-          {loading ? (
-            <Skeleton className="h-3 w-26" />
-          ) : (
-            <span>{`${managed.formatPlanPrice(renewalPrice)} ${formatRecurrence(recurrence, managed.subscription.is_single_charge)}${managed.addsTaxToPrice ? " plus tax" : ""}`}</span>
-          )}
+          {loading ? <Skeleton className="h-3 w-26" /> : <span>{words.renewal}</span>}
         </div>
       ) : null}
       {/* Room for the longest note, so that the page keeps its height while the buyer steps through the numbers. */}
       <p
         id={noteId}
-        className={classNames("min-h-[2lh] text-sm text-pretty @[25rem]:min-h-[1lh]", asked ? "mt-3" : "text-muted")}
+        className={classNames(
+          "min-h-[2lh] text-sm text-pretty @[25rem]:min-h-[1lh]",
+          asked || words.noteStandsOut ? "mt-3" : "text-muted",
+        )}
       >
         {asked ?? (loading ? null : words.note)}
       </p>

@@ -1157,6 +1157,82 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     expect(await submitted()).toMatchObject({ variants: ["starter"], perceived_price_cents: 500 });
   });
 
+  // $3 off each seat, for two more payments.
+  const discount = {
+    type: "fixed",
+    cents: 300,
+    product_ids: null,
+    expires_at: null,
+    minimum_quantity: null,
+    duration_in_billing_cycles: null,
+    minimum_amount_cents: null,
+  };
+  const discounted = (overrides: Record<string, unknown> = {}) => ({
+    ...waiting({
+      product: { is_multiseat_license: true },
+      change: null,
+      price: 900,
+      discount,
+      option_discounts: { starter: discount, crew: discount },
+      remaining_discount: { payments: 2, regular_price: 1200 },
+      ...overrides,
+    }),
+    manage_session: "signed",
+  });
+
+  it("asks the member before a plan that costs less only until their discount ends", async () => {
+    renderManage(discounted());
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    fill(screen.getByLabelText("Seats"), "3");
+    // $6 a month in place of $9, and $15 in place of $12 once the discount has ended.
+    expect(await submitted("Email me a link to confirm")).toMatchObject({
+      variants: ["starter"],
+      quantity: 3,
+      perceived_price_cents: 600,
+    });
+  });
+
+  it("does not ask before a plan that also costs less after the discount", async () => {
+    renderManage(discounted());
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    fill(screen.getByLabelText("Seats"), "2");
+    expect(await submitted()).toMatchObject({ variants: ["starter"], quantity: 2, perceived_price_cents: 400 });
+  });
+
+  it.each([
+    { seats: "4", costs: "$8 a month, then $20", label: "Email me a link to confirm" },
+    { seats: "2", costs: "$4 a month, then $10", label: "Update membership" },
+  ])("compares $costs with the change that waits", ({ seats, label }) => {
+    // $9 a month, then $12.
+    const change = { option_id: "crew", name: "Crew", recurrence: "monthly", quantity: 1, price: 900 };
+    renderManage(
+      discounted({ change, quantity: 2, price: 1800, remaining_discount: { payments: 2, regular_price: 2400 } }),
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Starter" }));
+    fill(screen.getByLabelText("Seats"), seats);
+    expect(screen.getByRole("button", { name: label })).toBeTruthy();
+  });
+
+  it("says that the server asked where only the server knows that a discount gets smaller", async () => {
+    mocks.updateSubscription.mockResolvedValue({ type: "confirmation_sent", message: "We emailed a link." });
+    vi.mocked(showAlert).mockClear();
+    vi.mocked(inertia.visit).mockClear();
+    const free = { ...discount, type: "percent", percents: 100, tiered: true };
+    renderManage(
+      discounted({
+        price: 0,
+        original_price: 0,
+        discount: free,
+        option_discounts: { starter: free, crew: free },
+        remaining_discount: null,
+      }),
+    );
+    fill(screen.getByLabelText("Seats"), "2");
+    expect(await submitted()).toMatchObject({ variants: ["crew"], quantity: 2, perceived_price_cents: 0 });
+    await waitFor(() => expect(showAlert).toHaveBeenCalledWith("We emailed a link.", "success"));
+    expect(inertia.visit).not.toHaveBeenCalled();
+  });
+
   it("opens from the email on the change to confirm, and says so until the buyer chooses another", async () => {
     openFromEmail("option=crew&recurrence=yearly&quantity=1&price=12000");
     renderManage(waiting(onStarter));

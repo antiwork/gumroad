@@ -62,7 +62,7 @@ class CustomerLowPriorityMailerPreview < ActionMailer::Preview
     subscription = Subscription.last
     CustomerLowPriorityMailer.subscription_change_confirmation(
       subscription&.id,
-      requested: { price_cents: 48_00, recurrence: "yearly", quantity: 3, option_id: subscription&.tier&.external_id, restart: false }
+      requested: { price_cents: 48_00, regular_price_cents: 48_00, recurrence: "yearly", quantity: 3, option_id: subscription&.tier&.external_id, restart: false }
     )
   end
 

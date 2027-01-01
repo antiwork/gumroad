@@ -393,19 +393,23 @@ class Subscription::UpdaterService
     # Stops an update that would make the member pay more, now or at a renewal, and says what they were asked to accept.
     # The price comes from the plan change itself, which is then rolled back.
     def result_for_unconfirmed_raise
+      current_terms = subscription.next_payment_terms(authenticated_offer_code_buyer: logged_in_user)
       requested = nil
       ActiveRecord::Base.transaction do
         update_plan!(original_purchase.purchase_offer_code_discount, skip_preparing_for_charge: true) if !same_plan_and_price? || (is_resubscribing && price_changed?)
         validate_perceived_prices_match if !same_plan_and_price? || overdue_for_charge
-        if raises_payments?
-          requested = {
-            price_cents: new_price_cents,
-            recurrence: new_recurrence,
+        new_terms = {
+          price_cents: new_price_cents,
+          regular_price_cents: subscription.regular_price_cents(authenticated_offer_code_buyer: logged_in_user),
+          recurrence: new_recurrence,
+        }
+        if raises_payments?(current_terms, new_terms)
+          requested = new_terms.merge(
             quantity: params[:quantity] || original_purchase.quantity,
             option_id: new_tier&.external_id,
             restart: is_resubscribing,
             keeps_plan: same_plan_and_price?,
-          }
+          )
         end
         raise ActiveRecord::Rollback
       end
@@ -417,15 +421,15 @@ class Subscription::UpdaterService
       self.original_purchase = subscription.reload.original_purchase
     end
 
-    def raises_payments?
+    def raises_payments?(current_terms, new_terms)
       return true if is_resubscribing || (upgrade? && should_charge_user?)
+      return false if same_plan_and_price? && (subscription.scheduled_plan_change.nil? || !(overdue_for_charge || keep_current_plan?))
 
-      scheduled = subscription.scheduled_plan_change
-      return false if same_plan_and_price? && (scheduled.nil? || !(overdue_for_charge || keep_current_plan?))
-
-      old_price_cents = scheduled&.perceived_price_cents || original_price_cents
-      old_recurrence = scheduled&.recurrence || original_recurrence
-      new_price_cents > old_price_cents || price_per_month(new_price_cents, new_recurrence) > price_per_month(old_price_cents, old_recurrence)
+      # While a discount lasts, a dearer plan can cost the same as the current one.
+      [:price_cents, :regular_price_cents].any? do |price|
+        new_terms[price] > current_terms[price] ||
+          price_per_month(new_terms[price], new_terms[:recurrence]) > price_per_month(current_terms[price], current_terms[:recurrence])
+      end
     end
 
     def price_per_month(cents, recurrence) = cents.fdiv(BasePrice::Recurrence.number_of_months_in_recurrence(recurrence))

@@ -275,18 +275,20 @@ describe CustomerLowPriorityMailer do
     let(:purchase) { create(:membership_purchase, link: product, tier:, price_cents: 5_00) }
     let(:subscription) { purchase.subscription }
 
-    def mail(**requested)
+    def mail(price_cents: 48_00, regular_price_cents: price_cents, **requested)
       CustomerLowPriorityMailer.subscription_change_confirmation(
-        subscription.id, requested: { price_cents: 48_00, recurrence: "yearly", quantity: 3, option_id: tier.external_id, restart: false, **requested }
+        subscription.id, requested: { price_cents:, regular_price_cents:, recurrence: "yearly", quantity: 3, option_id: tier.external_id, restart: false, **requested }
       )
     end
+
+    def rows(mail) = Nokogiri::HTML(mail.body.encoded).css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }
 
     it "tells the member what was asked for and links to the page with that plan chosen" do
       expect(mail.to).to eq [subscription.email]
       expect(mail.subject).to eq "Confirm that you want to change your membership"
       body = Nokogiri::HTML(mail.body.encoded)
       expect(body.text).to include(product.name, "This happens only if you confirm")
-      expect(body.css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }).to eq(
+      expect(rows(mail)).to eq(
         "Plan" => "Second Tier", "Seats" => "3 (you have 1 now)", "Price if you confirm" => "$48 a year", "Price if you don't confirm" => "$5 a month"
       )
       link = URI.parse(body.at_xpath("//a[text()='Review and confirm']")["href"])
@@ -315,13 +317,24 @@ describe CustomerLowPriorityMailer do
     end
 
     it "asks about keeping the current plan in its own words" do
-      create(:subscription_plan_change, subscription:, tier: product.tiers.find_by!(name: "First Tier"), recurrence: "monthly", perceived_price_cents: 3_00)
+      create(:subscription_plan_change, subscription:, tier: product.tiers.find_by!(name: "First Tier"), recurrence: "monthly", perceived_price_cents: 2_50)
       keep = mail(keeps_plan: true, price_cents: 5_00, recurrence: "monthly", quantity: 1)
       expect(keep.subject).to eq "Confirm that you want to keep your current plan"
       body = Nokogiri::HTML(keep.body.encoded)
       expect(body.text).to include("asked to keep your current plan for #{product.name}. This happens only if you confirm.")
-      expect(body.css("table.details tr").to_h { |row| row.css("th, td").map { _1.text.strip } }).to eq(
-        "Plan" => "Second Tier", "Seats" => "1", "Price if you confirm" => "$5 a month", "Price if you don't confirm" => "$3 a month"
+      expect(rows(keep)).to eq(
+        "Plan" => "Second Tier", "Seats" => "1", "Price if you confirm" => "$5 a month", "Price if you don't confirm" => "$2.50 a month"
+      )
+    end
+
+    it "gives the price after a discount that ends" do
+      offer_code = create(:percentage_offer_code, user: product.user, products: [product], amount_percentage: 50, duration_in_billing_cycles: 3)
+      purchase.update!(offer_code:, displayed_price_cents: 2_50)
+      purchase.create_purchase_offer_code_discount!(offer_code:, offer_code_amount: 50, offer_code_is_percent: true, pre_discount_minimum_price_cents: 5_00, duration_in_billing_cycles: 3)
+      subscription.reload
+      expect(rows(mail(price_cents: 24_00, regular_price_cents: 48_00))).to include(
+        "Price if you confirm" => "$24 a year until your discount ends, then $48 a year",
+        "Price if you don't confirm" => "$2.50 a month until your discount ends, then $5 a month"
       )
     end
 
