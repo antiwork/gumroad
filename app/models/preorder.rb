@@ -176,19 +176,19 @@ class Preorder < ApplicationRecord
     seller == purchaser
   end
 
-  def mobile_json_data(include_product_updates: true)
-    if charge_purchase_successful?
-      preorder_charge_purchase = purchases.last
-      # A successful charge purchase can have no url_redirect: create_url_redirect! skips gift
-      # senders and commission completions, and preorders charged before it existed have none.
-      if preorder_charge_purchase.url_redirect.present?
-        return preorder_charge_purchase.url_redirect.product_json_data(include_product_updates:)
-      end
+  # A library transfer moves the charge and leaves the authorization with the first buyer.
+  def mobile_purchase
+    latest = purchases.last
+    latest&.successful? ? latest : authorization_purchase
+  end
 
-      return mobile_json_data_for_purchase(preorder_charge_purchase, include_product_updates:)
+  def mobile_json_data(purchase: mobile_purchase, include_product_updates: true)
+    if purchase&.successful? && purchase.url_redirect.present?
+      return purchase.url_redirect.product_json_data(include_product_updates:)
     end
-    result = mobile_json_data_for_purchase(authorization_purchase, include_product_updates:)
-    result[:preorder_data] = { external_id:, release_at: preorder_link.release_at }
+
+    result = mobile_json_data_for_purchase(purchase, include_product_updates:)
+    result[:preorder_data] = { external_id:, release_at: preorder_link.release_at } unless purchase&.successful?
     result
   end
 

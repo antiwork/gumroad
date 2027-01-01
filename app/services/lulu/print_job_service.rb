@@ -101,24 +101,30 @@ class Lulu::PrintJobService
     end
 
     def refuse(reason)
-      report_missing_copy(reason) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      # A refused job leaves the scheduled sweep, so keep it eligible until the email is queued.
+      LuluPrintJob.transaction(requires_new: true) do
+        report_missing_copy(reason) if change(status: LuluPrintJob::REFUSED, status_message: reason)
+      end
       nil
     end
 
     # The status is saved last and every step before it can run twice, so the next run finishes one that stopped halfway.
     def save_answer(answer)
+      seen = job.values_at(:status, :submitted_at)
       status = answer.fetch("status").fetch("name").downcase
       case status
-      when *LuluPrintJob::SHIPPED then announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
+      when *LuluPrintJob::SHIPPED
+        report_refunded_copy(status) if sale_undone?
+        announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
       when LuluPrintJob::REJECTED, LuluPrintJob::CANCELED then replace_missing_copy(status) unless sale_undone?
-      when *LuluPrintJob::PRINTING then report_refunded_copy(status) if job.cancelable_at_lulu? && sale_undone?
+      when *LuluPrintJob::PRINTING then report_refunded_copy(status) if sale_undone?
       when LuluPrintJob::ERROR then report_stuck_job(status)
       when LuluPrintJob::UNPAID then report_stuck_job(status) if job.submitted_at < UNPAID_LIMIT.ago
       end
 
       job.with_lock do
         # Another worker can have a newer answer.
-        next if job.status.in?(LuluPrintJob::ENDED)
+        next if job.status.in?(LuluPrintJob::ENDED) || job.values_at(:status, :submitted_at) != seen
 
         job.update!(lulu_id: answer.fetch("id"), status:, status_message: answer["status"]["message"], updated_at: Time.current)
       end
@@ -128,14 +134,15 @@ class Lulu::PrintJobService
     def announce_parcel(tracking_url)
       job.update!(tracking_url:) if Shipment.display_safe_tracking_link(tracking_url)
       mark_sale_as_shipped unless seller_has_copies_to_send?
-      SentEmailInfo.ensure_mailer_uniqueness("CustomerLowPriorityMailer", "printed_copy_shipped", job.id) do
-        CustomerLowPriorityMailer.printed_copy_shipped(job.id).deliver_later(queue: "low")
-      end
+      deliver_once(CustomerLowPriorityMailer, :printed_copy_shipped, queue: "low")
     end
 
     def mark_sale_as_shipped
-      shipment = job.purchase.shipment || Shipment.new(purchase: job.purchase)
-      shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      purchase = job.purchase
+      purchase.with_lock do
+        shipment = purchase.shipment || purchase.build_shipment
+        shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
+      end
     end
 
     # The seller sends the books of a bundle that do not come from Lulu, and then marks the sale as shipped.
@@ -153,13 +160,22 @@ class Lulu::PrintJobService
 
     def report_missing_copy(reason)
       ErrorNotifier.notify("A sold copy will not be printed", lulu_print_job_id: job.id, reason:)
-      SentEmailInfo.ensure_mailer_uniqueness("ContactingCreatorMailer", "printed_copy_missing", job.id) do
-        ContactingCreatorMailer.printed_copy_missing(job.id).deliver_later(queue: "default")
+      deliver_once(ContactingCreatorMailer, :printed_copy_missing, queue: "default")
+    end
+
+    # Roll back the claim when the queue refuses the message so that the next run can send it.
+    def deliver_once(mailer, action, queue:)
+      SentEmailInfo.transaction(requires_new: true) do
+        SentEmailInfo.ensure_mailer_uniqueness(mailer.name, action.to_s, job.id) do
+          raise ActiveJob::EnqueueError unless mailer.public_send(action, job.id).deliver_later(queue:)
+        end
       end
     end
 
     def report_refunded_copy(status)
-      ErrorNotifier.notify("Lulu prints a refunded copy", lulu_print_job_id: job.id, status:)
+      SentEmailInfo.ensure_mailer_uniqueness("ErrorNotifier", "lulu_prints_refunded_copy", job.id) do
+        ErrorNotifier.notify("Lulu prints a refunded copy", lulu_print_job_id: job.id, status:)
+      end
     end
 
     def report_stuck_job(status)

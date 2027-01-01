@@ -215,9 +215,6 @@ describe "Product creation", type: :system, js: true do
 
   context "seller is eligible for service products" do
     let(:seller) { create(:user, :eligible_for_service_products) }
-    before do
-      Feature.activate(:product_edit_react)
-    end
 
     it "creates a coffee product" do
       visit new_product_path

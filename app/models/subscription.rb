@@ -37,6 +37,8 @@ class Subscription < ApplicationRecord
   ALLOWED_TIME_BEFORE_SENDING_REPEATED_CANCELLATION_EMAIL_TO_CREATOR = 7.days
 
   CARD_ATTRIBUTES = %i[charge_processor_id merchant_account_id stripe_fingerprint card_type card_visual card_country card_expiry_month card_expiry_year credit_card_zipcode].freeze
+  # The card that renewals use, and the state of its Indian mandate.
+  RENEWAL_CARD_ATTRIBUTES = %i[credit_card_id stripe_mandate_id renewal_disabled_due_to_indian_card_mandate indian_card_mandate_hold_pending indian_card_mandate_requires_reauthorization].freeze
 
   AutoRenewalDiscount = Struct.new(:offer_code, :offer_code_amount, :offer_code_is_percent, keyword_init: true) do
     def resolved_percent
@@ -273,6 +275,19 @@ class Subscription < ApplicationRecord
     return cached_tiered_pwyw_renewal_pre_discount_total_cents if cached_tiered_pwyw_renewal_pre_discount_total_cents.present?
 
     original_purchase.displayed_price_cents_before_offer_code(include_deleted: true) || original_purchase.displayed_price_cents
+  end
+
+  # What a payment costs once a limited code has ended, or a tiered code has reached its last tier.
+  # A membership with a fixed length can make its last payment before that.
+  def regular_price_cents(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
+    payments_after_next = remaining_charges_count - 1 if has_fixed_length?
+    limited = !is_installment_plan && original_purchase.purchase_offer_code_discount&.duration_in_billing_cycles.present?
+    code_ends = limited && !(payments_after_next && discount_applies_to_next_charge?(charges_before: payments_after_next))
+    return renewal_pre_discount_total_cents if code_ends && reuse_original_discount_on_next_charge?
+
+    price_cents = current_subscription_price_cents(authenticated_offer_code_buyer:)
+    last_payment_at = payments_after_next ? [renews_at, Time.current].max + payments_after_next * period : 100.years.from_now
+    [price_cents, next_charge_price_cents(authenticated_offer_code_buyer:, as_of: last_payment_at)].max
   end
 
   # True only when the subscription renews at $0 for good: the next charge is free and the
@@ -559,6 +574,7 @@ class Subscription < ApplicationRecord
           charge.update!(membership_change_canceled_before_approval: true, is_access_revoked: true, pending_membership_purchase_id: nil)
           next
         end
+        replace_card_after_approval!(charge) if charge.membership_card_awaiting_approval
       end
 
       unless charge.pending_membership_purchase_id
@@ -1904,6 +1920,13 @@ class Subscription < ApplicationRecord
     BasePrice::Recurrence.seconds_in_recurrence(recurrence)
   end
 
+  # Converting a gift moves billing to the payer and clears the sender flag.
+  # The gift still identifies the purchase that owns the content.
+  def mobile_purchase
+    gift = true_original_purchase&.gift_given
+    gift ? gift.giftee_purchase : original_purchase
+  end
+
   def subscription_mobile_json_data
     return nil unless alive?
 
@@ -1914,7 +1937,7 @@ class Subscription < ApplicationRecord
       recurring_amount: original_purchase.formatted_display_price
     }
     json_data[:subscription_data] = subscription_data
-    purchase = original_purchase
+    purchase = mobile_purchase
     if purchase
       json_data[:purchase_id] = purchase.external_id
       json_data[:purchased_at] = purchase.created_at
@@ -1926,7 +1949,10 @@ class Subscription < ApplicationRecord
   end
 
   def updates_mobile_json_data
-    original_purchase.product_installments.map { |installment| installment.installment_mobile_json_data(purchase: original_purchase, subscription: self) }
+    purchase = mobile_purchase
+    return [] unless purchase
+
+    purchase.product_installments.map { |installment| installment.installment_mobile_json_data(purchase:, subscription: self) }
   end
 
   # Returns true if no new charge is needed else false
@@ -2232,12 +2258,21 @@ class Subscription < ApplicationRecord
   # What the buyer chose for the next renewal. A new price that the seller set is not theirs to take back.
   def scheduled_plan_change = subscription_plan_changes.alive.not_applied.not_for_product_price_change.last
 
-  # The listed price of the next payment, with the change that the buyer scheduled.
-  def next_payment_terms
+  # The listed price of the next payment, and of a payment after the discount has ended, with the change that the buyer scheduled.
+  def next_payment_terms(authenticated_offer_code_buyer: AUTHENTICATED_OFFER_CODE_BUYER_NOT_PROVIDED)
+    terms = {
+      price_cents: current_subscription_price_cents(authenticated_offer_code_buyer:),
+      regular_price_cents: regular_price_cents(authenticated_offer_code_buyer:),
+      recurrence:,
+    }
     plan_change = scheduled_plan_change
+    return terms unless plan_change
+
+    has_discount_that_ends = terms[:regular_price_cents] != terms[:price_cents]
     {
-      price_cents: plan_change&.perceived_price_cents || current_subscription_price_cents,
-      recurrence: plan_change&.recurrence || recurrence,
+      price_cents: plan_change.perceived_price_cents,
+      regular_price_cents: has_discount_that_ends ? plan_change.undiscounted_price_cents : plan_change.perceived_price_cents,
+      recurrence: plan_change.recurrence,
     }
   end
 
@@ -2301,6 +2336,22 @@ class Subscription < ApplicationRecord
       from.license&.update!(purchase_id: to.id)
       from.email_infos.each { |email_info| email_info.update!(purchase_id: to.id) }
       Comment.where(purchase: from).update_all(purchase_id: to.id)
+    end
+
+    # The new card never needs a mandate, so clear what a former Indian card left.
+    def replace_card_after_approval!(charge)
+      giftee_added_card = credit_card_id.nil? && gift? && !is_resubscription_pending_confirmation?
+      update!(credit_card: charge.credit_card)
+      clear_indian_card_mandate_state!(expected_credit_card_id: credit_card_id)
+      pending = charge.account_card_awaiting_approval
+      if pending && user && pending["user_id"] == user.id
+        user.with_lock do
+          charge.credit_card.users << user if user.credit_card_id == pending["credit_card_id"]
+        end
+      end
+      charge.membership_card_awaiting_approval = nil
+      charge.account_card_awaiting_approval = nil
+      after_commit { CustomerLowPriorityMailer.subscription_giftee_added_card(id).deliver_later } if giftee_added_card
     end
 
     # `cookie_key` changes with a Library transfer, so a session ends there as the cookie does.

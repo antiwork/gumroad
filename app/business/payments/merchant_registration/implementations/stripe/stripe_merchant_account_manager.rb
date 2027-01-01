@@ -3111,11 +3111,9 @@ module StripeMerchantAccountManager
 
     attributes = {
       metadata:,
-      # TODO replace `bank_account` with `external_account` (https://stripe.com/docs/upgrades#2015-10-01)
-      # The `bank_account` is a deprecated field that continues to be supported, but the docs say it should
-      # be renamed to `external_account`. Renaming the field causes a problem when calling `update_bank_account`
-      # ("Cannot save property `external_account` containing an API resource. It doesn't appear to be persisted and is not marked as `save_with_parent`.")
-      # Everything works well during account creation. Seems to be an issue with stripe ruby gem.
+      # Stripe's old name for `external_account` (https://stripe.com/docs/upgrades#2015-10-01), which it still takes.
+      # The new name works when an account is created, but the stripe gem refuses it in `update_bank_account`:
+      # "Cannot save property `external_account` containing an API resource. It doesn't appear to be persisted and is not marked as `save_with_parent`."
       bank_account: bank_account_field,
       settings:
     }

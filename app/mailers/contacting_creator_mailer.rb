@@ -827,6 +827,14 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "New follows on your Gumroad profile may be paused soon"
   end
 
+  # Sent by FollowFormReopenedNoticeJob after a closure that follow_form_paused told the seller about.
+  # No thresholds and no counts, for the same reason as above.
+  def follow_form_reopened(user_id)
+    @seller = User.find(user_id)
+    return do_not_send unless @seller.account_active?
+    @subject = "The follow form on your Gumroad profile is open again"
+  end
+
   def payout_setup_retry_exhausted(user_id, marker_type)
     @seller = User.find(user_id)
     return do_not_send unless @seller.account_active?

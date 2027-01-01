@@ -130,7 +130,7 @@ describe("Product checkout with upsells", type: :system, js: true) do
         cross_sell.update!(offer_code: upsell_offer_code)
       end
 
-      it "charges the discounted price the buyer accepted" do
+      def accept_cross_sell_then_reload_after_decline
         requests = []
         subscriber = ActiveSupport::Notifications.subscribe("process_action.action_controller") do |*, payload|
           requests << "#{payload[:controller]}##{payload[:action]}"
@@ -146,10 +146,6 @@ describe("Product checkout with upsells", type: :system, js: true) do
         end
         expect(page).to have_alert(text: "Your card has insufficient funds.")
 
-        declined_purchase = Purchase.where(link: product).last
-        expect(declined_purchase.purchase_state).to eq("failed")
-        expect(declined_purchase.offer_code).to eq(upsell_offer_code)
-
         wait_until_true(sleep_interval: CheckoutPresenter::CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS) do
           last_order_request = requests.rindex { _1.start_with?("OrdersController#") }
           last_order_request && requests.rindex("CheckoutController#update").to_i > last_order_request
@@ -158,14 +154,38 @@ describe("Product checkout with upsells", type: :system, js: true) do
 
         expect(page).to have_cart_item("Offered product")
         expect(page).to have_text("Discounts -US$9", normalize_ws: true)
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      end
+
+      it "charges the discounted price the buyer accepted" do
+        accept_cross_sell_then_reload_after_decline
+
+        declined_purchase = Purchase.where(link: product).last
+        expect(declined_purchase.purchase_state).to eq("failed")
+        expect(declined_purchase.offer_code).to eq(upsell_offer_code)
+
         check_out(selected_product)
 
         purchase = Purchase.successful.find_by!(link: product)
         expect(purchase.offer_code).to eq(upsell_offer_code)
         expect(purchase.price_cents).to eq(1_00)
         expect(purchase.upsell_purchase.upsell).to eq(cross_sell)
-      ensure
-        ActiveSupport::Notifications.unsubscribe(subscriber) if subscriber
+      end
+
+      it "charges the full price of the add-on when the buyer removes the product it was offered with" do
+        accept_cross_sell_then_reload_after_decline
+
+        within_cart_item "Product" do
+          click_on "Remove"
+        end
+        check_out(product)
+
+        purchase = Purchase.successful.sole
+        expect(purchase.link).to eq(product)
+        expect(purchase.price_cents).to eq(10_00)
+        expect(purchase.offer_code).to be_nil
+        expect(purchase.upsell_purchase).to be_nil
       end
     end
 
@@ -811,35 +831,6 @@ describe("Product checkout with upsells", type: :system, js: true) do
       purchase = Purchase.last
       expect(purchase.link).to eq(product)
       expect(purchase.upsell_purchase).to be_nil
-    end
-  end
-
-  context "when the buyer removes the cross-sell triggering product from the cart" do
-    it "removes the cross-sell from the cart" do
-      visit selected_product.long_url
-      add_to_cart(selected_product)
-
-      fill_checkout_form(selected_product)
-      click_on "Pay"
-      within_modal "Cross-sell" do
-        click_on "Add to cart"
-      end
-      # TODO (sm17p): This is a bug.
-      # As per ensure_only_one_alive_cart_per_user, two alive carts per user are not allowed.
-      # The actual user flow always processes the cart even after cross sell product is removed so the user ends up buying the removed cross sell product.
-      wait_until_true(sleep_interval: CheckoutPresenter::CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS) { Cart.alive.last.cart_products.alive.count == 2 }
-
-      visit checkout_path
-      expect(page).to have_text("Discounts -US$1", normalize_ws: true)
-      within_cart_item "Product" do
-        click_on "Remove"
-      end
-      check_out(product)
-
-      purchase = Purchase.last
-      expect(purchase.upsell_purchase).to be_nil
-      expect(purchase.offer_code).to be_nil
-      expect(purchase.price_cents).to eq(100)
     end
   end
 

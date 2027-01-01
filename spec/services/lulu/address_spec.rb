@@ -53,6 +53,12 @@ describe Lulu::Address do
     expect(address(**canada, state: "ON", zip_code: nil).error).to eq(message)
   end
 
+  it "distinguishes the Canadian territories that share the first postal letter" do
+    expect(address(country: "Canada", state: "NT", zip_code: "X0A 0H0").error).to be_present
+    expect(address(country: "Canada", state: "NU", zip_code: "X1A 2N4").error).to be_present
+    expect(address(country: "Canada", state: "NT", zip_code: "x1a 2n4").error).to be_nil
+  end
+
   it "sends no state to a country where Lulu needs none" do
     uk = address(country: "United Kingdom", city: "London", state: "London", zip_code: "SW1A 1AA")
 

@@ -12,12 +12,12 @@ describe "Wishlist show page", :js, type: :system do
   let(:membership_product) do
     create(:membership_product_with_preset_tiered_pricing, :recommendable, name: "Membership Product", description: "A recurring membership", recurrence_price_values: [
              {
-               "monthly": { enabled: true, price: 2 },
-               "yearly": { enabled: true, price: 4 }
+               "monthly": { enabled: true, price_cents: 2_00 },
+               "yearly": { enabled: true, price_cents: 4_00 }
              },
              {
-               "monthly": { enabled: true, price: 5 },
-               "yearly": { enabled: true, price: 12 }
+               "monthly": { enabled: true, price_cents: 5_00 },
+               "yearly": { enabled: true, price_cents: 12_00 }
              }
            ])
   end

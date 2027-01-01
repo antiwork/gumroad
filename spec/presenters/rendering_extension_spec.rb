@@ -158,6 +158,7 @@ describe "RenderingExtension" do
                 header_nav: false,
                 ask_agents: [],
                 dashboard_trial: false,
+                buyer_nav: false,
               },
               current_seller: UserPresenter.new(user: seller).as_current_seller,
               csp_nonce: SecureHeaders.content_security_policy_script_nonce(stubbed_view_context.request),
@@ -167,6 +168,22 @@ describe "RenderingExtension" do
               }
             }
           )
+        end
+      end
+
+      describe "buyer_nav" do
+        let(:seller) { create(:named_seller) }
+        let(:user) { create(:user) }
+        let(:pundit_user) { SellerContext.new(user:, seller:) }
+
+        before { create(:team_membership, user:, seller:, role: TeamMembership::ROLE_ADMIN) }
+
+        it "follows the flag of the signed-in user" do
+          Feature.activate_user(:buyer_nav, seller)
+          expect(RenderingExtension.custom_context(stubbed_view_context)[:logged_in_user][:buyer_nav]).to eq(false)
+
+          Feature.activate_user(:buyer_nav, user)
+          expect(RenderingExtension.custom_context(stubbed_view_context)[:logged_in_user][:buyer_nav]).to eq(true)
         end
       end
 
