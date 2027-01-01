@@ -142,6 +142,7 @@ type CheckoutIndexPageProps = {
   // True in a frame on the seller's own site. The cart then lives in this page alone.
   embed?: boolean;
   several_link_codes?: boolean;
+  empty_cart_store_link?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -1374,6 +1375,7 @@ const CheckoutIndexPage = () => {
               shareUrl={props.cart_share_url ?? arrivalUrl}
               embedded={embedded}
               severalLinkCodes={props.several_link_codes ?? false}
+              emptyCartStoreLink={props.empty_cart_store_link ?? false}
               refusal={refusal}
             />
           </CheckoutThemeProvider>

@@ -437,6 +437,15 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:several_link_codes]).to be(true)
     end
 
+    it "lets an emptied cart lead back to the store only while the feature is on" do
+      get :show
+      expect(inertia.props[:empty_cart_store_link]).to be(false)
+
+      Feature.activate(:checkout_empty_cart_store_link)
+      get :show
+      expect(inertia.props[:empty_cart_store_link]).to be(true)
+    end
+
     it "prefills the name and country a link gives" do
       Feature.activate(:checkout_link_buyer_prefill)
 
