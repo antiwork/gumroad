@@ -101,6 +101,43 @@ describe SubscriptionsController do
       end
     end
 
+    describe "POST accept_cancellation_offer" do
+      let(:card) { create(:indian_stripe_credit_card, card_country: Compliance::Countries::USA.alpha2) }
+
+      before do
+        @purchase.update!(price_cents: 10_00, displayed_price_cents: 10_00)
+        @subscription.update!(credit_card: card)
+        create(:percentage_cancellation_discount_offer_code, user: seller, products: [@product], amount_percentage: 25)
+        Feature.activate_user(Subscription::CancellationOffer::FEATURE, seller)
+        cookies.encrypted[@subscription.cookie_key] = @subscription.external_id
+      end
+
+      def next_price = Subscription.find(@subscription.id).next_charge_price_cents
+      def accept(price_cents: 7_50) = post(:accept_cancellation_offer, params: { id: @subscription.external_id, price_cents: })
+
+      it "lowers the price of the next payment" do
+        expect { accept }.to change { next_price }.from(10_00).to(7_50)
+
+        expect(response).to redirect_to(manage_subscription_path(@subscription.external_id))
+        expect(flash[:alert]).to be_nil
+      end
+
+      it "says why when the offer can't be taken" do
+        expect { accept(price_cents: 5_00) }.not_to change { next_price }
+
+        expect(response).to redirect_to(manage_subscription_path(@subscription.external_id))
+        expect(flash[:alert]).to eq("This offer just changed. Check the new price and try again.")
+      end
+
+      it "is only for the member" do
+        cookies.encrypted[@subscription.cookie_key] = nil
+
+        expect { accept }.not_to change { next_price }
+
+        expect(response).to redirect_to(new_subscription_magic_link_path(@subscription.external_id))
+      end
+    end
+
     describe "GET manage" do
       context "when subscription has ended" do
         it "returns 404" do
