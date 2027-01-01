@@ -144,13 +144,11 @@ class PayoutsPresenter
       total_pages = (payouts_count / PAST_PAYMENTS_PER_PAGE.to_f).ceil
       page_num = scalar_page_number(params[:page])
 
-      if page_num <= 0
-        1
-      elsif page_num > total_pages && total_pages != 0
-        total_pages
-      else
-        page_num
-      end
+      # No payouts at all means Pagy has one empty page, so any page above 1
+      # overflows it. The remaining branches only run when total_pages >= 1.
+      return 1 if total_pages.zero?
+
+      page_num.clamp(1, total_pages)
     end
 
     # The page arrives from the query string; a nested or repeated param

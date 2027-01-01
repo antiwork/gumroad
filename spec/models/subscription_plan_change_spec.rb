@@ -101,6 +101,24 @@ describe SubscriptionPlanChange do
     end
   end
 
+  describe "#undiscounted_price_cents" do
+    let(:product) { create(:membership_product_with_preset_tiered_pricing, is_multiseat_license: true) }
+    let(:subscription) { create(:membership_purchase, link: product, price_cents: 5_00).subscription }
+    let(:plan_change) do
+      create(:subscription_plan_change, subscription:, tier: product.tiers.find_by!(name: "Second Tier"), recurrence: "monthly", quantity: 3, perceived_price_cents: 7_50)
+    end
+
+    it "is the listed price of the plan for all seats" do
+      expect(plan_change.undiscounted_price_cents).to eq 15_00
+    end
+
+    it "is the agreed price when the plan lists none" do
+      plan_change.update!(recurrence: "yearly")
+      expect(plan_change.undiscounted_price_cents).to eq 7_50
+      expect(create(:subscription_plan_change, tier: nil, perceived_price_cents: 3_00).undiscounted_price_cents).to eq 3_00
+    end
+  end
+
   describe "applying a price change to a fixed-length membership" do
     let(:product) { create(:membership_product_with_preset_tiered_pricing) }
     let(:tier) { product.tiers.first }

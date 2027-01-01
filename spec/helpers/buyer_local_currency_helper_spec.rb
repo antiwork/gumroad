@@ -308,6 +308,13 @@ describe CurrencyHelper do
         expect(props).to include(display_mode: "buyer_local", buyer_local_price_cents: 1599, rate: 0.8)
       end
 
+      it "takes a discount from the price it shows without the discount" do
+        props = helper.buyer_currency_display_props(product:, price_cents: 2340, undiscounted_price_cents: 2600, ip: "1.2.3.4")
+
+        # $26 is EUR 20.80, shown as EUR 21. 10% off that, not off EUR 20.80.
+        expect(props).to include(buyer_local_price_cents: 1890)
+      end
+
       it "gives the browser the figures to price options and discounts the same way" do
         display = helper.buyer_currency_display_props(product:, price_cents: 999, ip: "1.2.3.4")
         props = helper.buyer_local_price_props(product:, original_price_cents: 1999, buyer_currency_display: display)

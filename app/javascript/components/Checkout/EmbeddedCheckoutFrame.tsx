@@ -24,7 +24,8 @@ export const scrollToTopOfFrame = () => {
 };
 
 /** The seller's app reads the new state from its own server. It can open an expired page again, but not an ended one. */
-export const tellParentOfMembership = (type: "updated" | "cancelled" | "expired" | "ended") => tellParent({ type });
+export const tellParentOfMembership = (type: "updated" | "confirmation_sent" | "cancelled" | "expired" | "ended") =>
+  tellParent({ type });
 
 const LoadingPartsContext = React.createContext<React.Dispatch<React.SetStateAction<number>> | null>(null);
 

@@ -225,6 +225,42 @@ describe SubmitToIndexnowJob do
       expect(described_class.jobs.flat_map { _1["args"].first }).to match_array([product.id, other.id])
     end
 
+    it "does not queue the products again on a later paid sale" do
+      create(:purchase, link: product, price_cents: 100, created_at: 2.days.ago)
+      later = create(:purchase, link: product, price_cents: 100)
+      described_class.jobs.clear
+      $redis.del(RedisKey.indexnow_seller_submission(seller.id))
+
+      SubmitSellerToIndexnowJob.new.perform(seller.id, later.id)
+
+      expect(described_class.jobs).to be_empty
+    end
+
+    it "queues the products on the first paid sale after free and failed ones" do
+      create(:free_purchase, link: product)
+      create(:failed_purchase, link: product, price_cents: 100)
+      first_paid = create(:purchase, link: product, price_cents: 100)
+      described_class.jobs.clear
+
+      SubmitSellerToIndexnowJob.new.perform(seller.id, first_paid.id)
+
+      expect(described_class.jobs.pluck("args")).to eq([[[product.id]]])
+    end
+
+    it "looks up earlier paid sales through the seller's index" do
+      purchase = create(:purchase, link: product, price_cents: 100)
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?("FROM `purchases`") }
+
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") do
+        SubmitSellerToIndexnowJob.new.perform(seller.id, purchase.id)
+      end
+
+      expect(queries).to contain_exactly(
+        a_string_matching(/FORCE INDEX\(`index_purchases_on_seller_id_and_purchase_state_and_created_at`\).*ORDER BY .*`created_at` DESC LIMIT 1/)
+      )
+    end
+
     it "submits only once if two first sales commit out of ID order" do
       earlier = create(:purchase_in_progress, link: product, seller:, price_cents: 100)
       described_class.jobs.clear

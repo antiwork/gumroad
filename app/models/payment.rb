@@ -22,7 +22,7 @@ class Payment < ApplicationRecord
   belongs_to :bank_account, optional: true
   has_and_belongs_to_many :balances, join_table: "payments_balances"
 
-  has_one :credit, foreign_key: :returned_payment_id
+  has_one :credit, -> { returned_payment_differences }, foreign_key: :returned_payment_id
 
   has_flags 1 => :was_created_in_split_mode,
             :column => "flags",
@@ -623,6 +623,7 @@ class Payment < ApplicationRecord
 
       if stripe_transfer_id.present? && stripe_connect_account_id.present?
         stripe_payout = Stripe::Payout.retrieve(stripe_transfer_id, { stripe_account: stripe_connect_account_id })
+        returns = stripe_payout["status"].in?(%w[canceled failed]) ? StripeConvertedPayout.returns(self, [stripe_payout]) : []
         with_lock do
           case stripe_payout["status"]
           when "paid"
@@ -633,6 +634,7 @@ class Payment < ApplicationRecord
           when "canceled"
             mark_processing! if state == CREATING
             mark_cancelled!
+            StripeConvertedPayout.book_returns!(self, returns)
             needs_reverse_transfer = true
           when "failed"
             # The reason rides along with the transition's own write, same as the webhook path. A
@@ -641,6 +643,7 @@ class Payment < ApplicationRecord
             # account with the payment already terminal — and this caller swallows the exception into
             # `errors`, which SyncStuckPayoutsJob discards, so it was silent.
             mark_failed!(stripe_payout["failure_code"].presence)
+            StripeConvertedPayout.book_returns!(self, returns)
             needs_reverse_transfer = true
             send_failure_email = true
           end
