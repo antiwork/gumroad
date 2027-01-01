@@ -294,7 +294,7 @@ class CustomersController < Sellers::BaseController
       purchases = current_seller.sales
         .by_email(purchase.email)
         .where(purchase_state: Purchase::NON_GIFT_SUCCESS_STATES)
-        .not_recurring_charge
+        .not_subscription_or_original_purchase
         .not_is_archived_original_subscription_purchase
         .not_is_gift_receiver_purchase
         .not_is_bundle_product_purchase
