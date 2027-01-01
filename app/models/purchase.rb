@@ -10,7 +10,7 @@ class Purchase < ApplicationRecord
           CreatorAnalyticsCallbacks, FlagShihTzu, AfterCommitEverywhere, CompletionHandler, Integrations,
           ChargeEventsHandler, AudienceMember, Reportable, Recommended, CustomFields, Charge::Disputable,
           Charge::Chargeable, Charge::Refundable, DisputeWinCredits, Order::Orderable, Paypal, Receipt, UnusedColumns, SecureExternalId,
-          ChargeProcessable
+          ChargeProcessable, LuluPrinting
 
   extend PreorderHelper
   extend ProductsHelper
@@ -345,6 +345,7 @@ class Purchase < ApplicationRecord
                                                                                                                                  }
     after_transition any => :successful, :do => :block_fraudulent_free_purchases!
     after_transition any => :successful, :do => :hold_for_young_account_basket!
+    after_transition any => :successful, :do => :create_lulu_print_jobs
     after_transition any => %i[successful not_charged gift_receiver_purchase_successful], :do => :schedule_order_review_reminder
     after_transition any => NON_GIFT_SUCCESS_STATES.map(&:to_sym), :do => :schedule_indian_card_mandate_registration_check
     after_transition any => any, :do => :log_transition
@@ -453,6 +454,7 @@ class Purchase < ApplicationRecord
   before_create :assign_is_multiseat_license
   before_create :check_for_fraud
   before_create :record_printed_edition
+  before_create :record_lulu_copies
   before_create :evaluate_chargeback_ring_signal
   before_create :toggle_off_can_contact_if_buyer_has_unsubscribed
 
@@ -5606,6 +5608,8 @@ class Purchase < ApplicationRecord
       purchase_sales_tax_info.save
       save
       tip.save! if errors.empty? && tip&.has_changes_to_save?
+      validate_lulu_copies_are_paid_for
+      return if errors.present?
 
       return unless should_prepare_for_charge
 
@@ -6579,6 +6583,9 @@ class Purchase < ApplicationRecord
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
+      elsif new_sale && printed_edition? && (files_error = link.lulu_files_error(versions: variant_attributes))
+        self.error_code, message = files_error
+        errors.add :base, message
       elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: variant_attributes, new_sale:)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "The creator cannot ship the product to the country you have selected."

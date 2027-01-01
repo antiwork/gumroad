@@ -12,7 +12,7 @@ class Lulu::LowestPrice
   def cents
     return unless edition.cost_cents_by_country && edition.shipping_cents_by_destination
 
-    seller_fee = edition.base_variant.owning_product.user.custom_fee_per_thousand.presence || Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND
+    seller_fee = seller.custom_fee_per_thousand.presence || Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND
     fee_per_thousand = seller_fee + Purchase::PROCESSOR_FEE_PER_THOUSAND
     return if fee_per_thousand >= 1000
 
@@ -25,6 +25,8 @@ class Lulu::LowestPrice
   private
     attr_reader :edition
 
+    def seller = edition.base_variant.owning_product.user
+
     def price_that_leaves(cost_cents, shipping_cents, fee_per_thousand)
       fixed_fee_cents = Purchase::GUMROAD_FIXED_FEE_CENTS + Purchase::PROCESSOR_FIXED_FEE_CENTS
       [
@@ -33,9 +35,9 @@ class Lulu::LowestPrice
       ].max.ceil
     end
 
-    # VAT is part of the price that a UK buyer sees.
+    # The seller can choose prices that include tax. Then a UK buyer's VAT comes out of the price.
     def vat_rate(country)
-      return 0 unless country == "GB"
+      return 0 unless country == "GB" && TaxInclusivePricing.applies_to?(seller:, country_code: country)
 
       ZipTaxRate.alive.where(country:).not_is_seller_responsible.not_is_epublication_rate.first&.combined_rate || 0
     end

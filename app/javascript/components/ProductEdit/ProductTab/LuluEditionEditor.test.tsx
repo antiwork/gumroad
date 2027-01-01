@@ -181,6 +181,7 @@ describe("LuluEditionEditor", () => {
   it("turns on with the default format", async () => {
     await renderEditor(null);
     expect(screen.queryByLabelText("Page size")).toBeNull();
+    expect(screen.getByText(/buyers can't order this version until Lulu accepts its pages and cover/u)).toBeDefined();
     api.saveLuluEdition.mockResolvedValue(respond({}));
 
     fireEvent.click(toggle());
@@ -453,10 +454,10 @@ describe("LuluEditionEditor", () => {
     product.price_cents = 1000;
     const view = await renderEditor(PASSED, { price_difference_cents: 234 });
     expect(screen.getByText("$12.34")).toBeDefined();
-    expect(screen.queryByText(/Raise it to/u)).toBeNull();
+    expect(screen.queryByText(/Raise this version's price/u)).toBeNull();
 
     view.rerender(tree({ price_difference_cents: null }));
-    expect(screen.getByText(/The price of this version is \$10\. Raise it to \$12\.34 or more/u)).toBeDefined();
+    expect(screen.getByText("Raise this version's price from $10 to at least $12.34.")).toBeDefined();
   });
 
   it("hides the lowest price after the currency changed", async () => {
@@ -464,11 +465,11 @@ describe("LuluEditionEditor", () => {
     currencyType = "jpy";
     view.rerender(tree());
 
-    expect(screen.queryByText(/lowest price/u)).toBeNull();
+    expect(screen.queryByText(/Charge at least/u)).toBeNull();
 
     view.rerender(tree({}, false));
     view.rerender(tree());
-    expect(screen.queryByText(/lowest price/u)).toBeNull();
+    expect(screen.queryByText(/Charge at least/u)).toBeNull();
 
     api.getLuluEdition.mockResolvedValueOnce(respond({ ...PASSED, currency_type: "jpy", lowest_price_cents: 1851 }));
     await saveProduct(view);

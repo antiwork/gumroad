@@ -43,11 +43,15 @@ describe Lulu::LowestPrice do
     expect(cents).to be_nil
   end
 
-  it "adds the VAT that is part of a UK price" do
+  it "adds the VAT of a UK price only when the seller's prices include tax" do
     create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false)
     edition.assign_attributes(cost_cents_by_country: { "GB" => 774 }, shipping_cents_by_destination: { "GB" => [522] })
+    Feature.activate_user(TaxInclusivePricing::FEATURE, product.user)
 
     expect(cents).to eq(1596)
+
+    product.user.update!(tax_inclusive_pricing_enabled: false)
+    expect(cents).to eq(1330)
   end
 
   it "is nil before the check has the costs and the shipping" do

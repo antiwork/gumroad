@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.1].define(version: 2027_01_05_000011) do
+ActiveRecord::Schema[7.1].define(version: 2027_01_05_000012) do
   create_table "active_storage_attachments", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
     t.string "name", limit: 191, null: false
     t.string "record_type", limit: 191, null: false
@@ -1496,6 +1496,31 @@ ActiveRecord::Schema[7.1].define(version: 2027_01_05_000011) do
     t.datetime "updated_at", null: false
     t.json "shipping_cents_by_destination"
     t.index ["base_variant_id"], name: "index_lulu_editions_on_base_variant_id", unique: true
+  end
+
+  create_table "lulu_print_jobs", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|
+    t.bigint "purchase_id", null: false
+    t.bigint "base_variant_id", null: false
+    t.string "external_id", null: false
+    t.string "lulu_id"
+    t.string "status", default: "pending", null: false
+    t.text "status_message"
+    t.integer "quantity", null: false
+    t.string "pod_package_id", null: false
+    t.string "interior_url", limit: 1024, null: false
+    t.string "interior_md5", null: false
+    t.string "cover_url", limit: 1024, null: false
+    t.string "cover_md5", null: false
+    t.string "shipping_level", null: false
+    t.integer "quoted_cost_cents", null: false
+    t.datetime "submitted_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["external_id"], name: "index_lulu_print_jobs_on_external_id", unique: true
+    t.index ["lulu_id"], name: "index_lulu_print_jobs_on_lulu_id", unique: true
+    t.index ["purchase_id", "base_variant_id"], name: "index_lulu_print_jobs_on_purchase_id_and_base_variant_id", unique: true
+    t.index ["status"], name: "index_lulu_print_jobs_on_status"
+    t.index ["submitted_at"], name: "index_lulu_print_jobs_on_submitted_at"
   end
 
   create_table "marketing_actions", charset: "utf8mb4", collation: "utf8mb4_unicode_ci", force: :cascade do |t|

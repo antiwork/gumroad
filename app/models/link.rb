@@ -1417,6 +1417,14 @@ class Link < ApplicationRecord
     destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
+  # Lulu prints a copy only from files it accepted. Without this error the buyer is told to change the address, which does not help.
+  def lulu_files_error(versions:)
+    versions = printed_bundle_products.map(&:variant) if is_bundle?
+    return if versions.filter_map(&:current_lulu_edition).all?(&:ready?)
+
+    [PurchaseErrorCode::LULU_FILES_NOT_READY, "We can't print and ship #{name} right now. Try again later."]
+  end
+
   # Check the parcel limit without pricing shipping again. A bundle has to fit every book's limit.
   def lulu_shipping_error(country_code, versions:, quantity:, zip_code:)
     limits = if is_bundle?

@@ -596,6 +596,7 @@ class Order::PreparePaymentIntentService
 
     def prepare_unconfirmed_charge
       resolve_merchant_account_and_fees
+      purchases_to_charge.each(&:validate_lulu_copies_are_paid_for)
       return if fail_all_purchases_when_any_errored
       return if block_unsupported_upi_recurring_charge_model
       return if block_klarna_final_amount_outside_window
