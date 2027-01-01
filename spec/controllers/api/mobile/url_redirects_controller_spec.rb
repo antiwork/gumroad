@@ -42,6 +42,9 @@ describe Api::Mobile::UrlRedirectsController do
   end
 
   describe "GET url_redirect_attributes" do
+    let(:buyer) { create(:user) }
+    let(:access_token) { create("doorkeeper/access_token", application: create(:oauth_application), resource_owner_id: buyer.id, scopes: "mobile_api").token }
+
     before do
       create(:rich_content, entity: @product, description: [
                { "type" => "fileEmbed", "attrs" => { "id" => @product_file1.external_id, "uid" => SecureRandom.uuid } },
@@ -50,9 +53,9 @@ describe Api::Mobile::UrlRedirectsController do
              ])
     end
     it "provides purchase link and file data if the url redirect is still valid" do
-      create(:purchase, url_redirect: @url_redirect, link: @product)
+      create(:purchase, purchaser: buyer, url_redirect: @url_redirect, link: @product)
 
-      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response).to match_json_schema("api/mobile/url_redirect")
 
@@ -64,29 +67,29 @@ describe Api::Mobile::UrlRedirectsController do
     end
 
     it "correctly marks if the url_redirect's purchase is invalid" do
-      create(:purchase, url_redirect: @url_redirect, purchase_state: "failed", link: @product)
-      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      create(:purchase, purchaser: buyer, url_redirect: @url_redirect, purchase_state: "failed", link: @product)
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response.parsed_body).to eq({ success: true, product: @url_redirect.product_json_data, purchase_valid: false }.as_json)
     end
 
     it "returns success when the url redirect has no associated product" do
-      url_redirect = create(:installment_url_redirect, installment: create(:installment, link: nil, seller: create(:named_user)))
-      get :url_redirect_attributes, params: { id: url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      url_redirect = create(:installment_url_redirect, installment: create(:audience_post, seller: create(:named_user)))
+      get :url_redirect_attributes, params: { id: url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response.parsed_body[:success]).to be true
       expect(response.parsed_body[:product][:url_redirect_external_id]).to eq(url_redirect.external_id)
     end
 
     it "does not return purchase link and file data redirect external id is invalid" do
-      get :url_redirect_attributes, params: { id: @url_redirect.external_id + "invalid", mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id + "invalid", mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 404
       expect(response.parsed_body).to eq({ success: false, message: "Could not find url redirect" }.as_json)
     end
 
     it "returns files in the correct order" do
-      create(:purchase, url_redirect: @url_redirect, link: @product)
-      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      create(:purchase, purchaser: buyer, url_redirect: @url_redirect, link: @product)
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response.parsed_body).to eq({ success: true, product: @url_redirect.product_json_data, purchase_valid: true }.as_json)
       expect(response.parsed_body["product"]["file_data"].map { |file| file["name"] }).to eq ["kFDzu.png", "magic.mp3", "test.png"]
@@ -102,8 +105,8 @@ describe Api::Mobile::UrlRedirectsController do
       pdf_variant = create(:variant, variant_category:)
       pdf_variant.product_files = [pdf_product_file]
 
-      create(:purchase, url_redirect: @url_redirect, link: @product, variant_attributes: [pdf_variant])
-      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      create(:purchase, purchaser: buyer, url_redirect: @url_redirect, link: @product, variant_attributes: [pdf_variant])
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response.parsed_body).to eq({ success: true, product: @url_redirect.product_json_data, purchase_valid: true }.as_json)
       expect(response.parsed_body["product"]["file_data"].map { |file| file["name"] }).to eq ["billion-dollar-company-chapter-0.pdf"]
@@ -114,11 +117,54 @@ describe Api::Mobile::UrlRedirectsController do
       url_redirect = create(:url_redirect, link: product)
       product.product_files << create(:product_file, position: 0, link: product, url: "#{AWS_S3_ENDPOINT}/#{S3_BUCKET}/attachment/pencil.png")
       subscription = create(:subscription, link: product, cancelled_at: Time.current)
-      create(:purchase, url_redirect:, is_original_subscription_purchase: true, purchaser: subscription.user, link: product, subscription:)
-      get :url_redirect_attributes, params: { id: url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+      create(:purchase, url_redirect:, is_original_subscription_purchase: true, purchaser: buyer, link: product, subscription:)
+      get :url_redirect_attributes, params: { id: url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
       assert_response 200
       expect(response.parsed_body["success"]).to eq true
       expect(response.parsed_body["product"]["file_data"]).to be_nil
+    end
+
+    it "requires a signed-in account" do
+      create(:purchase, purchaser: buyer, url_redirect: @url_redirect, link: @product)
+
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN }
+
+      expect(response).to have_http_status(:unauthorized)
+      expect(response.body).not_to include(@url_redirect.token)
+    end
+
+    it "answers as if the url redirect did not exist when somebody else bought it" do
+      create(:purchase, purchaser: create(:user), url_redirect: @url_redirect, link: @product)
+
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      expect(response).to have_http_status(:not_found)
+      expect(response.parsed_body).to eq({ success: false, message: "Could not find url redirect" }.as_json)
+    end
+
+    it "finds a purchase made with the account's email while signed out" do
+      create(:purchase, purchaser: nil, email: buyer.email, url_redirect: @url_redirect, link: @product)
+
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "refuses an account that has not confirmed the buyer's email" do
+      create(:purchase, purchaser: buyer, email: buyer.email, url_redirect: @url_redirect, link: @product)
+      buyer.update_column(:confirmed_at, nil)
+
+      get :url_redirect_attributes, params: { id: @url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "refuses a url redirect of a paid post that is tied to no buyer" do
+      url_redirect = create(:installment_url_redirect, installment: create(:installment, link: @product))
+
+      get :url_redirect_attributes, params: { id: url_redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      expect(response).to have_http_status(:not_found)
     end
   end
 

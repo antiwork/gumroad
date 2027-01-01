@@ -1430,6 +1430,10 @@ class Installment < ApplicationRecord
   class PreviewEmailError < StandardError
   end
 
+  def needs_purchase_to_access_content?
+    ![AUDIENCE_TYPE, FOLLOWER_TYPE, AFFILIATE_TYPE].include?(installment_type)
+  end
+
   private
     # message, no name or file is ok
     # if name or file, then need the other
@@ -1491,10 +1495,6 @@ class Installment < ApplicationRecord
         :name,
         [:name, :id]
       ]
-    end
-
-    def needs_purchase_to_access_content?
-      ![AUDIENCE_TYPE, FOLLOWER_TYPE, AFFILIATE_TYPE].include?(installment_type)
     end
 
     def shown_on_profile_only_for_confirmed_users
