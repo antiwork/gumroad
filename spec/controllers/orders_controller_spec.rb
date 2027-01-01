@@ -3038,7 +3038,6 @@ describe OrdersController, :vcr do
           product_2.user.update!(notification_endpoint: "https://example.com")
 
           product_2.update!(custom_permalink: "test_custom_permalink", price_cents: 0)
-          multiple_purchase_params[:url_parameters] = "{}"
         end
 
         it "sends no url_parameters when only the referrer has a query string" do
