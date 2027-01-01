@@ -511,8 +511,8 @@ describe "Product with installment plan", type: :system, js: true do
         expect(page).to have_text("Subtotal US$1,723.66", normalize_ws: true)
         expect(page).to have_text("GST US$310.26", normalize_ws: true)
         expect(page).to have_text("Total US$2,033.92", normalize_ws: true)
-        expect(page).to have_text("Payment today US$884.82", normalize_ws: true)
-        expect(page).to have_text("Future installments US$1,149.10", normalize_ws: true)
+        expect(page).to have_text("Payment today US$677.98", normalize_ws: true)
+        expect(page).to have_text("Future installments US$1,355.94", normalize_ws: true)
 
         fill_checkout_form(product, zip_code: nil)
         click_on "Pay"
@@ -524,6 +524,7 @@ describe "Product with installment plan", type: :system, js: true do
         expect(purchase).to have_attributes(
                               price_cents: 57456,
                               displayed_price_cents: 49834,
+                              gumroad_tax_cents: 10342,
                               is_installment_payment: true,
                               is_original_subscription_purchase: true,
                               )
@@ -540,6 +541,7 @@ describe "Product with installment plan", type: :system, js: true do
         expect(subscription.purchases.successful.last).to have_attributes(
                                                             price_cents: 57455,
                                                             displayed_price_cents: 49833,
+                                                            gumroad_tax_cents: 10342,
                                                             is_installment_payment: true,
                                                             is_original_subscription_purchase: false,
                                                             )
