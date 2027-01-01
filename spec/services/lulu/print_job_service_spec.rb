@@ -270,6 +270,14 @@ describe Lulu::PrintJobService do
       expect(job.purchase.lulu_print_jobs.count).to eq(1)
     end
 
+    it "sends the mail about a missing copy after the seller got the cost back" do
+      lulu_says("CANCELED")
+      now = Time.current
+
+      expect { perform }.to have_enqueued_mail(ContactingCreatorMailer, :printed_copy_missing).with(job.id).at(a_value > now + 2.seconds)
+      expect(ContactingCreatorMailer.printed_copy_missing(job.id).body.encoded).to include("back into your Gumroad balance")
+    end
+
     it "does nothing more for a refunded sale" do
       refund!
       %w[REJECTED CANCELED].each do |name|

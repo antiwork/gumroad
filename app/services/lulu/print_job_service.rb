@@ -164,10 +164,11 @@ class Lulu::PrintJobService
     end
 
     # Roll back the claim when the queue refuses the message so that the next run can send it.
+    # The mail waits, because it says what is saved after this: the status, and the cost that the seller got back.
     def deliver_once(mailer, action, queue:)
       SentEmailInfo.transaction(requires_new: true) do
         SentEmailInfo.ensure_mailer_uniqueness(mailer.name, action.to_s, job.id) do
-          raise ActiveJob::EnqueueError unless mailer.public_send(action, job.id).deliver_later(queue:)
+          raise ActiveJob::EnqueueError unless mailer.public_send(action, job.id).deliver_later(queue:, wait: 3.seconds)
         end
       end
     end
