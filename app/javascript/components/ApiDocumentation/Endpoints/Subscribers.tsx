@@ -175,9 +175,9 @@ export const CreateManageSession = () => (
           more, or starts an ended one again, we email the member and nothing changes until they confirm.
         </p>
         <p>
-          To show the page in an iframe, see{" "}
+          You can also{" "}
           <a href="/help/article/44-build-gumroad-into-your-website#membership-on-your-website">
-            memberships in your own app
+            show the page in an iframe
           </a>
           .
         </p>
