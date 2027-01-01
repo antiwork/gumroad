@@ -674,6 +674,7 @@ describe CustomerLowPriorityMailer do
 
     before do
       purchase.subscription.user.update!(email: "buyer@example.com")
+      purchase.subscription.user.confirm
     end
 
     it "notifies the buyer" do
