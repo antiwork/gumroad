@@ -9,8 +9,7 @@ class CardBankAccount < BankAccount
   validate :validate_credit_card_is_funded_by_debit
   validate :validate_credit_card_is_issued_by_a_united_states_issuer
 
-  # Only on create because we already have invalid data in the DB.
-  # TODO: Clean up data and apply the validation on all actions when possible.
+  # Only on create: a few old cards fail this check, and their owners must still be able to edit or remove them.
   validate :validate_credit_card_is_not_fraudy, on: :create
 
   def bank_account_type

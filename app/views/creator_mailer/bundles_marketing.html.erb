@@ -6,7 +6,7 @@
 <% @bundles.each do |bundle| %>
   <div class="card bundle">
     <% price = safe_join([tag.s(MoneyFormatter.format(bundle[:price], @currency_type, no_cents_if_whole: true, symbol: true)), MoneyFormatter.format(bundle[:discounted_price], @currency_type, no_cents_if_whole: true, symbol: true)], " ") %>
-    <%= render("shared/mailers/product", product: { name: Product::BundlesMarketing::BUNDLE_NAMES[bundle[:type]], thumbnail_url: image_url("bundles_marketing/#{bundle[:type]}.png"), thumbnail_alt: "" }, price:) %>
+    <%= render("shared/mailers/product", product: { name: Product::BundlesMarketing.bundle_name(bundle[:type]), thumbnail_url: image_url("bundles_marketing/#{bundle[:type]}.png"), thumbnail_alt: "" }, price:) %>
     <p>This bundle contains...</p>
     <ul>
       <% bundle[:products].each do |product| %>

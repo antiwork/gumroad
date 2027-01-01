@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class BundlesController < Sellers::BaseController
-  include Product::BundlesMarketing
-
   def show
     bundle = Link.can_be_bundle.find_by_external_id!(params[:id])
     authorize bundle
@@ -14,7 +12,7 @@ class BundlesController < Sellers::BaseController
     authorize Link, :create?
 
     bundle = current_seller.products.build(
-      name: BUNDLE_NAMES[create_from_email_permitted_params[:type]],
+      name: Product::BundlesMarketing.bundle_name(create_from_email_permitted_params[:type]),
       is_bundle: true,
       native_type: Link::NATIVE_TYPE_BUNDLE,
       price_cents: create_from_email_permitted_params[:price],

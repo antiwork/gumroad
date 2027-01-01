@@ -48,5 +48,27 @@ describe RescueSmtpErrors do
 
       expect { mailer_class.welcome.deliver_now }.to_not raise_error
     end
+
+    context "when the provider refuses the message at delivery" do
+      before { stub_const("RescuedMailer", mailer_class) }
+
+      def refuse_with(line)
+        allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_raise(Net::SMTPFatalError.new(Net::SMTP::Response.parse(line)))
+      end
+
+      it "raises a rate limit as a temporary failure" do
+        refuse_with("550 Too many requests. You can only make 250 requests per second.")
+
+        expect { RescuedMailer.welcome.deliver_now }.to raise_error(Net::SMTPServerBusy, /Too many requests/)
+      end
+
+      it "logs the reason of a permanent rejection and does not raise" do
+        refuse_with("550 Invalid `to` field.")
+        allow(Rails.logger).to receive(:error)
+
+        expect { RescuedMailer.welcome.deliver_now }.to_not raise_error
+        expect(Rails.logger).to have_received(:error).with("Mailer Error: Net::SMTPFatalError: 550 Invalid `to` field.")
+      end
+    end
   end
 end

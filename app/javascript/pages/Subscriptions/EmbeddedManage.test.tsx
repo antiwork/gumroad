@@ -54,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   confirmLineItem: vi.fn(),
   showAlert: vi.fn(),
   tax: 0,
+  taxIsInPrice: false,
   totalFails: false,
   newCard: { type: "new", cardParamsResult: { type: "cc", cardParams: { status: "success", reusable: true } } },
   typeCard: (_event: object) => {},
@@ -69,8 +70,8 @@ vi.mock("$app/data/customer_surcharge", async (importOriginal) => ({
           vat_id_valid: false,
           has_vat_id_input: false,
           shipping_rate_cents: 0,
-          tax_cents: products[0]?.price ? mocks.tax : 0,
-          tax_included_cents: 0,
+          tax_cents: products[0]?.price && !mocks.taxIsInPrice ? mocks.tax : 0,
+          tax_included_cents: products[0]?.price && mocks.taxIsInPrice ? mocks.tax : 0,
           subtotal: products[0]?.price ?? 0,
           buyer_currency_quote: null,
         }),
@@ -257,6 +258,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.updateSubscription.mockReset();
   mocks.tax = 0;
+  mocks.taxIsInPrice = false;
   mocks.totalFails = false;
   vi.spyOn(window.parent, "postMessage").mockImplementation(messages);
 });
@@ -332,6 +334,17 @@ describe("EmbeddedManage", () => {
     expect(words()).toMatch(
       /Due if you confirm today, including US\$0\.71 taxUS\$8\.79After thatUS\$20 a month plus tax/u,
     );
+  });
+
+  it("does not add tax to the price of the next payments when the price has the tax in it", async () => {
+    mocks.tax = 135;
+    mocks.taxIsInPrice = true;
+    await open(pageProps());
+
+    fireEvent.change(screen.getByLabelText("Seats"), { target: { value: "5" } });
+    await waitFor(() => expect(button(askLabel).disabled).toBe(false));
+    expect(words()).toMatch(/Due if you confirm today, including US\$1\.35 taxUS\$8\.08After thatUS\$20 a month/u);
+    expect(words()).not.toContain("plus tax");
   });
 
   const single = { is_multiseat_license: false };

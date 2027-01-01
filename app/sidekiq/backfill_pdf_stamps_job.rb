@@ -12,7 +12,7 @@ class BackfillPdfStampsJob
 
   def perform(product_id, before_purchase_id = nil)
     product = Link.find(product_id)
-    purchases = product.sales.successful_gift_or_nongift.not_is_gift_sender_purchase.not_recurring_charge
+    purchases = product.sales.successful_gift_or_nongift.not_is_gift_sender_purchase.not_subscription_or_original_purchase
       .includes(:url_redirect).order(id: :desc).limit(BATCH_SIZE)
     purchases = purchases.where("purchases.id < ?", before_purchase_id) if before_purchase_id
     purchases = purchases.to_a

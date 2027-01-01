@@ -1612,7 +1612,7 @@ class User < ApplicationRecord
     end_time = DateTime.new(2024, 4, 5, 0, 0, 0, timezone_offset)
 
     sales_volume_on_gumroad_day = sales.non_free
-                                      .not_recurring_charge
+                                      .not_subscription_or_original_purchase
                                       .where(purchase_state: Purchase::NON_GIFT_SUCCESS_STATES)
                                       .where("purchases.created_at >= ? AND purchases.created_at < ?", start_time, end_time)
                                       .sum(:price_cents)

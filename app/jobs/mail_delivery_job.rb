@@ -29,7 +29,8 @@ class MailDeliveryJob < ActionMailer::MailDeliveryJob
   #
   # Permanent 5xx failures raise Net::SMTPFatalError instead, which is NOT
   # listed here on purpose: retrying those can never succeed (bad recipient,
-  # policy rejection), so they should surface immediately.
+  # policy rejection). The exception is Resend's rate limit, which arrives as a 550:
+  # RescueSmtpErrors raises it as Net::SMTPServerBusy, so it is retried here.
   retry_on Net::OpenTimeout, Net::ReadTimeout, Net::SMTPServerBusy, EOFError,
            wait: :polynomially_longer, attempts: 10
 end

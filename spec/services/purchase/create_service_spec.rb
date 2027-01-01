@@ -2112,6 +2112,15 @@ describe Purchase::CreateService, :vcr do
       expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(purchase.id, expected)
     end
 
+    it "takes 'url_parameters' as an object" do
+      params[:purchase][:url_parameters] = { "source" => "ad" }
+
+      purchase, _ = Purchase::CreateService.new(product:, params:).perform
+
+      expect(purchase.reload.url_parameters).to eq("source" => "ad")
+      expect(PostToPingEndpointsWorker).to have_enqueued_sidekiq_job(purchase.id, { "source" => "ad" })
+    end
+
     it "allows purchase even when 'url_parameters' contains an invalid json string" do
       params[:purchase][:url_parameters] = "{{"
 

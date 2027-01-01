@@ -2,8 +2,9 @@
 
 module StripePaymentMethodHelper
   EXPIRY_MM = "12"
-  EXPIRY_YYYY = Time.current.strftime("%Y")
-  EXPIRY_YY = Time.current.strftime("%y")
+  # Next year: a card of this year expires in the middle of a run that is open at midnight UTC on December 31.
+  EXPIRY_YYYY = 1.year.from_now.strftime("%Y")
+  EXPIRY_YY = EXPIRY_YYYY.last(2)
   EXPIRY_MMYY = "#{EXPIRY_MM}/#{EXPIRY_YY}"
 
   module ExtensionMethods

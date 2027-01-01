@@ -361,7 +361,7 @@ describe AlertOnBlockedEstablishedSubscribersJob do
     expect(InternalNotificationWorker).not_to have_received(:perform_async)
   end
 
-  # `recurring_charge` excludes the original purchase but not the gift-receiver one, and that row is
+  # `non_original_subscription_purchase` excludes the original purchase but not the gift-receiver one, and that row is
   # the opening purchase of a gifted membership rather than a renewal — Subscription counts it
   # alongside the original, and Purchase#is_recurring_subscription_charge excludes both.
   it "ignores a blocked gift-receiver purchase, which opens a membership rather than renewing one" do

@@ -1923,7 +1923,7 @@ module Mcp
         # Deliberately not :account, which every older tool still accepts: the creator's own
         # library needs its own consent, not the legacy blanket scope.
         require_scopes!(:view_library)
-        purchases = user.purchases.all_success_states.not_is_gift_sender_purchase.not_recurring_charge
+        purchases = user.purchases.all_success_states.not_is_gift_sender_purchase.not_subscription_or_original_purchase
           .where.not(link_id: nil)
           .includes(:link, :seller, :variant_attributes)
           .order(created_at: :desc)

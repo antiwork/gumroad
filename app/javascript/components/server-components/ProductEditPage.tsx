@@ -764,7 +764,7 @@ const ProductEditPage = (props: Props) => {
     );
     try {
       setSaving(true);
-      const response = await saveProduct(props.unique_permalink, props.id, productSent, currencyType, {
+      const response = await saveProduct(props.unique_permalink, productSent, currencyType, {
         keepAllFiles: conflictResolution?.choice === "keep_version",
         storedFileIds: storedFileIdsRef.current,
         lastSavedCustomPermalink: lastSavedProductRef.current.custom_permalink,
