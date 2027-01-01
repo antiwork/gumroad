@@ -446,6 +446,41 @@ describe("Checkout buyer-currency line amounts", () => {
     discountCodes: [],
   });
 
+  const renderInstallmentCheckout = (surcharges: Partial<SurchargesResponse>) =>
+    renderCheckout(
+      buildState({
+        products: [
+          stateProduct({
+            price: 1_000,
+            payInInstallments: true,
+            installmentPlan: { numberOfInstallments: 3 },
+          }),
+        ],
+        surcharges: {
+          type: "loaded",
+          result: {
+            vat_id_valid: false,
+            has_vat_id_input: false,
+            shipping_rate_cents: 0,
+            tax_cents: 0,
+            tax_included_cents: 0,
+            subtotal: 1_000,
+            buyer_currency_quote: null,
+            ...surcharges,
+          },
+        },
+      }),
+      {
+        items: [
+          cartItem({
+            product: cartProduct({ installment_plan: { number_of_installments: 3 } }),
+            pay_in_installments: true,
+          }),
+        ],
+        discountCodes: [],
+      },
+    );
+
   it("renders each line from the server allocation so the visible lines sum exactly to the locked total", () => {
     const { getAllByLabelText, getAllByText } = renderCheckout(oddCentState(), oddCentCart());
 
@@ -474,63 +509,68 @@ describe("Checkout buyer-currency line amounts", () => {
   });
 
   it("renders the signed current-charge amount for an installment checkout", () => {
-    const state = buildState({
-      products: [
-        stateProduct({
-          price: 1_000,
-          payInInstallments: true,
-          installmentPlan: { numberOfInstallments: 3 },
-        }),
-      ],
-      surcharges: {
-        type: "loaded",
-        result: {
-          vat_id_valid: false,
-          has_vat_id_input: false,
-          shipping_rate_cents: 0,
-          tax_cents: 0,
-          tax_included_cents: 0,
-          subtotal: 1_000,
-          buyer_currency_quote: {
-            token: "quote-token",
-            currency: "cad",
-            canonical_total_cents: 1_000,
-            presentment_total_cents: 1_250,
-            charge_presentment_total_cents: 418,
-            future_installments_presentment_total_cents: 832,
-            rate: 1.25,
-            subunit_to_unit: 100,
-            expires_at: "2999-01-01T00:00:00Z",
-            line_allocations: [
-              {
-                permalink: "prod",
-                price_cents: 1_250,
-                tip_cents: 0,
-                tax_cents: 0,
-                shipping_cents: 0,
-                total_cents: 1_250,
-              },
-            ],
+    const { getByText } = renderInstallmentCheckout({
+      buyer_currency_quote: {
+        token: "quote-token",
+        currency: "cad",
+        canonical_total_cents: 1_000,
+        presentment_total_cents: 1_250,
+        charge_presentment_total_cents: 418,
+        rate: 1.25,
+        subunit_to_unit: 100,
+        expires_at: "2999-01-01T00:00:00Z",
+        line_allocations: [
+          {
+            permalink: "prod",
+            price_cents: 1_250,
+            tip_cents: 0,
+            tax_cents: 0,
+            shipping_cents: 0,
+            total_cents: 1_250,
           },
-        },
+        ],
       },
     });
-    const cart: CartState = {
-      items: [
-        cartItem({
-          product: cartProduct({ installment_plan: { number_of_installments: 3 } }),
-          pay_in_installments: true,
-        }),
-      ],
-      discountCodes: [],
-    };
-
-    const { getByText } = renderCheckout(state, cart);
 
     expect(getByText("Payment today")).toBeTruthy();
     expect(getByText("CA$4.18")).toBeTruthy();
     expect(getByText("Future installments")).toBeTruthy();
     expect(getByText("CA$8.32")).toBeTruthy();
+  });
+
+  it("shows each installment amount with its own tax", () => {
+    const taxed = { tax_cents: 55, charge_canonical_total_cents: 352 };
+
+    const canonical = renderInstallmentCheckout(taxed);
+    expect(canonical.getByText("US$3.52")).toBeTruthy();
+    expect(canonical.getByText("US$7.03")).toBeTruthy();
+    canonical.unmount();
+
+    const quoted = renderInstallmentCheckout({
+      ...taxed,
+      buyer_currency_quote: {
+        token: "quote-token",
+        currency: "cad",
+        canonical_total_cents: 1_055,
+        presentment_total_cents: 1_319,
+        charge_presentment_total_cents: 441,
+        rate: 1.25,
+        subunit_to_unit: 100,
+        expires_at: "2999-01-01T00:00:00Z",
+        line_allocations: [
+          {
+            permalink: "prod",
+            price_cents: 1_250,
+            tip_cents: 0,
+            tax_cents: 69,
+            shipping_cents: 0,
+            total_cents: 1_319,
+          },
+        ],
+      },
+    });
+    expect(quoted.getByText("CA$4.41")).toBeTruthy();
+    expect(quoted.getByText("CA$8.78")).toBeTruthy();
   });
 });
 

@@ -166,6 +166,7 @@ describe CheckoutController, type: :controller, inertia: true do
                                                gift: nil,
                                                max_allowed_cart_products: Cart::MAX_ALLOWED_CART_PRODUCTS,
                                                paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
+                                               recaptcha_before_card_setup: false,
                                                recaptcha_challenge_key: CheckoutRecaptcha.challenge_site_key,
                                                recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
                                                recaptcha_score_based: false,
@@ -243,7 +244,7 @@ describe CheckoutController, type: :controller, inertia: true do
       it "counts an arrival that fits once a membership arrival collapses the saved cart's tiers" do
         stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
         other_seller.update!(disable_third_party_analytics: true)
-        membership = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price: 3 } } })
+        membership = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price_cents: 3_00 } } })
         first_tier, second_tier, third_tier = membership.tiers
         cart = cart_with
         create(:cart_product, cart:, product: membership, option: first_tier)
@@ -707,7 +708,7 @@ describe CheckoutController, type: :controller, inertia: true do
 
       it "sends no styles when a membership arrival collapses the saved cart's tiers to fit another seller's product" do
         stub_const("Cart::MAX_ALLOWED_CART_PRODUCTS", 2)
-        membership = create(:membership_product_with_preset_tiered_pricing, user: branded_seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price: 3 } } })
+        membership = create(:membership_product_with_preset_tiered_pricing, user: branded_seller, recurrence_price_values: 3.times.map { { "monthly" => { enabled: true, price_cents: 3_00 } } })
         first_tier, second_tier, third_tier = membership.tiers
         cart = cart_with
         create(:cart_product, cart:, product: membership, option: first_tier)

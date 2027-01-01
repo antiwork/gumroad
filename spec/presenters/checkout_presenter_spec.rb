@@ -45,6 +45,7 @@ describe CheckoutPresenter do
         gift: nil,
         saved_credit_card: { expiration_date: "12/23", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
         recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
+        recaptcha_before_card_setup: false,
         recaptcha_score_based: false,
         recaptcha_challenge_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
         paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
@@ -751,6 +752,7 @@ describe CheckoutPresenter do
         address: { city: nil, street: nil, zip: nil },
         saved_credit_card: { expiration_date: "12/23", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
         recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
+        recaptcha_before_card_setup: false,
         recaptcha_score_based: false,
         recaptcha_challenge_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
         paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
@@ -1751,7 +1753,7 @@ describe CheckoutPresenter do
 
         3.times do |index|
           tier = create(:variant, variant_category: @product.tier_category, max_purchase_count: 10, sales_count_for_inventory_cache: index)
-          tier.save_recurring_prices!("monthly" => { enabled: true, price: index + 7 })
+          tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: (index + 7) * 100 })
         end
 
         more_options, more_query_count = load_options.call
@@ -1952,6 +1954,7 @@ describe CheckoutPresenter do
                                used_card: { expiration_date: "12/24", number: "**** **** **** 4242", type: "visa", requires_mandate: false },
                                used_paypal: nil,
                                recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
+                               recaptcha_before_card_setup: false,
                                paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
                                request_apple_pay_merchant_tokens: false,
                              })

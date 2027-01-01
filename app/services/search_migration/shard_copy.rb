@@ -54,9 +54,10 @@ class SearchMigration::ShardCopy
 
   def behind = last_change - @copied_to
 
-  def copy(deadline:)
+  # `stop` is asked before each batch. What is copied by then stays counted as copied.
+  def copy(deadline:, stop: -> { false })
     window = BATCH_SIZE
-    while behind.positive? && deadline.future? && SearchMigration.enabled?
+    while behind.positive? && deadline.future? && !stop.call && SearchMigration.enabled?
       to = [@copied_to + window, last_change].min
       documents = documents(@copied_to, to)
       write(documents)

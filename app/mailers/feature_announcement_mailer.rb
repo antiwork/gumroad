@@ -40,7 +40,7 @@ class FeatureAnnouncementMailer < ApplicationMailer
     send(:"#{campaign.audience}_audience?", user)
   end
 
-  # Any account that has made a product, the line User#is_buyer? draws. Buyers, followers and
+  # Any account that has made a product, even one it deleted later. Buyers, followers and
   # signups without a product are left out even when they opted in.
   def self.creators_audience?(user)
     user.products.exists?

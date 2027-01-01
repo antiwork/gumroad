@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
-# Queues a per-seller re-check for every seller with a Stripe-source payout pause. Only the
-# `account.updated` webhook clears that pause, so a missed delivery would otherwise leave it stuck.
+# Queues a re-check of every seller whose payouts Stripe has paused. Only the `account.updated`
+# webhook clears that pause, so a missed delivery would otherwise leave it stuck.
 #
-# Candidates come from the pause comments rather than `users.flags`: the paused-payouts bit is
-# unindexed, while comments are indexed on (comment_type, commentable_type, created_at, commentable_id).
+# Each check reads from Stripe, and checkout shares that rate limit, so the checks are spread out.
+# Sellers with a balance go first, to be checked before the day's payout runs, then the newest
+# pauses: Stripe rarely lifts an old one.
 class ReconcileStripePayoutsPausesJob
   include Sidekiq::Job
   sidekiq_options queue: :low, lock: :until_executed, retry: 2
@@ -12,28 +13,51 @@ class ReconcileStripePayoutsPausesJob
   recurring_lock_ttl max_attempt: 30.minutes
 
   BATCH_SIZE = 1_000
+  CHECKS_PER_SECOND = 10
 
   def perform
-    # Dedupe across the whole scan rather than per batch: one seller can carry several historical
-    # Stripe pause comments and must only be enqueued once.
-    seen = Set.new
+    seller_ids = paused_seller_ids
+    return if seller_ids.empty?
 
-    candidate_comments.find_in_batches(batch_size: BATCH_SIZE) do |batch|
-      ReplicaLagWatcher.watch
-      batch.each do |comment|
-        next unless seen.add?(comment.commentable_id)
-
-        ReconcileStripePayoutsPauseForSellerJob.perform_async(comment.commentable_id)
-      end
-    end
+    first_check_at = Time.current.to_f
+    Sidekiq::Client.push_bulk(
+      "class" => ReconcileStripePayoutsPauseForSellerJob,
+      "args" => seller_ids.zip,
+      "at" => seller_ids.each_index.map { |index| first_check_at + index.fdiv(CHECKS_PER_SECOND) }
+    )
   end
 
   private
-    def candidate_comments
+    def paused_seller_ids
+      with_balance = []
+      without_balance = []
+
+      seller_ids_by_newest_pause.each_slice(BATCH_SIZE) do |ids|
+        paused_ids = ids & User.payouts_paused_internally
+                               .where(id: ids)
+                               .where("json_data->>'$.payouts_paused_by' = ?", User::PAYOUT_PAUSE_SOURCE_STRIPE)
+                               .ids
+        ids_with_balance = paused_ids & Balance.unpaid
+                                               .where(user_id: paused_ids)
+                                               .group(:user_id)
+                                               .having("SUM(amount_cents) > 0")
+                                               .pluck(:user_id)
+
+        with_balance.concat(ids_with_balance)
+        without_balance.concat(paused_ids - ids_with_balance)
+      end
+
+      with_balance + without_balance
+    end
+
+    # From the pause comments rather than `users.flags`, which has no index. Sorted here because with
+    # ORDER BY id MySQL leaves the index on comment_type, walks the primary key and times out.
+    def seller_ids_by_newest_pause
       Comment.alive
              .with_type_payouts_paused
              .where(commentable_type: "User")
              .where(author_name: StripeMerchantAccountManager::STRIPE_PAYOUTS_SYNC_COMMENT_AUTHOR)
-             .select(:id, :commentable_id)
+             .pluck(:id, :commentable_id)
+             .sort.reverse.map(&:last).uniq
     end
 end

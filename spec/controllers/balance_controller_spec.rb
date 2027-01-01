@@ -42,6 +42,25 @@ describe BalanceController, type: :controller, inertia: true do
       expect(inertia.props[:pagination]).to be_present
     end
 
+    context "with an early payout on offer" do
+      before { allow_any_instance_of(PayoutsPresenter).to receive(:early_payout_data).and_return({ amount_cents: 40_00 }) }
+
+      it "offers it to an admin" do
+        get :index
+
+        expect(inertia.props[:early_payout]).to eq(amount_cents: 40_00)
+      end
+
+      it "leaves it out for a teammate who can't request it" do
+        TeamMembership.find_by!(user: user_with_role_for_seller, seller:).update!(role: TeamMembership::ROLE_SUPPORT)
+
+        get :index
+
+        expect(response).to be_successful
+        expect(inertia.props[:early_payout]).to be_nil
+      end
+    end
+
     context "with scheduled payout" do
       it "returns nil when seller is not suspended" do
         create(:scheduled_payout, user: seller, action: "payout", status: "pending")

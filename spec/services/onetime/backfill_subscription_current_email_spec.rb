@@ -42,28 +42,29 @@ RSpec.describe Onetime::BackfillSubscriptionCurrentEmail do
     )
   end
 
-  it "reindexes a membership whose member has an unconfirmed address pending" do
-    purchase = stale_membership(
+  # The SQL prefilter matches this row (`users.unconfirmed_email` differs), so only the
+  # Subscription#email check can reject it. A prefilter-only implementation reindexes a membership
+  # that is already findable.
+  it "leaves a membership alone when its member only has an unconfirmed address pending" do
+    stale_membership(
       signup_email: "signup@oldmail.example",
       current_email: "signup@oldmail.example",
       unconfirmed_email: "newname@newdomain.example"
     )
 
-    expect(described_class.process).to eq(scanned: 1, reindexed: 1)
-    expect(enqueued_ids).to eq([purchase.id])
+    expect(described_class.process).to eq(scanned: 1, reindexed: 0)
+    expect(Sidekiq::Client).not_to have_received(:push_bulk)
   end
 
-  # The SQL prefilter matches this row (`users.email` differs), so only the Subscription#email check
-  # can reject it. A prefilter-only implementation reindexes a membership that is already findable.
-  it "leaves a membership alone when the pending unconfirmed address is the one already indexed" do
-    stale_membership(
+  it "reindexes a membership whose confirmed address changed, even if the indexed one is pending" do
+    purchase = stale_membership(
       signup_email: "signup@oldmail.example",
       current_email: "someone-else@gmail.com",
       unconfirmed_email: "signup@oldmail.example"
     )
 
-    expect(described_class.process).to eq(scanned: 1, reindexed: 0)
-    expect(Sidekiq::Client).not_to have_received(:push_bulk)
+    expect(described_class.process).to eq(scanned: 1, reindexed: 1)
+    expect(enqueued_ids).to eq([purchase.id])
   end
 
   it "does not scan a membership whose indexed email still matches the member's account" do

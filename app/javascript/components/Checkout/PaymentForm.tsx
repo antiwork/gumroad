@@ -23,6 +23,7 @@ import {
   paymentElementRequiresFullName,
   preparePaymentRequestPaymentMethodData,
 } from "$app/data/card_payment_method_data";
+import { CardSetupRecaptcha, type RunCardSetupRecaptcha } from "$app/data/card_setup_recaptcha";
 import { paymentElementOpensWindow } from "$app/data/payment_element_methods";
 import {
   getPaymentMethodResult,
@@ -470,7 +471,12 @@ export const SharedInputs = () => {
                 aria-describedby={emailError.describedBy}
                 value={state.email}
                 onChange={(evt) => dispatch({ type: "set-value", email: evt.target.value.toLowerCase() })}
-                disabled={(loggedInUser && loggedInUser.email !== null) || isProcessing(state)}
+                disabled={
+                  (loggedInUser && loggedInUser.email !== null) ||
+                  // Gumroad asks this address before the price goes up, so the seller's own page cannot change it.
+                  state.products.some((product) => product.manage_session) ||
+                  isProcessing(state)
+                }
                 onBlur={checkForEmailTypos}
               />
             </PopoverAnchor>
@@ -583,6 +589,33 @@ const useFail = () => {
     showAlert("Sorry, something went wrong. You were not charged.", "error");
     dispatch({ type: "cancel", paymentFailed: true });
   };
+};
+
+// `run` is null when the CAPTCHA runs at the order step only.
+type CardSetupSecurityCheck = { run: RunCardSetupRecaptcha | null; showError: (error: unknown) => void };
+// Holds a ref, so a new callback does not re-render the payment methods.
+const CardSetupSecurityCheckContext = React.createContext<React.RefObject<CardSetupSecurityCheck>>({ current: null });
+
+/** Goes around the card form, so that saving a card can run the security check first. */
+export const CardSetupSecurityCheckProvider = CardSetupSecurityCheckContext.Provider;
+
+type Notify = (message: string, status: "error" | "warning") => void;
+
+const showRecaptchaError = (error: unknown, notify: Notify) => {
+  // The security check being unloadable (ad blocker / privacy extension / restricted
+  // network) is fixable by the buyer, but only if we say so — a silent reset here
+  // strands them with no way to complete checkout (see gumroad-private#927).
+  if (error instanceof RecaptchaUnavailableError) {
+    notify(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
+  } else if (error instanceof RecaptchaCancelledError) {
+    // The buyer closed the image challenge. By now a new card may already be saved
+    // (the setup step can run before the check), so a silent reset looks like the payment
+    // went through or was declined, when nothing was sent (gumroad-private#5742).
+    notify(RECAPTCHA_CANCELLED_MESSAGE, "warning");
+  } else {
+    // A provider exception must not strand checkout after the wallet sheet closes.
+    notify("We couldn't complete the security check. Please try again to finish your purchase.", "error");
+  }
 };
 
 export const useStartPayment = () => {
@@ -846,6 +879,21 @@ export const CreditCardContent = ({
   // submit effect and consumed by the resolution effect — it never drives rendering itself (the
   // resolution effect re-runs on the surcharges/status changes that decide its fate).
   const heldWalletPaymentRef = React.useRef<HeldWalletPayment<PurchasePaymentMethod> | null>(null);
+  const cardSetupSecurityCheck = React.useContext(CardSetupSecurityCheckContext);
+  // Outlives a declined card, so the buyer can try another without a second CAPTCHA.
+  const cardSetupRecaptchaRef = React.useRef<CardSetupRecaptcha | null>(null);
+  // The order spends the pass, except when it only records that the card setup failed. A one-time
+  // card never went through the setup, so a pass left over from another card does not cover it.
+  const takeRecaptchaPass = (paymentMethod: PurchasePaymentMethod) => {
+    const recaptcha = cardSetupRecaptchaRef.current;
+    if (!recaptcha?.pass || paymentMethod.type !== "new") return undefined;
+    const { token } = recaptcha.pass;
+    const { cardParams } = paymentMethod.cardParamsResult;
+    if (cardParams.status === "error") return token;
+    if (!cardParams.reusable) return undefined;
+    recaptcha.pass = null;
+    return token;
+  };
   const useStripePaymentElement = canUseStripePaymentElement(state);
   const useStripePaymentElementClientConfirm = canUseStripePaymentElementClientConfirm(state);
   const fitsPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
@@ -1178,6 +1226,12 @@ export const CreditCardContent = ({
         !!state.checkoutPayment.india_card_mandate_reliability &&
         !requiresReusablePaymentMethod(state) &&
         requiresPaymentElementReusablePaymentMethod(state);
+      const cardSetupRecaptcha = cardSetupSecurityCheck.current?.run
+        ? (cardSetupRecaptchaRef.current ??= new CardSetupRecaptcha(
+            (options) =>
+              cardSetupSecurityCheck.current?.run?.(options) ?? Promise.reject(new RecaptchaUnavailableError()),
+          ))
+        : null;
       const paymentMethod = await (useReusablePaymentMethod
         ? getReusablePaymentMethodResult(selectedPaymentMethod, {
             products: state.products,
@@ -1187,6 +1241,7 @@ export const CreditCardContent = ({
               postal_code: state.zipCode,
             },
             ...(mandateReliabilitySetup ? { mandateReliabilitySetup: true } : {}),
+            recaptcha: cardSetupRecaptcha,
           })
         : getPaymentMethodResult(selectedPaymentMethod));
 
@@ -1258,8 +1313,12 @@ export const CreditCardContent = ({
           return;
         }
       }
-      dispatch({ type: "set-payment-method", paymentMethod });
-    })().catch(fail);
+      dispatch({ type: "set-payment-method", paymentMethod, recaptchaPass: takeRecaptchaPass(paymentMethod) });
+    })().catch((error: unknown) => {
+      if (!(error instanceof RecaptchaUnavailableError || error instanceof RecaptchaCancelledError)) return fail();
+      cardSetupSecurityCheck.current?.showError(error);
+      dispatch({ type: "cancel" });
+    });
   }, [paymentElementReady, state.status.type, usesPaymentElement]);
 
   // Resolves a held wallet payment as checkout state settles (see the submit effect above for
@@ -1277,7 +1336,11 @@ export const CreditCardContent = ({
     if (resolution.type === "wait") return;
     heldWalletPaymentRef.current = null;
     if (resolution.type === "continue") {
-      dispatch({ type: "set-payment-method", paymentMethod: resolution.paymentMethod });
+      dispatch({
+        type: "set-payment-method",
+        paymentMethod: resolution.paymentMethod,
+        recaptchaPass: takeRecaptchaPass(resolution.paymentMethod),
+      });
     } else if (resolution.type === "confirm-delivery") {
       dispatch({ type: "cancel" });
       dispatch({ type: "validate" });
@@ -2328,11 +2391,8 @@ export const useFocusOnInvalidField = (formRef: React.RefObject<HTMLDivElement>)
   }, [state.status.type, state.validationFailedCount]);
 };
 
-/** The steps at both ends of every payment method: none is needed for a free purchase, and the security check comes last. */
-export const useSecurityCheck = (
-  isFreePurchase: boolean,
-  notify: (message: string, status: "error" | "warning") => void = showAlert,
-) => {
+/** Skips payment for a free purchase, and runs the security check: before the order, or through `cardSetup` when a card is saved. */
+export const useSecurityCheck = (isFreePurchase: boolean, notify: Notify = showAlert) => {
   const [state, dispatch] = useState();
   const recaptcha = useRecaptcha({
     siteKey: state.recaptchaKey,
@@ -2348,45 +2408,44 @@ export const useSecurityCheck = (
     action: "checkout",
   });
 
+  const isLocalEnvironment = process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test";
+  const cardSetup = useRefToLatest<CardSetupSecurityCheck>({
+    run:
+      state.recaptchaBeforeCardSetup && state.recaptchaKey !== null
+        ? ({ challenge }) => (challenge ? challengeRecaptcha : recaptcha).execute()
+        : null,
+    showError: (error) => showRecaptchaError(error, notify),
+  });
+
   React.useEffect(() => {
     if (state.status.type === "starting" && isFreePurchase) {
       dispatch({ type: "set-payment-method", paymentMethod: { type: "not-applicable" } });
     }
 
     if (state.status.type === "captcha") {
-      if ((process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") && state.recaptchaKey === null) {
+      if (state.status.recaptchaPass || (isLocalEnvironment && state.recaptchaKey === null)) {
         dispatch({ type: "set-recaptcha-response" });
       } else {
         (state.status.challengeOffer ? challengeRecaptcha : recaptcha)
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {
-            // The security check being unloadable (ad blocker / privacy extension / restricted
-            // network) is fixable by the buyer, but only if we say so — a silent reset here
-            // strands them with no way to complete checkout (see gumroad-private#927).
-            if (e instanceof RecaptchaUnavailableError) {
-              notify(RECAPTCHA_UNAVAILABLE_MESSAGE, "error");
-            } else if (e instanceof RecaptchaCancelledError) {
-              // The buyer closed the image challenge. By now a new card may already be saved
-              // (the setup step runs before the check), so a silent reset looks like the payment
-              // went through or was declined, when nothing was sent (gumroad-private#5742).
-              notify(RECAPTCHA_CANCELLED_MESSAGE, "warning");
-            } else {
-              // A provider exception must not strand checkout after the wallet sheet closes.
-              notify("We couldn't complete the security check. Please try again to finish your purchase.", "error");
-            }
+            showRecaptchaError(e, notify);
             dispatch({ type: "cancel" });
           });
       }
     }
   }, [state.status.type]);
 
-  return (
-    <>
-      {recaptcha.container}
-      {challengeRecaptcha.container}
-    </>
-  );
+  return {
+    cardSetup,
+    containers: (
+      <>
+        {recaptcha.container}
+        {challengeRecaptcha.container}
+      </>
+    ),
+  };
 };
 
 export const PaymentForm = ({
@@ -2430,7 +2489,7 @@ export const PaymentForm = ({
     </Alert>
   ) : null;
 
-  const securityCheck = useSecurityCheck(!!isFreePurchase);
+  const { cardSetup, containers } = useSecurityCheck(!!isFreePurchase);
 
   return (
     <div
@@ -2459,9 +2518,11 @@ export const PaymentForm = ({
                   <InAppBrowserNotice url={shareUrl} />
                 </div>
               ) : null}
-              <StripeElementsProvider>
-                <PaymentMethodsSection isTestPurchase={!!isTestPurchase} abovePay={compact ? refusalAlert : null} />
-              </StripeElementsProvider>
+              <CardSetupSecurityCheckProvider value={cardSetup}>
+                <StripeElementsProvider>
+                  <PaymentMethodsSection isTestPurchase={!!isTestPurchase} abovePay={compact ? refusalAlert : null} />
+                </StripeElementsProvider>
+              </CardSetupSecurityCheckProvider>
               {compact ? null : refusalAlert}
             </div>
           </CardContent>
@@ -2487,7 +2548,7 @@ export const PaymentForm = ({
           </CardContent>
         </Card>
       )}
-      {securityCheck}
+      {containers}
       {state.recaptchaKey != null ? <RecaptchaDisclosure className={classNames(compact && "text-center")} /> : null}
     </div>
   );

@@ -53,8 +53,8 @@ describe Order::ChargeService, :vcr do
     let(:free_product_2) { create(:product, user: seller_1, price_cents: 0) }
     let(:free_trial_membership_product) do
       recurrence_price_values = [
-        { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 100 }, BasePrice::Recurrence::YEARLY => { enabled: true, price: 1000 } },
-        { BasePrice::Recurrence::MONTHLY => { enabled: true, price: 50 }, BasePrice::Recurrence::YEARLY => { enabled: true, price: 500 } }
+        { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 100_00 }, BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 1000_00 } },
+        { BasePrice::Recurrence::MONTHLY => { enabled: true, price_cents: 50_00 }, BasePrice::Recurrence::YEARLY => { enabled: true, price_cents: 500_00 } }
       ]
       create(:membership_product_with_preset_tiered_pricing,
              :with_free_trial_enabled,
@@ -2004,7 +2004,7 @@ describe Order::ChargeService, :vcr do
         token: "quote-token",
         currency: Currency::INR,
         canonical_total_cents: 10_00,
-        canonical_line_items: [{ permalink: product_1.unique_permalink, total_cents: 10_00 }]
+        canonical_line_items: [{ permalink: product_1.unique_permalink, total_cents: 10_00, purchase: }]
       )
       mandate = captured_mandate_options.dig(:payment_method_options, :card, :mandate_options)
       expect(mandate[:currency]).to eq(Currency::INR)

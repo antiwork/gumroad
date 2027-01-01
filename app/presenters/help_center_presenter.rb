@@ -17,12 +17,12 @@ class HelpCenterPresenter
     }
   end
 
-  def article_props(article)
+  def article_props(article, seller: nil)
     {
       article: {
         title: article.title,
         slug: article.slug,
-        content: view_context.render(article),
+        content: view_context.render(article, seller:),
         category: category_data(article.category)
       },
       sidebar_categories: same_audience_categories_data(article.category)

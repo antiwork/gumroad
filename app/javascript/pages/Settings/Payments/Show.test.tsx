@@ -199,6 +199,7 @@ const pageProps = (userOverrides: Partial<User> = {}, complianceOverrides: Parti
   buyer_local_currency_enabled: false,
   disable_buyer_local_currency: false,
   buyer_currency_charging_enabled: false,
+  buyer_currency_clean_prices_enabled: false,
   disable_buyer_currency_rounding: false,
   can_manage_beneficial_owners: false,
   legal_guardian: { required: false, unsupported: false, blocking_payouts: false, guardian: null },
@@ -219,6 +220,51 @@ const fullSsnError = () =>
 const typeSsn = (value: string) => {
   fireEvent.change(screen.getByLabelText("Social Security Number"), { target: { value } });
 };
+
+describe("the clean prices toggle", () => {
+  const renderToggle = (cleanPrices: boolean, { localCurrencyOff = false } = {}) => {
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps(),
+        buyer_local_currency_enabled: true,
+        disable_buyer_local_currency: localCurrencyOff,
+        buyer_currency_charging_enabled: true,
+        buyer_currency_clean_prices_enabled: cleanPrices,
+      },
+    });
+    render(<PaymentsPage />);
+  };
+
+  it("is on by default and can be turned off", () => {
+    renderToggle(true);
+    const toggle = screen.getByRole("switch", { name: "Show rounded prices in local currency" });
+    expect(toggle).toHaveProperty("checked", true);
+    expect(screen.getByText(/shows as €8\.99 instead of €8\.53/u)).toBeTruthy();
+    fireEvent.click(toggle);
+    save();
+    expect(mocks.put.mock.calls[0]?.[1]).toMatchObject({ disable_buyer_currency_rounding: true });
+  });
+
+  it("appears as soon as local currency is turned on", () => {
+    renderToggle(true, { localCurrencyOff: true });
+    expect(screen.queryByRole("switch", { name: "Show rounded prices in local currency" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Show buyers their local currency on product pages" }));
+    expect(screen.getByRole("switch", { name: "Show rounded prices in local currency" })).toBeTruthy();
+  });
+
+  it("does not call the page price approximate, because the buyer pays that price", () => {
+    renderToggle(true);
+    expect(screen.getByText(/see prices in their local currency/u)).toBeTruthy();
+    expect(screen.queryByText(/approximate price/u)).toBeNull();
+  });
+
+  it("keeps the old wording for sellers who do not have clean prices yet", () => {
+    renderToggle(false);
+    expect(screen.getByRole("switch", { name: "Keep price endings in local currency" })).toBeTruthy();
+    expect(screen.queryByText(/shows as €8\.99 instead of €8\.53/u)).toBeNull();
+    expect(screen.getByText(/see an approximate price/u)).toBeTruthy();
+  });
+});
 
 describe("US company representative tax ID", () => {
   const business = {

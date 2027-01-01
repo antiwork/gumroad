@@ -89,7 +89,7 @@ export type PurchaseLineItemPayload = {
   affiliateId: string | null;
   customFields: CustomFields;
   withdrawalConsent?: { version: string; immediateSupply: boolean; lossOfRight: boolean } | null;
-  urlParameters: string | null;
+  urlParameters: Record<string, string>;
   referrer: string;
   isPppDiscounted: boolean;
   acceptsPppDiscount?: boolean;
@@ -135,7 +135,6 @@ export type StartCartPurchaseRequestPayload = {
   eventAttributes: {
     plugins: string | null;
     friend: string | null;
-    url_parameters: string | null;
     locale: string | null;
   };
   lineItems: PurchaseLineItemPayload[];
@@ -144,6 +143,8 @@ export type StartCartPurchaseRequestPayload = {
   // recaptchaResponse came from the challenge key, so the server verifies it against that key
   // instead (gumroad-private#1590).
   recaptchaChallengeOffer?: string | null;
+  // Set instead of recaptchaResponse when the CAPTCHA already ran while saving the card.
+  recaptchaPass?: string | null;
   usedStripePaymentElement: boolean;
   buyerCurrencyQuote: string | null;
   directListedAmountToken: string | null;
@@ -185,10 +186,13 @@ export type CartPurchaseResult = {
   // can re-prove themselves against the challenge key. Set on the whole result rather than per line
   // item because the refusal happens before any line item is looked at.
   recaptchaChallengeOffer?: string | null;
+  // The pass from the card setup expired before the order, so the page has to run a CAPTCHA after all.
+  recaptchaRequired?: boolean;
 };
 
 export type PurchaseErrorResponse = {
   success: false;
+  id?: string;
   permalink?: string | null;
   error_message: string;
   name: string | null;
@@ -289,7 +293,6 @@ export const createPurchasesRequestData = (
   const data: Record<string, unknown> = {
     plugins: payload.eventAttributes.plugins,
     friend: payload.eventAttributes.friend,
-    url_parameters: payload.eventAttributes.url_parameters,
     locale: payload.eventAttributes.locale,
     email: payload.email,
     tax_country_election: payload.taxCountryElection || "",
@@ -297,6 +300,7 @@ export const createPurchasesRequestData = (
     vat_id: payload.vatId || "",
     "g-recaptcha-response": payload.recaptchaResponse || "",
     recaptcha_challenge_offer: payload.recaptchaChallengeOffer ?? null,
+    ...(payload.recaptchaPass ? { checkout_recaptcha_pass: payload.recaptchaPass } : {}),
     buyer_currency_quote: payload.buyerCurrencyQuote || "",
     direct_listed_amount_token: payload.directListedAmountToken,
     embed: payload.embed ?? false,

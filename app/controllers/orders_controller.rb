@@ -1,11 +1,7 @@
 # frozen_string_literal: true
 
 class OrdersController < ApplicationController
-  include ValidateRecaptcha, Events, Order::ResponseHelpers, ClientConfirmedOrderFinalization
-
-  # Long enough for a buyer to work through an image challenge, short enough that an offer cannot
-  # be banked for later.
-  RECAPTCHA_CHALLENGE_OFFER_TTL = 15.minutes
+  include VerifyCheckoutRecaptcha, Events, Order::ResponseHelpers, ClientConfirmedOrderFinalization
 
   before_action :normalize_line_items, only: [:create, :prepare]
   before_action :validate_order_request, only: [:create, :prepare]
@@ -441,66 +437,28 @@ class OrdersController < ApplicationController
       return render_error("Cookies are not enabled on your browser. Please enable cookies and refresh this page before continuing.") if contains_paid_purchase && browser_guid.blank?
 
       # Verify reCAPTCHA response
-      if !skip_recaptcha? && !valid_checkout_recaptcha?
+      return if skip_recaptcha?
+      # Only #create takes a card from the card setup; #prepare confirms a payment that never had one.
+      return if action_name == "create" && redeem_checkout_recaptcha_pass?(purpose: CheckoutRecaptchaPass::CHECKOUT, delivers_free_products: free_line_item?)
+      return render_recaptcha_required if spent_checkout_recaptcha_pass?
+
+      unless valid_checkout_recaptcha?
         render_error(recaptcha_failure_message, recaptcha_challenge_offer: issue_recaptcha_challenge_offer)
       end
     end
 
-    def valid_checkout_recaptcha?
-      fallback = recaptcha_challenge_fallback?
-      valid_recaptcha_response_and_hostname?(
-        site_key: CheckoutRecaptcha.site_key(logged_in_user, challenge_fallback: fallback),
-        surface: CheckoutRecaptcha.surface(logged_in_user, challenge_fallback: fallback)
-      )
-    end
-
-    # The buyer is resubmitting with a token from the challenge key after being refused on score
-    # alone, so verify against that key instead (gumroad-private#1590). Only an offer this server
-    # issued and has not yet spent counts: :checkout carries no score threshold, so anything taken on
-    # trust would let any cohort buyer opt out of the score gate on their FIRST attempt. Also ignored
-    # when the challenge key is unconfigured — verifying against a blank key lands on the
-    # infrastructure-error path, which fails OPEN for :checkout.
-    def recaptcha_challenge_fallback?
-      return @recaptcha_challenge_fallback if defined?(@recaptcha_challenge_fallback)
-
-      @recaptcha_challenge_fallback =
-        CheckoutRecaptcha.challenge_site_key.present? && redeem_recaptcha_challenge_offer?
-    end
-
-    # One redemption per issued offer. DEL returning 1 means this request is the one that spent it,
-    # so concurrent submissions cannot both ride the same offer.
-    def redeem_recaptcha_challenge_offer?
-      offer = params[:recaptcha_challenge_offer]
-      return false if offer.blank?
-
-      $redis.del(RedisKey.recaptcha_challenge_offer(offer)) == 1
-    end
-
-    # Offered once per order attempt, and only to the cohort whose key cannot render a challenge —
-    # everyone else already checks out against the challenge key, so there is nothing to fall back
-    # to. A request that already spent an offer and still failed is terminal.
-    #
-    # The page sends the offer back with the retry. It cannot hang on a cookie: a checkout in a frame
-    # on a seller's site keeps none, so the retry would come from what looks like another browser.
-    def issue_recaptcha_challenge_offer
-      # Without a challenge key the client would be told a challenge is available but handed no
-      # key to render it with — advertising the offer would be a dead end all over again.
-      return if CheckoutRecaptcha.challenge_site_key.blank?
-      return unless CheckoutRecaptcha.score_based?(logged_in_user)
-      return unless recaptcha_failed_on_score_only? && !recaptcha_challenge_fallback?
-
-      offer = SecureRandom.urlsafe_base64(32)
-      $redis.set(RedisKey.recaptcha_challenge_offer(offer), "1", ex: RECAPTCHA_CHALLENGE_OFFER_TTL.to_i)
-      offer
-    end
-
     def skip_recaptcha?
-      site_key = CheckoutRecaptcha.site_key(logged_in_user)
-      return true if (Rails.env.development? || Rails.env.test?) && site_key.blank?
+      return true if recaptcha_site_key_missing_locally?
       return true if action_name.in?(%w[create prepare]) && all_free_products_without_captcha?
       return true if valid_wallet_payment?
 
       false
+    end
+
+    # A paid product cannot be sent as free or the other way round: the purchase is refused when the
+    # perceived price does not match.
+    def free_line_item?
+      Array(params[:line_items]).any? { |product| !product["perceived_price_cents"].to_s.to_i.positive? }
     end
 
     def all_free_products_without_captcha?
@@ -525,14 +483,6 @@ class OrdersController < ApplicationController
       end
     end
 
-    def valid_wallet_payment?
-      return false if [params[:wallet_type], params[:stripe_payment_method_id]].any?(&:blank?)
-      payment_method = Stripe::PaymentMethod.retrieve(params[:stripe_payment_method_id])
-      payment_method&.card&.wallet&.type == params[:wallet_type]
-    rescue Stripe::StripeError
-      render_error("Sorry, something went wrong.")
-    end
-
     def permitted_order_params
       params.permit(
         # Common params across all purchases of the order
@@ -541,7 +491,7 @@ class OrdersController < ApplicationController
         :save_shipping_address, :card_expiry_month, :card_expiry_year, :stripe_status, :visual,
         :billing_agreement_id, :paypal_order_id, :stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id,
         :braintree_transient_customer_store_key, :braintree_device_data, :use_existing_card, :paymentToken,
-        :url_parameters, :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
+        :is_gift, :giftee_email, :giftee_id, :gift_note, :hide_gifter, :referrer, :buyer_currency_quote,
         # A membership listed in the buyer's own currency pays through #create, so both endpoints need these.
         :payment_element_mount_currency, :payment_method_list_token,
         # The browser reports a client-side tokenization/setup failure (e.g. a failed 3DS on the

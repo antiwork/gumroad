@@ -96,7 +96,9 @@ class CustomerSurchargeController < ApplicationController
         uid: item[:uid],
         line_index:,
         quantity: item[:quantity],
-        listed_line_price_cents: item[:listed_line_price_cents]
+        page_rate_token: item[:page_rate_token],
+        listed_line_price_cents: item[:listed_line_price_cents],
+        undiscounted_line_price_cents: item[:undiscounted_line_price_cents]
       )
     end
 
@@ -245,8 +247,8 @@ class CustomerSurchargeController < ApplicationController
               tax_included_cents: allocation.presentment_included_tax_cents,
               tax_removed_cents: allocation.presentment_removed_tax_cents
             ),
-            # Lets the cart show the price before a discount the way the page did.
-            pricing: allocation.page_price&.as_json,
+            # Older carts can display the quoted totals but cannot calculate discounts with these rules.
+            pricing: (allocation.page_price&.as_json if params[:page_pricing_version].to_s == "2"),
           }.compact
         end,
       }

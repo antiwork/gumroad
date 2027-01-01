@@ -703,7 +703,7 @@ class DashboardProductsPagePresenterSortingTest < ActiveSupport::TestCase
     # revenue and MRR sit between the two flat-priced memberships.
     @membership3.tier_category.variants.each do |tier|
       recurrence_values = BasePrice::Recurrence.all.index_with do |_recurrence_key|
-        { enabled: true, price: "8", suggested_price: "8.5" }
+        { enabled: true, price_cents: 8_00, suggested_price_cents: 8_50 }
       end
       tier.save_recurring_prices!(recurrence_values)
     end

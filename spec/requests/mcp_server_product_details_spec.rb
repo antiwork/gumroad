@@ -36,7 +36,7 @@ describe "MCP server product details" do
     membership = create(:membership_product, user: @seller, name: "Club")
     tier = membership.tiers.sole
     tier.update!(name: "Supporter", customizable_price: true)
-    tier.save_recurring_prices!("monthly" => { enabled: true, price: "3", suggested_price: "5" }, "yearly" => { enabled: true, price: "30" })
+    tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: 3_00, suggested_price_cents: 5_00 }, "yearly" => { enabled: true, price_cents: 30_00 })
 
     product = call_tool("get_product", { id: membership.unique_permalink }, scopes: "edit_products")["product"]
 
@@ -51,7 +51,7 @@ describe "MCP server product details" do
   it "lists memberships without a query per tier or billing period" do
     3.times do |i|
       create(:membership_product, user: @seller, name: "Club #{i}").tiers.sole
-        .save_recurring_prices!("monthly" => { enabled: true, price: "3" }, "yearly" => { enabled: true, price: "30" })
+        .save_recurring_prices!("monthly" => { enabled: true, price_cents: 3_00 }, "yearly" => { enabled: true, price_cents: 30_00 })
     end
     call_tool("list_products", { limit: 1 }, scopes: "edit_products")
     queries = []
@@ -71,9 +71,9 @@ describe "MCP server product details" do
       @reader = @membership.tiers.sole
       @reader.update!(name: "Reader")
       @supporter = create(:variant, variant_category: @reader.variant_category, name: "Supporter", customizable_price: true)
-      @reader.save_recurring_prices!("monthly" => { enabled: true, price: "5" }, "yearly" => { enabled: true, price: "50" })
-      @supporter.save_recurring_prices!("monthly" => { enabled: true, price: "10", suggested_price: "15" },
-                                        "yearly" => { enabled: true, price: "100", suggested_price: "150" })
+      @reader.save_recurring_prices!("monthly" => { enabled: true, price_cents: 5_00 }, "yearly" => { enabled: true, price_cents: 50_00 })
+      @supporter.save_recurring_prices!("monthly" => { enabled: true, price_cents: 10_00, suggested_price_cents: 15_00 },
+                                        "yearly" => { enabled: true, price_cents: 100_00, suggested_price_cents: 150_00 })
     end
 
     it "leaves out the product-level $0 price, and leaves regular products as they were" do

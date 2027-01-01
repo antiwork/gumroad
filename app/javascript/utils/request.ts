@@ -6,6 +6,7 @@ type RequestSettingsBase = {
   abortSignal?: AbortSignal | undefined;
   headers?: Record<string, string> | undefined;
   keepalive?: boolean | undefined;
+  onServerError?: ((response: Response) => Promise<void>) | undefined;
 };
 
 // `data?: never` on the bodyless member keeps `settings.data` readable without narrowing (TypeScript
@@ -122,7 +123,10 @@ export const request = async (settings: RequestSettings): Promise<Response> => {
       signal: settings.abortSignal ?? null,
       keepalive: settings.keepalive ?? defaults.keepalive ?? false,
     });
-    if (response.status >= 500) throw new ResponseError();
+    if (response.status >= 500) {
+      await settings.onServerError?.(response);
+      throw new ResponseError();
+    }
     // We rate limit some endpoints — to prevent brute force attacks (see
     // config/initializers/rack_attack.rb) and to cap expensive per-user work. Surface the server's own explanation and its Retry-After when it sent them: the
     // server is the only side that knows which limit was hit, what counts towards it, and how long

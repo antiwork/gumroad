@@ -538,6 +538,14 @@ class User < ApplicationRecord
     end
   end
 
+  # User#form_email for queries on the users table.
+  FORM_EMAIL_SQL = <<~SQL.squish.freeze
+    CASE WHEN users.confirmed_at IS NULL
+      THEN COALESCE(NULLIF(users.unconfirmed_email, ''), NULLIF(users.email, ''))
+      ELSE COALESCE(NULLIF(users.email, ''), NULLIF(users.unconfirmed_email, ''))
+    END
+  SQL
+
   attr_blockable :email
   attr_blockable :form_email, object_type: :email
   attr_blockable :email_domain
@@ -1062,7 +1070,7 @@ class User < ApplicationRecord
   end
 
   def is_buyer?
-    !links.exists? && purchases.successful.exists?
+    !links.visible.exists? && purchases.all_success_states.exists? && !sales.all_success_states.exists?
   end
 
   def is_affiliate?
@@ -1192,7 +1200,14 @@ class User < ApplicationRecord
     to_email_domain(email)
   end
 
+  # Where account mail goes. Once an address is confirmed, a pending one gets no mail but its
+  # confirmation link until its owner confirms it. Keep FORM_EMAIL_SQL in step.
   def form_email
+    confirmed? ? email.presence || unconfirmed_email.presence : pending_or_current_email
+  end
+
+  # What the change-email field shows: the address last typed in, even if nobody confirmed it.
+  def pending_or_current_email
     unconfirmed_email.presence || email.presence
   end
 
