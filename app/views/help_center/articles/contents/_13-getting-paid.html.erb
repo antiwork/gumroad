@@ -1,4 +1,4 @@
-<% show_early_payouts = local_assigns.fetch(:early_payouts) { Feature.active?(EarlyPayoutsService::FEATURE, local_assigns[:seller]) } %>
+<% show_early_payouts = local_assigns.fetch(:early_payouts) { EarlyPayoutsService.enabled_for?(local_assigns[:seller]) } %>
 <div>
   <p><strong>In this article:</strong></p>
   <ul>

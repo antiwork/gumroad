@@ -65,7 +65,7 @@ module HelpCenter::ArticleText
     # Sellers with the same rollout settings share the same article text.
     variant = +""
     variant << "/local_payout_minimums" if Country::PayoutMinimum.show_in_help_center?
-    early_payouts = article.slug == "13-getting-paid" && Feature.active?(EarlyPayoutsService::FEATURE, seller)
+    early_payouts = article.slug == "13-getting-paid" && EarlyPayoutsService.enabled_for?(seller)
     variant << "/early_payouts" if early_payouts
     Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}#{variant}") { render_plain_text(article, early_payouts:) }
   end
@@ -150,7 +150,7 @@ module HelpCenter::ArticleText
     "#{PROTOCOL}://#{DOMAIN}/help/article/#{article.slug}"
   end
 
-  def render_plain_text(article, early_payouts: Feature.active?(EarlyPayoutsService::FEATURE))
+  def render_plain_text(article, early_payouts: EarlyPayoutsService.enabled_for?(nil))
     html = ApplicationController.render(partial: article.to_partial_path, locals: { early_payouts: })
     document = Nokogiri::HTML::DocumentFragment.parse(html)
     document.css(IGNORED_SELECTORS).each(&:remove)

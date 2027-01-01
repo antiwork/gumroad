@@ -30,6 +30,12 @@ class EarlyPayoutsService
 
   attr_reader :seller
 
+  def self.enabled_for?(seller)
+    Feature.active?(FEATURE, seller)
+  rescue *REDIS_TRANSPORT_ERRORS
+    false
+  end
+
   def self.fee_cents(amount_cents, processor_type)
     fee = (amount_cents * FEE_PERCENT / 100.0).ceil
     processor_type == PayoutProcessorType::STRIPE ? [fee, MINIMUM_BANK_FEE_CENTS].max : fee
@@ -47,7 +53,7 @@ class EarlyPayoutsService
 
   # What the seller would be paid now, or nil when they can't ask for an early payout.
   def quote
-    return unless Feature.active?(FEATURE, seller)
+    return unless self.class.enabled_for?(seller)
     return if StripePayoutProcessor.pays_user_via_stripe_connect?(seller)
 
     # The total includes sales still in the holding period. Once it reaches the minimum the money goes out

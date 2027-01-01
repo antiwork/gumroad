@@ -90,6 +90,14 @@ describe EarlyPayoutsService do
         expect(service.quote).to be_nil
       end
 
+      it "hides the offer when Redis cannot load the early payout flag" do
+        add_balance(40_00)
+        allow(Feature).to receive(:active?).and_call_original
+        allow(Feature).to receive(:active?).with(:early_payouts, seller).and_raise(Redis::CannotConnectError)
+
+        expect(service.quote).to be_nil
+      end
+
       it "hides the early payout offer when Redis cannot report a PayPal shortage" do
         add_balance(40_00)
         allow($redis).to receive(:hmget).and_call_original

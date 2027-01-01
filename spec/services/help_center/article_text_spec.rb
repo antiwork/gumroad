@@ -217,6 +217,16 @@ describe HelpCenter::ArticleText do
     end
   end
 
+  it "keeps the payment article available when the early payout flag cannot load" do
+    article = HelpCenter::Article.find_by!(slug: "13-getting-paid")
+    allow(Feature).to receive(:active?).and_call_original
+    allow(Feature).to receive(:active?).with(:early_payouts, nil).and_raise(Redis::CannotConnectError)
+
+    text = described_class.for(article)
+    expect(text).to include("Instant payouts")
+    expect(text).not_to include("Early payouts")
+  end
+
   it "refreshes the cached payment article when early payouts change" do
     article = HelpCenter::Article.find_by!(slug: "13-getting-paid")
     expect(described_class.plain_text(article)).not_to include("Early payouts")
