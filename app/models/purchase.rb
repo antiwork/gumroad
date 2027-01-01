@@ -6331,7 +6331,7 @@ class Purchase < ApplicationRecord
 
       variable_fee_cents = (price_cents * fee_per_thousand / 1000.0).round
 
-      fixed_processor_fee_cents = charged_using_gumroad_merchant_account? ? PROCESSOR_FIXED_FEE_CENTS : 0
+      fixed_processor_fee_cents = charge_processor_fee? ? PROCESSOR_FIXED_FEE_CENTS : 0
       fixed_fee_cents = if is_recurring_subscription_charge
         if subscription.mor_fee_applicable?
           was_discover_fee_charged? ? 0 : GUMROAD_FIXED_FEE_CENTS + fixed_processor_fee_cents
@@ -6357,15 +6357,21 @@ class Purchase < ApplicationRecord
       elsif is_preorder_charge?
         preorder.authorization_purchase.discover_fee_per_thousand - (custom_fee_per_thousand.presence || GUMROAD_DISCOVER_EXTRA_FEE_PER_THOUSAND) - PROCESSOR_FEE_PER_THOUSAND
       else
-        GUMROAD_DISCOVER_FEE_PER_THOUSAND - (custom_fee_per_thousand.presence || GUMROAD_DISCOVER_EXTRA_FEE_PER_THOUSAND) - (charged_using_gumroad_merchant_account? ? PROCESSOR_FEE_PER_THOUSAND : 0)
+        GUMROAD_DISCOVER_FEE_PER_THOUSAND - (custom_fee_per_thousand.presence || GUMROAD_DISCOVER_EXTRA_FEE_PER_THOUSAND) - (charge_processor_fee? ? PROCESSOR_FEE_PER_THOUSAND : 0)
       end
     end
 
     def calculate_gumroad_fee_per_thousand
       calculate_custom_fee_per_thousand
       (custom_fee_per_thousand.presence || gumroad_flat_fee_per_thousand) +
-        (charged_using_gumroad_merchant_account? ? PROCESSOR_FEE_PER_THOUSAND : 0) +
+        (charge_processor_fee? ? PROCESSOR_FEE_PER_THOUSAND : 0) +
         pix_iof_fee_per_thousand
+    end
+
+    # Copies that Lulu prints can only be paid to our account. Counting on that before the account is known refuses a
+    # price that is too low while the buyer still has the cart.
+    def charge_processor_fee?
+      charged_using_gumroad_merchant_account? || lulu_copies.present?
     end
 
     # The Brazilian IOF tax Gumroad absorbs on the buyer's behalf and recovers from the seller
@@ -6558,8 +6564,8 @@ class Purchase < ApplicationRecord
         # completions, gift receivers) keep shipping where the original sale was made.
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED
         errors.add :base, "#{printed_edition? ? "Printed editions" : "Physical products"} on Gumroad can only ship to the United States, Canada, and the United Kingdom."
-      elsif new_sale && printed_edition? && (files_error = link.lulu_files_error(versions: variant_attributes))
-        self.error_code, message = files_error
+      elsif new_sale && printed_edition? && (setup_error = link.lulu_setup_error(versions: variant_attributes))
+        self.error_code, message = setup_error
         errors.add :base, message
       elsif !link.ships_to?(country_code, printed_edition: printed_edition?, versions: variant_attributes, new_sale:)
         self.error_code = PurchaseErrorCode::NO_SHIPPING_COUNTRY_CONFIGURED

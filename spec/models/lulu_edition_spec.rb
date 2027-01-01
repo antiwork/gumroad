@@ -104,4 +104,12 @@ describe LuluEdition do
     expect(edition.shippable_country_codes(quantity: 3)).to eq([])
     expect(create(:lulu_edition).shippable_country_codes).to eq([])
   end
+
+  it "ships to nobody while the seller's own Stripe account gets the money" do
+    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+
+    expect(edition).to be_ready
+    expect(edition.shippable_country_codes).to eq([])
+    expect(edition.shipping_cents_to("US", quantity: 1)).to be_nil
+  end
 end

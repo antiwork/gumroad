@@ -172,6 +172,7 @@ export type Option = {
   is_pwyw: boolean;
   duration_in_minutes: number | null;
   requires_shipping?: boolean;
+  printed_by_lulu?: boolean;
   // Only on a printed copy that ships to fewer countries than its product.
   shippable_country_codes?: string[];
   status?: string | undefined;

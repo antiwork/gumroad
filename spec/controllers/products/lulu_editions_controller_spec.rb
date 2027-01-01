@@ -33,7 +33,7 @@ describe Products::LuluEditionsController do
   it "shows no edition, and what the seller can choose" do
     get :show, params: request_params, as: :json
 
-    expect(response.parsed_body["edition"]).to be_nil
+    expect(response.parsed_body).to include("edition" => nil, "stripe_account_connected" => false)
     expect(response.parsed_body["options"]["bindings"]).to eq([{ "id" => "PB", "label" => "Paperback" }, { "id" => "CW", "label" => "Hardcover" }])
   end
 
@@ -48,14 +48,28 @@ describe Products::LuluEditionsController do
     expect(version.reload.lulu_edition).to be_nil
   end
 
-  it "refuses a seller whose sales go to their own Stripe account" do
-    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+  context "when the seller's sales go to their own Stripe account" do
+    before { allow_any_instance_of(User).to receive(:has_stripe_account_connected?) { |user| user == seller } }
 
-    put :update, params: { **request_params, **book_format, interior_url: pages_url }, as: :json
+    it "refuses a setup, and tells the editor why" do
+      put :update, params: { **request_params, **book_format, interior_url: pages_url }, as: :json
 
-    expect(response).to have_http_status(:unprocessable_entity)
-    expect(response.parsed_body["error"]).to include("does not work with your own Stripe account")
-    expect(version.reload.lulu_edition).to be_nil
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to include("go straight to a connected Stripe account")
+      expect(version.reload.lulu_edition).to be_nil
+
+      get :show, params: request_params, as: :json
+      expect(response.parsed_body["stripe_account_connected"]).to eq(true)
+    end
+
+    it "tells a collaborator about the seller's account, not about their own" do
+      collaborator = create(:collaborator, seller:, affiliate_user: create(:user), products: [product])
+      sign_in collaborator.affiliate_user
+
+      get :show, params: request_params, as: :json
+
+      expect(response.parsed_body["stripe_account_connected"]).to eq(true)
+    end
   end
 
   it "shows no minimum if the fees consume all the proceeds" do

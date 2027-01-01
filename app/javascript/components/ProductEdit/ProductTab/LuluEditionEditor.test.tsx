@@ -39,8 +39,17 @@ const setWebAppUploading = vi.fn<(uploading: boolean) => void>();
 let product = { price_cents: 2000, customizable_price: false };
 let currencyType = "usd";
 let saving = false;
+let currentSellerExternalId = "seller";
 vi.mock("$app/components/ProductEdit/state", () => ({
-  useProductEditContext: () => ({ uniquePermalink: "book", product, currencyType, saving, setWebAppUploading }),
+  useProductEditContext: () => ({
+    uniquePermalink: "book",
+    product,
+    currencyType,
+    saving,
+    setWebAppUploading,
+    seller: { id: "seller" },
+    currentSellerExternalId,
+  }),
 }));
 
 const FORMAT = { size: "0600X0900", ink: "BW", binding: "PB" };
@@ -60,6 +69,7 @@ const pdf = (name: string, status: LuluFile["status"], error: string | null = nu
 const respond = (edition: Partial<LuluEdition> | null): LuluEditionResponse => ({
   options,
   is_printed_edition: true,
+  stripe_account_connected: false,
   edition: edition && {
     ...FORMAT,
     page_count: null,
@@ -118,10 +128,12 @@ describe("LuluEditionEditor", () => {
     product = { price_cents: 2000, customizable_price: false };
     currencyType = "usd";
     saving = false;
+    currentSellerExternalId = "seller";
   });
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("asks to save the product first when the version is new", () => {
@@ -474,5 +486,61 @@ describe("LuluEditionEditor", () => {
     api.getLuluEdition.mockResolvedValueOnce(respond({ ...PASSED, currency_type: "jpy", lowest_price_cents: 1851 }));
     await saveProduct(view);
     expect(screen.getByText("¥1,851")).toBeDefined();
+  });
+
+  describe("when the seller's own Stripe account is connected", () => {
+    const connected = (edition: Partial<LuluEdition> | null) => ({
+      ...respond(edition),
+      stripe_account_connected: true,
+    });
+    const renderConnected = async (edition: Partial<LuluEdition> | null) => {
+      api.getLuluEdition.mockResolvedValue(connected(edition));
+      render(tree());
+      await flush();
+    };
+    beforeEach(() => vi.stubGlobal("Routes", { settings_payments_path: () => "/settings/payments" }));
+
+    it("says why Lulu can't print, in place of the switch", async () => {
+      await renderConnected(null);
+
+      expect(screen.getByRole("status").textContent).toContain(
+        "Lulu can't print this version while your own Stripe account is connected.",
+      );
+      expect(screen.queryByRole("switch")).toBeNull();
+      const link = screen.getByRole("link", { name: "payment settings" });
+      expect(link.getAttribute("href")).toBe("/settings/payments");
+      // The product can have changes that are not saved.
+      expect(link.getAttribute("target")).toBe("_blank");
+    });
+
+    it("says that buyers can't order, and leaves only the switch to turn Lulu off", async () => {
+      await renderConnected(PASSED);
+
+      expect(screen.getByRole("status").textContent).toContain(
+        "Buyers can't order this version while your own Stripe account is connected.",
+      );
+      expect(screen.queryByText(/until Lulu accepts its pages and cover/u)).toBeNull();
+      expect(screen.queryByLabelText("Page size")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Replace pages" })).toBeNull();
+
+      api.deleteLuluEdition.mockResolvedValue(connected(null));
+      fireEvent.click(toggle());
+      fireEvent.click(screen.getByRole("button", { name: "Yes, turn off" }));
+      await flush();
+
+      expect(api.deleteLuluEdition).toHaveBeenCalledWith("book", "v1");
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(screen.getByRole("status").textContent).toContain("Lulu can't print this version");
+    });
+
+    it("sends a collaborator to the seller, who alone can disconnect the account", async () => {
+      currentSellerExternalId = "collaborator";
+      await renderConnected(PASSED);
+
+      const notice = screen.getByRole("status").textContent;
+      expect(notice).toContain("while the seller's own Stripe account is connected.");
+      expect(notice).toContain("Only the seller can disconnect it.");
+      expect(screen.queryByRole("link", { name: "payment settings" })).toBeNull();
+    });
   });
 });

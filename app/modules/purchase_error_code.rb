@@ -81,6 +81,8 @@ module PurchaseErrorCode
   LULU_PAYMENT_ACCOUNT = "lulu_payment_account"
   LULU_PREORDER = "lulu_preorder"
   LULU_PRICE_TOO_LOW = "lulu_price_too_low"
+  # Refusals that the buyer can solve at checkout: with another address, version, price or discount.
+  LULU_FIXABLE_ERROR_CODES = [LULU_ADDRESS, LULU_PREORDER, LULU_PRICE_TOO_LOW].freeze
   CHECKOUT_TOTAL_CHANGED = "checkout_total_changed"
   # A Pix payment we refused before creating the intent because the charged total is outside
   # Stripe's Pix transaction window (see Checkout::PaymentMethodResolver::PIX_MIN/MAX_*). Stripe

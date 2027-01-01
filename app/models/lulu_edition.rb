@@ -42,7 +42,10 @@ class LuluEdition < ApplicationRecord
   # Lulu took both files.
   def ready? = interior_status == "passed" && cover_status == "passed"
 
-  # USD cents that Lulu charges to mail this many copies in one parcel. nil when it can't, or when the files did not pass.
+  # Lulu charges us, so the buyer has to pay us. With an own Stripe account, the seller gets the money directly.
+  def sellable? = ready? && !base_variant.owning_product.user.has_stripe_account_connected?
+
+  # USD cents that Lulu charges to mail this many copies in one parcel. nil when it can't, or when nobody can buy a copy.
   def shipping_cents_to(country_code, quantity:, zip_code: nil)
     rates_to(country_code, zip_code:)[quantity - 1] if quantity.positive?
   end
@@ -68,7 +71,7 @@ class LuluEdition < ApplicationRecord
 
   private
     def rates_to(country_code, zip_code:)
-      return [] unless ready?
+      return [] unless sellable?
 
       shipping_cents_by_destination&.dig(Lulu::ShippingRates.destination(country_code, zip_code:)) || []
     end
