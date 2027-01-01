@@ -175,6 +175,47 @@ describe Api::Mobile::UrlRedirectsController do
       expect(response).to have_http_status(:ok)
     end
 
+    it "keeps a cancellation post separate from the membership files after a signup refund" do
+      product = create(:subscription_product, block_access_after_membership_cancellation: true)
+      product_file = create(:product_file, link: product)
+      subscription = create(:subscription, link: product, user: buyer, cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago)
+      signup = create(:purchase, link: product, subscription:, purchaser: buyer, is_original_subscription_purchase: true, stripe_refunded: true)
+      create(:purchase, link: product, subscription:, purchaser: buyer, is_original_subscription_purchase: false)
+      workflow = create(:workflow, link: product, seller: product.user, workflow_trigger: Workflow::MEMBER_CANCELLATION_WORKFLOW_TRIGGER)
+      post = create(:published_installment, link: product, workflow:)
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: signup)
+      redirect = post.generate_url_redirect_for_subscription(subscription)
+
+      get :url_redirect_attributes, params: { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("product", "file_data")).to be_empty
+      expect(redirect.reload.product_file(product_file.external_id)).to be_nil
+      expect(redirect.with_product_files).to eq(post)
+
+      attachment = create(:product_file, link: nil, installment: post)
+      expect(UrlRedirect.find(redirect.id).alive_product_files).to eq([attachment])
+    end
+
+    it "opens only the post sent to a current member's renewal" do
+      product = create(:subscription_product)
+      subscription = create(:subscription, link: product, user: buyer)
+      signup = create(:purchase, link: product, subscription:, purchaser: buyer, is_original_subscription_purchase: true)
+      renewal = create(:purchase, link: product, subscription:, purchaser: buyer, is_original_subscription_purchase: false)
+      post = create(:published_installment, link: product, created_before: 1.day.ago)
+      redirect = post.generate_url_redirect_for_purchase(renewal)
+      params = { id: redirect.external_id, mobile_token: Api::Mobile::BaseController::MOBILE_TOKEN, access_token: }
+
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:not_found)
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: renewal)
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:ok)
+
+      signup.update!(is_access_revoked: true)
+      get :url_redirect_attributes, params: params
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "applies the post filters to an existing purchase link" do
       post = create(:published_installment, link: @product, created_before: 1.day.ago)
       purchase = create(:purchase, purchaser: buyer, link: @product)
