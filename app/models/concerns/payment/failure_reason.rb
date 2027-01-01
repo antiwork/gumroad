@@ -19,6 +19,9 @@ module Payment::FailureReason
   GUMROAD_PAYPAL_BALANCE_SHORT = "gumroad_paypal_balance_short"
   # The same shortage, when PayPal took the request and then failed the single payout.
   PAYPAL_SENDER_INSUFFICIENT_FUNDS = "PAYPAL 1002"
+  # PayPal accepted the request, then denied all of it without a code for any payout. PayPal says no
+  # funds were sent, and nothing in the denial points at a seller.
+  PAYPAL_BATCH_DENIED = "paypal_batch_denied"
   # Search found no MassPay on PayPal. Distinct from PROCESSOR_UNAVAILABLE (the POST never left
   # the box): this one is the sync-job verdict after looking, and it is not auto-retried.
   TRANSACTION_NOT_FOUND = "Transaction not found"
@@ -37,7 +40,7 @@ module Payment::FailureReason
   # STRIPE_FAILURE_SOLUTIONS entry, because there is nothing for the seller to fix.
   TRANSIENT_REASONS = [STRIPE_DEBT_PENDING, PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, UNREVERSED_INTERNAL_TRANSFER,
                        PAYOUT_OUTCOME_UNKNOWN, TRANSACTION_NOT_FOUND, GUMROAD_PAYPAL_BALANCE_SHORT,
-                       PAYPAL_SENDER_INSUFFICIENT_FUNDS].freeze
+                       PAYPAL_SENDER_INSUFFICIENT_FUNDS, PAYPAL_BATCH_DENIED].freeze
 
   # Failures where money may ALREADY have left Gumroad and we cannot tell from our own records:
   #   UNREVERSED_INTERNAL_TRANSFER — funds are on the seller's connected account because the
@@ -59,9 +62,9 @@ module Payment::FailureReason
   # rather than re-entering correct bank details.
   INTERNAL_RECONCILIATION_REASONS = [DESTINATION_LEDGER_NEGATIVE, DESTINATION_ACCOUNT_RETIRED].freeze
 
-  # The subset an automated requeue may re-issue: failures raised before the processor could accept
-  # anything, so re-issuing cannot duplicate money.
-  REQUEUEABLE_REASONS = [PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, GUMROAD_PAYPAL_BALANCE_SHORT].freeze
+  # The subset an automated requeue may re-issue: failures where the processor sent no money, so
+  # re-issuing cannot duplicate it.
+  REQUEUEABLE_REASONS = [PROCESSOR_RATE_LIMITED, PROCESSOR_UNAVAILABLE, GUMROAD_PAYPAL_BALANCE_SHORT, PAYPAL_BATCH_DENIED].freeze
 
   # PayPal rejections we explain to the seller in their own words, because the seller has to change
   # something about the receiving PayPal account before the money can move. 3148 means the country
@@ -339,6 +342,7 @@ module Payment::FailureReason
 
   PAYPAL_MASS_PAY = {
     GUMROAD_PAYPAL_BALANCE_SHORT => "Gumroad's own PayPal balance was too low. The seller has nothing to fix",
+    PAYPAL_BATCH_DENIED => "PayPal denied the whole batch of payouts without giving a reason. The seller has nothing to fix",
     PAYPAL_PAYOUT_FAILED => "PayPal rejected the payout without returning a reason code",
     "PAYPAL 1000" => "Unknown error",
     "PAYPAL 1001" => "Receiver's account is invalid",
