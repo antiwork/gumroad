@@ -206,6 +206,60 @@ describe Api::Mobile::InstallmentsController do
       expect(response).to have_http_status(:ok)
     end
 
+    it "opens a private post sent to the member's renewal from either notification" do
+      renewal = create(:purchase, link: product, subscription:, purchaser: reader, is_original_subscription_purchase: false)
+      message = create(:seller_post, :published, seller:, single_recipient_email: true, single_recipient_purchase_id: renewal.id)
+      by_payment = params.merge(id: message.external_id, purchase_id: renewal.external_id)
+      by_membership = params.merge(id: message.external_id, subscription_id: subscription.external_id)
+      get :show, params: by_payment
+      expect_no_related_object
+      get :show, params: by_membership
+      expect_no_related_object
+
+      sent_at = 1.hour.ago.change(usec: 0)
+      create(:creator_contacting_customers_email_info_sent, installment: message, purchase: renewal, sent_at:)
+      create(:creator_contacting_customers_email_info, installment: message, purchase: subscription.original_purchase)
+      get :show, params: by_payment
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("installment", "published_at")).to eq(sent_at.as_json)
+      get :show, params: by_membership
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("installment", "published_at")).to eq(sent_at.as_json)
+
+      renewal.update!(stripe_refunded: true)
+      get :show, params: by_membership
+      expect_no_related_object
+      get :show, params: by_payment
+      expect_no_related_object
+    end
+
+    it "keeps a sent cancellation post after a signup refund only with the member's paid renewal" do
+      product.update!(block_access_after_membership_cancellation: true)
+      signup = subscription.original_purchase
+      signup.update!(stripe_refunded: true)
+      renewal = create(:purchase, link: product, subscription:, purchaser: reader, is_original_subscription_purchase: false)
+      subscription.update!(cancelled_at: 1.hour.ago, deactivated_at: 1.hour.ago)
+      workflow = create(:workflow, seller:, link: product, workflow_trigger: Workflow::MEMBER_CANCELLATION_WORKFLOW_TRIGGER)
+      cancellation = create(:published_installment, link: product, workflow:)
+      create(:creator_contacting_customers_email_info_sent, installment: cancellation, purchase: signup)
+      get_params = params.merge(id: cancellation.external_id, subscription_id: subscription.external_id)
+
+      get :show, params: get_params
+      expect(response).to have_http_status(:ok)
+
+      renewal.update!(is_upgrade_purchase: true)
+      get :show, params: get_params
+      expect_no_related_object
+
+      renewal.update!(is_upgrade_purchase: false, purchaser: create(:user))
+      get :show, params: get_params
+      expect_no_related_object
+
+      create(:recurring_membership_purchase, link: product, subscription:, purchaser: reader, price_cents: 0)
+      get :show, params: get_params
+      expect_no_related_object
+    end
+
     it "does not count an unsent email for a member outside the audience" do
       post.update!(created_before: 1.day.ago)
       create(:creator_contacting_customers_email_info, installment: post, purchase: subscription.original_purchase)
