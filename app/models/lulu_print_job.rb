@@ -16,8 +16,9 @@ class LuluPrintJob < ApplicationRecord
   SHIPPED = %w[shipped delivered].freeze
   # Lulu does not change these any more. It can still print a book after an error.
   ENDED = [*SHIPPED, REJECTED, CANCELED].freeze
-  # Lulu cancels a job only before it is paid for.
+  # Lulu cancels a job only before it goes to production.
   CANCELABLE_AT_LULU = [UNPAID, "created", "production_delayed"].freeze
+  PRINTING = %w[payment_in_progress production_ready in_production].freeze
   MAX_ATTEMPTS = 2
   # How long Lulu waits before it prints, so that a refund in that time costs nothing. Lulu allows up to 2 days.
   PRODUCTION_DELAY = 1.day

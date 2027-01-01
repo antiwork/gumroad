@@ -113,7 +113,7 @@ Turning the flag off stops all sending, and the rows wait. Cancelling goes on.
 
 `production_delay` is the only time in which a refund costs us nothing, so Lulu waits one day before it prints. A full refund or a dispute cancels at once: a `pending` row is never sent, and a job that Lulu still holds is cancelled there. There is no column for the wish to cancel. The service reads the purchase again after each answer of Lulu, so a refund that came while the job was being sent cancels it too.
 
-When Lulu answers that it is too late, the buyer still gets the refund, the cost of the copy is lost, and we get a notice. The same happens when Lulu refuses for another reason, so the next run reads the status and tries again while Lulu still holds the job.
+After that day the buyer still gets the refund, and the cost of the copy is lost. Lulu can also refuse to cancel a job that it still holds, so the next runs ask again. If Lulu prints the copy in the end, the team gets one notice.
 
 - A partial refund cancels nothing, because we cannot tell a price cut from a returned book.
 - A dispute that the seller wins after the cancel does not print the book again.

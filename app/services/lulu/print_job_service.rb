@@ -91,12 +91,11 @@ class Lulu::PrintJobService
       change(status: LuluPrintJob::PENDING)
     end
 
-    # Lulu refuses when it began to print in the meantime. The next run reads that, or tries again.
     def cancel_at_lulu
       answer = api.cancel_print_job(job.lulu_id)
       job.update!(status: answer.fetch("name").downcase, status_message: answer["message"])
-    rescue Lulu::Api::InvalidRequest => e
-      ErrorNotifier.notify("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, reason: e.message)
+    rescue Lulu::Api::InvalidRequest
+      # The next run reads the status, and tries again as long as Lulu can still cancel the job.
     end
 
     def refuse(reason)
@@ -110,6 +109,7 @@ class Lulu::PrintJobService
       case status
       when *LuluPrintJob::SHIPPED then announce_parcel(answer.dig("line_items", 0, "tracking_urls", 0))
       when LuluPrintJob::REJECTED, LuluPrintJob::CANCELED then replace_missing_copy(status) unless sale_undone?
+      when *LuluPrintJob::PRINTING then report_refunded_copy(status) if job.cancelable_at_lulu? && sale_undone?
       when LuluPrintJob::ERROR then report_stuck_job(status)
       when LuluPrintJob::UNPAID then report_stuck_job(status) if job.submitted_at < UNPAID_LIMIT.ago
       end
@@ -144,6 +144,10 @@ class Lulu::PrintJobService
       SentEmailInfo.ensure_mailer_uniqueness("ContactingCreatorMailer", "printed_copy_missing", job.id) do
         ContactingCreatorMailer.printed_copy_missing(job.id).deliver_later(queue: "default")
       end
+    end
+
+    def report_refunded_copy(status)
+      ErrorNotifier.notify("Lulu prints a refunded copy", lulu_print_job_id: job.id, status:)
     end
 
     def report_stuck_job(status)

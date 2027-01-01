@@ -306,19 +306,19 @@ describe Lulu::PrintJobService do
       expect(job.reload.status).to eq("canceled")
     end
 
-    it "is printed when Lulu already began, and tells the team when Lulu refuses to cancel" do
+    it "tries to cancel until Lulu prints the copy, and then tells the team once" do
       job.update!(lulu_id: "4711", status: "unpaid", submitted_at: Time.current)
       refund!
-      lulu_says("UNPAID")
-      allow(api).to receive(:cancel_print_job).and_raise(Lulu::Api::InvalidRequest, "Too late.")
-      perform
-      expect(ErrorNotifier).to have_received(:notify).with("Lulu did not cancel a refunded print job", lulu_print_job_id: job.id, reason: "Too late.")
+      allow(api).to receive(:cancel_print_job).and_raise(Lulu::Api::InvalidRequest)
+      lulu_says("PRODUCTION_DELAYED")
+      2.times { perform }
+      expect(ErrorNotifier).not_to have_received(:notify)
 
       lulu_says("IN_PRODUCTION")
-      perform
+      2.times { perform }
       expect(job.reload.status).to eq("in_production")
-      expect(api).to have_received(:cancel_print_job).once
-      expect(ErrorNotifier).to have_received(:notify).once
+      expect(api).to have_received(:cancel_print_job).twice
+      expect(ErrorNotifier).to have_received(:notify).once.with("Lulu prints a refunded copy", lulu_print_job_id: job.id, status: "in_production")
     end
   end
 end
