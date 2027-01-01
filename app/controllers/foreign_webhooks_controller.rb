@@ -67,8 +67,10 @@ class ForeignWebhooksController < ApplicationController
   end
 
   # Says that a print job changed. The job reads its own state from Lulu, so a late or repeated message does no harm.
+  # It waits a minute, because a message can come before we saved Lulu's answer to our request for that job.
   def lulu
-    LuluPrintJob.find_by(external_id: params.dig(:data, :external_id))&.process_later
+    print_job = LuluPrintJob.find_by(external_id: params.dig(:data, :external_id))
+    ProcessLuluPrintJobJob.perform_in(1.minute, print_job.id) if print_job
     head :ok
   end
 

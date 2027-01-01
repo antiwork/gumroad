@@ -693,11 +693,11 @@ describe ForeignWebhooksController do
       post :lulu, body: payload, as: :json
     end
 
-    it "asks Lulu about the print job, and saves nothing from the message" do
+    it "asks Lulu about the print job a minute later, and saves nothing from the message" do
       deliver(body)
 
       expect(response).to have_http_status(:ok)
-      expect(ProcessLuluPrintJobJob.jobs.map { _1["args"] }).to eq([[print_job.id]])
+      expect(ProcessLuluPrintJobJob).to have_enqueued_sidekiq_job(print_job.id).in(1.minute)
       expect(print_job.reload.status).to eq("unpaid")
     end
 

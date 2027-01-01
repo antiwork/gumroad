@@ -91,7 +91,7 @@ describe Lulu::PrintJobService do
       expect(ErrorNotifier).to have_received(:notify).with("A sold copy will not be printed", lulu_print_job_id: job.id, reason: "postcode: not valid")
     end
 
-    it "sends nothing when a file is gone or the address does not fit" do
+    it "sends nothing when a file is gone or the address does not fit, and tells the team each time" do
       allow_any_instance_of(described_class).to receive(:signed_download_url_for_s3_key_and_filename).and_raise(Aws::S3::Errors::NotFound.new(nil, ""))
       perform
       expect(job.reload).to have_attributes(status: "refused", status_message: Lulu::CheckEditionService::FILE_NOT_FOUND)
@@ -100,6 +100,7 @@ describe Lulu::PrintJobService do
       job.purchase.update!(street_address: "a" * 40)
       perform
       expect(job.reload).to have_attributes(status: "refused", status_message: described_class::ADDRESS_CHANGED)
+      expect(ErrorNotifier).to have_received(:notify).twice.with("A sold copy will not be printed", hash_including(lulu_print_job_id: job.id))
     end
   end
 

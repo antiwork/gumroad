@@ -167,7 +167,7 @@ A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on 
 
 ## Status and tracking
 
-A webhook tells us which job changed. We check its signature, then read that job from the API. So nothing is saved from the message, and a message that comes late or twice does no harm. Each job that did not change for a day is read too, because Lulu can turn a webhook off.
+A webhook tells us which job changed. We check its signature, then read that job from the API. So nothing is saved from the message, and a message that comes late or twice does no harm. The read waits a minute, because Lulu's first message can come before we saved its answer to our request. Each job that did not change for a day is read too, because Lulu can turn a webhook off.
 
 - **`SHIPPED` or `DELIVERED`.** The row saves Lulu's tracking link and the buyer gets a mail, one for each parcel. The first parcel also marks the sale as shipped, and a tracking link that the seller typed stays.
 - **`REJECTED`.** Lulu rejects a job before it charges for it, for example when it could not get a file. We make a second attempt on our own. After a second rejection no book is coming.

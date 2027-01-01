@@ -140,8 +140,8 @@ class Lulu::PrintJobService
     end
 
     def report_missing_copy(reason)
+      ErrorNotifier.notify("A sold copy will not be printed", lulu_print_job_id: job.id, reason:)
       SentEmailInfo.ensure_mailer_uniqueness("ContactingCreatorMailer", "printed_copy_missing", job.id) do
-        ErrorNotifier.notify("A sold copy will not be printed", lulu_print_job_id: job.id, reason:)
         ContactingCreatorMailer.printed_copy_missing(job.id).deliver_later(queue: "default")
       end
     end
