@@ -361,6 +361,12 @@ const isSoldOut = (result: LineItemResult) =>
 
 type PurchaseResults = { item: CartItem; result: LineItemResult }[];
 
+// The buyer of one seller's products goes back to that seller's store, not to Discover.
+const closeUrl = (results: PurchaseResults, discoverUrl: string) => {
+  const store = results[0]?.item.product.creator;
+  return store && results.every(({ item }) => item.product.creator.id === store.id) ? store.profile_url : discoverUrl;
+};
+
 export const Receipt = ({
   results,
   discoverUrl,
@@ -401,7 +407,11 @@ export const Receipt = ({
             {/* Intentionally not a heading: this is card chrome (a title bar), not document
                 structure — keeping it out of the outline avoids an h4 before the h2 below. */}
             <div className="font-bold">Checkout</div>
-            <a href={discoverUrl} aria-label="Close" className="text-muted transition-colors hover:text-foreground">
+            <a
+              href={closeUrl(results, discoverUrl)}
+              aria-label="Close"
+              className="text-muted transition-colors hover:text-foreground"
+            >
               <XCircle className="size-5" />
             </a>
           </header>
