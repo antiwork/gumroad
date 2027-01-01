@@ -44,6 +44,7 @@ import {
   cartItemsForRetry,
   convertToUSD,
   getDiscountedPrice,
+  getLuluProductNames,
   getShippableCountryCodes,
   getSupportsPaypal,
   isPrintedEditionItem,
@@ -611,6 +612,7 @@ const CheckoutIndexPage = () => {
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
         shippableCountryCodes: getShippableCountryCodes(item),
         shipsNowhere: itemShipsNowhere(item),
+        luluProductNames: getLuluProductNames(item),
         nativeType: item.product.native_type,
         // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
         withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),

@@ -5,6 +5,7 @@ import type { Discount } from "$app/parsers/checkout";
 import {
   cartItemsForRetry,
   getDiscountedPrice,
+  getLuluProductNames,
   getSupportsPaypal,
   hasFreeTrial,
 } from "$app/components/Checkout/cartState";
@@ -818,29 +819,53 @@ describe("hasFreeTrial", () => {
   });
 });
 
-describe("getSupportsPaypal", () => {
-  const option = (id: string, printedByLulu: boolean) => ({
-    id,
-    name: id,
-    quantity_left: null,
-    description: "",
-    price_difference_cents: 0,
-    recurrence_price_values: null,
-    is_pwyw: false,
-    duration_in_minutes: null,
-    printed_by_lulu: printedByLulu,
-    upsell_offered_variant_id: null,
-  });
-  const choosing = (optionId: string, supportsPaypal: Product["supports_paypal"]): CartItem => ({
-    ...item,
-    option_id: optionId,
-    product: {
-      ...product,
-      supports_paypal: supportsPaypal,
-      options: [option("printed-copy", true), option("ebook", false)],
-    },
+const option = (id: string, printedByLulu: boolean) => ({
+  id,
+  name: id,
+  quantity_left: null,
+  description: "",
+  price_difference_cents: 0,
+  recurrence_price_values: null,
+  is_pwyw: false,
+  duration_in_minutes: null,
+  printed_by_lulu: printedByLulu,
+  upsell_offered_variant_id: null,
+});
+const choosing = (optionId: string, supportsPaypal: Product["supports_paypal"] = null): CartItem => ({
+  ...item,
+  option_id: optionId,
+  product: {
+    ...product,
+    supports_paypal: supportsPaypal,
+    options: [option("printed-copy", true), option("ebook", false)],
+  },
+});
+
+describe("getLuluProductNames", () => {
+  it("names a product only when the buyer chose the copy that Lulu prints", () => {
+    expect(getLuluProductNames(choosing("printed-copy"))).toEqual(["Product"]);
+    expect(getLuluProductNames(choosing("ebook"))).toEqual([]);
   });
 
+  it("names the books of a bundle that Lulu prints, and not the ones that the seller sends", () => {
+    const book = (name: string, printedByLulu: boolean): Product["bundle_products"][number] => ({
+      product_id: name,
+      name,
+      thumbnail_url: null,
+      native_type: "ebook",
+      url: "#",
+      quantity: 1,
+      variant: null,
+      custom_fields: [],
+      printed_by_lulu: printedByLulu,
+    });
+    const bundle = { ...product, bundle_products: [book("Field Notes", true), book("Signed Poster", false)] };
+
+    expect(getLuluProductNames({ ...item, product: bundle })).toEqual(["Field Notes"]);
+  });
+});
+
+describe("getSupportsPaypal", () => {
   it("is null for a copy that Lulu prints when the seller's own PayPal account would take the money", () => {
     expect(getSupportsPaypal(choosing("printed-copy", "native"))).toBeNull();
     expect(getSupportsPaypal(choosing("ebook", "native"))).toBe("native");

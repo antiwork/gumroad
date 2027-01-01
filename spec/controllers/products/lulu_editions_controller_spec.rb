@@ -120,6 +120,20 @@ describe Products::LuluEditionsController do
     expect(response.parsed_body["edition"]["cover"]).to include("status" => "failed", "error" => LuluEdition::CHECK_TOOK_TOO_LONG)
   end
 
+  it "lets a collaborator change the setup, but only the seller turn it on" do
+    collaborator = create(:collaborator, seller:, affiliate_user: create(:user), products: [product])
+    sign_in collaborator.affiliate_user
+
+    put :update, params: { **request_params, **book_format }, as: :json
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.parsed_body["error"]).to eq("Only the seller can turn on printing with Lulu.")
+    expect(version.reload.lulu_edition).to be_nil
+
+    create(:lulu_edition, base_variant: version)
+    put :update, params: { **request_params, **book_format, binding: "CW" }, as: :json
+    expect(response.parsed_body["edition"]).to include("binding" => "CW")
+  end
+
   it "refuses a format that we do not offer" do
     put :update, params: { **request_params, **book_format, ink: "GOLD" }, as: :json
 

@@ -2150,6 +2150,42 @@ describe("PaymentForm import charges notice", () => {
   });
 });
 
+describe("PaymentForm Lulu notice", () => {
+  afterEach(cleanup);
+
+  const cart = (...luluProductNames: string[][]) => {
+    const products = state().products.flatMap((product) =>
+      luluProductNames.map((names, index) => ({
+        ...product,
+        permalink: `product-${index}`,
+        requireShipping: true,
+        shippableCountryCodes: ["US"],
+        luluProductNames: names,
+      })),
+    );
+    return state({ products });
+  };
+
+  it("tells the buyer, above the address, who gets it and for which books", () => {
+    renderPaymentForm(cart(["Field Notes"], [], ["Night Garden", "Field Notes"]));
+
+    const notice = screen.getByText(/^Lulu prints and ships/u);
+    expect(notice.textContent).toBe(
+      "Lulu prints and ships Field Notes and Night Garden, so it gets the name and shipping address on your order.",
+    );
+    expect(
+      notice.compareDocumentPosition(screen.getByLabelText("Full name")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("says nothing when the seller ships everything", () => {
+    renderPaymentForm(cart([], []));
+
+    expect(screen.getByLabelText("Full name")).toBeTruthy();
+    expect(screen.queryByText(/Lulu/u)).toBeNull();
+  });
+});
+
 describe("PaymentForm refused payment", () => {
   const scrollIntoView = vi.fn();
 

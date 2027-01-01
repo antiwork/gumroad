@@ -205,6 +205,34 @@ describe("LuluEditionEditor", () => {
     expect(screen.getByText(/^Upload the inside pages first\./u)).toBeDefined();
   });
 
+  it("says what the seller agrees to before turning on", async () => {
+    await renderEditor(null);
+
+    expect(toggle()).toHaveProperty("disabled", false);
+    expect(
+      screen.getByText(/By turning this on, you agree that Lulu gets the name and shipping address on each order/u),
+    ).toBeDefined();
+    expect(screen.getByRole("link", { name: "Learn more" }).getAttribute("href")).toBe(
+      "/help/article/110-gumroads-subprocessors#lulu",
+    );
+  });
+
+  it("lets a collaborator change the setup, but only the seller turn it on", async () => {
+    currentSellerExternalId = "collaborator";
+    await renderEditor(null);
+    expect(toggle()).toHaveProperty("disabled", true);
+    expect(screen.getByText(/^Only the seller can turn this on\. Lulu prints and ships each copy/u)).toBeDefined();
+    expect(screen.queryByText(/you agree/u)).toBeNull();
+    cleanup();
+
+    await renderEditor(PASSED);
+    expect(toggle()).toHaveProperty("disabled", false);
+    expect(
+      screen.getByText(/^If you turn this off, only the seller can turn it back on\. Lulu prints and ships each copy/u),
+    ).toBeDefined();
+    expect(screen.getByRole("button", { name: "Replace pages" })).toHaveProperty("disabled", false);
+  });
+
   it("goes back to off with the server's message when turning on fails", async () => {
     await renderEditor(null);
     api.saveLuluEdition.mockRejectedValue(

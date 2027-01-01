@@ -49,6 +49,7 @@ import { CreditCardInput, StripeElementsProvider } from "$app/components/Checkou
 import { CustomFields } from "$app/components/Checkout/CustomFields";
 import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/components/Checkout/heldWalletPayment";
 import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
+import { LuluNotice } from "$app/components/Checkout/LuluNotice";
 import {
   addressFields,
   canHoldPress,
@@ -646,7 +647,10 @@ const CustomerDetails = ({ className }: { className?: string }) => {
         <Card>
           <div className={className}>
             <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
-              <h4 className="text-base sm:text-lg">Shipping information</h4>
+              <div className="flex flex-col gap-1">
+                <h4 className="text-base sm:text-lg">Shipping information</h4>
+                <LuluNotice names={state.products.flatMap((product) => product.luluProductNames ?? [])} />
+              </div>
               <UnshippableProductsAlert />
               <Fieldset state={errors.has("fullName") ? "danger" : undefined}>
                 <FieldsetTitle>

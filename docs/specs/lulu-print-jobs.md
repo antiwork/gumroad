@@ -182,6 +182,13 @@ A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on 
 - It ships to the US, Canada and the UK only, where Gumroad collects the tax on physical goods (`Product::Shipping::SUPPORTED_COUNTRY_CODES`). Checkout saves a state code for the US and Canada only, and none of the three needs a tax ID of the buyer.
 - Checkout asks for no phone number, so we send ours, from `LULU_PHONE_NUMBER`.
 
+## Who is told that Lulu gets the address
+
+Lulu gets the name and the shipping address on each order. The subprocessors list (help article 110) says so too.
+
+- **The seller** agrees to it by turning on "Set up printing with Lulu". The editor says this next to the switch. The agreement takes the place of the 30 days' notice that the Data Processing Addendum promises before a new subprocessor. So only the seller can turn it on. A collaborator can change the setup and turn it off. The `created_at` of the `LuluEdition` says when the seller turned it on.
+- **The buyer** reads it at checkout, above the address form, with the names of the books that Lulu prints. An offer after "Pay" says it too, because an accepted offer is paid at once when the form already has an address.
+
 ## Files
 
 - The seller uploads an interior and a cover. The cover must have the exact size that `/cover-dimensions/` gives for the format and the page count, so it is checked after the interior.
