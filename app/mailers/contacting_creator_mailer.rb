@@ -77,6 +77,7 @@ class ContactingCreatorMailer < ApplicationMailer
         "state" => @purchase.state,
         "country" => @purchase.country
       }
+      @lulu_shipping_note = lulu_shipping_note(@purchase)
     end
 
     if email.present?
@@ -1094,6 +1095,18 @@ class ContactingCreatorMailer < ApplicationMailer
       return unless ReceiptPresenter::ItemInfo.new(purchase).show_download_button
 
       receipt_purchase_url(purchase.external_id) unless purchase.url_redirect.is_rental?
+    end
+
+    def lulu_shipping_note(purchase)
+      print_jobs = purchase&.latest_lulu_print_jobs.to_a.reject(&:not_printed?)
+      return if print_jobs.empty?
+
+      if purchase.shipped_by_lulu?
+        quantity = print_jobs.sum(&:quantity)
+        "Lulu prints and ships #{quantity == 1 ? "this copy" : "these #{quantity} copies"}. You don't need to do anything."
+      else
+        "Lulu prints and ships #{print_jobs.map { _1.base_variant.owning_product.name }.to_sentence}. Ship the rest of this bundle yourself."
+      end
     end
 
     # Stripe's format-rejection messages end with the format it expects, for example:

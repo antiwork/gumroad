@@ -7,8 +7,6 @@ class Lulu::PrintJobService
 
   # Lulu's list can miss a job for a while after Lulu made it.
   SEARCH_AFTER = 30.minutes
-  # Lulu charges our card after the production delay, so a job that is unpaid for longer means that it could not.
-  UNPAID_LIMIT = LuluPrintJob::PRODUCTION_DELAY * 3
   MAX_TITLE_LENGTH = 255
   ADDRESS_CHANGED = "The buyer's address does not fit Lulu's limits."
 
@@ -113,7 +111,7 @@ class Lulu::PrintJobService
       when LuluPrintJob::REJECTED, LuluPrintJob::CANCELED then replace_missing_copy(status) unless sale_undone?
       when *LuluPrintJob::PRINTING then report_refunded_copy(status) if job.cancelable_at_lulu? && sale_undone?
       when LuluPrintJob::ERROR then report_stuck_job(status)
-      when LuluPrintJob::UNPAID then report_stuck_job(status) if job.submitted_at < UNPAID_LIMIT.ago
+      when LuluPrintJob::UNPAID then report_stuck_job(status) if job.submitted_at < LuluPrintJob::UNPAID_LIMIT.ago
       end
 
       job.with_lock do
@@ -127,7 +125,8 @@ class Lulu::PrintJobService
     # A bundle can have more parcels, so the buyer gets a mail for each one.
     def announce_parcel(tracking_url)
       job.update!(tracking_url:) if Shipment.display_safe_tracking_link(tracking_url)
-      mark_sale_as_shipped unless seller_has_copies_to_send?
+      # The seller sends the books of a bundle that do not come from Lulu, and then marks the sale as shipped.
+      mark_sale_as_shipped if job.purchase.shipped_by_lulu?
       SentEmailInfo.ensure_mailer_uniqueness("CustomerLowPriorityMailer", "printed_copy_shipped", job.id) do
         CustomerLowPriorityMailer.printed_copy_shipped(job.id).deliver_later(queue: "low")
       end
@@ -136,12 +135,6 @@ class Lulu::PrintJobService
     def mark_sale_as_shipped
       shipment = job.purchase.shipment || Shipment.new(purchase: job.purchase)
       shipment.update!(ship_state: "shipped", shipped_at: shipment.shipped_at || Time.current, tracking_url: shipment.tracking_url.presence || job.tracking_url)
-    end
-
-    # The seller sends the books of a bundle that do not come from Lulu, and then marks the sale as shipped.
-    def seller_has_copies_to_send?
-      from_lulu = job.purchase.lulu_print_jobs.where.not(status: LuluPrintJob::NOT_PRINTED).pluck(:base_variant_id)
-      (job.purchase.printed_bundle_variant_ids.to_a - from_lulu).any?
     end
 
     # Lulu rejects a job before it charges for it, for example when it could not get a file. A new job has new links to the files.
