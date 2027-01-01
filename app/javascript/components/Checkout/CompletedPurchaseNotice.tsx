@@ -6,18 +6,20 @@ import { Thumbnail } from "$app/components/Product/Thumbnail";
 import { Avatar } from "$app/components/ui/Avatar";
 import { Card, CardContent } from "$app/components/ui/Card";
 
-export const CompletedPurchaseNotice = ({ purchase: { items, store } }: { purchase: CompletedPurchase }) => {
+export const CompletedPurchaseNotice = ({ purchase: { free, items, store } }: { purchase: CompletedPurchase }) => {
   const showThumbnails = items.some(({ thumbnailUrl }) => thumbnailUrl);
   const onlyOneToOpen = items.filter(({ contentUrl }) => contentUrl).length === 1;
 
   return (
     <Card className="mx-auto w-full max-w-2xl">
       <CardContent asChild>
-        <h2>Your purchase was successful!</h2>
+        <h2>
+          {free ? `You signed up${store ? ` with ${store.name}` : ""} for free` : "Your purchase was successful!"}
+        </h2>
       </CardContent>
       <ul role="list" className="list-none divide-y divide-solid divide-border pl-0">
         {items.map(({ id, name, thumbnailUrl, contentUrl }, index) => {
-          // Two versions of one product share a name, so their links need the position to differ.
+          // The same version bought twice shares a name, so their links need the position to differ.
           const sharesName = items.some((other) => other.id !== id && other.name === name);
           return (
             <CardContent key={id} asChild>

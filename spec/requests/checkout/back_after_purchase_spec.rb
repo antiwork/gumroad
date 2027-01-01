@@ -19,7 +19,7 @@ describe "Going back to the checkout after a purchase", type: :system, js: true 
     Feature.activate(:checkout_completed_purchase_notice)
     buy_and_go_back
 
-    expect(page).to have_text("Your purchase was successful!")
+    expect(page).to have_text("You signed up with Example Studio for free")
     expect(page).to have_link("Visit store", href: seller.profile_url)
     expect(page).not_to have_link("Discover products")
     expect(page).not_to have_link("Continue shopping")

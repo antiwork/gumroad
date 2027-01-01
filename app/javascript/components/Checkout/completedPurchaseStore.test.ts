@@ -13,13 +13,16 @@ const studio: Creator = {
   profile_url: "https://studio.example.com",
   avatar_url: "https://example.com/studio.png",
 };
-const bought = (name: string, creator = studio): Result => ({
+const bought = (name: string, creator = studio, sale: object = {}): Result => ({
   item: { ...PLACEHOLDER_CART_ITEM, product: { ...PLACEHOLDER_CART_ITEM.product, name, creator } },
   result: cast<Result["result"]>({
     success: true,
     id: `sale-of-${name}`,
     permalink: name,
     content_url: `https://example.com/d/${name}`,
+    variants_displayable: "",
+    is_free_purchase: false,
+    ...sale,
   }),
 });
 const HOUR = 60 * 60 * 1000;
@@ -46,9 +49,16 @@ describe("completed purchase store", () => {
     rememberCompletedPurchase([bought("guide")], storage, 0);
 
     expect(recallCompletedPurchase(storage, HOUR - 1)).toEqual({
+      free: false,
       items: [{ id: "sale-of-guide", name: "guide", thumbnailUrl: "", contentUrl: "https://example.com/d/guide" }],
       store: { name: "Example Studio", url: "https://studio.example.com", avatarUrl: "https://example.com/studio.png" },
     });
+  });
+
+  it("keeps the version that was bought, and that it was free", () => {
+    const sale = { variants_displayable: "(Team)", is_free_purchase: true };
+    rememberCompletedPurchase([bought("guide", studio, sale)], storage, 0);
+    expect(recallCompletedPurchase(storage, 1)).toMatchObject({ free: true, items: [{ name: "guide (Team)" }] });
   });
 
   it("forgets the purchase after an hour", () => {
@@ -75,8 +85,8 @@ describe("completed purchase store", () => {
     "null",
     "[]",
     '{"at":0}',
-    '{"at":0,"items":[],"store":null}',
-    '{"at":0,"items":[{"id":1}],"store":null}',
+    '{"at":0,"free":false,"items":[],"store":null}',
+    '{"at":0,"free":false,"items":[{"id":1}],"store":null}',
   ])("reads %s as nothing bought", (stored) => {
     values.set("checkout:completed_purchase", stored);
     expect(recallCompletedPurchase(storage, 1)).toBeNull();

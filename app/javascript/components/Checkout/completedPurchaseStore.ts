@@ -1,4 +1,5 @@
 import { isNumber, isRecord } from "$app/utils/guards";
+import { freeSignupSummary } from "$app/utils/purchaseConfirmation";
 
 import { type Creator, type Result } from "$app/components/Checkout/cartState";
 
@@ -8,6 +9,7 @@ const STORAGE_KEY = "checkout:completed_purchase";
 const MAX_AGE_MS = 60 * 60 * 1000;
 
 export type CompletedPurchase = {
+  free: boolean;
   items: { id: string; name: string; thumbnailUrl: string | null; contentUrl: string | null }[];
   // Only when one seller sold everything.
   store: { name: string; url: string; avatarUrl: string } | null;
@@ -38,11 +40,12 @@ export const rememberCompletedPurchase = (results: Result[], storage: Storage | 
   if (!storage) return;
   const creator = soleCreator(results);
   const purchase: CompletedPurchase = {
+    free: freeSignupSummary(results).free,
     items: results.flatMap(({ result, item }) =>
       result.success
         ? {
             id: result.id,
-            name: item.product.name,
+            name: [item.product.name, result.variants_displayable].filter(Boolean).join(" "),
             thumbnailUrl: item.product.thumbnail_url,
             contentUrl: result.content_url,
           }
@@ -62,9 +65,10 @@ export const recallCompletedPurchase = (storage: Storage | null, now = Date.now(
   try {
     const stored: unknown = JSON.parse(storage?.getItem(STORAGE_KEY) ?? "null");
     if (!isRecord(stored) || !isNumber(stored.at) || now - stored.at >= MAX_AGE_MS) return null;
-    const { items, store } = stored;
+    const { free, items, store } = stored;
+    if (typeof free !== "boolean") return null;
     if (!Array.isArray(items) || !items.length || !items.every(isItem) || !isStore(store)) return null;
-    return { items, store };
+    return { free, items, store };
   } catch {
     return null;
   }

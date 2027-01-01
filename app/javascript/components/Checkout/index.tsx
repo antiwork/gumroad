@@ -1216,7 +1216,17 @@ export const Checkout = ({
       ) : (
         <div className="p-4 md:p-8">
           {completedPurchase ? (
-            <CompletedPurchaseNotice purchase={completedPurchase} />
+            <div className="grid gap-4">
+              <CompletedPurchaseNotice purchase={completedPurchase} />
+              {completedPurchase.store ? null : (
+                <NavigationButton
+                  className="mx-auto w-full max-w-2xl @[64rem]:hidden"
+                  href={cart.returnUrl ?? discoverUrl}
+                >
+                  Continue shopping
+                </NavigationButton>
+              )}
+            </div>
           ) : (
             <Placeholder>
               <PlaceholderImage src={placeholder} />
