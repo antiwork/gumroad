@@ -1,6 +1,6 @@
 # Lulu print jobs
 
-Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling, their tracking, the cost for the seller and the seller's page of a sale are built, behind the `lulu_printing` flag, which is off, and on Lulu's sandbox only.
+Status: the seller's setup, the buyer's shipping rate, the print jobs, their cancelling, their tracking, the cost for the seller and the seller's page of a sale are built, behind the `lulu_printing` flag, which is off.
 
 ## Problem
 
@@ -9,7 +9,7 @@ A seller can offer a printed edition of an ebook, and checkout then asks for the
 ## What is built
 
 - `Lulu.enabled_for?(product)` is true when the product can have printed editions and `lulu_printing` is on for the seller. It is its own flag, because a seller who mails copies on their own needs `printed_editions` only.
-- `Lulu::Api` gets a token, asks for a cost calculation, has files checked, and makes, finds and cancels print jobs. It talks only to `api.sandbox.lulu.com`, where nothing is printed or charged.
+- `Lulu::Api` gets a token, asks for a cost calculation, has files checked, and makes, finds and cancels print jobs. In production it talks to `api.lulu.com`, and everywhere else to `api.sandbox.lulu.com`, where nothing is printed or charged.
 - `Lulu::CostQuoteService` returns what Lulu would charge us for the print, the shipping, the fees and the tax, in cents. With the flag off it returns nil and sends nothing. It raises when the parts do not add up to Lulu's total, so a cost that we do not know can never make a quote too low.
 
 - A `LuluEdition` row belongs to one version and holds the format, the two files and what Lulu said about them. The seller sets it up in the product editor, under the printed edition switch. A duplicated product does not copy it.
@@ -58,7 +58,7 @@ Tried on the sandbox on 2026-12-31:
 
 From Lulu's docs, not tried:
 
-- An answer to a quote can list a handling fee. The total in Lulu's own example leaves it out, Lulu's page about its charges does not name it, and the sandbox never sent one. The quote raises on an answer like that, so ask Lulu about this fee before production.
+- An answer to a quote can list a handling fee. The total in Lulu's own example leaves it out. Lulu's help center names only the fulfillment fee, which is $0.75 for each order, and the sandbox never sent a handling fee. The quote raises on an answer like that example, so no copy is sold at a price that leaves a fee out.
 - With a card on the Lulu account, production starts and the card is charged on its own after `production_delay` (60 to 2,880 minutes). Without a card the job waits as `UNPAID`.
 - A job can be cancelled while it is `CREATED`, `UNPAID` or `PRODUCTION_DELAYED`, and not after that.
 - Lulu sends a message again up to 5 times when we do not answer with a 2xx, and turns a webhook off after 5 failed messages in a row.
@@ -159,7 +159,7 @@ A share for an affiliate or a collaborator is not in it, and the editor says so.
 A buyer of a book that Lulu prints pays what `MAIL` costs us with Lulu's tax on it, in place of the seller's own rate and without a markup.
 
 - The rates are saved for the 48 states, for Alaska, Hawaii and the military addresses, for Canada and for the UK. The ZIP code decides between the first two, because checkout asks for a new total when the ZIP code changes, and not when the state does.
-- Lulu’s tax depends on the destination. Checkout uses one quote per region, so the actual tax can differ. Canada uses Moncton, New Brunswick, for both shipping and the minimum price. Verify the sandbox quote before enabling sales.
+- Lulu’s tax depends on the destination. Checkout uses one quote per region, so the actual tax can differ. Canada uses Moncton, New Brunswick, for both shipping and the minimum price.
 - The seller's shipping settings still say where the book ships. Lulu's rates say how much it costs, and leave out every other country. Without rates, for example while Lulu checks new pages, checkout refuses the printed copy and the ebook stays on sale. The buyer is then told that we can't print the book right now, and not to try another address.
 - More copies than Lulu mails in one parcel are refused, with a message that asks for fewer. A bundle that holds too many copies for a country does not ship to that country.
 - Puerto Rico costs more than the other rates, and `MAIL` does not go to Guam. Checkout refuses the ZIP codes of all US territories, so the book does not ship there yet.
@@ -196,11 +196,16 @@ The address of the webhook is `/lulu-webhook` on the main domain, beside the oth
 - **The seller's mail about the sale** says that Lulu prints and ships the copy.
 - **The buyer's receipt** says that we have the copy printed and send a mail when it ships. That mail goes to the giver of a gift, so the receipt of the person who gets the gift promises none.
 
-## Next pull request
+## Before the flag is on in production
 
-The production host and credentials, last.
+Production needs its own account at Lulu, because the sandbox has separate accounts and keys.
+
+- A card on the account. Without one, Lulu takes the jobs but prints nothing.
+- The key and the secret of the account, and our phone number, in the credentials of production: `LULU_CLIENT_KEY`, `LULU_CLIENT_SECRET` and `LULU_PHONE_NUMBER`. While the key or the secret is missing, we send Lulu nothing.
+- The webhook, registered for this account.
 
 ## To try in production, with the flag on for our test account only
 
 - A file near 1 GB, and Lulu reading a file from our own storage. Only the sandbox with small files was tried.
+- The shipping rates that Lulu quotes there. Only the ones of the sandbox were read.
 - Lulu's limit for quotes. Each check of the inside pages and each weekly refresh asks for up to 40 quotes for one edition, and after a 429 a check starts its quotes again from the first one. The limit is 1,200 requests a minute for all of our servers that share one IP address.

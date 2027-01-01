@@ -20,6 +20,15 @@ describe Lulu::Api do
 
   before { stub_request(:post, token_url).to_return(json({ access_token: "lulu-token", expires_in: 3600 })) }
 
+  it "talks to Lulu's sandbox everywhere but in production" do
+    expect(described_class::BASE_URL).to eq("https://api.sandbox.lulu.com")
+
+    allow(Rails.env).to receive(:production?).and_return(true)
+    stub_const("Lulu::Api", Class.new)
+    load Rails.root.join("app/services/lulu/api.rb")
+    expect(Lulu::Api::BASE_URL).to eq("https://api.lulu.com")
+  end
+
   it "gets one token with the client credentials and uses it for each calculation" do
     calculation = stub_request(:post, calculation_url)
       .with(headers: { "Authorization" => "Bearer lulu-token", "Content-Type" => "application/json", "User-Agent" => "Gumroad" }, body: arguments.to_json)
