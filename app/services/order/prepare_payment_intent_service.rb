@@ -596,6 +596,7 @@ class Order::PreparePaymentIntentService
 
     def prepare_unconfirmed_charge
       resolve_merchant_account_and_fees
+      purchases_to_charge.each(&:validate_lulu_copies_are_paid_for)
       return if fail_all_purchases_when_any_errored
       return if block_unsupported_upi_recurring_charge_model
       return if block_klarna_final_amount_outside_window
@@ -804,7 +805,7 @@ class Order::PreparePaymentIntentService
         canonical_line_items: purchases_to_charge.filter_map do |purchase|
           next if purchase.total_transaction_cents.zero?
 
-          { permalink: purchase.link.unique_permalink, total_cents: purchase.total_transaction_cents }
+          { permalink: purchase.link.unique_permalink, total_cents: purchase.total_transaction_cents, purchase: }
         end,
         later_charge_canonical_line_items: Purchase::FixLaterChargePresentmentService.canonical_line_items_for(purchases_to_charge)
       )

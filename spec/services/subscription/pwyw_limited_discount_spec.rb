@@ -87,13 +87,18 @@ describe "Pay-what-you-want membership bought with a limited-duration code" do
     subscription.update!(cancelled_at: 1.day.ago, cancelled_by_buyer: true, deactivated_at: 1.day.ago)
     allow_any_instance_of(Subscription).to receive(:charge!) { |restarted| restarted.build_purchase.tap { _1.purchase_state = "successful" } }
 
+    replacement = create(:indian_stripe_credit_card, card_country: "US", processor_payment_method_id: "pm_restart")
+    allow(CreditCard).to receive(:create).and_return(replacement)
+
     result = Subscription::RestartAtCheckoutService.new(
       subscription:, product:, buyer: nil,
-      params: { variants: [tier.external_id], purchase: { price_cents: 60_00, perceived_price_cents: 30_00, quantity: 1, discount_code: offer_code.code } }
+      params: { stripe_payment_method_id: replacement.processor_payment_method_id, variants: [tier.external_id],
+                purchase: { price_cents: 60_00, perceived_price_cents: 30_00, quantity: 1, discount_code: offer_code.code } }
     ).perform
 
     expect(result).to include(success: true)
     expect(subscription.reload.original_purchase).to have_attributes(displayed_price_cents: 30_00, mandate_maximum_displayed_price_cents: 60_00)
+    expect(subscription.credit_card).to eq(replacement)
   end
 
   context "with a code that makes the first payment free" do

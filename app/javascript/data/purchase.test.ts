@@ -136,12 +136,20 @@ describe("createPurchasesRequestData wallet_type threading", () => {
     taxCountryElection: null,
     vatId: null,
     giftInfo: null,
-    eventAttributes: { plugins: null, friend: null, url_parameters: null, locale: "en-US" },
+    eventAttributes: { plugins: null, friend: null, locale: "en-US" },
     lineItems: [],
     recaptchaResponse: null,
     usedStripePaymentElement: true,
     buyerCurrencyQuote: null,
     directListedAmountToken: null,
+  });
+
+  it("sends the displayed card ID only when the buyer selects the saved card", () => {
+    const saved = { ...payloadWith({ type: "saved" }), savedCardId: "displayed" };
+    const other = { ...payloadWith({ type: "not-applicable" }), savedCardId: "displayed" };
+
+    expect(createPurchasesRequestData(saved, {})).toHaveProperty("saved_card_id", "displayed");
+    expect(createPurchasesRequestData(other, {})).not.toHaveProperty("saved_card_id");
   });
 
   it("sends wallet_type for a wallet that paid through the server-confirm Payment Element", () => {
@@ -352,7 +360,7 @@ describe("createPurchasesRequestData zip_code mapping", () => {
     taxCountryElection: null,
     vatId: null,
     giftInfo: null,
-    eventAttributes: { plugins: null, friend: null, url_parameters: null, locale: "en-US" },
+    eventAttributes: { plugins: null, friend: null, locale: "en-US" },
     lineItems: [],
     recaptchaResponse: null,
     usedStripePaymentElement: true,
@@ -411,7 +419,7 @@ describe("createPurchasesRequestData zip_code mapping", () => {
       recommenderModelName: null,
       affiliateId: null,
       customFields: [],
-      urlParameters: null,
+      urlParameters: {},
       referrer: "",
       isPppDiscounted: false,
       forceNewSubscription: false,

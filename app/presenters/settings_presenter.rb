@@ -59,7 +59,8 @@ class SettingsPresenter
       timezones: ActiveSupport::TimeZone.all.map { |tz| { name: tz.name, offset: tz.formatted_offset } },
       currencies: currency_choices.map { |name, code| { name:, code: } },
       user: {
-        email: seller.form_email,
+        # Saving the form with the confirmed address cancels a pending change, so show the pending one.
+        email: seller.pending_or_current_email,
         username: seller.read_attribute(:username).to_s,
         support_email: seller.support_email,
         locale: seller.locale,
@@ -322,6 +323,9 @@ class SettingsPresenter
       # charged in their own currency, so the UI hides it unless charging is on too.
       buyer_currency_charging_enabled: Feature.active?(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller),
       disable_buyer_currency_rounding: seller.disable_buyer_currency_rounding?,
+      # The same toggle turns off clean prices, which replace the copied ending for these sellers. The
+      # flag alone decides, so the wording is right when they turn local currency on, before a save.
+      buyer_currency_clean_prices_enabled: Feature.active?(Checkout::PagePrice::FEATURE_NAME, seller),
       can_manage_beneficial_owners: payments_policy.update? && StripeBeneficialOwnersManager.eligible?(seller),
       legal_guardian: legal_guardian_details(user_compliance_info),
     }

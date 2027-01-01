@@ -76,6 +76,17 @@ describe Follower::ConfirmRateGate do
     expect(described_class.closed_for?(seller)).to be(false)
   end
 
+  it "recounts past the cache, and raises when the database gives up on the recount" do
+    expect(described_class.new(seller).stats.to_a).to eq([0, 0])
+    add_requests(100, confirmed: false)
+
+    expect(described_class.new(seller).recount!.to_a).to eq([100, 0])
+    expect(described_class.closed_for?(seller)).to be(true)
+
+    allow(Follower).to receive(:unscoped).and_raise(ActiveRecord::StatementTimeout.new("execution expired"))
+    expect { described_class.new(seller).recount! }.to raise_error(ActiveRecord::StatementTimeout)
+  end
+
   it "raises any other database error instead of opening the gate" do
     allow(Follower).to receive(:unscoped).and_raise(ActiveRecord::StatementInvalid.new("Table 'followers' doesn't exist"))
 

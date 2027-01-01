@@ -151,14 +151,18 @@ class Settings::PaymentsController < Settings::BaseController
       end
     end
 
-    # Only a seller without a Stripe account and with a saved military ZIP gets the transaction: if the save
-    # would create the account from that ZIP, it rolls back. Later saves send updates to Stripe and must not roll back.
+    # Until Stripe fixes the agreement, the new country and the bank that depends on it must save together.
+    new_account = current_seller.stripe_account.blank?
+    bank_country_change = new_account && params.dig(:bank_account, :account_number).present? &&
+                          legal_country_after_save.present? && legal_country_after_save != compliance_info.legal_entity_country_code
+    check_military_zip = new_account && !current_seller.stripe_connect_blocks_managed_account? && stored_military_zip_field(compliance_info).present?
     create_stripe_account = false
     military_zip_field = nil
-    with_transaction_if(current_seller.stripe_account.blank? && !current_seller.stripe_connect_blocks_managed_account? && stored_military_zip_field(compliance_info).present?) do
+    compliance_error = nil
+    with_transaction_if(bank_country_change || check_military_zip) do
       current_seller.tos_agreements.create!(ip: request.remote_ip)
 
-      return unless update_payout_method
+      return unless update_payout_method(legal_country_after_save)
 
       # Log the audit note as soon as the payout method has actually changed —
       # not only at the end of the action — so a later validation failure
@@ -166,7 +170,17 @@ class Settings::PaymentsController < Settings::BaseController
       # method change without an attribution record.
       log_payout_settings_update_by_non_owner if is_changing_payout_method
 
-      return unless update_user_compliance_info
+      result = UpdateUserComplianceInfo.new(compliance_params: params[:user], user: current_seller).process
+      unless result[:success]
+        compliance_error = result[:error_message]
+        raise ActiveRecord::Rollback if bank_country_change
+        next
+      end
+
+      if bank_country_change && current_seller.reload.alive_user_compliance_info&.legal_entity_country_code != legal_country_after_save
+        compliance_error = "We could not save your country. Check your country and try again."
+        raise ActiveRecord::Rollback
+      end
 
       log_payout_settings_update_by_non_owner if params[:user].present?
 
@@ -211,6 +225,10 @@ class Settings::PaymentsController < Settings::BaseController
         military_zip_field = stored_military_zip_field(current_seller.fetch_or_build_user_compliance_info)
         raise ActiveRecord::Rollback if military_zip_field
       end
+    end
+    if compliance_error
+      current_seller.comments.create!(author_id: GUMROAD_ADMIN_ID, comment_type: :note, content: compliance_error)
+      return redirect_with_error(compliance_error)
     end
     return redirect_with_error(MILITARY_ZIP_MESSAGE, field: military_zip_field) if military_zip_field
 
@@ -617,8 +635,8 @@ class Settings::PaymentsController < Settings::BaseController
       condition ? ActiveRecord::Base.transaction(&block) : yield
     end
 
-    def update_payout_method
-      result = UpdatePayoutMethod.new(user_params: params, seller: current_seller).process
+    def update_payout_method(legal_country_after_save)
+      result = UpdatePayoutMethod.new(user_params: params, seller: current_seller, legal_country_after_save:).process
 
       return true if result[:success]
 
@@ -649,22 +667,6 @@ class Settings::PaymentsController < Settings::BaseController
 
       redirect_with_error(error_message, field: result[:field])
       false
-    end
-
-    def update_user_compliance_info
-      result = UpdateUserComplianceInfo.new(compliance_params: params[:user], user: current_seller).process
-
-      if result[:success]
-        true
-      else
-        current_seller.comments.create!(
-          author_id: GUMROAD_ADMIN_ID,
-          comment_type: :note,
-          content: result[:error_message]
-        )
-        redirect_with_error(result[:error_message])
-        false
-      end
     end
 
     # `field` names the form input the error is about, so the page can flag it and not only the banner.

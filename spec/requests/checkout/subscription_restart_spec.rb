@@ -184,6 +184,81 @@ describe "Subscription restart at checkout", :js, type: :system do
     end
   end
 
+  context "when the bank asks the buyer to approve the payment" do
+    before do
+      Feature.activate_user(:membership_card_action, @seller)
+      @subscription.original_purchase.update!(succeeded_at: 2.months.ago)
+    end
+
+    after { Feature.deactivate_user(:membership_card_action, @seller) }
+
+    def pay_with(credit_card)
+      visit "/checkout?product=#{@product.unique_permalink}&option=#{@tier.external_id}&quantity=1"
+      fill_checkout_form(@product, logged_in_user: (@buyer if credit_card.nil?), email: @buyer.email, credit_card:)
+      click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+    end
+
+    it "restarts the membership on a new card, and the bank does not ask again at the renewal" do
+      pay_with({ number: "4000002500003155" })
+      within_sca_frame { click_on "Complete" }
+
+      expect(page).to have_text("Your purchase was successful!", wait: 60)
+      expect(@subscription.reload).to be_alive
+      expect(@subscription.credit_card.visual).to eq("**** **** **** 3155")
+      travel_to(@subscription.end_time_of_subscription + 1.hour)
+      expect(@subscription.charge!).to be_successful
+    end
+
+    it "leaves the membership ended on its former card when the buyer does not approve" do
+      pay_with({ number: "4000002500003155" })
+      within_sca_frame { click_on "Fail" }
+
+      expect(page).to have_text(PurchaseErrorCode::MEMBERSHIP_BANK_DID_NOT_APPROVE_MESSAGE)
+      expect(@subscription.reload).not_to be_alive
+      expect(@subscription.credit_card).to eq(@credit_card)
+    end
+
+    it "restarts the membership on the saved card" do
+      card = create(:credit_card, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_with_sca_at_every_payment))
+      [@buyer, @subscription].each { it.update!(credit_card: card) }
+      login_as @buyer
+      pay_with(nil)
+      within_sca_frame { click_on "Complete" }
+
+      expect(page).to have_text("Your purchase was successful!", wait: 60)
+      expect(@subscription.reload).to be_alive
+      expect(@subscription.credit_card).to eq(card)
+    end
+  end
+
+  it "asks for a refresh if the buyer changes the saved card in another tab" do
+    @subscription.original_purchase.update!(succeeded_at: 2.months.ago)
+    login_as @buyer
+    visit "/checkout?product=#{@product.unique_permalink}&option=#{@tier.external_id}&quantity=1"
+    fill_checkout_form(@product, logged_in_user: @buyer, email: @buyer.email)
+    @buyer.update!(credit_card: create(:credit_card))
+
+    expect do
+      click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+      expect(page).to have_text("Please refresh checkout and select your payment method again.")
+    end.not_to change { @subscription.purchases.count }
+    expect(@subscription.reload).to have_attributes(credit_card: @credit_card, alive?: false)
+  end
+
+  it "charges the saved card that checkout shows, and not the refused card of the membership" do
+    refused_card = create(:credit_card, chargeable: create(:chargeable, card: StripePaymentMethodHelper.success_charge_decline))
+    @subscription.update!(credit_card: refused_card)
+    @subscription.original_purchase.update!(succeeded_at: 2.months.ago)
+    login_as @buyer
+    visit "/checkout?product=#{@product.unique_permalink}&option=#{@tier.external_id}&quantity=1"
+    fill_checkout_form(@product, logged_in_user: @buyer, email: @buyer.email)
+    click_on "Pay", text: CheckoutHelpers::PAY_BUTTON_TEXT
+
+    expect(page).to have_text("Your purchase was successful!", wait: 60)
+    expect(@subscription.reload).to be_alive
+    expect(@subscription.credit_card).to eq(@credit_card)
+  end
+
   context "when the cancelled membership is offered as a cross-sell on another product" do
     let(:other_product) { create(:product, user: @seller, name: "Sketching bundle", price_cents: 300) }
     let(:updater_double) { instance_double(Subscription::UpdaterService) }

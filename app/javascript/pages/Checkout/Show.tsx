@@ -72,6 +72,11 @@ import {
   getCheckoutThemeCss,
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
+import {
+  forgetCompletedPurchase,
+  recallCompletedPurchase,
+  rememberCompletedPurchase,
+} from "$app/components/Checkout/completedPurchaseStore";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
 import {
   EmbeddedCheckoutFrame,
@@ -142,6 +147,9 @@ type CheckoutIndexPageProps = {
   // True in a frame on the seller's own site. The cart then lives in this page alone.
   embed?: boolean;
   several_link_codes?: boolean;
+  completed_purchase_notice?: boolean;
+  open_files_action?: boolean;
+  empty_cart_store_link?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
   recommendations_above_payment_form?: boolean;
   // Optional because partial reloads can omit a prop that full renders always include.
@@ -165,6 +173,7 @@ type CheckoutIndexPageProps = {
     recaptcha_key: string | null;
     recaptcha_score_based: boolean;
     recaptcha_challenge_key: string | null;
+    recaptcha_before_card_setup: boolean;
     saved_credit_card: SavedCreditCard | null;
     state: string | null;
     tip_options: number[];
@@ -254,6 +263,7 @@ const CheckoutIndexPage = () => {
       recaptcha_key,
       recaptcha_score_based,
       recaptcha_challenge_key,
+      recaptcha_before_card_setup,
       paypal_client_id,
       max_allowed_cart_products,
       cart_save_debounce_ms,
@@ -309,6 +319,10 @@ const CheckoutIndexPage = () => {
   }
   const initialCheckout = initialCheckoutRef.current;
   const cartForm = useForm<{ cart: CartState }>({ cart: initialCheckout.cart });
+  const remembersPurchase = !embedded && (props.completed_purchase_notice ?? false);
+  const [completedPurchase] = React.useState(() =>
+    remembersPurchase && !initialCheckout.cart.items.length ? recallCompletedPurchase(sessionStorageOrNull()) : null,
+  );
   const prefillKey = buyerPrefillKey(props.buyer_prefill?.cart_id, user?.id, cartForm.data.cart);
   const [restoredBuyer] = React.useState(() =>
     linkedBuyer || add_products.length || clear_cart ? null : restoreBuyerPrefill(prefillKey, countries),
@@ -340,6 +354,7 @@ const CheckoutIndexPage = () => {
     recaptchaKey: recaptcha_key,
     recaptchaScoreBased: recaptcha_score_based,
     recaptchaChallengeKey: recaptcha_challenge_key,
+    recaptchaBeforeCardSetup: recaptcha_before_card_setup,
     paypalClientId: paypal_client_id,
     gift,
     // Always on since the require_email_typo_acknowledgment rollout flag was removed
@@ -419,6 +434,15 @@ const CheckoutIndexPage = () => {
   );
   const [canBuyerSignUp, setCanBuyerSignUp] = React.useState(false);
   const [redirecting, setRedirecting] = React.useState(false);
+  // Going back can restore this page from memory as it was left, which is blank once it redirects.
+  React.useEffect(() => {
+    if (!redirecting) return;
+    const reloadIfRestored = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", reloadIfRestored);
+    return () => window.removeEventListener("pageshow", reloadIfRestored);
+  }, [redirecting]);
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
   const isMobile = !useIsAboveBreakpoint("sm");
   // Until the window is measured, `isMobile` is a guess from the user agent, and would load a list of the wrong length.
@@ -570,6 +594,7 @@ const CheckoutIndexPage = () => {
         // discounts. Keep that basis stable when a limited discount changes only today's charge.
         listedPriceCents: item.price * item.quantity,
         listedChargePriceCents: price,
+        pageRateToken: item.product.page_rate_token,
         discountCode: discount?.type === "code" ? discount.code : null,
         renewalPriceCents: item.recurrence ? Math.round(convertToUSD(item, renewalPrice)) : null,
         payInInstallments: item.pay_in_installments,
@@ -669,6 +694,7 @@ const CheckoutIndexPage = () => {
         zipCode: state.zipCode,
         state: state.state,
         paymentMethod: state.status.paymentMethod,
+        savedCardId: state.savedCreditCard?.id,
         usedStripePaymentElement: canUseStripePaymentElement(state),
         shippingInfo: cartForm.data.cart.items.some(itemRequiresShipping)
           ? {
@@ -691,13 +717,12 @@ const CheckoutIndexPage = () => {
         eventAttributes: {
           plugins: getPlugins(),
           friend: document.querySelector<HTMLInputElement>(".friend")?.value ?? null,
-          // Elsewhere the address bar is clean by now; a frame keeps the seller's link in it.
-          url_parameters: embedded ? "" : window.location.search,
           locale: navigator.language,
         },
         embed: embedded,
         recaptchaResponse: state.status.recaptchaResponse ?? null,
         recaptchaChallengeOffer: state.status.challengeOffer ?? null,
+        recaptchaPass: state.status.recaptchaPass ?? null,
         buyerCurrencyQuote:
           configuredDirectListedCurrency || recurringUpiRegistration || !canDisplayBuyerCurrencyQuote(state)
             ? null
@@ -804,8 +829,7 @@ const CheckoutIndexPage = () => {
               affiliateId: item.affiliate_id,
               customFields: buildCustomFieldValues(item.product.custom_fields, state.customFieldValues, item.product),
               withdrawalConsent: getAgreedWithdrawalConsent(state, item.product.permalink),
-              // TODO: Pass item.url_parameters (Record<string, string>) here after new checkout experience is rolled out
-              urlParameters: JSON.stringify(item.url_parameters),
+              urlParameters: item.url_parameters,
               referrer: item.referrer,
             };
           });
@@ -825,6 +849,10 @@ const CheckoutIndexPage = () => {
       // can act on — so run the challenge key instead and resubmit with its token
       // (gumroad-private#1590). No alert: the challenge is the next step, and the offer is
       // single-use server-side, so it cannot loop.
+      if (result.recaptchaRequired) {
+        dispatch({ type: "remint-recaptcha" });
+        return;
+      }
       if (result.recaptchaChallengeOffer) {
         dispatch({ type: "retry-recaptcha-challenge", offer: result.recaptchaChallengeOffer });
         return;
@@ -936,6 +964,7 @@ const CheckoutIndexPage = () => {
       }
 
       setRedirecting(!!redirectTo);
+      if (remembersPurchase && failedItems.length === 0) rememberCompletedPurchase(results, sessionStorageOrNull());
 
       // A save scheduled before Pay can still be pending here — an email keystroke's debounce, or
       // a timer a backgrounded tab (wallet/Link popup flows) held until focus returned. It carries
@@ -1187,6 +1216,7 @@ const CheckoutIndexPage = () => {
     router.replace({ url: url.toString(), preserveState: true, preserveScroll: true });
   });
   React.useEffect(() => {
+    if (cartForm.data.cart.items.length) forgetCompletedPurchase(sessionStorageOrNull());
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
     rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull(), arrival.at, arrival.permalinks);
     debouncedSaveCartState();
@@ -1338,7 +1368,11 @@ const CheckoutIndexPage = () => {
             results.some(
               ({ result }) => result.success && result.bundle_products?.length && result.test_purchase_notice,
             )) ? (
-            <TemporaryLibrary results={results} canBuyerSignUp={canBuyerSignUp} />
+            <TemporaryLibrary
+              results={results}
+              canBuyerSignUp={canBuyerSignUp}
+              openFilesAction={props.open_files_action ?? false}
+            />
           ) : (
             <Receipt
               results={results}
@@ -1368,6 +1402,8 @@ const CheckoutIndexPage = () => {
               shareUrl={props.cart_share_url ?? arrivalUrl}
               embedded={embedded}
               severalLinkCodes={props.several_link_codes ?? false}
+              completedPurchase={completedPurchase}
+              emptyCartStoreLink={props.empty_cart_store_link ?? false}
               refusal={refusal}
             />
           </CheckoutThemeProvider>
@@ -1464,7 +1500,7 @@ const CheckoutIndexPage = () => {
                 // CAPTCHA step rather than resubmit the status that already spent its token, or
                 // the server refuses it with the CAPTCHA banner (see the action's comment).
                 dispatch({ type: "set-awaiting-buyer-confirmation", awaiting: false });
-                dispatch({ type: "remint-recaptcha-for-duplicate-retry" });
+                dispatch({ type: "remint-recaptcha" });
               }}
             >
               Buy again

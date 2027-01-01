@@ -48,7 +48,7 @@ class Bundles::ProductController < Bundles::BaseController
       if !current_seller.account_level_refund_policy_enabled?
         @bundle.product_refund_policy_enabled = product_permitted_params[:product_refund_policy_enabled]
         if product_permitted_params[:refund_policy].present? && @bundle.product_refund_policy_enabled
-          @bundle.find_or_initialize_product_refund_policy.update!(product_permitted_params[:refund_policy])
+          @bundle.update_product_refund_policy!(product_permitted_params[:refund_policy])
         elsif @bundle.product_refund_policy_enabled == false && @bundle.product_refund_policy.present?
           @bundle.product_refund_policy.destroy
         end

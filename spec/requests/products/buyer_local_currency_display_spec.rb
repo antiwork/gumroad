@@ -32,6 +32,21 @@ describe "Buyer-local currency end-to-end display (#5281)", type: :request, iner
     before { host! URI.parse(seller.subdomain_with_protocol).host }
 
     context "when an enabled seller's USD product is viewed from a EUR country" do
+      it "reloads an old pricing bundle only once when the seller uses clean prices" do
+        allow(Checkout::PagePrice).to receive(:enabled_for?).and_call_original
+        allow(Checkout::PagePrice).to receive(:enabled_for?).with(seller).and_return(true)
+        headers = { "X-Inertia" => "true", "REMOTE_ADDR" => eur_ip }
+        path = short_link_path(id: product.unique_permalink)
+
+        get path, headers: headers
+        expect(response).to have_http_status(:conflict)
+        expect(response.headers["X-Inertia-Location"]).to end_with(path)
+
+        get path, headers: headers.merge("X-Inertia-Version" => "buyer-pricing-v2")
+        expect(response).to be_successful
+        expect(response.parsed_body.fetch("version")).to eq("buyer-pricing-v2")
+      end
+
       it "renders the EUR-localized buyer_currency_display in the Inertia props" do
         get short_link_path(id: product.unique_permalink),
             headers: { "X-Inertia" => "true", "REMOTE_ADDR" => eur_ip }

@@ -297,6 +297,18 @@ describe("DashboardPage New product button", () => {
     },
   };
 
+  it("greets an account with no product, but not one that only buys", () => {
+    const noProduct = { getting_started_stats: { first_product: false } };
+    renderDashboard(minor, noProduct, creator);
+    expect(screen.getByRole("link", { name: "Create your first product" })).toBeTruthy();
+
+    cleanup();
+    renderDashboard({ ...minor, isBuyer: true }, noProduct, creator);
+    expect(screen.queryByRole("link", { name: "Create your first product" })).toBeNull();
+    // A buyer who came to start selling still has a way in.
+    expect(screen.getByRole("link", { name: "New product" })).toBeTruthy();
+  });
+
   it("gives the trial one guide in place of the path after a first sale, the checklist and the social card", () => {
     renderDashboard(minor, onboarding, { ...creator, dashboardTrial: true });
 

@@ -38,6 +38,7 @@ class RedisKey
     def fraudulent_free_purchases_block_hours = "fraudulent_free_purchases_block_hours"
     def recaptcha_score_threshold(surface) = "recaptcha_score_threshold:#{surface}"
     def recaptcha_challenge_offer(offer) = "recaptcha_challenge_offer:#{offer}"
+    def checkout_recaptcha_pass(token) = "checkout_recaptcha_pass:#{token}"
     def sales_related_products_internal_limit = "sales_related_products_internal_limit"
     def recommended_products_associated_product_ids_limit = "recommended_products_associated_product_ids_limit"
     def blast_recipients_slice_size = "blast:recipients_slice_size"
@@ -115,6 +116,7 @@ class RedisKey
     def mobile_minimum_version = "mobile:minimum_version"
     def mobile_minimum_update_created_at = "mobile:minimum_update_created_at"
     def gmail_abuse_normalized_emails = "gmail_abuse:normalized_emails"
+    def paypal_payout_balance_short = "payouts:paypal_balance_short"
     # Marks that RequeueTransientlyFailedPayoutsJob has already reported this seller as having
     # exhausted its requeue attempts for this payout period. Once requeueing stops the seller's
     # failure count stops growing, so without this the daily run would re-alert on the same
@@ -188,6 +190,7 @@ class RedisKey
     def blast_delivery_delta_ids = "blast:delivery_delta_ids"
     # Set by a blast's first delivery, so later ones buffer instead of updating the row.
     def blast_delivery_started(blast_id) = "blast:#{blast_id}:delivery_started"
+    def membership_confirmation_emails(subscription_id) = "membership_confirmation_emails:#{subscription_id}"
     def bundle_skipped_purchases(bundle_id) = "bundle:#{bundle_id}:skipped_purchases"
     def api_change_alert_events(user_id) = "api_change_alert:#{user_id}:events"
     def api_change_alert_scheduled(user_id) = "api_change_alert:#{user_id}:scheduled"

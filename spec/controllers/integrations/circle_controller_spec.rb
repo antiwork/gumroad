@@ -73,6 +73,14 @@ describe Integrations::CircleController, :vcr, :without_circle_rate_limit do
       expect(response.status).to eq(200)
       expect(response.parsed_body).to eq({ "success" => false })
     end
+
+    it "fails without an error when the api_key contains a line break" do
+      expect_any_instance_of(CircleApi).to_not receive(:get_communities)
+
+      get :communities, format: :json, params: { api_key: "x\r\nX-Injected: 1" }
+      expect(response.status).to eq(200)
+      expect(response.parsed_body).to eq({ "success" => false })
+    end
   end
 
   describe "GET space_groups" do

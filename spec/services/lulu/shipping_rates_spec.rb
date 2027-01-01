@@ -55,7 +55,7 @@ describe Lulu::ShippingRates do
         calculation(shipping: "10.00", tax:)
       end
 
-      edition.update!(described_class.new(edition).quote)
+      edition.update!(interior_status: "passed", cover_status: "passed", **described_class.new(edition).quote)
 
       expect(edition.shipping_cents_to("CA", quantity: 1)).to eq(1150)
       minimum = Lulu::LowestPrice.new(edition).cents
@@ -64,7 +64,7 @@ describe Lulu::ShippingRates do
     end
 
     it "removes a route when Lulu stops offering mail to it" do
-      edition.update!(interior_status: "passed", shipping_cents_by_destination: { "CA" => [1200] })
+      edition.update!(interior_status: "passed", cover_status: "passed", shipping_cents_by_destination: { "CA" => [1200] })
       allow(api).to receive(:cost_calculation) do |shipping_address:, **|
         raise Lulu::Api::InvalidRequest, "No shipping option found for MAIL to CA" if shipping_address[:country_code] == "CA"
 

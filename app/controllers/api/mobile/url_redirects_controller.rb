@@ -3,6 +3,7 @@
 class Api::Mobile::UrlRedirectsController < Api::Mobile::BaseController
   rescue_from Aws::S3::Errors::NotFound, with: :file_not_available
 
+  before_action -> { doorkeeper_authorize! :mobile_api }, only: :url_redirect_attributes
   before_action :fetch_url_redirect_by_external_id, only: :url_redirect_attributes
   before_action :fetch_url_redirect_by_token, only: %i[stream hls_playlist download]
   before_action :check_permissions, only: %i[stream hls_playlist download]

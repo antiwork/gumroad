@@ -22,7 +22,7 @@ class Payment < ApplicationRecord
   belongs_to :bank_account, optional: true
   has_and_belongs_to_many :balances, join_table: "payments_balances"
 
-  has_one :credit, foreign_key: :returned_payment_id
+  has_one :credit, -> { returned_payment_differences }, foreign_key: :returned_payment_id
 
   has_flags 1 => :was_created_in_split_mode,
             :column => "flags",
@@ -97,6 +97,7 @@ class Payment < ApplicationRecord
     after_transition processing: :failed, do: :add_payment_failure_reason_comment
 
     after_transition %i[processing unclaimed] => :completed, do: :mark_balances_as_paid
+    after_transition any => :completed, do: :clear_older_paypal_shortage, if: ->(payment) { payment.processor == PayoutProcessorType::PAYPAL }
     after_transition any => :completed, do: :generate_default_abandoned_cart_workflow
     after_transition any => :completed, do: :generate_default_always_on_workflows
 
@@ -156,6 +157,12 @@ class Payment < ApplicationRecord
 
   def mark!(state)
     send("mark_#{state}!")
+  end
+
+  # The fee in USD, or nil when it was taken in another currency. An early payout's fee is kept back
+  # before conversion, so it is USD whatever the seller is paid in.
+  def gumroad_fee_usd_cents
+    gumroad_fee_cents if currency == Currency::USD || payout_type == Payouts::PAYOUT_TYPE_EARLY
   end
 
   def displayed_amount(no_cents_if_whole: true)
@@ -482,6 +489,11 @@ class Payment < ApplicationRecord
   end
 
   private
+    # PayPal can accept the request and later report insufficient funds.
+    def clear_older_paypal_shortage
+      ActiveRecord.after_all_transactions_commit { PaypalPayoutBalance.record(id, "completed") }
+    end
+
     def amount_cents_in_money_subunits
       return amount_cents if currency.blank?
 
@@ -623,6 +635,7 @@ class Payment < ApplicationRecord
 
       if stripe_transfer_id.present? && stripe_connect_account_id.present?
         stripe_payout = Stripe::Payout.retrieve(stripe_transfer_id, { stripe_account: stripe_connect_account_id })
+        returns = stripe_payout["status"].in?(%w[canceled failed]) ? StripeConvertedPayout.returns(self, [stripe_payout]) : []
         with_lock do
           case stripe_payout["status"]
           when "paid"
@@ -633,6 +646,7 @@ class Payment < ApplicationRecord
           when "canceled"
             mark_processing! if state == CREATING
             mark_cancelled!
+            StripeConvertedPayout.book_returns!(self, returns)
             needs_reverse_transfer = true
           when "failed"
             # The reason rides along with the transition's own write, same as the webhook path. A
@@ -641,6 +655,7 @@ class Payment < ApplicationRecord
             # account with the payment already terminal — and this caller swallows the exception into
             # `errors`, which SyncStuckPayoutsJob discards, so it was silent.
             mark_failed!(stripe_payout["failure_code"].presence)
+            StripeConvertedPayout.book_returns!(self, returns)
             needs_reverse_transfer = true
             send_failure_email = true
           end

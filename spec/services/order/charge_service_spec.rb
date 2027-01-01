@@ -2004,7 +2004,7 @@ describe Order::ChargeService, :vcr do
         token: "quote-token",
         currency: Currency::INR,
         canonical_total_cents: 10_00,
-        canonical_line_items: [{ permalink: product_1.unique_permalink, total_cents: 10_00 }]
+        canonical_line_items: [{ permalink: product_1.unique_permalink, total_cents: 10_00, purchase: }]
       )
       mandate = captured_mandate_options.dig(:payment_method_options, :card, :mandate_options)
       expect(mandate[:currency]).to eq(Currency::INR)

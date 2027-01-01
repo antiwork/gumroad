@@ -241,7 +241,8 @@ class UpdateProductFilesArchiveWorker
 
         if bundle_purchase_archive
           file_path_parts = [product_file.link.name, product_file.folder&.name, product_file.name_displayable]
-        elsif rich_content_files_and_folders_mapping.nil?
+        elsif rich_content_files_and_folders_mapping.blank? && !product_files_archive.folder_archive?
+          # With no file on any page, the buyer gets every file (UrlRedirect#alive_product_files).
           file_path_parts = [product_file.folder&.name, product_file.name_displayable]
         else
           file_info = rich_content_files_and_folders_mapping[product_file.id]

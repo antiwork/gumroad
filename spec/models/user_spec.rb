@@ -4232,6 +4232,51 @@ describe User, :vcr do
     end
   end
 
+  describe "#form_email" do
+    def form_email_from_sql(user) = User.where(id: user.id).pick(Arel.sql(User::FORM_EMAIL_SQL))
+
+    it "ignores a pending address once the account has a confirmed one" do
+      user = create(:user, email: "confirmed@example.com", unconfirmed_email: "pending@example.com")
+
+      expect(user.form_email).to eq("confirmed@example.com")
+      expect(form_email_from_sql(user)).to eq("confirmed@example.com")
+    end
+
+    it "uses the pending address when the account never confirmed one" do
+      user = create(:user, email: "first@example.com", confirmed_at: nil)
+      user.update_columns(unconfirmed_email: "pending@example.com")
+
+      expect(user.form_email).to eq("pending@example.com")
+      expect(form_email_from_sql(user)).to eq("pending@example.com")
+    end
+
+    it "uses the pending address when it is the only one" do
+      user = create(:user)
+      user.update_columns(email: nil, unconfirmed_email: "pending@example.com")
+
+      expect(user.form_email).to eq("pending@example.com")
+      expect(form_email_from_sql(user)).to eq("pending@example.com")
+    end
+
+    it "is nil when the account has no address" do
+      user = create(:user)
+      user.update_columns(email: nil, unconfirmed_email: "")
+
+      expect(user.form_email).to be_nil
+      expect(form_email_from_sql(user)).to be_nil
+    end
+
+    it "moves to the new address when it is confirmed" do
+      user = create(:user, email: "old@example.com")
+      user.update!(email: "new@example.com")
+      expect(user.form_email).to eq("old@example.com")
+
+      user.confirm
+
+      expect(user.form_email).to eq("new@example.com")
+    end
+  end
+
   describe "#has_unconfirmed_email?" do
     it "returns true if the user has an unconfirmed email" do
       user = create(:user, unconfirmed_email: Faker::Internet.email)
@@ -5505,6 +5550,50 @@ describe User, :vcr do
         other_product.update!(community_chat_enabled: false)
         expect(user.accessible_communities_ids).to eq([])
       end
+    end
+  end
+
+  describe "#is_buyer?" do
+    let(:user) { create(:user) }
+
+    context "with a purchase" do
+      before { create(:purchase, purchaser: user, email: user.email) }
+
+      it "is true when the account's only product is deleted" do
+        create(:product, user:).mark_deleted!
+
+        expect(user.is_buyer?).to be(true)
+      end
+
+      it "is false with an unpublished product" do
+        create(:product, user:, purchase_disabled_at: Time.current)
+
+        expect(user.is_buyer?).to be(false)
+      end
+
+      it "is false when a deleted product had a sale" do
+        product = create(:product, user:)
+        create(:purchase, link: product, seller: user)
+        product.mark_deleted!
+
+        expect(user.is_buyer?).to be(false)
+      end
+    end
+
+    it "is true with only a received gift" do
+      create(:purchase, :gift_receiver, purchaser: user, email: user.email)
+
+      expect(user.is_buyer?).to be(true)
+    end
+
+    it "is true with only a free trial" do
+      create(:free_trial_membership_purchase, purchaser: user, email: user.email)
+
+      expect(user.is_buyer?).to be(true)
+    end
+
+    it "is false without a purchase" do
+      expect(user.is_buyer?).to be(false)
     end
   end
 

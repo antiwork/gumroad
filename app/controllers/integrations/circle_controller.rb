@@ -3,6 +3,10 @@
 class Integrations::CircleController < Sellers::BaseController
   before_action :skip_authorization
 
+  rescue_from CircleApi::InvalidKey do
+    render json: { success: false }
+  end
+
   def communities
     return render json: { success: false } if params[:api_key].blank?
 
