@@ -9,8 +9,8 @@ require "bundler/setup" # Set up gems listed in the Gemfile.
 require "bootsnap/setup" # Speed up boot time by caching expensive operations.
 require "dotenv/load"
 
-# silence warning "You can remove `require ‘dalli/cas/client’` as this code has been rolled into the standard ‘dalli/client’."
-# TODO remove this when `suo` is updated
+# `suo` requires this file, also in its newest version (0.4.0), and dalli then warns:
+# "You can remove `require ‘dalli/cas/client’` as this code has been rolled into the standard ‘dalli/client’."
 module Kernel
   alias_method :original_require, :require
 

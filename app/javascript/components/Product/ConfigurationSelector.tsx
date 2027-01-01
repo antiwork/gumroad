@@ -172,6 +172,7 @@ export type Option = {
   is_pwyw: boolean;
   duration_in_minutes: number | null;
   requires_shipping?: boolean;
+  printed_by_lulu?: boolean;
   // Only on a printed copy that ships to fewer countries than its product.
   shippable_country_codes?: string[];
   status?: string | undefined;
@@ -393,7 +394,7 @@ export const OptionRadioButton = ({
   priceCents ??= 0;
   const { value: discountedPriceCents } = computeSelectionDiscountedPrice(priceCents, discount, product, quantity);
   const buyerLocalContext = buyerLocalContextFor(product);
-  formatPrice ??= (cents) => formatBuyerLocalOrSetPrice(cents, buyerLocalContext);
+  formatPrice ??= (cents) => formatBuyerLocalOrSetPrice(cents, buyerLocalContext, { undiscountedCents: priceCents });
   // aria-label overrides the button's content for screen readers, so everything
   // rendered inside (price, stock, description) must be re-exposed via
   // aria-describedby or it is never announced.

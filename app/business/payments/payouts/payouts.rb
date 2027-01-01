@@ -15,6 +15,8 @@ class Payouts
   REJECTED_ACCOUNT_MIN_AMOUNT_CENTS = 1_00
   PAYOUT_TYPE_STANDARD = "standard"
   PAYOUT_TYPE_INSTANT = "instant"
+  # A seller asked for a balance under their minimum, for a fee. See EarlyPayoutsService.
+  PAYOUT_TYPE_EARLY = "early"
   BANK_ACCOUNT_LOOKUP_BATCH_SIZE = 10_000
   HOLDING_BALANCE_ID_BATCH_SIZE = 25_000
   # Max ids per `User.where(id: ...)` lookup, so the IN() list stays on MySQL's PK range plan.
@@ -42,13 +44,11 @@ class Payouts
   def self.is_user_payable(user, date, processor_type: nil, add_comment: false, from_admin: false, bypass_minimum_payout: false, payout_type: Payouts::PAYOUT_TYPE_STANDARD)
     payout_date = Time.current.to_fs(:formatted_date_full_month)
 
+    return false if user.payments.stripe_debt_unresolved.exists?
+
     amount_payable = user.unpaid_balance_cents_up_to_date(date)
     account_balance = amount_payable + user.paid_payments_cents_for_date(date)
-    minimum_payout_amount_cents = if payout_type == Payouts::PAYOUT_TYPE_INSTANT
-      StripePayoutProcessor::MINIMUM_INSTANT_PAYOUT_AMOUNT_CENTS
-    else
-      user.minimum_payout_amount_cents
-    end
+    minimum_payout_amount_cents = payout_minimum_cents(user, payout_type)
     below_minimum = account_balance < minimum_payout_amount_cents
 
     unless user.compliant? || from_admin
@@ -72,10 +72,10 @@ class Payouts
       return false
     end
 
-    # Instant / on-demand payouts stay fully skipped under the hold. Daily frequency
+    # Instant and early payouts stay fully skipped under the hold. Daily frequency
     # also uses PAYOUT_TYPE_INSTANT here; returning false makes those sellers fall back
     # to their scheduled weekly reserve payout rather than unlocking pull-funds-now.
-    if user.chargeback_rate_payout_reserve_active? && payout_type != Payouts::PAYOUT_TYPE_INSTANT
+    if under_chargeback_rate_reserve?(user, payout_type:)
       positive_balance = amount_payable.positive?
       amount_payable = payable_cents_after_chargeback_rate_reserve(
         user, user.unpaid_balances_up_to_date(date), minimum_cents: minimum_payout_amount_cents,
@@ -594,6 +594,7 @@ class Payouts
 
       # Raising here rolls the claim back, so the caller never sees a subset of prepared Payments.
       raise MultiplePayoutGroupsError, "user #{user.id} needs #{payout_groups.size} payouts" if single_group && payout_groups.size > 1
+      EarlyPayoutsService.verify_claim!(user, processor_type, payout_groups.flat_map(&:last)) if payout_type == PAYOUT_TYPE_EARLY
 
       payout_groups.map do |merchant_account, payout_currency, group_balances|
         bank_account = user.active_bank_account unless processor_type == PayoutProcessorType::PAYPAL
@@ -714,7 +715,7 @@ class Payouts
   private_class_method :add_debt_reserve_note
 
   def self.under_chargeback_rate_reserve?(user, payout_type:)
-    payout_type != Payouts::PAYOUT_TYPE_INSTANT && user.chargeback_rate_payout_reserve_active?
+    [PAYOUT_TYPE_INSTANT, PAYOUT_TYPE_EARLY].exclude?(payout_type) && user.chargeback_rate_payout_reserve_active?
   end
   private_class_method :under_chargeback_rate_reserve?
 
@@ -731,7 +732,7 @@ class Payouts
       # an admin or Stripe pause lands after eligibility: it overwrites payouts_paused_by, so
       # the chargeback predicate goes false and the stronger pause would claim everything,
       # reserve included. An admin who wants to pay a paused seller lifts the pause first.
-      if !under_reserve && user.payouts_paused?
+      if user.payments.stripe_debt_unresolved.exists? || (!under_reserve && user.payouts_paused?)
         record_batch_skip(user, date, processor_type, "payouts paused at claim") if payout_type == PAYOUT_TYPE_STANDARD
         next [[], false]
       end
@@ -782,7 +783,11 @@ class Payouts
   private_class_method :select_and_claim_payable_balances
 
   def self.payout_minimum_cents(user, payout_type)
-    payout_type == Payouts::PAYOUT_TYPE_INSTANT ? StripePayoutProcessor::MINIMUM_INSTANT_PAYOUT_AMOUNT_CENTS : user.minimum_payout_amount_cents
+    case payout_type
+    when PAYOUT_TYPE_INSTANT then StripePayoutProcessor::MINIMUM_INSTANT_PAYOUT_AMOUNT_CENTS
+    when PAYOUT_TYPE_EARLY then EarlyPayoutsService::MINIMUM_RECEIVED_CENTS
+    else user.minimum_payout_amount_cents
+    end
   end
   private_class_method :payout_minimum_cents
 

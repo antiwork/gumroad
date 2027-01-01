@@ -51,6 +51,32 @@ describe LuluEdition do
     end
   end
 
+  describe "#ready?" do
+    it "needs both files to pass" do
+      expect(edition).to be_ready
+
+      edition.cover_status = "checking"
+      expect(edition).not_to be_ready
+      expect(edition.shipping_cents_to("US", quantity: 1)).to be_nil
+      expect(edition.shippable_country_codes).to be_empty
+
+      edition.assign_attributes(cover_status: "passed", interior_status: "failed")
+      expect(edition).not_to be_ready
+    end
+  end
+
+  describe "#cost_cents_to" do
+    it "adds up the copies and their shipping" do
+      expect(edition.cost_cents_to("US", quantity: 1, zip_code: "10001")).to eq(855 + 629)
+      expect(edition.cost_cents_to("US", quantity: 2, zip_code: "10001")).to eq(855 * 2 + 767)
+      expect(edition.cost_cents_to("US", quantity: 1, zip_code: "99501")).to eq(828 + 823)
+    end
+
+    it "is nil where Lulu can't ship" do
+      expect(edition.cost_cents_to("US", quantity: 3, zip_code: "10001")).to be_nil
+    end
+  end
+
   describe "#shipping_cents_to" do
     it "gives Lulu's rate for the number of copies" do
       expect([1, 2].map { edition.shipping_cents_to("US", quantity: _1) }).to eq([629, 767])
@@ -77,5 +103,13 @@ describe LuluEdition do
     expect(edition.shippable_country_codes).to eq(%w[US CA GB])
     expect(edition.shippable_country_codes(quantity: 3)).to eq([])
     expect(create(:lulu_edition).shippable_country_codes).to eq([])
+  end
+
+  it "ships to nobody while the seller's own Stripe account gets the money" do
+    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+
+    expect(edition).to be_ready
+    expect(edition.shippable_country_codes).to eq([])
+    expect(edition.shipping_cents_to("US", quantity: 1)).to be_nil
   end
 end

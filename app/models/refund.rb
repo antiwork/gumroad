@@ -25,6 +25,7 @@ class Refund < ApplicationRecord
   before_validation :assign_product, on: :create
   before_validation :assign_seller, on: :create
   before_save :sync_fee_retention_recoverable
+  after_commit :reconcile_unprinted_copies, on: %i[create update], if: :is_for_fraud?
   validates_uniqueness_of :processor_refund_id, scope: :link_id, allow_blank: true
 
   # Refund selection for the tax report jobs' refund leg: refunds that get reported as their
@@ -210,6 +211,13 @@ class Refund < ApplicationRecord
   end
 
   private
+    # Each partial fraud refund can return more of the print fee without changing the purchase's refund flags.
+    def reconcile_unprinted_copies
+      return unless purchase.is_printed_edition_purchase?
+
+      purchase.lulu_print_jobs.where(status: LuluPrintJob::NOT_PRINTED).each(&:process_later)
+    end
+
     def sync_fee_retention_recoverable
       self.fee_retention_pending = false if fee_retention_written_off_at.present?
       self.fee_retention_recoverable = fee_retention_pending == true && !fee_retention_attempts_exhausted?

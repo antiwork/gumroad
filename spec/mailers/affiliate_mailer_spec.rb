@@ -136,6 +136,14 @@ describe AffiliateMailer do
         expect(rows["Your cut"]).to eq(format_usd(credited_cents))
       end
 
+      it "says that the deduction pays for the printing too when Lulu prints the copy" do
+        purchase.update!(lulu_copies: [{ quoted_cost_cents: 5_00 }])
+
+        rows = email_rows(AffiliateMailer.notify_affiliate_of_sale(purchase.id))
+        expect(rows).to include("Your share of fees and printing" => "-#{format_usd(purchase.affiliate_credit.fee_cents)}")
+        expect(rows).to_not have_key "Your share of fees"
+      end
+
       it "reads the purchase and its affiliate credit from the primary" do
         # The job runs on a replica-reading worker and the credit is created with the sale, so the
         # mailer has to read the credit with the purchase, from the primary.

@@ -111,7 +111,8 @@ class Purchase::BaseService
         subscription.update_flag!(:is_resubscription_pending_confirmation, false, true)
       elsif subscription.present?
         restore_previous_original_purchase(subscription)
-        if purchase.is_upgrade_purchase? || purchase.pending_membership_purchase_id.present?
+        # A card that still waits for its approval never replaced the card of the membership.
+        if !purchase.membership_card_awaiting_approval && (purchase.is_upgrade_purchase? || purchase.pending_membership_purchase_id.present?)
           subscription.restore_indian_card_mandate_after_failed_reauthorization!(expected_credit_card_id: purchase.credit_card_id)
         end
       end

@@ -43,11 +43,16 @@ class Credit < ApplicationRecord
   # Set on a credit that gives back a returned Capital repayment: the paydown id of that repayment.
   attr_json_data_accessor :stripe_loan_returned_paydown_id
 
+  # Set on the two credits that move a returned payout into the currency Stripe gave it back in.
+  attr_json_data_accessor :returned_payout_currency
+
   AUTOMATIC_CAPITAL_WITHHOLDING = "automatic_withholding"
 
   scope :failed_refund_fee_reversals, -> { where.not(failed_refund_id: nil) }
+  # A returned payout's currency move also names the payment, and is not its exchange difference.
+  scope :returned_payment_differences, -> { where("credits.json_data->>'$.returned_payout_currency' IS NULL") }
 
-  def self.create_for_credit!(user:, amount_cents:, crediting_user:, reason: nil)
+  def self.create_for_credit!(user:, amount_cents:, crediting_user:, reason: nil, notify: true)
     credit = new
     credit.user = user
     credit.merchant_account = MerchantAccount.gumroad(StripeChargeProcessor.charge_processor_id)
@@ -72,7 +77,7 @@ class Credit < ApplicationRecord
     credit.balance = balance_transaction.balance
     credit.save!
     # Notify here so console callers do not need a separate mailer call.
-    credit.notify_user if credit.amount_cents.positive?
+    credit.notify_user if notify && credit.amount_cents.positive?
     credit
   end
 
@@ -127,6 +132,23 @@ class Credit < ApplicationRecord
     credit.balance = balance_transaction.balance
     credit.save!
     credit
+  end
+
+  # Stripe took `debited_cents` in the payment's currency and gave back `returned_cents` in another one.
+  # The dollars move with the money, so the seller's total stays the same and each currency can be paid out.
+  def self.create_for_payout_returned_in_other_currency!(returned_payment:, merchant_account:, usd_cents:, debited_cents:, returned_currency:, returned_cents:)
+    [[-usd_cents, returned_payment.currency, -debited_cents], [usd_cents, returned_currency, returned_cents]].map do |amount_cents, holding_currency, holding_cents|
+      credit = create!(user: returned_payment.user, merchant_account:, returned_payment:, amount_cents:, returned_payout_currency: returned_currency)
+      balance_transaction = BalanceTransaction.create!(
+        user: credit.user,
+        merchant_account:,
+        credit:,
+        issued_amount: BalanceTransaction::Amount.new(currency: Currency::USD, gross_cents: amount_cents, net_cents: amount_cents),
+        holding_amount: BalanceTransaction::Amount.new(currency: holding_currency, gross_cents: holding_cents, net_cents: holding_cents)
+      )
+      credit.update!(balance: balance_transaction.balance)
+      credit
+    end
   end
 
   def self.create_for_vat_refund!(refund:)
@@ -483,6 +505,8 @@ class Credit < ApplicationRecord
     else
       -(refund.amount_cents * Purchase::PROCESSOR_FEE_PER_THOUSAND / 1000.0 + (Purchase::PROCESSOR_FIXED_FEE_CENTS * refund.amount_cents.to_f / refund.purchase.price_cents)).round
     end
+    # Lulu does not take back a printed book. LuluPrintJob returns the cost of one that it did not print.
+    credit.amount_cents -= (refund.purchase.lulu_cost_cents * (refund.amount_cents.to_f / refund.purchase.price_cents)).round
     credit.merchant_account = refund.purchase.merchant_account
     credit.fee_retention_refund = refund
     credit.save!
@@ -614,7 +638,11 @@ class Credit < ApplicationRecord
       comment_attrs[:author_name] = "AutoCredit Chargeback Won (#{chargebacked_purchase.id})"
     elsif returned_payment
       comment_attrs[:author_name] = "AutoCredit Returned Payment (#{returned_payment.id})"
-      comment_attrs[:content] = "issued adjustment due to currency conversion differences when payment #{returned_payment.id} returned."
+      comment_attrs[:content] = if returned_payout_currency.present?
+        "issued #{formatted_dollar_amount(amount_cents)} adjustment because payment #{returned_payment.id} was sent in #{returned_payment.currency.upcase} and came back in #{returned_payout_currency.upcase}."
+      else
+        "issued adjustment due to currency conversion differences when payment #{returned_payment.id} returned."
+      end
     elsif refund
       comment_attrs[:author_name] = "AutoCredit PayPal Connect VAT refund (#{refund.purchase.id})"
     end

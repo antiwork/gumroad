@@ -62,6 +62,7 @@ export type Product = {
   has_tipping_enabled: boolean;
   analytics: AnalyticsData;
   exchange_rate: number;
+  page_rate_token?: string | undefined;
   rental: Rental | null;
   shippable_country_codes: string[];
   ships_nowhere?: boolean;
@@ -189,7 +190,7 @@ export const withRefreshedExchangeRates = (cart: CartState, refreshedRates: Read
     // before building the map, and that is where the server's 0.0 for an unknown currency is
     // actually filtered out.
     if (rate === undefined || !(rate > 0) || rate === item.product.exchange_rate) return item;
-    return { ...item, product: { ...item.product, exchange_rate: rate } };
+    return { ...item, product: { ...item.product, exchange_rate: rate, page_rate_token: undefined } };
   });
   return items.some((item, index) => item !== cart.items[index]) ? { ...cart, items } : cart;
 };
@@ -393,3 +394,10 @@ export const getShippableCountryCodes = (item: CartItem) =>
 
 export const itemShipsNowhere = (item: CartItem) =>
   item.product.ships_nowhere === true || (isPrintedEditionItem(item) && getShippableCountryCodes(item).length === 0);
+
+// A "native" payment goes to the seller's own PayPal account. Lulu charges us for the copy, so its buyer has to pay us.
+export const getSupportsPaypal = ({ product, option_id }: CartItem) =>
+  product.supports_paypal === "native" &&
+  product.options.some((option) => option.id === option_id && option.printed_by_lulu)
+    ? null
+    : product.supports_paypal;

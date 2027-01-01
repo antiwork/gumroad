@@ -31,6 +31,10 @@ module MediaEmbeds::Providers
   LOOM_VIDEO = %r{\A(?:share|embed)/(?:[\w-]*-)?(?<id>\h{32})\z}
   WISTIA_MEDIA = %r{\A(?:medias|embed/iframe|embed/medias)/(?<id>[a-z0-9]+)\z}
   DAILYMOTION_VIDEO = %r{\A(?:embed/)?video/(?<id>[a-z0-9]+)}i
+  CLOUDFLARE_STREAM_HOST = /\Acustomer-[a-z0-9]+\.cloudflarestream\.com\z/
+  CLOUDFLARE_STREAM_VIDEO = %r{\A(?<id>\h{32})(?:/(?:watch|iframe))?\z}
+  # How the seller set the player up: a silent loop without controls is a moving picture, not a video to start.
+  CLOUDFLARE_STREAM_OPTIONS = %w[autoplay controls defaultTextTrack letterboxColor loop muted poster preload primaryColor startTime].freeze
   SPOTIFY_ITEM = %r{\A(?:intl-[\w-]+/)?(?:embed/)?(?<type>track|episode|show|chapter|album|playlist|artist|audiobook)/(?<id>[a-z0-9]+)\z}i
   # Spotify's compact player fits one item; a list gets the tall one.
   SPOTIFY_COMPACT_TYPES = %w[track episode show chapter].freeze
@@ -123,6 +127,20 @@ module MediaEmbeds::Providers
     return unless /\A[a-z0-9]+\z/i.match?(id.to_s)
 
     { src: "https://geo.dailymotion.com/player.html?#{{ video: id }.to_query}", oembed_url: "https://www.dailymotion.com/video/#{id}" }
+  end
+
+  # Each Cloudflare account serves its videos from a host of its own, and that host's oEmbed answers
+  # only for itself. The shared player host answers for the videos of every account.
+  def self.cloudflare_stream(page)
+    return unless CLOUDFLARE_STREAM_HOST.match?(page.host)
+
+    video = CLOUDFLARE_STREAM_VIDEO.match(page.path)
+    return unless video
+
+    options = page.query.slice(*CLOUDFLARE_STREAM_OPTIONS)
+    src = "https://#{page.host}/#{video[:id]}/iframe"
+    src += "?#{options.to_query}" if options.any?
+    { src:, oembed_url: "https://iframe.cloudflarestream.com/#{video[:id]}" }
   end
 
   def self.spotify(page)
@@ -265,6 +283,9 @@ module MediaEmbeds::Providers
     Provider.new(name: "Dailymotion", hosts: %w[dailymotion.com dai.ly], parse: method(:dailymotion), size: VIDEO,
                  frame: %r{\Ahttps://(?:geo\.dailymotion\.com/player(?:/\w+)?\.html|www\.dailymotion\.com/embed/video/[a-z0-9]+)#{QUERY}\z}i,
                  oembed: "https://www.dailymotion.com/services/oembed?url="),
+    Provider.new(name: "Cloudflare Stream", hosts: %w[cloudflarestream.com], parse: method(:cloudflare_stream), size: VIDEO,
+                 frame: %r{\Ahttps://customer-[a-z0-9]+\.cloudflarestream\.com/\h{32}/iframe#{QUERY}\z},
+                 oembed: "https://iframe.cloudflarestream.com/oembed?url=", oembed_ratio: true),
     Provider.new(name: "Spotify", hosts: %w[open.spotify.com], parse: method(:spotify), size: { height: 352 },
                  frame: %r{\Ahttps://open\.spotify\.com/embed/\w+/[a-z0-9]+#{QUERY}\z}i,
                  oembed: "https://open.spotify.com/oembed?url=", frame_style: "border-radius: 12px;"),

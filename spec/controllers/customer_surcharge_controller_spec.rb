@@ -420,6 +420,7 @@ describe CustomerSurchargeController, :vcr do
       allow(Checkout::PagePrice).to receive(:stored_rate).with(Currency::CAD).and_return(BigDecimal("0.8"))
 
       post "calculate_all", params: {
+        page_pricing_version: 2,
         products: [{ uid: "line-a", permalink: @product.unique_permalink, price: 19_98, listed_line_price_cents: 19_98, quantity: 2 }],
         buyer_currency: Currency::CAD,
       }, as: :json
@@ -430,6 +431,33 @@ describe CustomerSurchargeController, :vcr do
       expect(line).to include("price_cents" => 23_98, "total_cents" => 23_98)
       expect(line.fetch("pricing")).to include("rate" => 1.25, "exchange_rate" => 1.0)
       expect(quote.fetch("presentment_total_cents")).to eq(23_98)
+    end
+
+    it "takes a discount from the price of the line without it" do
+      @user.update!(disable_buyer_currency_rounding: false)
+      allow(Feature).to receive(:active?).and_call_original
+      allow(Feature).to receive(:active?).with(Checkout::PagePrice::FEATURE_NAME, @user).and_return(true)
+      allow(Checkout::PagePrice).to receive(:stored_rate).with(Currency::CAD).and_return(BigDecimal("0.8"))
+
+      post "calculate_all", params: {
+        products: [{ permalink: @product.unique_permalink, price: 15_98, listed_line_price_cents: 15_98, undiscounted_line_price_cents: 19_98, quantity: 2 }],
+        buyer_currency: Currency::CAD,
+      }, as: :json
+
+      # $7.99 is CA$9.99. The line starts from the CA$11.99 that $9.99 costs.
+      line = response.parsed_body.dig("buyer_currency_quote", "line_allocations").sole
+      expect(line).to include("price_cents" => 2 * 9_58)
+      expect(line).not_to have_key("pricing")
+    end
+
+    it "refuses a quote when the price before the discount is negative" do
+      post "calculate_all", params: {
+        products: [{ permalink: @product.unique_permalink, price: 9_99, listed_line_price_cents: 9_99, undiscounted_line_price_cents: -1, quantity: 1 }],
+        buyer_currency: Currency::CAD,
+      }, as: :json
+
+      expect(response).to be_successful
+      expect(response.parsed_body["buyer_currency_quote"]).to be_nil
     end
 
     it "sends no line pricing while the seller's pages show the older prices" do
@@ -1353,7 +1381,7 @@ describe CustomerSurchargeController, :vcr do
     )
     %i[printed_editions lulu_printing].each { Feature.activate_user(_1, @user) }
     paperback = create(:variant, variant_category: create(:variant_category, link: @product), is_printed_edition: true)
-    create(:lulu_edition, :passed, base_variant: paperback)
+    edition = create(:lulu_edition, :passed, base_variant: paperback)
     @product.shipping_destinations << create(:shipping_destination, country_code: "US")
 
     [["US", "98039", 3, "lower the quantity to 2"], ["US", "00901", 1, "ZIP code"], ["DE", "10115", 1, "country"], ["CA", "V6B 1A1", 1, "country"]].each do |country, postal_code, quantity, reason|
@@ -1364,6 +1392,19 @@ describe CustomerSurchargeController, :vcr do
       expect(response.parsed_body).not_to have_key("shipping_rate_cents")
       expect(response.parsed_body).not_to have_key("buyer_currency_quote")
     end
+
+    # Another address does not help when only the seller can solve it.
+    quote_one_copy = -> do
+      post "calculate_all", params: { products: [{ permalink: @product.unique_permalink, option_id: paperback.external_id, price: 2000, quantity: 1 }], postal_code: "98039", country: "US" }, as: :json
+      response.parsed_body["shipping_error"]
+    end
+    edition.update!(cover_status: "failed")
+    expect(quote_one_copy.call).to eq("We can't print and ship #{@product.name} right now. Try again later.")
+
+    edition.update!(cover_status: "passed")
+    expect(quote_one_copy.call).to be_nil
+    allow_any_instance_of(User).to receive(:has_stripe_account_connected?).and_return(true)
+    expect(quote_one_copy.call).to eq("We can't print and ship #{@product.name} right now. Try again later.")
   end
 
   it "quotes the shipping of the printed copies in a bundle, the same as the charge" do

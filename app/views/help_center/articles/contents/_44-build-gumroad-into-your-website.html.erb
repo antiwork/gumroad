@@ -8,6 +8,7 @@
         <li><a href="#checkout-limits">What to know before you use it</a></li>
       </ul>
     </li>
+    <li><a href="#membership-on-your-website">For developers: memberships in your own app</a></li>
     <li><a href="#overlay">Overlay</a>
       <ul>
         <li><a href="#custom-button">Using custom buttons</a></li>
@@ -90,6 +91,39 @@ checkout.addEventListener("purchase", (event) =&gt; {
     <li>the link has a price if the product uses pay what you want pricing.</li>
     <li>your browser is up to date and doesn’t block Stripe.</li>
   </ul>
+  <h3 id="membership-on-your-website">For developers: memberships in your own app</h3>
+  <p>If you sell a membership to your own app, you can show members a page inside the app where they can cancel or change their seats, plan, or card. Your app needs its own sign-in and a server that can call the <a href="https://gumroad.com/api#subscribers">Gumroad API</a>.</p>
+  <ol>
+    <li>Go to <a href="https://gumroad.com/settings/advanced">Settings &gt; Advanced</a>. Under “Checkout on your website”, enter the address of your app and save. We only show the page on the addresses in this list.</li>
+    <li><a href="280-create-application-api">Create an application</a>, choose Full access, and click “Generate access token”. If you made your application before December 31, 2026, create a new one: the old one can’t manage memberships.</li>
+    <li>When a member opens your billing page, have your server <a href="https://gumroad.com/api#subscribers">look up their subscriber ID</a>. Then call <code class="inline-code">POST /v2/subscribers/:id/manage_session</code> with that ID. The response has a <code class="inline-code">url</code> that works for one hour.</li>
+    <li>Load that URL in an iframe, with <code class="inline-code">&amp;embed=true</code> at the end.</li>
+  </ol>
+  <pre>&lt;iframe
+  src="MANAGE_SESSION_URL&amp;amp;embed=true"
+  allow="payment"
+&gt;&lt;/iframe&gt;</pre>
+  <p><strong>Only give the URL to the person who pays.</strong> Whoever has it can change the card or cancel the membership.</p>
+  <p>You can add these to the URL:</p>
+  <ul>
+    <li><code class="inline-code">quantity=5</code>: opens the page with 5 seats chosen, for a product with <a href="76-license-keys#multi-seat">multi-seat licenses</a>.</li>
+    <li><code class="inline-code">step=cancel</code>: asks the member if they want to cancel. Use it for a cancel button in your app. Nothing is canceled until the member confirms. When the iframe opens, move the keyboard focus into it.</li>
+    <li><code class="inline-code">noun=subscription</code>: the page says “subscription” instead of “membership”.</li>
+    <li><code class="inline-code">#appearance=</code>: colors, fonts, and spacing, in the <a href="#checkout-look">same format as the checkout</a>. Put it last.</li>
+  </ul>
+  <p>To open the page in a new tab instead, leave out <code class="inline-code">embed=true</code>. <code class="inline-code">step</code>, <code class="inline-code">noun</code>, and <code class="inline-code">#appearance=</code> only work in the iframe.</p>
+  <h4 id="membership-confirmation">Members confirm before they pay more</h4>
+  <p>We email the member a link to confirm when a change makes the membership cost more, now or later. We do the same when a change restarts a membership that was canceled or whose payment failed. Nothing changes until the member opens the link and confirms on Gumroad. Members with an active membership need no email to change their card, pick a cheaper plan, remove seats, or cancel.</p>
+  <h4 id="membership-events">Messages from the iframe</h4>
+  <p>The iframe sends <code class="inline-code">loaded</code>, <code class="inline-code">height</code>, <code class="inline-code">ready</code>, and <code class="inline-code">scroll-into-view</code>, like the <a href="#checkout-events">checkout iframe</a>. It also sends:</p>
+  <ul>
+    <li><code class="inline-code">updated</code>: a change is saved.</li>
+    <li><code class="inline-code">confirmation_sent</code>: we emailed the member a link to confirm. Nothing has changed yet.</li>
+    <li><code class="inline-code">cancelled</code>: the member canceled.</li>
+    <li><code class="inline-code">expired</code>: the URL no longer works. Ask for a new one.</li>
+    <li><code class="inline-code">ended</code>: the membership is over, and a new URL won’t help.</li>
+  </ul>
+  <p>Don’t rely on a message alone. After <code class="inline-code">updated</code>, <code class="inline-code">cancelled</code>, or <code class="inline-code">ended</code>, have your server check <code class="inline-code">GET /v2/subscribers/:id</code> for the current <code class="inline-code">quantity</code>, <code class="inline-code">status</code>, and <code class="inline-code">scheduled_change</code>. A member can confirm hours later, when your page is closed, so also listen for the <code class="inline-code">subscription_updated</code> and <code class="inline-code">subscription_restarted</code> <a href="https://gumroad.com/api#resource-subscriptions">webhooks</a>.</p>
   <h3 id="overlay">Overlay</h3>
   <p>Go to your account’s <a href="https://gumroad.com/widgets" target="_blank">Widgets page</a>, select “Modal Overlay”, change the button text if you wish to, and click “Copy embed code”.</p>
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/63535eed927a2c1634dfcde0/file-qio7Gsctoh.gif" %></figure>
@@ -121,6 +155,9 @@ checkout.addEventListener("purchase", (event) =&gt; {
   <p>A: Yes. Put the <a href="#checkout-on-your-website">checkout form</a> into your page. With Overlay and Embed, customers still pay on Gumroad’s checkout page.</p>
   <p><strong>Q. Can I customize the look of the checkout page with CSS?</strong></p>
   <p>A: You cannot add your own CSS, but checkout does follow <a href="124-your-gumroad-profile-page#theme-colors-fonts">your store's theme</a> (its background color, highlight color, and font) as long as everything on the page belongs to you. If the buyer's cart holds products from more than one creator, checkout uses Gumroad's own colors and font instead. A <a href="#checkout-look">checkout form on your website</a> can have its own look.</p>
+  <% if Feature.active?(CheckoutDesign::FEATURE) %>
+    <p>To make checkout look different from your store, <a href="101-designing-your-product-page#checkout-design">give it its own design</a>. You choose the font, colors, corners, and spacing.</p>
+  <% end %>
   <p><strong>Q. Can I apply discount codes to my overlay/embed product pages?</strong></p>
   <p>A: Yes! Go to your product’s “Checkout” tab and get the discounted product’s URL by clicking the “Share” button next to the coupon’s name. Now paste this URL in your widget’s <code class="inline-code">href</code> attribute.</p>
   <p><strong>Q. Can I autofill some checkout information while sending the customer from my website to the checkout page?</strong></p>

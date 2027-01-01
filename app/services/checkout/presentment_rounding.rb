@@ -77,11 +77,6 @@ class Checkout::PresentmentRounding
     canonical_price_and_tip_cents.to_i * fee_per_thousand / 1000
   end
 
-  # The rules above as data, for the browser's copy of this algorithm (Checkout::PagePrice).
-  def self.rules_for(currency)
-    new(presentment_total_cents: 0, canonical_total_cents: 0, currency:, max_downward_cents: 0).rules
-  end
-
   attr_reader :presentment_total_cents, :canonical_total_cents, :currency, :max_downward_cents
 
   def initialize(presentment_total_cents:, canonical_total_cents:, currency:, max_downward_cents:)
@@ -111,11 +106,6 @@ class Checkout::PresentmentRounding
     # exact converted amount, which is the behaviour every charge had before this existed.
     ErrorNotifier.notify(e, context: { presentment_total_cents:, canonical_total_cents:, currency: })
     Result.new(presentment_total_cents:, delta_cents: 0)
-  end
-
-  def rules
-    caps = zero_decimal? ? [{ below_minor: nil, max_percent: ZERO_DECIMAL_MAX_PERCENT }] : PERCENT_CAPS
-    { min_cents: subunit_to_unit(currency), step: target_step, percent_caps: caps }
   end
 
   private

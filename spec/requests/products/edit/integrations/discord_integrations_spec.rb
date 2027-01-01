@@ -23,13 +23,10 @@ describe("Product Edit Integrations edit - Discord", type: :system, js: true) do
     context "with proxy", billy: true do
       let(:host_with_port) { "127.0.0.1:31337" }
 
-      # Specs are failing on Buildkite when the shared context below replaces the seller login; they pass on local
-      # The issue is related to using Puffing Billy as the specs within `without proxy` work with the shared context
-      # TODO: enable shared context (and remove before block), and investigate failure of specs on Buildkite
+      # These sign in as the seller: switching to the seller's account as a team member fails on CI behind the proxy.
       before do
         login_as seller
       end
-      # include_context "with switching account to user as admin for seller", host: "127.0.0.1:31337"
 
       it "adds a new integration" do
         proxy.stub("https://www.discord.com:443/api/oauth2/authorize").and_return(redirect_to: oauth_redirect_integrations_discord_index_url(code: "test_code", host: host_with_port))

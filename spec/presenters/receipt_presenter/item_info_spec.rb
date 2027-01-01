@@ -82,6 +82,31 @@ describe ReceiptPresenter::ItemInfo do
         end
       end
 
+      context "when Lulu prints the copy" do
+        let(:paperback) { create(:variant, variant_category: create(:variant_category, link: product), is_printed_edition: true) }
+        let(:printed_copy) do
+          { link: product, seller:, is_printed_edition_purchase: true, variant_attributes: [paperback],
+            full_name: "Ada Reader", street_address: "1 Main St", city: "Austin", state: "TX", zip_code: "78701", country: "United States" }
+        end
+
+        def lulu_copies(quantity) = [{ "base_variant_id" => paperback.id, "quantity" => quantity, "quoted_cost_cents" => 14_84 }]
+        def notes_of(purchase) = described_class.new(purchase).props[:notes]
+
+        it "says that we have it printed and email the buyer" do
+          expect(notes_of(create(:purchase, **printed_copy, lulu_copies: lulu_copies(1)))).to eq(["We're having your copy of The Works of Edgar Gumstein printed. We'll email you when it ships."])
+          expect(notes_of(create(:purchase, **printed_copy, lulu_copies: lulu_copies(3)))).to eq(["We're having your 3 copies of The Works of Edgar Gumstein printed. We'll email you when they ship."])
+        end
+
+        it "promises the receiver of a gift no email, because the giver gets it" do
+          gift = create(:gift, link: product, gift_note: "Hope you like it!")
+          giver_purchase = create(:purchase, **printed_copy, gift_given: gift, is_gift_sender_purchase: true, lulu_copies: lulu_copies(1))
+          receiver_purchase = create(:purchase, **printed_copy, gift_received: gift, is_gift_receiver_purchase: true)
+
+          expect(notes_of(receiver_purchase)).to eq(["We're having your copy of The Works of Edgar Gumstein printed and sent to you."])
+          expect(notes_of(giver_purchase)).to eq([])
+        end
+      end
+
       context "when the purchase is a rental" do
         before do
           purchase.update!(is_rental: true)

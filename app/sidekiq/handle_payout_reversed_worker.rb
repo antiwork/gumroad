@@ -9,7 +9,7 @@ class HandlePayoutReversedWorker
     @stripe_connect_account_id = stripe_connect_account_id
 
     if reversing_payout_succeeded?
-      StripePayoutProcessor.handle_stripe_event_payout_reversed(Payment.find(payment_id), reversing_payout_id)
+      StripePayoutProcessor.handle_stripe_event_payout_reversed(Payment.find(payment_id), reversing_payout)
     elsif reversing_payout_failed?
       # The reversing payout that was once reported as `paid`, has now transitioned to `failed`.
       # We waited for it to either complete its balance transaction, or to fail. It failed, so nothing for us to do.

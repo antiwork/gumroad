@@ -29,6 +29,12 @@ describe Integrations::CircleIntegrationService, :without_circle_rate_limit do
         expect_any_instance_of(CircleApi).to_not receive(:add_member)
         Integrations::CircleIntegrationService.new.activate(@purchase_without_integration)
       end
+
+      it "does not raise when the stored api_key contains a line break" do
+        @integration.update_column(:api_key, "x\r\nX-Injected: 1")
+        expect_any_instance_of(CircleApi).to_not receive(:add_member)
+        expect { Integrations::CircleIntegrationService.new.activate(@purchase) }.not_to raise_error
+      end
     end
 
     describe "#deactivate" do

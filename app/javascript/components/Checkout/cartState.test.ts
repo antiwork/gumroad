@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import type { Discount } from "$app/parsers/checkout";
 
-import { cartItemsForRetry, getDiscountedPrice, hasFreeTrial } from "$app/components/Checkout/cartState";
+import {
+  cartItemsForRetry,
+  getDiscountedPrice,
+  getSupportsPaypal,
+  hasFreeTrial,
+} from "$app/components/Checkout/cartState";
 import type { CartItem, CartState, Product } from "$app/components/Checkout/cartState";
 
 const product: Product = {
@@ -810,5 +815,38 @@ describe("hasFreeTrial", () => {
 
   it("drops the free trial for a gift", () => {
     expect(hasFreeTrial(trialItem, true)).toBe(false);
+  });
+});
+
+describe("getSupportsPaypal", () => {
+  const option = (id: string, printedByLulu: boolean) => ({
+    id,
+    name: id,
+    quantity_left: null,
+    description: "",
+    price_difference_cents: 0,
+    recurrence_price_values: null,
+    is_pwyw: false,
+    duration_in_minutes: null,
+    printed_by_lulu: printedByLulu,
+    upsell_offered_variant_id: null,
+  });
+  const choosing = (optionId: string, supportsPaypal: Product["supports_paypal"]): CartItem => ({
+    ...item,
+    option_id: optionId,
+    product: {
+      ...product,
+      supports_paypal: supportsPaypal,
+      options: [option("printed-copy", true), option("ebook", false)],
+    },
+  });
+
+  it("is null for a copy that Lulu prints when the seller's own PayPal account would take the money", () => {
+    expect(getSupportsPaypal(choosing("printed-copy", "native"))).toBeNull();
+    expect(getSupportsPaypal(choosing("ebook", "native"))).toBe("native");
+  });
+
+  it("keeps our own PayPal for a copy that Lulu prints", () => {
+    expect(getSupportsPaypal(choosing("printed-copy", "braintree"))).toBe("braintree");
   });
 });

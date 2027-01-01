@@ -379,14 +379,36 @@ describe Compliance do
         end
       end
 
-      it "has kana mappings for all prefectures from ISO3166" do
-        iso_prefectures = Compliance::Countries::JPN.subdivisions.values.map { |s| s.translations["ja"] }
+      it "covers exactly the ISO 3166-2 prefecture codes" do
+        expect(Compliance::Countries::JPN.subdivisions.keys.sort).to eq((1..47).map { |n| format("%02d", n) })
+      end
 
-        iso_prefectures.each do |prefecture_kanji|
-          kana = Compliance::Countries.japan_prefecture_kana(prefecture_kanji)
-          expect(kana).to be_present,
-                          "Missing kana mapping for prefecture: #{prefecture_kanji}"
+      it "has a name and a kana reading for every prefecture" do
+        prefectures = Compliance::Countries.japan_prefectures_for_select
+        expect(prefectures.map { |prefecture| prefecture[:value] }).to all(be_present)
+        expect(prefectures.map { |prefecture| prefecture[:value] }.uniq.length).to eq(47)
+        prefectures.each do |prefecture|
+          expect(prefecture[:kana]).to be_present
+          expect(prefecture[:kana]).to eq(Compliance::Countries.japan_prefecture_kana(prefecture[:value]))
         end
+      end
+
+      it "returns named prefectures when the countries gem carries no Japanese translations" do
+        # Production loads no Japanese locale, so the countries gem slices every
+        # subdivision's translations down to the loaded locales and the Japanese name is gone.
+        subdivisions_without_ja = Compliance::Countries::JPN.subdivisions.transform_values do |subdivision|
+          ISO3166::Subdivision.new(
+            "code" => subdivision.code,
+            "name" => subdivision.name,
+            "translations" => { "en" => subdivision.name }
+          )
+        end
+        allow(Compliance::Countries::JPN).to receive(:subdivisions).and_return(subdivisions_without_ja)
+
+        prefectures = Compliance::Countries.japan_prefectures_for_select
+        expect(prefectures.length).to eq(47)
+        expect(prefectures.map { |prefecture| prefecture[:value] }).to all(be_present)
+        expect(prefectures.map { |prefecture| prefecture[:label] }).to all(be_present)
       end
     end
 

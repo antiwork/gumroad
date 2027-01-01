@@ -52,7 +52,7 @@ type LineItemPaymentErrorFull = {
   owner_sign_in_remedy?: boolean;
   // Present only when a new-customers-only code was refused for this order's account or email.
   new_customer_offer_code_refused?: boolean;
-  // Sent with that refusal only when the server kept the buyer's cart, so checkout can remove the code.
+  // Sent when the buyer can solve the refusal at checkout and the server kept the cart.
   cart_retained?: boolean;
 };
 export type ErrorLineItemResult = LineItemPaymentErrorFull | LineItemPaymentErrorShort;
@@ -89,7 +89,7 @@ export type PurchaseLineItemPayload = {
   affiliateId: string | null;
   customFields: CustomFields;
   withdrawalConsent?: { version: string; immediateSupply: boolean; lossOfRight: boolean } | null;
-  urlParameters: string | null;
+  urlParameters: Record<string, string>;
   referrer: string;
   isPppDiscounted: boolean;
   acceptsPppDiscount?: boolean;
@@ -105,6 +105,7 @@ export type PurchaseLineItemPayload = {
 };
 export type StartCartPurchaseRequestPayload = {
   paymentMethod: PurchasePaymentMethod;
+  savedCardId?: string | undefined;
   email: string;
   fullName: string;
   zipCode: string | null;
@@ -135,7 +136,6 @@ export type StartCartPurchaseRequestPayload = {
   eventAttributes: {
     plugins: string | null;
     friend: string | null;
-    url_parameters: string | null;
     locale: string | null;
   };
   lineItems: PurchaseLineItemPayload[];
@@ -144,6 +144,8 @@ export type StartCartPurchaseRequestPayload = {
   // recaptchaResponse came from the challenge key, so the server verifies it against that key
   // instead (gumroad-private#1590).
   recaptchaChallengeOffer?: string | null;
+  // Set instead of recaptchaResponse when the CAPTCHA already ran while saving the card.
+  recaptchaPass?: string | null;
   usedStripePaymentElement: boolean;
   buyerCurrencyQuote: string | null;
   directListedAmountToken: string | null;
@@ -185,10 +187,13 @@ export type CartPurchaseResult = {
   // can re-prove themselves against the challenge key. Set on the whole result rather than per line
   // item because the refusal happens before any line item is looked at.
   recaptchaChallengeOffer?: string | null;
+  // The pass from the card setup expired before the order, so the page has to run a CAPTCHA after all.
+  recaptchaRequired?: boolean;
 };
 
 export type PurchaseErrorResponse = {
   success: false;
+  id?: string;
   permalink?: string | null;
   error_message: string;
   name: string | null;
@@ -289,7 +294,6 @@ export const createPurchasesRequestData = (
   const data: Record<string, unknown> = {
     plugins: payload.eventAttributes.plugins,
     friend: payload.eventAttributes.friend,
-    url_parameters: payload.eventAttributes.url_parameters,
     locale: payload.eventAttributes.locale,
     email: payload.email,
     tax_country_election: payload.taxCountryElection || "",
@@ -297,6 +301,7 @@ export const createPurchasesRequestData = (
     vat_id: payload.vatId || "",
     "g-recaptcha-response": payload.recaptchaResponse || "",
     recaptcha_challenge_offer: payload.recaptchaChallengeOffer ?? null,
+    ...(payload.recaptchaPass ? { checkout_recaptcha_pass: payload.recaptchaPass } : {}),
     buyer_currency_quote: payload.buyerCurrencyQuote || "",
     direct_listed_amount_token: payload.directListedAmountToken,
     embed: payload.embed ?? false,
@@ -377,6 +382,7 @@ export const createPurchasesRequestData = (
 
   const paymentDetailsSource = getPaymentDetailsSource(payload.paymentMethod, payload.usedStripePaymentElement);
   if (paymentDetailsSource) data.payment_details_source = paymentDetailsSource;
+  if (payload.paymentMethod.type === "saved" && payload.savedCardId) data.saved_card_id = payload.savedCardId;
   if (payload.paymentMethod.type === "payment-element-client-confirm") {
     data.payment_element_mount_currency = payload.paymentMethod.mountCurrency;
     if (payload.paymentMethod.methodListToken !== null)

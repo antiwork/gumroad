@@ -77,6 +77,7 @@ class ContactingCreatorMailer < ApplicationMailer
         "state" => @purchase.state,
         "country" => @purchase.country
       }
+      @lulu_shipping_note = lulu_shipping_note(@purchase)
     end
 
     if email.present?
@@ -785,6 +786,15 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Refund requested for #{@purchase.link.name} (#{@purchase.formatted_display_price})"
   end
 
+  def printed_copy_missing(lulu_print_job_id)
+    @print_job = ApplicationRecord.connected_to(role: :writing) { LuluPrintJob.find(lulu_print_job_id) }
+    @purchase = @print_job.purchase
+    @product = @print_job.base_variant.owning_product
+    @seller = @product.user
+    @copies = @print_job.quantity == 1 ? "A printed copy" : "#{@print_job.quantity} printed copies"
+    @subject = "#{@copies} of #{@product.name} will not be sent"
+  end
+
   def payment_returned(payment_id)
     @payment = Payment.find(payment_id)
     @seller = @payment.user
@@ -816,6 +826,14 @@ class ContactingCreatorMailer < ApplicationMailer
     @seller = User.find(user_id)
     return do_not_send unless @seller.account_active?
     @subject = "New follows on your Gumroad profile may be paused soon"
+  end
+
+  # Sent by FollowFormReopenedNoticeJob after a closure that follow_form_paused told the seller about.
+  # No thresholds and no counts, for the same reason as above.
+  def follow_form_reopened(user_id)
+    @seller = User.find(user_id)
+    return do_not_send unless @seller.account_active?
+    @subject = "The follow form on your Gumroad profile is open again"
   end
 
   def payout_setup_retry_exhausted(user_id, marker_type)
@@ -1085,6 +1103,18 @@ class ContactingCreatorMailer < ApplicationMailer
       return unless ReceiptPresenter::ItemInfo.new(purchase).show_download_button
 
       receipt_purchase_url(purchase.external_id) unless purchase.url_redirect.is_rental?
+    end
+
+    def lulu_shipping_note(purchase)
+      print_jobs = purchase&.latest_lulu_print_jobs.to_a.reject(&:not_printed?)
+      return if print_jobs.empty?
+
+      if purchase.shipped_by_lulu?
+        quantity = print_jobs.sum(&:quantity)
+        "Lulu prints and ships #{quantity == 1 ? "this copy" : "these #{quantity} copies"}. You don't need to do anything."
+      else
+        "Lulu prints and ships #{print_jobs.map { _1.base_variant.owning_product.name }.to_sentence}. Ship the rest of this bundle yourself."
+      end
     end
 
     # Stripe's format-rejection messages end with the format it expects, for example:

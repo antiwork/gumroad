@@ -63,6 +63,43 @@ describe Api::V2::LinksController do
       expect(@product.reload.product_refund_policy_enabled).to be(false)
     end
 
+    it "updates the row a concurrent request created first instead of failing on the unique index" do
+      winner = nil
+      allow_any_instance_of(ProductRefundPolicy).to receive(:update!).and_wrap_original do |original, *args|
+        if original.receiver.new_record? && winner.nil?
+          winner = create(:product_refund_policy, product: @product, seller: @user, max_refund_period_in_days: 0, fine_print: "First policy.")
+          raise ActiveRecord::RecordNotUnique, "Mysql2::Error: Duplicate entry '#{@product.id}' for key 'refund_policies.index_refund_policies_on_product_id'"
+        end
+        original.call(*args)
+      end
+
+      put :update, params: { format: :json, access_token: @token.token, id: @product.external_id, refund_period: "14", refund_fine_print: "Refund policy: contact us within 14 days." }
+
+      expect(response).to have_http_status(:ok)
+      expect(ProductRefundPolicy.where(product_id: @product.id).count).to eq(1)
+      policy = @product.reload.product_refund_policy
+      expect(policy.id).to eq(winner.id)
+      expect(policy.max_refund_period_in_days).to eq(14)
+      expect(policy.fine_print).to eq("Refund policy: contact us within 14 days.")
+      expect(response.parsed_body.dig("product", "refund_policy")).to eq(
+        "refund_period" => "14",
+        "title" => "14-day money back guarantee",
+        "fine_print" => "Refund policy: contact us within 14 days.",
+        "inherited" => false,
+      )
+    end
+
+    it "re-raises a unique-index violation on another index" do
+      allow_any_instance_of(ProductRefundPolicy).to receive(:update!).and_wrap_original do |original, *args|
+        raise ActiveRecord::RecordNotUnique, "Mysql2::Error: Duplicate entry '1' for key 'index_some_other'" if original.receiver.new_record?
+        original.call(*args)
+      end
+
+      expect do
+        put :update, params: { format: :json, access_token: @token.token, id: @product.external_id, refund_period: "14" }
+      end.to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
     it "clears the fine print when passed an empty string" do
       @product.update!(product_refund_policy_enabled: true)
       @product.find_or_initialize_product_refund_policy.update!(max_refund_period_in_days: 7, fine_print: "Old fine print.")

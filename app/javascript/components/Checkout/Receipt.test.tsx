@@ -107,6 +107,17 @@ describe("LineItemResultEntry for a failed line item", () => {
     expect(screen.queryByRole("link", { name: "sign in to Gumroad" })).toBeNull();
   });
 
+  it("sends the buyer of a refused printed copy back to the cart that the server kept", () => {
+    const refusal = "We can't print and ship Book at this price. Remove the discount to buy the printed copy.";
+    renderEntry(failedResult({ error_message: refusal, error_code: "lulu_price_too_low", cart_retained: true }));
+
+    expect(screen.getByText(refusal)).toBeTruthy();
+    expect(screen.queryByText(/without this code/u)).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to checkout" }).getAttribute("href")).toBe(
+      "https://app.example.com/checkout",
+    );
+  });
+
   describe("refused new-customer code", () => {
     const refusal =
       "This code is only for new customers of this store. The account or email used for this order has a previous purchase.";
@@ -137,7 +148,7 @@ describe("LineItemResultEntry for a failed line item", () => {
     });
 
     it("leaves every other failure without the way back", () => {
-      renderEntry(failedResult({ error_code: "offer_code_invalid", cart_retained: true }));
+      renderEntry(failedResult({ error_code: "offer_code_invalid" }));
 
       expect(screen.queryByRole("link", { name: "Back to checkout" })).toBeNull();
     });
@@ -145,7 +156,8 @@ describe("LineItemResultEntry for a failed line item", () => {
     // A paid line is still being charged when the server decides the cart, so a later decline
     // leaves every line failed after the cart is already gone.
     it("offers no way back when every line failed but the server did not keep the cart", () => {
-      const item = (name: string) => cast<CartItem>({ product: { name, is_preorder: false, free_trial: null } });
+      const item = (name: string) =>
+        cast<CartItem>({ product: { name, is_preorder: false, free_trial: null, creator: { id: "seller-1" } } });
       render(
         <DomainSettingsProvider value={domains}>
           <Receipt
@@ -177,7 +189,15 @@ describe("Receipt header", () => {
     vi.unstubAllGlobals();
   });
 
-  const item = (name: string) => cast<CartItem>({ product: { name, is_preorder: false, free_trial: null } });
+  const item = (name: string, seller = "seller-1") =>
+    cast<CartItem>({
+      product: {
+        name,
+        is_preorder: false,
+        free_trial: null,
+        creator: { id: seller, profile_url: `https://${seller}.example.com` },
+      },
+    });
   const succeeded = (overrides: Partial<SuccessfulLineItemResult>) =>
     cast<SuccessfulLineItemResult>({
       success: true,
@@ -248,11 +268,29 @@ describe("Receipt header", () => {
     expect(screen.getByRole("link", { name: "Generate invoice" }).getAttribute("href")).toBe("/invoice");
   });
 
+  it("closes to the store of the only seller", () => {
+    renderReceipt([
+      { item: item("Starter Pack"), result: succeeded({}) },
+      { item: item("Pro Course"), result: failedResult({ error_code: "card_declined" }) },
+    ]);
+
+    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://seller-1.example.com");
+  });
+
+  it("closes to Discover when the order is from several sellers", () => {
+    renderReceipt([
+      { item: item("Starter Pack"), result: succeeded({}) },
+      { item: item("Pro Course", "seller-2"), result: succeeded({ id: "purchase-2", seller_id: "seller-2" }) },
+    ]);
+
+    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://discover.example.com");
+  });
+
   it("leaves the title and the way out to the seller's page in a frame", () => {
     const bought = [{ item: item("Starter Pack"), result: succeeded({ is_free_purchase: false }) }];
     renderReceipt(bought);
     expect(screen.getByText("Checkout")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Close" }).getAttribute("href")).toBe("https://discover.example.com");
+    expect(screen.getByRole("link", { name: "Close" })).toBeTruthy();
     cleanup();
 
     renderReceipt(bought, { discoverUrl: null });

@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
 
-import { buyerLocalPriceCents } from "$app/utils/buyerLocalPricing";
+import { type BuyerLocalPricing, buyerLocalPriceCents } from "$app/utils/buyerLocalPricing";
 import { formatBuyerLocalOrSetPrice } from "$app/utils/currency";
 import { formatInstallmentPaymentSchedule } from "$app/utils/price";
 
-import cases from "../../../spec/fixtures/buyer_local_pricing.json";
+import sharedCases from "../../../spec/fixtures/buyer_local_pricing.json";
+
+const cases: {
+  name: string;
+  pricing: BuyerLocalPricing;
+  prices: { listed: number; undiscounted?: number; exact: number; price: number }[];
+}[] = sharedCases;
 
 describe("buyerLocalPriceCents", () => {
   for (const { name, pricing, prices } of cases) {
     it(`matches Checkout::PagePrice for ${name}`, () => {
       expect(
-        prices.map(({ listed }) => ({
-          listed,
-          exact: buyerLocalPriceCents(listed, pricing, { exact: true }),
-          price: buyerLocalPriceCents(listed, pricing),
+        prices.map((example) => ({
+          ...example,
+          exact: buyerLocalPriceCents(example.listed, pricing, { exact: true }),
+          price: buyerLocalPriceCents(example.listed, pricing, { undiscountedCents: example.undiscounted }),
         })),
       ).toEqual(prices);
     });
@@ -33,6 +39,11 @@ describe("formatting with the checkout's pricing", () => {
   it("shows the price the checkout charges", () => {
     expect(formatBuyerLocalOrSetPrice(2_500, context)).toBe("€22");
     expect(formatBuyerLocalOrSetPrice(1_999, context)).toBe("€17.99");
+  });
+
+  it("takes a discount from the price the page shows without it", () => {
+    // 10% off €22.
+    expect(formatBuyerLocalOrSetPrice(2_250, context, { undiscountedCents: 2_500 })).toBe("€19.80");
   });
 
   it("leaves the price ending off amounts that are not a product's price", () => {

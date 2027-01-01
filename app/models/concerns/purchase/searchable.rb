@@ -296,8 +296,9 @@ module Purchase::Searchable
 
   # A buyer's email lives on their User, and Subscription#email reads it through form_email, so a
   # membership's searchable current email goes stale on an account email change with nothing on the
-  # purchase itself having changed. Note this fires on unconfirmed_email too: form_email prefers it,
-  # and UpdatePurchaseEmailToMatchAccountWorker deliberately skips that case, which is precisely the
+  # purchase itself having changed. Note this fires on unconfirmed_email too: form_email
+  # reads it while the account has no confirmed address, and
+  # UpdatePurchaseEmailToMatchAccountWorker deliberately skips that case, which is precisely the
   # window in which the seller cannot find the member.
   module BuyerEmailCallbacks
     extend ActiveSupport::Concern

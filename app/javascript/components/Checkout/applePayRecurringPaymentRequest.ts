@@ -127,7 +127,7 @@ const installmentPlanRequest = (item: Product, managementURL: string): ApplePayR
   // Installments charge monthly until the fixed count is reached. Later installments charge the
   // even base amount (the first installment absorbs the rounding remainder and has already been
   // paid by the time any recurring charge happens), and the end date bounds the agreement.
-  // Amounts are pre-tax, matching the checkout table's "Future installments" row.
+  // Amounts are pre-tax.
   //
   // On the subscription manage page some installments have already been paid: the agreement
   // describes only the payments still owed (remainingInstallments), and the per-installment

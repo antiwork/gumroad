@@ -86,8 +86,7 @@ const FailedLineItemResultEntry = ({
   const { appDomain } = useDomains();
   const message = result.error_message ?? "Sorry, something went wrong.";
   // Only the server knows whether the cart survived; every line can fail after a paid one cleared it.
-  const backToCheckout =
-    "new_customer_offer_code_refused" in result && !!result.new_customer_offer_code_refused && !!result.cart_retained;
+  const backToCheckout = "cart_retained" in result && !!result.cart_retained;
   return (
     <CardContent asChild details>
       <section className="space-y-3">
@@ -107,7 +106,9 @@ const FailedLineItemResultEntry = ({
         <Alert variant="warning">
           <div dangerouslySetInnerHTML={{ __html: message }} />
           {"owner_sign_in_remedy" in result && result.owner_sign_in_remedy ? <OwnerSignInRemedy /> : null}
-          {backToCheckout ? <p>Go back to checkout to continue without this code.</p> : null}
+          {backToCheckout && "new_customer_offer_code_refused" in result && result.new_customer_offer_code_refused ? (
+            <p>Go back to checkout to continue without this code.</p>
+          ) : null}
         </Alert>
         {backToCheckout ? (
           <NavigationButton href={Routes.checkout_url({ host: appDomain })}>Back to checkout</NavigationButton>
@@ -289,8 +290,8 @@ export const CreateAccountForm = ({
       ) : (
         <>
           <div className="space-y-1">
-            <h3>Keep everything in one place</h3>
-            <p className="text-muted">Create an account to access all of your purchases anytime.</p>
+            <h3>Create an account (optional)</h3>
+            <p className="text-muted">Keep your Gumroad purchases in one library.</p>
           </div>
           <Fieldset>
             <FieldsetTitle>
@@ -361,6 +362,12 @@ const isSoldOut = (result: LineItemResult) =>
 
 type PurchaseResults = { item: CartItem; result: LineItemResult }[];
 
+// The buyer of one seller's products goes back to that seller's store, not to Discover.
+const closeUrl = (results: PurchaseResults, discoverUrl: string) => {
+  const store = results[0]?.item.product.creator;
+  return store && results.every(({ item }) => item.product.creator.id === store.id) ? store.profile_url : discoverUrl;
+};
+
 export const Receipt = ({
   results,
   discoverUrl,
@@ -401,7 +408,11 @@ export const Receipt = ({
             {/* Intentionally not a heading: this is card chrome (a title bar), not document
                 structure — keeping it out of the outline avoids an h4 before the h2 below. */}
             <div className="font-bold">Checkout</div>
-            <a href={discoverUrl} aria-label="Close" className="text-muted transition-colors hover:text-foreground">
+            <a
+              href={closeUrl(results, discoverUrl)}
+              aria-label="Close"
+              className="text-muted transition-colors hover:text-foreground"
+            >
               <XCircle className="size-5" />
             </a>
           </header>

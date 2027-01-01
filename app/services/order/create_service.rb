@@ -151,8 +151,8 @@ class Order::CreateService
         # Card params are excluded from build_purchase_params (charging is handled by
         # Charge::CreateService), but RestartAtCheckoutService needs them for UpdaterService
         card_params = common_params.slice(
-          :card_data_handling_mode, :stripe_payment_method_id, :paypal_order_id, :billing_agreement_id,
-          :braintree_transient_customer_store_key, :braintree_device_data, :stripe_customer_id, :stripe_setup_intent_id
+          :card_data_handling_mode, :stripe_payment_method_id, :paypal_order_id, :billing_agreement_id, :visual, :card_country,
+          :braintree_transient_customer_store_key, :braintree_device_data, :stripe_customer_id, :stripe_setup_intent_id, :stripe_error
         ).to_h.symbolize_keys.compact
 
         purchase, error, sca_response = Purchase::CreateService.new(
@@ -256,10 +256,13 @@ class Order::CreateService
       end
     end
 
-    # Removing a refused new-customer code happens at checkout, so the way back is offered only when
-    # the cart survived the decision above; later charge or confirm failures never bring it back.
+    # The buyer solves these refusals at checkout, so the way back is offered only when the cart
+    # survived the decision above; later charge or confirm failures never bring it back.
     if cart&.alive?
-      purchase_responses.each_value { _1[:cart_retained] = true if _1[:new_customer_offer_code_refused] }
+      purchase_responses.each_value do |response|
+        fixable = response[:new_customer_offer_code_refused] || PurchaseErrorCode::LULU_FIXABLE_ERROR_CODES.include?(response[:error_code])
+        response[:cart_retained] = true if fixable
+      end
     end
 
     offer_codes = offer_codes.map do |offer_code, products|
@@ -537,7 +540,7 @@ class Order::CreateService
       # Purchase::CreateService as a service-level param (used to record the client-confirm lane in
       # payment-flow analytics) instead of being treated as a Purchase attribute.
       additional_params = purchase_params.extract!(
-        :is_gift, :price_id, :wallet_type, :payment_details_source, :confirmation_token, :perceived_free_trial_duration, :accepted_offer,
+        :is_gift, :price_id, :wallet_type, :payment_details_source, :saved_card_id, :confirmation_token, :perceived_free_trial_duration, :accepted_offer,
         :cart_items, :variants, :bundle_products, :custom_fields, :tip_cents, :call_start_time,
         :pay_in_installments, :renews_after_duration, :withdrawal_consent_version, :immediate_supply_consent, :loss_of_right_acknowledged
       )

@@ -34,6 +34,7 @@ class LibraryController < Sellers::BaseController
       purchase_analytics: purchase_analytics_props,
       receipt_purchases: presenter.receipt_purchases(tracked_purchase_external_ids),
       bulk_download: bulk_download_enabled? ? { max_purchases: MAX_BULK_DOWNLOAD_PURCHASES } : nil,
+      open_files_action: Feature.active?(LibraryPresenter::OPEN_FILES_ACTION_FEATURE, logged_in_user),
       **transfer_props,
     )
   end

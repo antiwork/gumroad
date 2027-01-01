@@ -225,6 +225,26 @@ describe UrlRedirect do
 
       expect(@url_redirect.entity_archive).to eq(nil)
     end
+
+    it "returns the ZIP that matches the purchase when the product became a bundle" do
+      bundle = create(:product, :bundle)
+      earlier_redirect = create(:url_redirect, link: bundle, purchase: create(:purchase, link: bundle))
+      own_archive = bundle.product_files_archives.create!(product_files: [create(:product_file, link: bundle)], product_files_archive_state: "ready")
+      bundle.bundle_products.each { create(:product_file, link: _1.product) }
+      bundle_purchase = create(:purchase, link: bundle)
+      bundle_purchase.create_artifacts_and_send_receipt!
+      bundle_purchase.url_redirect.request_bundle_archive
+      bundle_archive = bundle.product_files_archives.last
+      bundle_archive.mark_in_progress!
+      bundle_archive.mark_ready!
+
+      expect(bundle_purchase.url_redirect.entity_archive).to eq(bundle_archive)
+      expect(earlier_redirect.entity_archive).to eq(own_archive)
+
+      own_archive.mark_deleted!
+
+      expect(earlier_redirect.entity_archive).to be_nil
+    end
   end
 
   describe "#folder_archive" do

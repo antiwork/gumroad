@@ -33,7 +33,7 @@ describe Products::LuluEditionsController do
   it "shows no edition, and what the seller can choose" do
     get :show, params: request_params, as: :json
 
-    expect(response.parsed_body["edition"]).to be_nil
+    expect(response.parsed_body).to include("edition" => nil, "stripe_account_connected" => false)
     expect(response.parsed_body["options"]["bindings"]).to eq([{ "id" => "PB", "label" => "Paperback" }, { "id" => "CW", "label" => "Hardcover" }])
   end
 
@@ -48,6 +48,30 @@ describe Products::LuluEditionsController do
     expect(version.reload.lulu_edition).to be_nil
   end
 
+  context "when the seller's sales go to their own Stripe account" do
+    before { allow_any_instance_of(User).to receive(:has_stripe_account_connected?) { |user| user == seller } }
+
+    it "refuses a setup, and tells the editor why" do
+      put :update, params: { **request_params, **book_format, interior_url: pages_url }, as: :json
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.parsed_body["error"]).to include("go straight to a connected Stripe account")
+      expect(version.reload.lulu_edition).to be_nil
+
+      get :show, params: request_params, as: :json
+      expect(response.parsed_body["stripe_account_connected"]).to eq(true)
+    end
+
+    it "tells a collaborator about the seller's account, not about their own" do
+      collaborator = create(:collaborator, seller:, affiliate_user: create(:user), products: [product])
+      sign_in collaborator.affiliate_user
+
+      get :show, params: request_params, as: :json
+
+      expect(response.parsed_body["stripe_account_connected"]).to eq(true)
+    end
+  end
+
   it "shows no minimum if the fees consume all the proceeds" do
     seller.update!(custom_fee_per_thousand: 971)
     create(:lulu_edition, :passed, base_variant: version)
@@ -58,7 +82,7 @@ describe Products::LuluEditionsController do
 
   it "rounds up when the nearest price in the product currency leaves less than the cost" do
     product.update_column(:price_currency_type, "gbp")
-    create(:lulu_edition, :passed, base_variant: version, cost_cents_by_country: { "US" => 854 }, shipping_cents_by_destination: { "US" => [629] })
+    create(:lulu_edition, :passed, base_variant: version, cost_cents_by_country: { "US" => 848 }, shipping_cents_by_destination: { "US" => [629] })
     allow_any_instance_of(LuluEditionPresenter).to receive(:get_rate).with("gbp").and_return("0.76")
 
     get :show, params: request_params, as: :json
@@ -83,7 +107,7 @@ describe Products::LuluEditionsController do
 
     expect(response.parsed_body["edition"]).to include(
       "page_count" => 200, "cover" => { "name" => "cover.pdf", "status" => "passed", "error" => nil },
-      "cover_size" => { "width" => 12.764, "height" => 9.25 }, "lowest_price_cents" => 860, "currency_type" => "gbp",
+      "cover_size" => { "width" => 12.764, "height" => 9.25 }, "lowest_price_cents" => 864, "currency_type" => "gbp",
       "shipping_cents" => { "US" => 629, "US_REMOTE" => 823, "CA" => 1302, "GB" => 522 }
     )
   end

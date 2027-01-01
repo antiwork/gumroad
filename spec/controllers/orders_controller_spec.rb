@@ -14,9 +14,9 @@ describe OrdersController, :vcr do
   end
 
   describe "permitted order params" do
-    # The reCAPTCHA check reads its two fields from the request, only #prepare uses the amount token, and
+    # The reCAPTCHA check reads its fields from the request, only #prepare uses the amount token, and
     # only #create reads `embed`. `cc_zipcode_required` was already dropped before this spec.
-    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_offer direct_listed_amount_token embed cc_zipcode_required] }
+    let(:known_unpermitted_fields) { %w[g-recaptcha-response recaptcha_challenge_offer checkout_recaptcha_pass direct_listed_amount_token embed cc_zipcode_required] }
 
     it "keeps every field the checkout page sends" do
       page = Rails.root.join("app/javascript/data/purchase.ts").read[/^export const createPurchasesRequestData = .*?^};$/m]
@@ -1899,11 +1899,95 @@ describe OrdersController, :vcr do
           end
           let(:payment_params) { { wallet_type: "apple_pay", stripe_payment_method_id: payment_method.id } }
 
+          it "verifies reCAPTCHA for a wallet whose buyers type a card, such as Link" do
+            captcha_checks = 0
+            allow_any_instance_of(OrdersController).to receive(:valid_recaptcha_response_and_hostname?) do
+              captcha_checks += 1
+              false
+            end
+            allow_any_instance_of(Order::CreateService).to receive(:perform).and_raise(ActionController::BadRequest)
+            link_params = multiple_purchase_params.merge(wallet_type: "link", stripe_payment_method_id: "pm_link")
+            allow(Stripe::PaymentMethod).to receive(:retrieve).and_return(double(card: double(wallet: double(type: "link"))))
+
+            # Without the feature, every wallet that Stripe confirms stays exempt.
+            expect { post :create, params: link_params }.to raise_error(ActionController::BadRequest)
+            expect(captcha_checks).to eq(0)
+
+            Feature.activate(:checkout_recaptcha_pass)
+            post :create, params: link_params
+
+            expect(response.parsed_body["success"]).to be false
+            expect(captcha_checks).to eq(1)
+          ensure
+            Feature.deactivate(:checkout_recaptcha_pass)
+          end
+
           it "does not attempt to verify reCAPTCHA if payment is made using a wallet" do
             expect_any_instance_of(OrdersController).to_not receive(:valid_recaptcha_response_and_hostname?)
 
             post :create, params: multiple_purchase_params
           end
+        end
+      end
+
+      describe "reCAPTCHA pass from the card setup" do
+        let(:pass) { CheckoutRecaptchaPass.issue(purpose: "checkout") }
+        let(:failed_card_params) do
+          multiple_purchase_params.except(:stripe_payment_method_id, :stripe_customer_id, :stripe_setup_intent_id)
+            .merge(checkout_recaptcha_pass: pass.token, stripe_error: { type: "api_error", message: "Your card was declined.", code: "card_declined" })
+        end
+
+        it "accepts a pass that covers the submitted card without verifying a second CAPTCHA, once" do
+          pass.spend_card_attempt("pm_setup")
+          expect_any_instance_of(OrdersController).not_to receive(:valid_recaptcha_response_and_hostname?)
+          order_params = multiple_purchase_params.merge(stripe_payment_method_id: "pm_setup", checkout_recaptcha_pass: pass.token)
+          allow_any_instance_of(Order::CreateService).to receive(:perform).and_raise(ActionController::BadRequest)
+
+          expect { post :create, params: order_params }.to raise_error(ActionController::BadRequest)
+          post :create, params: order_params
+
+          expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true)
+        end
+
+        it "keeps the pass alive when the order only records a failed card" do
+          pass.spend_card_attempt("pm_setup")
+          expect_any_instance_of(OrdersController).not_to receive(:valid_recaptcha_response_and_hostname?)
+
+          expect { post :create, params: failed_card_params }.to change(Purchase.failed, :count).by(2)
+            .and change(Purchase.successful, :count).by(0)
+
+          expect(CheckoutRecaptchaPass.find(pass.token, purpose: "checkout")).to be_present
+        end
+
+        it "spends the pass when an order with a failed card still delivers a free product" do
+          allow_any_instance_of(Link).to receive(:require_captcha?).and_return(true)
+          product_1.update!(price_cents: 0)
+          multiple_purchase_params[:line_items][0][:perceived_price_cents] = "0"
+          pass.spend_card_attempt("pm_setup")
+
+          expect { post :create, params: failed_card_params }.to change(Purchase.successful, :count).by(1)
+          expect { post :create, params: failed_card_params }.not_to change(Purchase, :count)
+
+          expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true)
+        end
+
+        it "refuses a pass for a card that was not set up under it" do
+          pass.spend_card_attempt("pm_setup")
+
+          expect do
+            post :create, params: multiple_purchase_params.merge(stripe_payment_method_id: "pm_other", checkout_recaptcha_pass: pass.token)
+          end.not_to change(Purchase, :count)
+
+          expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true)
+        end
+
+        it "does not accept a pass for a payment confirmed in the browser, even with a reported card error" do
+          pass.spend_card_attempt("pm_setup")
+
+          post :prepare, params: multiple_purchase_params.except(:stripe_payment_method_id)
+            .merge(confirmation_token: "ctoken_test", checkout_recaptcha_pass: pass.token, stripe_error: { message: "Declined", code: "card_declined" })
+
+          expect(response.parsed_body).to include("success" => false, "recaptcha_required" => true)
         end
       end
 
@@ -3038,7 +3122,6 @@ describe OrdersController, :vcr do
           product_2.user.update!(notification_endpoint: "https://example.com")
 
           product_2.update!(custom_permalink: "test_custom_permalink", price_cents: 0)
-          multiple_purchase_params[:url_parameters] = "{}"
         end
 
         it "sends no url_parameters when only the referrer has a query string" do

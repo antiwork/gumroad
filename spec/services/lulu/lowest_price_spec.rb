@@ -15,26 +15,26 @@ describe Lulu::LowestPrice do
     price_cents - fee_cents - cost_cents
   end
 
-  it "covers the cost and the fees on the shipping of the dearest place, on Discover and off it, and no more" do
-    expect(cents).to eq(1720)
-    expect(left_of(1720, 813, 1302, on_discover: true)).to be_between(0, 1)
-    expect(left_of(1720, 813, 1302, on_discover: false)).to be >= 0
+  it "covers the cost and the fees on the shipping of the dearest place, on Discover and off it, and leaves the seller six cents" do
+    expect(cents).to eq(1728)
+    expect(left_of(1728, 813, 1302, on_discover: true)).to eq(6)
+    expect(left_of(1728, 813, 1302, on_discover: false)).to be >= 6
     { "US" => 855, "US_REMOTE" => 828, "GB" => 774 }.each do |place, cost_cents|
-      expect(left_of(1720, cost_cents, edition.shipping_cents_by_destination[place].first, on_discover: true)).to be >= 0
+      expect(left_of(1728, cost_cents, edition.shipping_cents_by_destination[place].first, on_discover: true)).to be >= 6
     end
   end
 
   it "covers the fixed fee of a cheap book" do
     edition.assign_attributes(cost_cents_by_country: { "US" => 300 }, shipping_cents_by_destination: { "US" => [20] })
 
-    expect(cents).to eq(440)
-    expect(left_of(440, 300, 20, on_discover: false)).to be_between(0, 1)
+    expect(cents).to eq(447)
+    expect(left_of(447, 300, 20, on_discover: false)).to be_between(6, 7)
   end
 
   it "uses the seller's own fee when that needs a higher price" do
     product.user.update!(custom_fee_per_thousand: 400)
 
-    expect(cents).to eq(2543)
+    expect(cents).to eq(2553)
   end
 
   it "has no minimum if the combined fee exceeds the price" do
@@ -43,11 +43,15 @@ describe Lulu::LowestPrice do
     expect(cents).to be_nil
   end
 
-  it "adds the VAT that is part of a UK price" do
+  it "adds the VAT of a UK price only when the seller's prices include tax" do
     create(:zip_tax_rate, country: "GB", state: nil, zip_code: nil, combined_rate: 0.20, is_seller_responsible: false)
     edition.assign_attributes(cost_cents_by_country: { "GB" => 774 }, shipping_cents_by_destination: { "GB" => [522] })
+    Feature.activate_user(TaxInclusivePricing::FEATURE, product.user)
 
-    expect(cents).to eq(1596)
+    expect(cents).to eq(1606)
+
+    product.user.update!(tax_inclusive_pricing_enabled: false)
+    expect(cents).to eq(1338)
   end
 
   it "is nil before the check has the costs and the shipping" do

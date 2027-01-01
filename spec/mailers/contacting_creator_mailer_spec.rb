@@ -1562,6 +1562,33 @@ describe ContactingCreatorMailer do
       expect_push_alert(seller.id, mail.subject)
     end
 
+    context "when Lulu prints and ships the copy" do
+      let(:print_job) { create(:lulu_print_job) }
+      let(:purchase) { print_job.purchase }
+
+      def text_of_mail = Nokogiri::HTML(ContactingCreatorMailer.notify(purchase.id).body.decoded).text.squish
+
+      it "tells the seller that there is nothing to ship" do
+        expect(text_of_mail).to include("Shipping Lulu prints and ships this copy. You don't need to do anything.")
+
+        print_job.update!(quantity: 3)
+        expect(text_of_mail).to include("Lulu prints and ships these 3 copies. You don't need to do anything.")
+      end
+
+      it "asks the seller for the other books of a bundle" do
+        purchase.update!(is_bundle_purchase: true, printed_bundle_variant_ids: [print_job.base_variant_id, create(:variant).id])
+
+        expect(text_of_mail).to include("Lulu prints and ships #{print_job.base_variant.owning_product.name}. Ship the rest of this bundle yourself.")
+      end
+
+      it "says nothing about a copy that Lulu can't print" do
+        stub_const("GUMROAD_ADMIN_ID", create(:admin_user).id)
+        print_job.update!(status: "refused")
+
+        expect(text_of_mail).not_to include("Lulu")
+      end
+    end
+
     it "includes product price, nonzero tax, and total transaction" do
       seller = create(:user, email: "bob@gumroad.com")
       buyer = create(:user, email: "bob2@gumroad.com")
@@ -2504,6 +2531,16 @@ describe ContactingCreatorMailer do
       expect(body).to include("Here is what changed:", "If you expected this, you can ignore this email.")
       expect(body).not_to include("API token")
       expect(body).to include(settings_authorized_applications_url)
+    end
+
+    it "goes to the confirmed address while an email change is pending" do
+      seller.update!(email: "pending@example.com")
+      expect(seller.unconfirmed_email).to eq("pending@example.com")
+
+      mail = ContactingCreatorMailer.api_changes(seller.id, [change])
+
+      expect(mail.to).to eq [seller.email]
+      expect(mail.to).not_to include("pending@example.com")
     end
 
     it "says whether a page was added, changed or deleted" do
@@ -4483,6 +4520,26 @@ describe ContactingCreatorMailer do
       seller.update!(user_risk_state: "suspended_for_fraud")
 
       expect(ContactingCreatorMailer.follow_form_pause_warning(seller.id).message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
+  describe "#follow_form_reopened" do
+    let(:seller) { create(:user) }
+
+    it "tells the seller the form is open again, without the gate's numbers" do
+      mail = ContactingCreatorMailer.follow_form_reopened(seller.id)
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("The follow form on your Gumroad profile is open again")
+      expect(mail.body.encoded).to include("It is open again", "You don't need to do anything")
+      text = Nokogiri::HTML(mail.body.encoded).at("body").text
+      expect(text).not_to match(/\d+(\.\d+)?%|\d+ of \d+/)
+    end
+
+    it "does not send to a suspended seller" do
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(ContactingCreatorMailer.follow_form_reopened(seller.id).message).to be_a(ActionMailer::Base::NullMail)
     end
   end
 

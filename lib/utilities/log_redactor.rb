@@ -9,6 +9,8 @@ module LogRedactor
     authorization
     paypal-auth-assertion
     verify_sign
+    pwd
+    signature
   ].freeze
 
   module_function
