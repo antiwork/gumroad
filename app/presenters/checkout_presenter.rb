@@ -371,6 +371,8 @@ class CheckoutPresenter
 
     {
       **checkout_common,
+      # Saving a card uses the same CAPTCHA as the checkout. The update itself keeps `recaptcha_key`.
+      card_setup_recaptcha_score_key:,
       product: {
         # An existing subscriber keeps the country they were sold: this page is where a declined
         # renewal updates its card, so the new-sale country restriction must not apply here.
@@ -453,6 +455,12 @@ class CheckoutPresenter
   end
 
   private
+    def card_setup_recaptcha_score_key
+      return unless CheckoutRecaptchaPass.enabled?(logged_in_user) && CheckoutRecaptcha.score_based?(logged_in_user)
+
+      CheckoutRecaptcha.site_key(logged_in_user)
+    end
+
     # A checkout on the seller's website names the affiliate that the website remembers, and the time of that visit.
     # It counts as long as our own cookie would.
     def credited_affiliate_id(params)
