@@ -322,9 +322,16 @@ export const LuluEditionEditor = () => {
       {stripeAccountConnected ? null : (
         <>
           <p>
-            {isCollaborator
-              ? "Only the seller can turn this on. Lulu prints and ships each copy, so it gets the name and shipping address on each order."
-              : "Lulu prints and ships each copy. By turning this on, you agree that Lulu gets the name and shipping address on each order."}{" "}
+            {isCollaborator ? (
+              <>
+                {format
+                  ? "If you turn this off, only the seller can turn it back on."
+                  : "Only the seller can turn this on."}{" "}
+                Lulu prints and ships each copy, so it gets the name and shipping address on each order.
+              </>
+            ) : (
+              "Lulu prints and ships each copy. By turning this on, you agree that Lulu gets the name and shipping address on each order."
+            )}{" "}
             <a href="/help/article/110-gumroads-subprocessors#lulu" target="_blank" rel="noreferrer">
               Learn more
             </a>

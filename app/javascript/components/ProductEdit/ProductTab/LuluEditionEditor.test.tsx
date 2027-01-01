@@ -227,6 +227,9 @@ describe("LuluEditionEditor", () => {
 
     await renderEditor(PASSED);
     expect(toggle()).toHaveProperty("disabled", false);
+    expect(
+      screen.getByText(/^If you turn this off, only the seller can turn it back on\. Lulu prints and ships each copy/u),
+    ).toBeDefined();
     expect(screen.getByRole("button", { name: "Replace pages" })).toHaveProperty("disabled", false);
   });
 
