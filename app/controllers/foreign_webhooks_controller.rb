@@ -1,12 +1,17 @@
 # frozen_string_literal: true
 
 class ForeignWebhooksController < ApplicationController
+  # The last three accounts send no new email. They still report opens, clicks and spam
+  # complaints on the creators' emails that went out through them.
   SENDGRID_WEBHOOK_PUBLIC_KEY_ENV_VARS = %w[
     SENDGRID_GR_CREATORS_WEBHOOK_PUBLIC_KEY
     SENDGRID_GR_CUSTOMERS_WEBHOOK_PUBLIC_KEY
     SENDGRID_GR_CUSTOMERS_LEVEL_2_WEBHOOK_PUBLIC_KEY
     SENDGRID_GUMROAD_FOLLOWER_CONFIRMATION_WEBHOOK_PUBLIC_KEY
     SENDGRID_GUMROAD_TRANSACTIONS_WEBHOOK_PUBLIC_KEY
+    SENDGRID_GUMROAD_CREATOR_PRODUCTION_WEBHOOK_PUBLIC_KEY
+    SENDGRID_GR_CREATORS_PRODUCTION_WEBHOOK_PUBLIC_KEY
+    SENDGRID_GR_CREATORS_PRODUCTION_2_WEBHOOK_PUBLIC_KEY
   ].freeze
 
   # Version 1 signs with SHA1. Every topic that posts here must have SignatureVersion=2.

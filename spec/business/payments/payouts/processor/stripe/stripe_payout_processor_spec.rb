@@ -179,7 +179,7 @@ describe StripePayoutProcessor do
         travel_to(deferred.created_at + 8.hours) do
           expect(described_class).not_to receive(:reverse_internal_transfer!)
 
-          described_class.handle_stripe_event_payout_reversed(in_flight, "po_reversing")
+          described_class.handle_stripe_event_payout_reversed(in_flight, { "id" => "po_reversing", "currency" => in_flight.currency })
 
           expect(ReverseDeferredInternalTransferJob).to have_enqueued_sidekiq_job(in_flight.id).in(19.hours)
           expect(in_flight.reload).to have_attributes(state: "failed", processor_reversing_payout_id: "po_reversing")
@@ -190,7 +190,7 @@ describe StripePayoutProcessor do
         travel_to(deferred.created_at + 8.hours) do
           expect(described_class).not_to receive(:reverse_internal_transfer!)
 
-          described_class.handle_stripe_event_payout_cancelled(in_flight)
+          described_class.handle_stripe_event_payout_cancelled(in_flight, stripe_payouts: [])
 
           expect(ReverseDeferredInternalTransferJob).to have_enqueued_sidekiq_job(in_flight.id).in(19.hours)
           expect(in_flight.reload.state).to eq("cancelled")

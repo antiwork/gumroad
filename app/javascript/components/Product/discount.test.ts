@@ -6,6 +6,8 @@ import type { Discount } from "$app/parsers/checkout";
 import { formatDiscountAmount } from "$app/components/Product";
 import { buyerLocalPriceCentsForSelection } from "$app/components/Product/ConfigurationSelector";
 
+import pricingCases from "../../../../spec/fixtures/buyer_local_pricing.json";
+
 const conditions = {
   product_ids: null,
   expires_at: null,
@@ -15,6 +17,17 @@ const conditions = {
 };
 
 describe("formatDiscountAmount", () => {
+  it("shows the difference between the selected option's local prices", () => {
+    const discount: Discount = { type: "fixed", cents: 100, once_per_cart: false, ...conditions };
+    const context = {
+      currencyCode: "usd",
+      buyerCurrency: "eur",
+      buyerLocalPricing: pricingCases.find(({ name }) => name === "US dollars to euros at a real rate")?.pricing,
+    } as const;
+
+    expect(formatDiscountAmount(discount, context, { priceCents: 999, discountedPriceCents: 899 })).toBe("€0.90");
+  });
+
   it("shows the configured cart discount rather than its current allocation", () => {
     const discount: Discount = {
       type: "fixed",

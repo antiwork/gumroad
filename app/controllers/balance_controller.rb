@@ -22,6 +22,7 @@ class BalanceController < Sellers::BaseController
              automatic_payout_hold: -> { payouts_presenter.automatic_payout_hold(include_progress: true) },
              payouts_paused_by_user: -> { current_seller.payouts_paused_by_user? },
              instant_payout: -> { payouts_presenter.instant_payout_data },
+             early_payout: -> { payouts_presenter.early_payout_data if policy(:early_payout).create? },
              show_instant_payouts_notice: -> { current_seller.eligible_for_instant_payouts? && !current_seller.active_bank_account&.supports_instant_payouts? },
              tax_center_enabled: -> { current_seller.tax_center_enabled? },
              past_payout_period_data: InertiaRails.merge { payouts_presenter.past_payout_period_data },

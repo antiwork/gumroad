@@ -88,6 +88,20 @@ describe FlagFollowHarvesterJob do
     expect(notes.first.content).to include("0 of 120 follow requests", "the seller was emailed")
   end
 
+  it "tells a seller again within the window when the form closes after we said it was open again" do
+    harvest!(seller)
+    paid_sale!(seller)
+    seller.comments.create!(author_name: described_class::NOTICE_AUTHOR_NAME, comment_type: Comment::COMMENT_TYPE_NOTE,
+                            content: "first closure", created_at: 20.days.ago)
+    seller.comments.create!(author_name: FollowFormReopenedNoticeJob::REOPENED_AUTHOR_NAME, comment_type: Comment::COMMENT_TYPE_NOTE,
+                            content: "open again", created_at: 5.days.ago)
+
+    expect do
+      described_class.new.perform(seller.id)
+      described_class.new.perform(seller.id)
+    end.to have_enqueued_mail(ContactingCreatorMailer, :follow_form_paused).with(seller.id).once
+  end
+
   it "tells a seller with a paid sale again once the last notice is older than the window" do
     harvest!(seller)
     paid_sale!(seller)

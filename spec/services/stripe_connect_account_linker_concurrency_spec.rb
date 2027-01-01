@@ -248,7 +248,7 @@ describe StripeConnectAccountLinker, "racing payout writers" do
 
     it "refuses while the return is uncommitted and the balances still read as processing" do
       hold_before(/\ACOMMIT/)
-      returning, = on_new_connection(racing_writer: true) { StripePayoutProcessor.handle_stripe_event_payout_failed(Payment.find(payment.id)) }
+      returning, = on_new_connection(racing_writer: true) { StripePayoutProcessor.handle_stripe_event_payout_failed(Payment.find(payment.id), stripe_payouts: []) }
       wait_for_hold
 
       expect(link).to eq(:unsettled_obligations)
@@ -263,7 +263,7 @@ describe StripeConnectAccountLinker, "racing payout writers" do
     end
 
     it "refuses once the return has committed and the balances are unpaid again" do
-      returning, = on_new_connection { StripePayoutProcessor.handle_stripe_event_payout_failed(Payment.find(payment.id)) }
+      returning, = on_new_connection { StripePayoutProcessor.handle_stripe_event_payout_failed(Payment.find(payment.id), stripe_payouts: []) }
       Timeout.timeout(wait_seconds) { returning.value }
       expect(balance.reload).to be_unpaid
       expect(payment.reload).to be_failed

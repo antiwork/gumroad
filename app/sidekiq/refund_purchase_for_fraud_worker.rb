@@ -18,6 +18,13 @@ class RefundPurchaseForFraudWorker
   include Sidekiq::Job
   sidekiq_options retry: 5, queue: :default
 
+  # A block that deadlocks against a concurrent fraud-refund run on platform_blocks is retried
+  # here for the refusal note, and inside BlockFraudBuyerJob where that job opens its own
+  # transaction (Sentry GUMROAD-2KT family). InnoDB rolls the whole transaction back, so the
+  # retry wraps the transaction rather than a statement inside it.
+  DEADLOCK_RETRIES = 2
+  DEADLOCK_BASE_BACKOFF = 0.05
+
   sidekiq_retries_exhausted do |job, _exception|
     purchase_id, admin_user_id, block_buyers = job.fetch("args")
     next unless block_buyers
@@ -83,18 +90,29 @@ class RefundPurchaseForFraudWorker
         "Check PayPal for prior refunds on this purchase. Refund only the amount still due to the buyer through PayPal."
       end
       # Commit both writes together. A retry must not undo a later support unblock.
-      purchase.reload.with_lock do
-        next if purchase.stripe_refunded?
-        next if refusal_key && purchase.comments.exists?(idempotency_key: refusal_key)
+      deadlock_attempts = 0
+      begin
+        purchase.reload.with_lock do
+          next if purchase.stripe_refunded?
+          next if refusal_key && purchase.comments.exists?(idempotency_key: refusal_key)
 
-        BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
-        purchase.comments.create!(
-          content: "Gumroad could not issue this fraud refund and will not retry it. " \
-                   "#{instruction} Reason: #{reason}",
-          comment_type: Comment::COMMENT_TYPE_NOTE,
-          author_id: admin_user_id,
-          idempotency_key: refusal_key
-        )
+          BlockFraudBuyerJob.new.perform(purchase.id, admin_user_id, block_job_id) if block_job_id
+          purchase.comments.create!(
+            content: "Gumroad could not issue this fraud refund and will not retry it. " \
+                     "#{instruction} Reason: #{reason}",
+            comment_type: Comment::COMMENT_TYPE_NOTE,
+            author_id: admin_user_id,
+            idempotency_key: refusal_key
+          )
+        end
+      rescue ActiveRecord::Deadlocked
+        deadlock_attempts += 1
+        # Inside a caller's transaction the deadlock already rolled that transaction back, so a
+        # retry here could commit half of it. Sidekiq's retry reaches the note again.
+        raise if Purchase.connection.current_transaction.joinable? || deadlock_attempts > DEADLOCK_RETRIES
+
+        sleep(DEADLOCK_BASE_BACKOFF * (2**(deadlock_attempts - 1)) * (0.5 + Kernel.rand))
+        retry
       end
     end
 end
