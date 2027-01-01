@@ -50,6 +50,14 @@ test("a link in a post opens in a tab that has its own sign-in and storage", asy
   expect(await tab.evaluate(() => window.origin)).toBe(baseURL);
 });
 
+test("a link to a file in a post downloads it", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/post/1");
+  const download = page.waitForEvent("download");
+  await page.frameLocator("iframe").getByText("Pictures of moss").click();
+  expect((await download).suggestedFilename()).toBe("moss.zip");
+});
+
 test("the Library stays under its limit of JavaScript", async ({ context, page }) => {
   await context.addCookies([signedIn]);
   const scripts: Promise<Buffer>[] = [];

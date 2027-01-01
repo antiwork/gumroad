@@ -30,6 +30,7 @@ const answers = {
       name: "Moss in winter",
       message: `<p>It stays green under the snow.</p>
         <p><a href="/terms">More about moss</a></p>
+        <p><a href="/moss.zip">Pictures of moss</a></p>
         <p id="origin"></p>
         <script>document.getElementById("origin").textContent = "My origin is " + window.origin;</script>`,
       creator_name: purchase.creator_name,
@@ -64,6 +65,7 @@ const answerSite = (request, response, pathname) => {
   const isPageOfGumroad =
     request.headers["sec-fetch-dest"] === "iframe" || (pathname === "/login" && !isSignedIn(request));
   if (isPageOfGumroad) return response.end("A page of gumroad.com");
+  if (pathname === "/moss.zip") return response.writeHead(200, { "Content-Disposition": "attachment" }).end();
   if (pathname === "/logout") {
     if (request.method === "DELETE" && request.headers["x-csrf-token"] === csrfToken)
       response.setHeader("Set-Cookie", "signed_in=no; Domain=gumroad.localhost; Path=/");
@@ -84,6 +86,6 @@ http
   .createServer((request, response) => {
     const { hostname, pathname } = new URL(request.url, `http://${request.headers.host}`);
     const answer = hostname.startsWith("api.") ? answerApi : answerSite;
-    answer(request, response, decodeURIComponent(pathname));
+    answer(request, response, pathname);
   })
-  .listen(process.env.PORT);
+  .listen(process.env.PORT, "localhost");

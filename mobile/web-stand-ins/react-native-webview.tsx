@@ -4,7 +4,7 @@ import type { WebViewMessageEvent, WebViewProps } from "react-native-webview";
 
 // HTML from a seller gets an origin of its own, so its scripts cannot act for the person who is signed in.
 const framedHtml = (html: string, script: string) => ({
-  sandbox: "allow-popups allow-popups-to-escape-sandbox allow-scripts",
+  sandbox: "allow-downloads allow-popups allow-popups-to-escape-sandbox allow-scripts",
   srcDoc: `${html}<base target="_blank"><script>
     window.ReactNativeWebView = { postMessage: (data) => parent.postMessage(data, "*") };
     ${script}
