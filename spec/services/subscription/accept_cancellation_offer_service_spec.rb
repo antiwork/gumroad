@@ -192,6 +192,35 @@ describe Subscription::AcceptCancellationOfferService do
       [1, 12, nil].each { |payments| expect_refusal "This offer just changed. Check it and try again.", payments: }
     end
 
+    it "refuses an offer after the worker has priced a renewal but before it records the payment" do
+      # The worker checks when the previous payment started. The offer checks when it succeeded.
+      membership.original_purchase.update!(succeeded_at: started_at + 20.seconds)
+      revision = Subscription::CancellationOffer.new(membership).plan_revision
+      travel_to(started_at + 1.month + 5.seconds)
+
+      result = nil
+      allow_any_instance_of(Subscription).to receive(:process_purchase!).and_wrap_original do |process, *args, **options|
+        result = accept(plan_revision: revision)
+        process.call(*args, **options)
+      end
+      RecurringChargeWorker.new.perform(subscription.id)
+
+      expect(result).to eq(success: false, error_message: "Your membership is still updating. Please try again shortly.")
+      expect(membership.original_purchase.offer_code).to be_nil
+      expect(payments.map(&:displayed_price_cents)).to eq([10_00])
+    end
+
+    it "requires confirmation of the new payment date when the membership renews with the offer open" do
+      revision = Subscription::CancellationOffer.new(membership).plan_revision
+      expect(renew(1)).to eq([10_00])
+      PostToPingEndpointsWorker.clear
+
+      expect_refusal "This offer just changed. Check it and try again.", plan_revision: revision
+
+      expect(accept).to eq(success: true)
+      expect(renew(4)).to eq([7_50, 7_50, 7_50, 10_00])
+    end
+
     it "refuses the same lower price when a different plan costs more after the discount" do
       old_offer = Subscription::CancellationOffer.new(membership)
       old_terms = { price_cents: old_offer.price_cents, payments: old_offer.payments, plan_revision: old_offer.plan_revision }

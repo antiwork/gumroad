@@ -16,9 +16,13 @@ class Subscription::AcceptCancellationOfferService
   def perform
     lock = SuoSemaphore.subscription_update(subscription.id)
     token = lock.lock
-    return { success: false, error_message: "Your membership is still updating. Please try again shortly." } unless token
+    busy = "Your membership is still updating. Please try again shortly."
+    return { success: false, error_message: busy } unless token
 
     old_plan, old_price, new_plan = subscription.with_lock do
+      # The worker takes its renewal lock before it reads this row. Check it while we hold the row.
+      raise Subscription::UpdateFailed, busy if SuoSemaphore.recurring_charge(subscription.id).locked?
+
       offer = Subscription::CancellationOffer.new(subscription)
       raise Subscription::UpdateFailed, "This offer is no longer available." unless offer.available?
       unless offer.price_cents == price_cents && offer.payments == payments && offer.plan_revision == plan_revision
