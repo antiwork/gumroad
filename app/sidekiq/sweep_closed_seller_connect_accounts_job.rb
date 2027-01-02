@@ -113,15 +113,16 @@ class SweepClosedSellerConnectAccountsJob
       "non-zero Stripe balance" unless lists.sum([]).all? { |entry| entry[:amount].zero? }
     end
 
-    # Reads from the primary and returns the fresh row, so a replica, a cached association or a stale
-    # instance can neither hide a change nor be written back over it.
+    # The first check can also run on the primary. Its cached results miss writes from other workers.
     def final_check(merchant_account, stripe_account_id)
       ApplicationRecord.connected_to(role: :writing) do
-        fresh = candidate_accounts_scope.find_by(id: merchant_account.id)
-        return [nil, "account is no longer a live candidate"] unless fresh
-        return [nil, "account changed during the checks"] unless fresh.user_id == merchant_account.user_id && fresh.charge_processor_merchant_id == stripe_account_id
+        ApplicationRecord.uncached do
+          fresh = candidate_accounts_scope.find_by(id: merchant_account.id)
+          return [nil, "account is no longer a live candidate"] unless fresh
+          return [nil, "account changed during the checks"] unless fresh.user_id == merchant_account.user_id && fresh.charge_processor_merchant_id == stripe_account_id
 
-        [fresh, local_blocker(fresh) || (fresh.unsettled_payout_obligations? ? "seller has unsettled payout obligations" : nil)]
+          [fresh, local_blocker(fresh) || (fresh.unsettled_payout_obligations? ? "seller has unsettled payout obligations" : nil)]
+        end
       end
     end
 

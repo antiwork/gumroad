@@ -218,6 +218,19 @@ describe SweepClosedSellerConnectAccountsJob do
     end
 
     context "when a guard changes while the Stripe reads run" do
+      it "rechecks the seller's earnings even when the first check used the query cache" do
+        stub_stripe_balance(stripe_id) do
+          # A write by another worker does not clear the sweep's query cache.
+          ApplicationRecord.uncached(dirties: false) { create(:balance, user: seller) }
+        end
+
+        ApplicationRecord.cache { run }
+
+        expect(stripe_delete_request).not_to have_been_made
+        expect(merchant_account.reload.charge_processor_deleted_at).to be_nil
+        expect(message).to include("earned a balance before")
+      end
+
       {
         "the seller is reopened" => [-> { seller.update_columns(deleted_at: nil) }, "no longer a live candidate"],
         "the account is retired by adoption" => [-> { MerchantAccount.find(merchant_account.id).mark_retired_by_adoption! }, "no longer a live candidate"],
