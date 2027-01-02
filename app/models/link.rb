@@ -514,12 +514,10 @@ class Link < ApplicationRecord
   def initialize_default_tier_prices!
     if default_tier.present?
       # create a default price for the default tier
-      initial_price_cents = read_attribute(:price_cents) || 0
-      initial_price_cents = initial_price_cents * 100.0 if single_unit_currency?
       default_tier.save_recurring_prices!(
         subscription_duration.to_s => {
           enabled: true,
-          price: formatted_dollar_amount(initial_price_cents)
+          price_cents: read_attribute(:price_cents) || 0
         }
       )
     end
@@ -1268,15 +1266,10 @@ class Link < ApplicationRecord
       next if destination.try(:[], "country_code").blank?
 
       shipping_destination = ShippingDestination.find_or_create_by(country_code: destination["country_code"], link_id: id)
-      # TODO: :product_edit_react cleanup
-      one_item_rate_cents = destination["one_item_rate_cents"]
-      multiple_items_rate_cents = destination["multiple_items_rate_cents"]
-      one_item_rate_cents ||= string_to_price_cents(price_currency_type, destination["one_item_rate"])
-      multiple_items_rate_cents ||= string_to_price_cents(price_currency_type, destination["multiple_items_rate"])
 
       begin
-        shipping_destination.one_item_rate_cents = one_item_rate_cents
-        shipping_destination.multiple_items_rate_cents = multiple_items_rate_cents
+        shipping_destination.one_item_rate_cents = destination["one_item_rate_cents"] || 0
+        shipping_destination.multiple_items_rate_cents = destination["multiple_items_rate_cents"] || 0
         shipping_destination.deleted_at = nil
         shipping_destination.is_virtual_country = ShippingDestination::Destinations::VIRTUAL_COUNTRY_CODES.include?(shipping_destination.country_code)
 
@@ -1417,12 +1410,14 @@ class Link < ApplicationRecord
     destination.calculate_shipping_rate(quantity:, currency_type: price_currency_type, rate:)
   end
 
-  # Lulu prints a copy only from files it accepted. Without this error the buyer is told to change the address, which does not help.
-  def lulu_files_error(versions:)
+  # Only the seller can solve this. Without this error the buyer is told to change the address, which does not help.
+  def lulu_setup_error(versions:)
     versions = printed_bundle_products.map(&:variant) if is_bundle?
-    return if versions.filter_map(&:current_lulu_edition).all?(&:ready?)
+    editions = versions.filter_map(&:current_lulu_edition)
+    return if editions.all?(&:sellable?)
 
-    [PurchaseErrorCode::LULU_FILES_NOT_READY, "We can't print and ship #{name} right now. Try again later."]
+    error_code = editions.all?(&:ready?) ? PurchaseErrorCode::LULU_PAYMENT_ACCOUNT : PurchaseErrorCode::LULU_FILES_NOT_READY
+    [error_code, "We can't print and ship #{name} right now. Try again later."]
   end
 
   # Check the parcel limit without pricing shipping again. A bundle has to fit every book's limit.

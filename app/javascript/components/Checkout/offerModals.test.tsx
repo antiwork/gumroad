@@ -435,6 +435,54 @@ describe("checkout offer modals", () => {
     expect(rated.getByText("(12)")).toBeTruthy();
   });
 
+  // An accepted offer is paid at once when the form already has an address.
+  it.each([
+    ["paperback", "Lulu prints and ships Field Notes, so it gets the name and shipping address on your order."],
+    ["ebook", undefined],
+  ])("tells the buyer about Lulu before they accept an offer: %s", (offeredId, notice) => {
+    const option = (id: string) => ({
+      id,
+      name: id,
+      quantity_left: null,
+      description: "",
+      price_difference_cents: 0,
+      recurrence_price_values: null,
+      is_pwyw: false,
+      duration_in_minutes: null,
+      printed_by_lulu: id === "paperback",
+      upsell_offered_variant_id: null,
+    });
+    const book = product({ name: "Field Notes", options: [option("ebook"), option("paperback")] });
+    const item = cartItem(book, { option_id: "ebook" });
+    const offer = { id: "offer-id", position: null, text: "Offer", description: "Offer" };
+    const actions = { accept: vi.fn(), decline: vi.fn(), cart: { items: [item], discountCodes: [] } };
+    const luluNotice = (modal: React.ReactElement) => {
+      const view = render(modal);
+      const text = view.queryByText(/^Lulu prints/u)?.textContent;
+      view.unmount();
+      return text;
+    };
+
+    expect(luluNotice(<UpsellModal upsell={{ ...offer, item, offeredOption: option(offeredId) }} {...actions} />)).toBe(
+      notice,
+    );
+    expect(
+      luluNotice(
+        <CrossSellModal
+          crossSell={{
+            ...offer,
+            replace_selected_products: false,
+            offered_product: { ...item, option_id: offeredId, accepted_offer: null },
+            offered_product_cross_sell_ids: [],
+            discount: null,
+            ratings: null,
+          }}
+          {...actions}
+        />,
+      ),
+    ).toBe(notice);
+  });
+
   it("uses the accepted cross-sell discount instead of PPP", () => {
     const itemProduct = product({ ppp_details: { country: "LV", factor: 0.49, minimum_price: 0 } });
     const item = cartItem(itemProduct, { accepted_offer: { id: "cross-sell-id", discount } });

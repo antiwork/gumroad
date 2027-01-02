@@ -1326,6 +1326,23 @@ describe CheckoutPresenter do
         bundle.reload
       end
 
+      it "names the book that Lulu prints, and then doesn't offer the seller's own PayPal account" do
+        create(:merchant_account_paypal, user: bundle.user)
+        %i[printed_editions lulu_printing].each { Feature.activate_user(_1, bundle.user) }
+        book = create(:product, user: bundle.user)
+        book.shipping_destinations << create(:shipping_destination, country_code: "US")
+        paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
+        create(:bundle_product, bundle:, product: book, variant: paperback)
+        product_props = -> { @instance.checkout_props(params: { product: bundle.unique_permalink }, browser_guid:)[:add_products].first[:product] }
+        printed_by_lulu = -> { product_props.call[:bundle_products].filter_map { _1[:product_id] if _1[:printed_by_lulu] } }
+
+        expect(product_props.call[:supports_paypal]).to eq("native")
+        expect(printed_by_lulu.call).to eq([])
+        create(:lulu_edition, :passed, base_variant: paperback)
+        expect(product_props.call[:supports_paypal]).to be_nil
+        expect(printed_by_lulu.call).to eq([book.external_id])
+      end
+
       it "includes the bundle products" do
         product_props = @instance.checkout_props(params: { product: bundle.unique_permalink }, browser_guid:)[:add_products].first[:product]
         expect(product_props[:require_shipping]).to eq(true)

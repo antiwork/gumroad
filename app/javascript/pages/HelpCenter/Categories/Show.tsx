@@ -37,7 +37,7 @@ export default function HelpCenterCategory() {
                   href={article.url}
                   className="flex w-fit items-center gap-2 font-medium hover:text-blue-600 hover:underline"
                 >
-                  <img src={articleIcon} alt="" className="h-5 w-5 shrink-0" />
+                  <img src={articleIcon} alt="" className="h-5 w-5 shrink-0 dark:invert" />
                   {article.title}
                 </Link>
               </div>

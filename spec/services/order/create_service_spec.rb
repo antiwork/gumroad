@@ -1534,6 +1534,43 @@ describe Order::CreateService, :vcr do
       expect(cart.reload).to be_deleted
     end
 
+    context "when it refuses a copy that Lulu prints" do
+      let(:paperback) { create(:variant, variant_category: create(:variant_category, link: product_1), is_printed_edition: true) }
+      let!(:edition) { create(:lulu_edition, :passed, base_variant: paperback) }
+      let!(:cart) { create(:cart, user: nil, browser_guid:) }
+
+      before do
+        %i[printed_editions lulu_printing].each { Feature.activate_user(_1, seller_1) }
+        product_1.shipping_destinations << create(:shipping_destination, country_code: "US")
+        allow_any_instance_of(TaxjarApi).to receive(:calculate_tax_for_order).and_return("rate" => 0, "amount_to_collect" => 0, "breakdown" => {}, "jurisdictions" => {})
+      end
+
+      def refusal(other_lines: [], **options)
+        line = { uid: "printed", permalink: product_1.unique_permalink, variants: [paperback.external_id], perceived_price_cents: price_1, quantity: 1 }
+        _, purchase_responses, _ = Order::CreateService.new(params: { line_items: [line, *other_lines] }.merge(common_order_params_without_payment), **options).perform
+        purchase_responses.fetch("printed")
+      end
+
+      it "offers the way back to the cart, where the buyer can change the price" do
+        expect(refusal).to include(error_code: PurchaseErrorCode::LULU_PRICE_TOO_LOW, cart_retained: true)
+        expect(cart.reload).to be_alive
+      end
+
+      it "offers no way back to a cart that is gone, or to one that this checkout didn't use" do
+        expect(refusal(embedded: true)).not_to have_key(:cart_retained)
+        expect(refusal(other_lines: [params[:line_items].second])).not_to have_key(:cart_retained)
+        expect(cart.reload).to be_deleted
+      end
+
+      it "offers no way back when only the seller can solve it" do
+        edition.update!(cover_status: "failed")
+        response = refusal
+
+        expect(response).to include(error_code: PurchaseErrorCode::LULU_FILES_NOT_READY)
+        expect(response).not_to have_key(:cart_retained)
+      end
+    end
+
     it "creates an order along with the associated purchases in progress when merchant account is a Brazilian Stripe Connect account" do
       seller_2.update!(check_merchant_account_is_linked: true)
       create(:merchant_account_stripe_connect, charge_processor_merchant_id: "acct_1QADdCGy0w4tFIUe", country: "BR", user: seller_2)

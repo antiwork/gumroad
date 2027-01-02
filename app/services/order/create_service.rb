@@ -256,10 +256,13 @@ class Order::CreateService
       end
     end
 
-    # Removing a refused new-customer code happens at checkout, so the way back is offered only when
-    # the cart survived the decision above; later charge or confirm failures never bring it back.
+    # The buyer solves these refusals at checkout, so the way back is offered only when the cart
+    # survived the decision above; later charge or confirm failures never bring it back.
     if cart&.alive?
-      purchase_responses.each_value { _1[:cart_retained] = true if _1[:new_customer_offer_code_refused] }
+      purchase_responses.each_value do |response|
+        fixable = response[:new_customer_offer_code_refused] || PurchaseErrorCode::LULU_FIXABLE_ERROR_CODES.include?(response[:error_code])
+        response[:cart_retained] = true if fixable
+      end
     end
 
     offer_codes = offer_codes.map do |offer_code, products|

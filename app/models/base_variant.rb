@@ -183,7 +183,7 @@ class BaseVariant < ApplicationRecord
       is_pwyw: !!customizable_price,
       duration_in_minutes:,
       **(ships_as_printed_edition? ? { requires_shipping: true } : {}),
-      **(current_lulu_edition ? { shippable_country_codes: } : {}),
+      **(current_lulu_edition ? { printed_by_lulu: true, shippable_country_codes: } : {}),
     }
   end
 

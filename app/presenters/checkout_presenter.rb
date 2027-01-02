@@ -238,6 +238,7 @@ class CheckoutPresenter
             url: bundle_product.product.long_url,
             quantity: bundle_product.quantity,
             variant: bundle_product.variant.present? ? { id: bundle_product.variant.external_id, name: bundle_product.variant.name } : nil,
+            **(bundle_product.variant&.current_lulu_edition ? { printed_by_lulu: true } : {}),
             custom_fields: bundle_product.product.custom_field_descriptors,
           }
         end,
@@ -738,7 +739,9 @@ class CheckoutPresenter
         return if product.is_recurring_billing? || !product.user.pay_with_paypal_enabled?
         "braintree"
       elsif paypal_account.present?
-        "native"
+        # The money goes straight to the seller, and we pay Lulu for the books that it prints. Without a bundle the
+        # client decides, because it knows which version the buyer picked.
+        "native" if product.printed_bundle_products.none? { _1.variant.current_lulu_edition }
       elsif product.user.pay_with_paypal_enabled?
         "braintree"
       end

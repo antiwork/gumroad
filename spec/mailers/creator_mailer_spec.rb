@@ -186,6 +186,20 @@ describe CreatorMailer do
         expect(body).to have_text("You earned a total of £32", normalize_ws: true)
       end
     end
+
+    context "when the seller's currency has no cents" do
+      before do
+        Redis::Namespace.new(:currencies, redis: $redis).set("JPY", "150")
+        seller.update!(currency_type: "jpy")
+      end
+
+      it "converts the amounts to whole yen" do
+        body = CreatorMailer.year_in_review(seller:, year:, analytics_data:).body.encoded
+
+        expect(body).to have_text("United States 5 1.5K ¥1.5K", normalize_ws: true)
+        expect(body).to have_text("You earned a total of ¥7,500", normalize_ws: true)
+      end
+    end
   end
 
   describe "#scheduled_payout_chargeback_hold" do

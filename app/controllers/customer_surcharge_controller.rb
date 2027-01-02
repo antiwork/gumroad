@@ -528,8 +528,8 @@ class CustomerSurchargeController < ApplicationController
       rate = nil if product.price_currency_type.to_s.downcase == Currency::USD
       shipping_rate = product.shipping_cents_to(params[:country], quantity:, printed_edition:, rate:, versions:, zip_code: params[:postal_code])
       if shipping_rate.nil? && printed_edition && !subscription && params[:country].present?
-        files_error = product.lulu_files_error(versions:)
-        return { shipping_error: files_error.last } if files_error
+        setup_error = product.lulu_setup_error(versions:)
+        return { shipping_error: setup_error.last } if setup_error
 
         unless product.ships_to?(params[:country], printed_edition:, versions:)
           return { shipping_error: "#{product.name} can't ship to this country. Try a different shipping address." }

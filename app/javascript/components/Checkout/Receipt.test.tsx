@@ -107,6 +107,17 @@ describe("LineItemResultEntry for a failed line item", () => {
     expect(screen.queryByRole("link", { name: "sign in to Gumroad" })).toBeNull();
   });
 
+  it("sends the buyer of a refused printed copy back to the cart that the server kept", () => {
+    const refusal = "We can't print and ship Book at this price. Remove the discount to buy the printed copy.";
+    renderEntry(failedResult({ error_message: refusal, error_code: "lulu_price_too_low", cart_retained: true }));
+
+    expect(screen.getByText(refusal)).toBeTruthy();
+    expect(screen.queryByText(/without this code/u)).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to checkout" }).getAttribute("href")).toBe(
+      "https://app.example.com/checkout",
+    );
+  });
+
   describe("refused new-customer code", () => {
     const refusal =
       "This code is only for new customers of this store. The account or email used for this order has a previous purchase.";
@@ -137,7 +148,7 @@ describe("LineItemResultEntry for a failed line item", () => {
     });
 
     it("leaves every other failure without the way back", () => {
-      renderEntry(failedResult({ error_code: "offer_code_invalid", cart_retained: true }));
+      renderEntry(failedResult({ error_code: "offer_code_invalid" }));
 
       expect(screen.queryByRole("link", { name: "Back to checkout" })).toBeNull();
     });

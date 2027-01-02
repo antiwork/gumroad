@@ -5,7 +5,12 @@ import { classNames } from "$app/utils/classNames";
 import { selectAdjacentRadio } from "$app/utils/radioGroupKeyboard";
 
 import { Button } from "$app/components/Button";
-import { type CheckoutDesign, type CheckoutDesignOptions } from "$app/components/CheckoutDashboard/checkoutDesign";
+import {
+  type CheckoutDesign,
+  type CheckoutDesignOptions,
+  ownTheme,
+  resolveTheme,
+} from "$app/components/CheckoutDashboard/checkoutDesign";
 import { ThemeFields } from "$app/components/ThemeFields";
 import { Fieldset, FieldsetTitle } from "$app/components/ui/Fieldset";
 import { Switch } from "$app/components/ui/Switch";
@@ -33,11 +38,9 @@ export const CheckoutDesignSection = ({
   const update = (changes: Partial<CheckoutDesign>) => onChange({ ...design, ...changes });
 
   const { store_theme: storeTheme } = options;
-  const matchesStore =
-    design.font === storeTheme.font &&
-    design.border_radius === storeTheme.border_radius &&
-    design.background_color.toLowerCase() === storeTheme.background_color.toLowerCase() &&
-    design.highlight_color.toLowerCase() === storeTheme.highlight_color.toLowerCase();
+  const theme = resolveTheme(design, storeTheme);
+  const updateTheme = (changes: Partial<typeof theme>) => update(ownTheme({ ...theme, ...changes }, storeTheme));
+  const matchesStore = Object.values(ownTheme(theme, storeTheme)).every((value) => value === null);
   const hasChosenSpacing = design.spacing in options.spacings;
 
   return (
@@ -54,7 +57,7 @@ export const CheckoutDesignSection = ({
             className="cursor-pointer border-none bg-transparent p-0 text-right font-[inherit] text-base underline disabled:cursor-not-allowed disabled:opacity-30"
             disabled={disabled}
             onClick={() => {
-              update(storeTheme);
+              updateTheme(storeTheme);
               // This button goes away once the values match, which would drop keyboard focus.
               switchRef.current?.focus();
             }}
@@ -74,7 +77,7 @@ export const CheckoutDesignSection = ({
         />
         <p id={`${uid}-description`} className="text-muted">
           {design.enabled ? (
-            "Used when a cart has only your products. A cart with other sellers' products keeps Gumroad's look."
+            "Font, colors and corners follow your store until you change them here. A cart with other sellers' products keeps Gumroad's look."
           ) : (
             <>
               Checkout follows your store design.{" "}
@@ -86,8 +89,8 @@ export const CheckoutDesignSection = ({
       {design.enabled ? (
         <div className="grid gap-8 pt-4">
           <ThemeFields
-            value={design}
-            onChange={update}
+            value={theme}
+            onChange={updateTheme}
             fonts={options.fonts}
             borderRadii={options.border_radii}
             disabled={disabled}

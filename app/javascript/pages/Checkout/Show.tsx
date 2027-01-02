@@ -44,7 +44,9 @@ import {
   cartItemsForRetry,
   convertToUSD,
   getDiscountedPrice,
+  getLuluProductNames,
   getShippableCountryCodes,
+  getSupportsPaypal,
   isPrintedEditionItem,
   itemRequiresShipping,
   itemShipsNowhere,
@@ -576,7 +578,7 @@ const CheckoutIndexPage = () => {
         name: item.product.name,
         creator: item.product.creator,
         requireShipping: itemRequiresShipping(item),
-        supportsPaypal: item.product.supports_paypal,
+        supportsPaypal: getSupportsPaypal(item),
         paypalCardFundingDisabled: item.product.paypal_card_funding_disabled,
         customFields: item.product.custom_fields,
         bundleProductCustomFields: item.product.bundle_products.map(({ product_id, name, custom_fields }) => ({
@@ -610,6 +612,7 @@ const CheckoutIndexPage = () => {
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
         shippableCountryCodes: getShippableCountryCodes(item),
         shipsNowhere: itemShipsNowhere(item),
+        luluProductNames: getLuluProductNames(item),
         nativeType: item.product.native_type,
         // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
         withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),

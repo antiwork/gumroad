@@ -220,10 +220,11 @@ describe("FormPage design", () => {
     highlight_color: "#009a49",
     border_radius: "small",
   };
-  const renderPage = (enabled: boolean) =>
+  const followsStore = { font: null, background_color: null, highlight_color: null, border_radius: null };
+  const renderPage = (enabled: boolean, ownTheme = {}) =>
     render(
       <FormPage
-        {...props(false, { checkout_design: { ...storeTheme, enabled, spacing: "standard" } })}
+        {...props(false, { checkout_design: { ...followsStore, ...ownTheme, enabled, spacing: "standard" } })}
         checkout_design_options={{
           fonts: ["ABC Favorit", "Inter", "Domine"],
           // A data: URL, so happy-dom loads the stylesheet without a network lookup.
@@ -257,6 +258,16 @@ describe("FormPage design", () => {
     for (const name of ["Font", "Color presets", "Corners", "Spacing"])
       expect(screen.queryByRole("radiogroup", { name })).toBeNull();
     expect(previewStyle().fontFamily).toBe("Domine");
+  });
+
+  it("shows the store's value for each setting the seller has not changed", () => {
+    renderPage(true, { font: "Inter" });
+
+    expect(radio("Font", /^Inter/u).getAttribute("aria-checked")).toBe("true");
+    expect(radio("Corners", "Small").getAttribute("aria-checked")).toBe("true");
+    expect(previewStyle().fontFamily).toBe("Inter");
+    expect(previewStyle().getPropertyValue("--radius")).toBe("0.25rem");
+    expect(resetButton()).not.toBeNull();
   });
 
   it("marks each choice and shows it in the preview at once", () => {

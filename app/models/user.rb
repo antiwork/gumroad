@@ -61,6 +61,8 @@ class User < ApplicationRecord
   # Length of the random password set on accounts that have no password of their own.
   RANDOM_PASSWORD_LENGTH = 20
 
+  MAX_PURCHASES_ATTACHED_ON_CONFIRMATION = 10
+
   INVALID_NAME_FOR_EMAIL_DELIVERY_REGEX = /:/
 
   # Soft deletion keeps the row's email set, so a deleted account goes on
@@ -350,7 +352,7 @@ class User < ApplicationRecord
     # A seller who never turned the design on keeps following the store theme, also after it changes.
     return if !design.enabled && checkout_design.blank?
 
-    set_json_data_for_attr("checkout_design", design.attributes)
+    set_json_data_for_attr("checkout_design", design.attributes.compact)
   end
 
   def email_sending_override
@@ -2078,10 +2080,23 @@ class User < ApplicationRecord
       save!(validate: false)
 
       # Guest purchases follow the address only once its owner has proven it.
+      attach_newest_guest_purchases if buyer_signup?
       AttachPastPurchasesToUserWorker.perform_async(id, email)
     end
 
   private
+    # The page after confirming is chosen in the same request, and an account without a purchase gets
+    # the dashboard for sellers. So these can't wait for the job. It attaches the rest: with all of
+    # them, a buyer with many purchases would run into the request timeout.
+    def attach_newest_guest_purchases
+      purchases = Purchase.visible_in_library.where(email:, purchaser_id: nil)
+      purchases.order(id: :desc).limit(MAX_PURCHASES_ATTACHED_ON_CONFIRMATION).each do |purchase|
+        purchase.attach_to_user_and_card(self, nil, nil)
+      rescue => e
+        ErrorNotifier.notify(e, context: { purchase_id: purchase.id, user_id: id })
+      end
+    end
+
     def review_reminder_message_length
       return if review_reminder_message.to_s.length <= MAX_LENGTH_REVIEW_REMINDER_MESSAGE
 
