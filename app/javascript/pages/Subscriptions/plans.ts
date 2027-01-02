@@ -40,7 +40,12 @@ export const getOnlyDifference = (plan: Plan, other: Plan) => {
 };
 
 // The seller's lower price for a member who is about to cancel. `payments`: how many get it, or null for all.
-export type CancellationOffer = { price: number; regular_price: number; payments: number | null };
+export type CancellationOffer = {
+  plan_revision: string;
+  price: number;
+  regular_price: number;
+  payments: number | null;
+};
 
 /** What the member pays if they stay: on the button, in full, and what the page says once they took it. */
 export const describeCancellationOffer = (

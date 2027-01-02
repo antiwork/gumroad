@@ -692,22 +692,22 @@ export const useManagedSubscription = ({
   const offerForm = useForm({ manage_session, ...(frame && { embed: true }) });
   const acceptOffer = (onRefused?: () => void) => {
     const address = window.location.href;
-    const { price, payments } = subscription.cancellation_offer ?? {};
+    const { price, payments, plan_revision } = subscription.cancellation_offer ?? {};
     // An expired session has no subscription.
     const updated = ({ props }: { props: object }) => cast<{ subscription?: typeof subscription }>(props).subscription;
-    offerForm.transform((data) => ({ ...data, price_cents: price, payments }));
+    offerForm.transform((data) => ({ ...data, price_cents: price, payments, plan_revision }));
     offerForm.post(Routes.accept_cancellation_offer_subscription_path(subscription.id), {
+      // Save the new plan in history at the manage URL. The POST URL cannot reload the page.
+      replace: true,
+      onBeforeUpdate: (page) => {
+        if (frame || page.props.offer_accepted === true) page.url = address;
+      },
       preserveScroll: true,
       // In a tab the page starts again from the new plan. While there is an offer, the question stays open with it.
       preserveState: frame ? true : (page) => !!updated(page)?.cancellation_offer,
-      ...(frame && { replace: true }),
       onSuccess: (page) => {
-        if (frame) router.replace({ url: address, preserveScroll: true, preserveState: true });
-        const now = updated(page);
-        if (!offer || !now) return;
-        // The layout has the server's message about a refusal in a tab only. A frame gets no cookies, so what the next
-        // payment costs now is the one sign that both have.
-        if (now.next_charge_price === price) onOfferTaken(offer.done);
+        if (!offer || !updated(page)) return;
+        if (page.props.offer_accepted === true) onOfferTaken(offer.done);
         else onRefused?.();
       },
       onError: () => showAlert("We couldn't save this. Please try again.", "error"),

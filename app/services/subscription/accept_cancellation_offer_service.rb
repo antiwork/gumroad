@@ -3,13 +3,14 @@
 # Gives a member the lower price of their seller's cancellation discount. Nothing is charged now: the next payment is
 # the first one at that price.
 class Subscription::AcceptCancellationOfferService
-  attr_reader :subscription, :price_cents, :payments
+  attr_reader :subscription, :price_cents, :payments, :plan_revision
 
   # `price_cents` and `payments` are what the member was shown: the lower price, and how many payments get it.
-  def initialize(subscription:, price_cents:, payments:)
+  def initialize(subscription:, price_cents:, payments:, plan_revision:)
     @subscription = subscription
     @price_cents = price_cents
     @payments = payments
+    @plan_revision = plan_revision
   end
 
   def perform
@@ -20,7 +21,9 @@ class Subscription::AcceptCancellationOfferService
     old_plan, old_price, new_plan = subscription.with_lock do
       offer = Subscription::CancellationOffer.new(subscription)
       raise Subscription::UpdateFailed, "This offer is no longer available." unless offer.available?
-      raise Subscription::UpdateFailed, "This offer just changed. Check it and try again." unless offer.price_cents == price_cents && offer.payments == payments
+      unless offer.price_cents == price_cents && offer.payments == payments && offer.plan_revision == plan_revision
+        raise Subscription::UpdateFailed, "This offer just changed. Check it and try again."
+      end
 
       [subscription.original_purchase, offer.regular_price_cents, apply!(offer)]
     end

@@ -114,7 +114,7 @@ describe SubscriptionsController do
       end
 
       def next_price = Subscription.find(membership.id).next_charge_price_cents
-      def accept(price_cents: 7_50, payments: 3) = post(:accept_cancellation_offer, params: { id: membership.external_id, price_cents:, payments: })
+      def accept(price_cents: 7_50, payments: 3) = post(:accept_cancellation_offer, params: { id: membership.external_id, price_cents:, payments:, plan_revision: Subscription::CancellationOffer.new(membership).plan_revision })
 
       it "lowers the price of the next payment" do
         expect { accept }.to change { next_price }.from(10_00).to(7_50)

@@ -40,38 +40,48 @@ class SubscriptionsController < ApplicationController
   def accept_cancellation_offer
     result = Subscription::AcceptCancellationOfferService.new(
       subscription: @subscription,
-      price_cents: params[:price_cents].to_i,
+      price_cents: params[:price_cents]&.to_i,
+      plan_revision: params[:plan_revision],
       payments: params[:payments].presence&.to_i,
     ).perform
+    # A frame cannot read a flash cookie, and the price alone cannot confirm acceptance.
+    if request.inertia? && result[:success]
+      @subscription.reload
+      return render_manage(offer_accepted: true)
+    end
     redirect_to manage_page_path, alert: (result[:error_message] unless embedded?)
   end
 
   def manage
-    product = @subscription.link
-    @body_id = "product_page"
-
-    set_meta_tag(title: @subscription.is_installment_plan ? "Manage installment plan" : "Manage membership")
-    set_product_page_meta(product)
-
-    props = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
-              .subscription_manager_props(subscription: @subscription)
-    return e404 if props.nil?
-
-    manage_session = params[:manage_session] if @subscription.manage_session?(params[:manage_session])
-    if manage_session
-      # The page sends its session along with each request, because a cookie would outlive it. The
-      # address holds the session too, and the tags would send that to Google, Meta and TikTok.
-      disable_third_party_analytics!
-      set_analytics_meta_tags
-    else
-      set_subscription_confirmed_redirect_cookie
-    end
-
-    render inertia: embedded? ? "Subscriptions/EmbeddedManage" : "Subscriptions/Manage",
-           props: { **props, manage_session:, scheduled_change: }
+    render_manage
   end
 
   private
+    def render_manage(offer_accepted: false)
+      product = @subscription.link
+      @body_id = "product_page"
+
+      set_meta_tag(title: @subscription.is_installment_plan ? "Manage installment plan" : "Manage membership")
+      set_product_page_meta(product)
+
+      props = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
+                .subscription_manager_props(subscription: @subscription)
+      return e404 if props.nil?
+
+      manage_session = params[:manage_session] if @subscription.manage_session?(params[:manage_session])
+      if manage_session
+        # The page sends its session along with each request, because a cookie would outlive it. The
+        # address holds the session too, and the tags would send that to Google, Meta and TikTok.
+        disable_third_party_analytics!
+        set_analytics_meta_tags
+      else
+        set_subscription_confirmed_redirect_cookie
+      end
+
+      render inertia: embedded? ? "Subscriptions/EmbeddedManage" : "Subscriptions/Manage",
+             props: { **props, manage_session:, scheduled_change:, offer_accepted: }
+    end
+
     def check_can_manage
       (@subscription = Subscription.find_by_external_id(params[:id])) || e404
       return check_can_manage_in_frame if embedded?

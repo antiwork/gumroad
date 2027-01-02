@@ -398,22 +398,27 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       before { Feature.activate_user(Subscription::CancellationOffer::FEATURE, seller) }
 
       # A frame on another site gets no cookies, so it never sees a message that the server leaves for the next page.
-      it "stays in the frame, and shows by the price of the next payment whether the buyer got it" do
+      it "confirms acceptance in the frame without a cookie" do
         session = manage_session
+        revision = Subscription::CancellationOffer.new(membership).plan_revision
         accept = lambda do |terms|
           browser = open_session { _1.host! DOMAIN }
-          browser.post accept_cancellation_offer_subscription_path(membership.external_id), params: { manage_session: session, embed: true, **terms }, as: :json
-          expect(browser.response.location).to eq(manage_subscription_url(membership.external_id, host: DOMAIN, embed: true, manage_session: session))
+          browser.post accept_cancellation_offer_subscription_path(membership.external_id), params: { manage_session: session, embed: true, plan_revision: revision, **terms }, headers: { "X-Inertia" => "true" }, as: :json
           expect(browser.request.flash).to be_empty
-          browser.follow_redirect!
-          page_props(browser.response)["subscription"]
+          if browser.response.redirect?
+            expect(browser.response.location).to eq(manage_subscription_url(membership.external_id, host: DOMAIN, embed: true, manage_session: session))
+            browser.follow_redirect!
+            page_props(browser.response)
+          else
+            browser.response.parsed_body.fetch("props")
+          end
         end
 
-        offer = { "price" => 7_50, "regular_price" => 10_00, "payments" => 3 }
+        offer = { "price" => 7_50, "regular_price" => 10_00, "payments" => 3, "plan_revision" => revision }
         [{ price_cents: 5_00, payments: 3 }, { price_cents: 7_50, payments: nil }].each do |old_terms|
-          expect(accept.(old_terms)).to include("next_charge_price" => 10_00, "cancellation_offer" => offer)
+          expect(accept.(old_terms)).to include("offer_accepted" => false, "subscription" => hash_including("next_charge_price" => 10_00, "cancellation_offer" => offer))
         end
-        expect(accept.({ price_cents: 7_50, payments: 3 })).to include("next_charge_price" => 7_50, "cancellation_offer" => nil)
+        expect(accept.({ price_cents: 7_50, payments: 3 })).to include("offer_accepted" => true, "subscription" => hash_including("next_charge_price" => 7_50, "cancellation_offer" => nil))
       end
     end
 

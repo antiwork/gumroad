@@ -1971,7 +1971,7 @@ describe CheckoutPresenter do
 
         Feature.activate_user(Subscription::CancellationOffer::FEATURE, @product.user)
 
-        expect(offer.call).to eq(price: @original_price_cents - 1_00, regular_price: @original_price_cents, payments: 3)
+        expect(offer.call).to eq(price: @original_price_cents - 1_00, regular_price: @original_price_cents, payments: 3, plan_revision: Subscription::CancellationOffer.new(@subscription).plan_revision)
       end
 
       it "returns the score key for saving a card only to a buyer in both CAPTCHA rollouts",

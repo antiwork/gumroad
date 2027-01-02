@@ -31,10 +31,14 @@ const inertia = vi.hoisted(() => {
     reload: vi.fn((options?: { onFinish?: () => void }) => host.respond(options)),
     post: vi.fn((_form: object) => host.respond()),
     // The server answers a form with an address that has only what the server knows.
-    visit: (form: object, options: { replace?: boolean; onSuccess?: (page: object) => void }) => {
-      const answer = "/manage?embed=true&manage_session=signed";
-      if (options.replace) window.history.replaceState(null, "", answer);
-      else window.history.pushState(null, "", answer);
+    visit: (
+      form: object,
+      options: { replace?: boolean; onBeforeUpdate?: (page: object) => void; onSuccess?: (page: object) => void },
+    ) => {
+      const answer = { url: "/manage?embed=true&manage_session=signed", props: host.serverProps };
+      options.onBeforeUpdate?.(answer);
+      if (options.replace) window.history.replaceState(null, "", answer.url);
+      else window.history.pushState(null, "", answer.url);
       host.post(form);
       options.onSuccess?.({ props: host.props });
     },
@@ -551,7 +555,7 @@ describe("EmbeddedManage", () => {
     await waitFor(() =>
       expect(words()).toContain("Your new card is saved. Your membership changes to 2 seats on Jan 30, 2099."),
     );
-    const [payload] = mocks.updateSubscription.mock.calls[0] ?? [];
+    const payload: unknown = mocks.updateSubscription.mock.calls[0]?.[0];
     expect(payload).toMatchObject({ cardParams: mocks.newCard.cardParamsResult.cardParams, quantity: 3 });
     expect(payload).not.toHaveProperty("keep_current_plan");
   });
@@ -753,7 +757,7 @@ describe("EmbeddedManage", () => {
   });
 
   describe("when the seller offers a lower price to a member who cancels", () => {
-    const offered = { cancellation_offer: { price: 900, regular_price: 1200, payments: 2 } };
+    const offered = { cancellation_offer: { plan_revision: "first", price: 900, regular_price: 1200, payments: 2 } };
     const openOffer = async (address?: string) => {
       await open(pageProps({ subscription: offered }), address);
       await press("Cancel membership");
@@ -771,13 +775,14 @@ describe("EmbeddedManage", () => {
       expect(inertia.post).not.toHaveBeenCalled();
 
       await press("Cancel membership");
-      inertia.serverProps = pageProps({ subscription: discounted });
+      inertia.serverProps = { ...pageProps({ subscription: discounted }), offer_accepted: true };
       await press("Keep it for US$9 a month");
       expect(inertia.post).toHaveBeenCalledExactlyOnceWith({
         manage_session: "signed",
         embed: true,
         price_cents: 900,
         payments: 2,
+        plan_revision: "first",
       });
       expect(sent("updated")).toHaveLength(1);
       expect(sent("cancelled")).toHaveLength(0);
@@ -785,6 +790,15 @@ describe("EmbeddedManage", () => {
       expect(screen.queryByRole("heading", { name: /^Cancel your/u })).toBeNull();
       expect(window.location.href).toBe(new URL(address, window.location.origin).href);
       expect(window.history.length).toBe(steps);
+    });
+
+    it("does not announce an update when a different plan costs the old offer price", async () => {
+      await openOffer();
+      inertia.serverProps = pageProps({ subscription: { price: 900, next_charge_price: 900 } });
+      await press("Keep it for US$9 a month");
+      expect(sent("updated")).toHaveLength(0);
+      expect(words()).not.toContain("Saved.");
+      expect(screen.getByRole("alert").textContent).toBe("This offer is no longer available.");
     });
 
     // The frame gets no cookies, so the server's own message never arrives.

@@ -36,7 +36,11 @@ describe Subscription::AcceptCancellationOfferService do
   end
 
   def membership = Subscription.find(subscription.id)
-  def accept(price_cents: 7_50, payments: discount[:duration_in_billing_cycles]) = described_class.new(subscription: membership, price_cents:, payments:).perform
+
+  def accept(price_cents: 7_50, payments: discount[:duration_in_billing_cycles], plan_revision: Subscription::CancellationOffer.new(membership).plan_revision)
+    described_class.new(subscription: membership, price_cents:, payments:, plan_revision:).perform
+  end
+
   def payments = subscription.purchases.successful.not_is_original_subscription_purchase.order(:id)
 
   # Lets the real worker make the payments when they are due, and gives the price of each.
@@ -186,6 +190,19 @@ describe Subscription::AcceptCancellationOfferService do
 
     it "comes when the lower price is for another number of payments than the member was shown" do
       [1, 12, nil].each { |payments| expect_refusal "This offer just changed. Check it and try again.", payments: }
+    end
+
+    it "refuses the same lower price when a different plan costs more after the discount" do
+      old_offer = Subscription::CancellationOffer.new(membership)
+      old_terms = { price_cents: old_offer.price_cents, payments: old_offer.payments, plan_revision: old_offer.plan_revision }
+      other = product.tiers.second
+      other.prices.alive.is_buy.sole.update!(price_cents: 15_00)
+      membership.update_current_plan!(new_variants: [other], new_price: membership.price, perceived_price_cents: 15_00, is_applying_plan_change: true, skip_preparing_for_charge: true)
+      offer_code.update!(amount_percentage: 50)
+      expect(membership.next_charge_price_cents).to eq(15_00)
+      expect(Subscription::CancellationOffer.new(membership).price_cents).to eq(old_terms[:price_cents])
+
+      expect_refusal "This offer just changed. Check it and try again.", **old_terms
     end
 
     it "comes when the offer is gone" do

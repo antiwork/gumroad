@@ -153,7 +153,7 @@ describe Subscription::CancellationOffer do
 
   it "is there once for each membership" do
     offer_code.update!(duration_in_billing_cycles: 1)
-    expect(Subscription::AcceptCancellationOfferService.new(subscription:, price_cents: 7_50, payments: 1).perform).to eq(success: true)
+    expect(Subscription::AcceptCancellationOfferService.new(subscription:, price_cents: 7_50, payments: 1, plan_revision: offer.plan_revision).perform).to eq(success: true)
     create(:purchase, subscription:, link: product, price_cents: 7_50)
 
     expect(Subscription.find(subscription.id).next_charge_price_cents).to eq(10_00)

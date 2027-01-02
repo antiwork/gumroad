@@ -320,9 +320,8 @@ describe("SubscriptionsManage saved payment method", () => {
       }),
     );
     expect(await screen.findByText(/Your next renewal is free. After that, you pay \$5 a month./u)).toBeTruthy();
-    expect(getApplePayRecurringPaymentRequest).toHaveReturnedWith(
-      expect.objectContaining({ regularBilling: expect.objectContaining({ amount: 500 }) }),
-    );
+    const regularBilling: unknown = expect.objectContaining({ amount: 500 });
+    expect(getApplePayRecurringPaymentRequest).toHaveReturnedWith(expect.objectContaining({ regularBilling }));
   });
 
   it("requires payment details when the overdue cycle is free and later renewals are paid", async () => {
@@ -630,7 +629,7 @@ describe("SubscriptionsManage when a member is about to cancel", () => {
 
   const member = (overrides: Record<string, unknown> = {}) =>
     pageProps({ subscription: subscription({ end_time_of_subscription: "2099-01-30T12:00:00Z", ...overrides }) });
-  const offered = { cancellation_offer: { price: 400, regular_price: 500, payments: 3 } };
+  const offered = { cancellation_offer: { plan_revision: "first", price: 400, regular_price: 500, payments: 3 } };
   const press = (name: string, place: Pick<typeof screen, "getByRole"> = screen) =>
     fireEvent.click(place.getByRole("button", { name }));
   const question = () => screen.getByRole("dialog", { name: "Keep your membership for $4 a month?" });
@@ -658,23 +657,37 @@ describe("SubscriptionsManage when a member is about to cancel", () => {
   it("takes the price that the member saw, and says what the next payment is", () => {
     renderManage(member(offered));
     press("Cancel membership");
-    inertia.serverProps = member({
-      price: 400,
-      next_charge_price: 400,
-      remaining_discount: { payments: 3, regular_price: 500 },
-    });
+    inertia.serverProps = {
+      ...member({ price: 400, next_charge_price: 400, remaining_discount: { payments: 3, regular_price: 500 } }),
+      offer_accepted: true,
+    };
     press("Keep it for $4 a month");
 
-    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null, price_cents: 400, payments: 3 });
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({
+      manage_session: null,
+      price_cents: 400,
+      payments: 3,
+      plan_revision: "first",
+    });
     expect(showAlert).toHaveBeenCalledExactlyOnceWith("Saved. Your next payment, on Jan 30, 2099, is $4.", "success");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not report success when a different plan costs the old offer price", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    inertia.serverProps = member({ price: 400, next_charge_price: 400 });
+    press("Keep it for $4 a month");
+    expect(showAlert).not.toHaveBeenCalled();
   });
 
   // The layout says why.
   it("keeps the question open with the offer as it is now when the server refuses what the member saw", () => {
     renderManage(member(offered));
     press("Cancel membership");
-    inertia.serverProps = member({ cancellation_offer: { price: 450, regular_price: 500, payments: 2 } });
+    inertia.serverProps = member({
+      cancellation_offer: { plan_revision: "changed", price: 450, regular_price: 500, payments: 2 },
+    });
     press("Keep it for $4 a month");
 
     expect(screen.getByRole("dialog", { name: "Keep your membership for $4.50 a month?" }).textContent).toContain(
@@ -683,7 +696,12 @@ describe("SubscriptionsManage when a member is about to cancel", () => {
 
     inertia.serverProps = member();
     press("Keep it for $4.50 a month");
-    expect(inertia.post).toHaveBeenLastCalledWith({ manage_session: null, price_cents: 450, payments: 2 });
+    expect(inertia.post).toHaveBeenLastCalledWith({
+      manage_session: null,
+      price_cents: 450,
+      payments: 2,
+      plan_revision: "changed",
+    });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(showAlert).not.toHaveBeenCalled();
   });
@@ -1204,7 +1222,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     await waitFor(() => expect(button).toHaveProperty("disabled", false));
     fireEvent.click(button);
     await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(1));
-    const [request]: unknown[] = mocks.updateSubscription.mock.lastCall ?? [];
+    const request: unknown = mocks.updateSubscription.mock.lastCall?.[0];
     return request;
   };
 

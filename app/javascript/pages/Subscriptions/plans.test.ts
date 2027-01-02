@@ -4,7 +4,7 @@ import { type CancellationOffer, describeCancellationOffer } from "$app/pages/Su
 
 const offer = (overrides: Partial<CancellationOffer>) =>
   describeCancellationOffer(
-    { price: 400, regular_price: 500, payments: 3, ...overrides },
+    { plan_revision: "first", price: 400, regular_price: 500, payments: 3, ...overrides },
     {
       entity: "membership",
       recurrence: "monthly",

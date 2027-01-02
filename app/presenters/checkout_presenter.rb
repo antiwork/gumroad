@@ -787,7 +787,7 @@ class CheckoutPresenter
 
     def cancellation_offer_props(subscription)
       offer = Subscription::CancellationOffer.new(subscription)
-      { price: offer.price_cents, regular_price: offer.regular_price_cents, payments: offer.payments } if offer.available?
+      { price: offer.price_cents, regular_price: offer.regular_price_cents, payments: offer.payments, plan_revision: offer.plan_revision } if offer.available?
     end
 
     def subscription_discount_for_next_charge(subscription, buyer: logged_in_user)

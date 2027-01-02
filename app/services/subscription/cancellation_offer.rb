@@ -29,6 +29,11 @@ class Subscription::CancellationOffer
     @_offer_code = subscription.link.cancellation_discount_offer_code
   end
 
+  # Another plan can have the same offer price but renew for a different amount when the offer ends.
+  def plan_revision
+    Digest::SHA256.hexdigest([subscription.original_purchase.id, subscription.recurrence, quantity, subscription.link.price_currency_type, regular_price_cents].to_json)
+  end
+
   # How many payments get the lower price. Nil when it has no end.
   def payments
     offer_code.duration_in_billing_cycles

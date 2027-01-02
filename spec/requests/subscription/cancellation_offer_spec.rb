@@ -9,6 +9,8 @@ describe "The seller's offer to a member who is about to cancel", :js, type: :sy
 
   before do
     setup_subscription(recurrence: BasePrice::Recurrence::MONTHLY)
+    # The browser displays the local date. Midnight UTC is April 30 in the Americas.
+    @subscription.original_purchase.update!(succeeded_at: @originally_subscribed_at + 12.hours)
     offer_code
     Feature.activate_user(Subscription::CancellationOffer::FEATURE, @product.user)
     travel_to(@originally_subscribed_at + 1.week)
@@ -20,6 +22,7 @@ describe "The seller's offer to a member who is about to cancel", :js, type: :sy
   after { Feature.deactivate_user(Subscription::CancellationOffer::FEATURE, @product.user) }
 
   it "keeps the member at the lower price for the next payments" do
+    manage_url = page.current_url
     within_modal "Keep your membership for $2 a month?" do
       expect(page).to have_text("If you stay, your next 3 payments, from May 1, 2020, are $2 instead of $3. After that, you pay $3 a month again.")
       click_on "Keep it for $2 a month"
@@ -31,6 +34,10 @@ describe "The seller's offer to a member who is about to cancel", :js, type: :sy
     expect(@subscription.reload).to be_alive(include_pending_cancellation: false)
     expect(@subscription.offer_code).to eq(offer_code)
     expect(@subscription.next_charge_price_cents).to eq(2_00)
+
+    expect(page.current_url).to eq(manage_url)
+    page.refresh
+    expect(page).to have_text("You pay $2 a month for 3 more payments.")
 
     # Each member can take it once, so the next time the button cancels at once.
     click_on "Cancel membership"
