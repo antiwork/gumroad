@@ -57,6 +57,18 @@ describe "Account Confirmation", js: true, type: :system do
     end
   end
 
+  it "builds the library of a buyer who made the account from a receipt, then opens it" do
+    buyer = create(:user, confirmed_at: nil, buyer_signup: true)
+    purchase = create(:purchase, purchaser: nil, email: buyer.email)
+
+    visit user_confirmation_path(confirmation_token: buyer.confirmation_token)
+
+    expect(page).to have_current_path(library_welcome_path)
+    expect(page).to have_link("Go to library", href: library_path)
+    expect(page).to have_current_path(library_path, wait: 15)
+    expect(page).to have_product_card(purchase.link)
+  end
+
   context "when user has already requested password reset instructions" do
     before do
       # User requests reset password instructions

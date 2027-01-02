@@ -233,13 +233,35 @@ describe ConfirmationsController do
       context "when the account was made from a receipt" do
         before { @user.update!(buyer_signup: true) }
 
-        it "opens the library with the purchase already in it" do
+        it "opens the page that builds the library, with the purchase already attached" do
           guest_purchase = create(:purchase, email: @user.email, purchaser: nil)
 
           get :show, params: { confirmation_token: @user.confirmation_token }
 
-          expect(response).to redirect_to library_url
+          expect(response).to redirect_to library_welcome_url
+          expect(flash[:notice]).to be_nil
           expect(guest_purchase.reload.purchaser).to eq(@user)
+        end
+
+        it "opens the library itself when the account only confirms a new address" do
+          @user.confirm
+          create(:purchase, purchaser: @user, email: @user.email)
+          @user.update!(email: "new@example.com")
+
+          get :show, params: { confirmation_token: @user.confirmation_token }
+
+          expect(response).to redirect_to library_url
+          expect(flash[:notice]).to eq("Your account has been successfully confirmed!")
+        end
+
+        it "leaves somebody else who is signed in where they were going" do
+          sign_in create(:user)
+          create(:purchase, email: @user.email, purchaser: nil)
+
+          get :show, params: { confirmation_token: @user.confirmation_token }
+
+          expect(@user.reload).to be_confirmed
+          expect(response).to redirect_to dashboard_url
         end
 
         it "attaches only the newest purchases in the request and leaves the rest to the job" do
@@ -249,7 +271,7 @@ describe ConfirmationsController do
 
           get :show, params: { confirmation_token: @user.confirmation_token }
 
-          expect(response).to redirect_to library_url
+          expect(response).to redirect_to library_welcome_url
           expect(@user.purchases).to contain_exactly(newest_purchase)
 
           AttachPastPurchasesToUserWorker.drain
@@ -282,7 +304,7 @@ describe ConfirmationsController do
           get :show, params: { confirmation_token: @user.confirmation_token }
 
           expect(@user.reload).to be_confirmed
-          expect(response).to redirect_to library_url
+          expect(response).to redirect_to library_welcome_url
           expect(@user.purchases).to contain_exactly(other_purchase)
           expect(ErrorNotifier).to have_received(:notify).with(
             an_object_having_attributes(message: "attach failed"),

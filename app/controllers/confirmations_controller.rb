@@ -18,6 +18,8 @@ class ConfirmationsController < Devise::ConfirmationsController
       return redirect_to root_url
     end
 
+    new_buyer = @user.buyer_signup? && !@user.confirmed?
+
     if @user.confirm
       if user_signed_in? && logged_in_user != @user
         # Confirming an address must not take over someone else's session: a creator confirming a brand
@@ -30,6 +32,9 @@ class ConfirmationsController < Devise::ConfirmationsController
 
         invalidate_active_sessions_except_the_current_session!(revoke_mobile_tokens: false)
       end
+
+      # This page says itself that the account is confirmed.
+      return redirect_to library_welcome_path if new_buyer && logged_in_user == @user && @user.is_buyer?
 
       flash[:notice] = "Your account has been successfully confirmed!"
       redirect_to after_confirmation_path_for(:user, logged_in_user)

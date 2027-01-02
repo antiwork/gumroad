@@ -940,6 +940,7 @@ Rails.application.routes.draw do
     delete "/library/transfers", to: "library/transfers#destroy"
     get "/library/transfers/:token", to: "library/transfers#show", as: :library_transfer
     post "/library/transfers/:token/accept", to: "library/transfers#accept", as: :accept_library_transfer
+    get "/library/welcome", to: "library/welcomes#show", as: :library_welcome
 
     # customers
     get "/customers/sales", controller: "customers", action: "customers_paged", format: "json", as: :sales_paged

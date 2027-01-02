@@ -50,10 +50,14 @@ router.on("finish", (event) => {
   window.__activeRequests = Math.max((window.__activeRequests || 1) - 1, 0);
 });
 
-// Configure Inertia to send CSRF token with all requests
 router.on("before", (event) => {
+  const method = event.detail.visit.method?.toLowerCase() || "get";
+
+  // Send the CSRF token with every request Rails checks it on. A GET goes without: Inertia opens a
+  // prefetched page only for a visit with the same headers, and while a page mounts, Safari and
+  // Firefox have no meta tag for a moment (Inertia's head manager takes it out and puts it back).
   const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content");
-  if (token) {
+  if (token && method !== "get") {
     event.detail.visit.headers = {
       ...event.detail.visit.headers,
       "X-CSRF-Token": token,
@@ -61,7 +65,6 @@ router.on("before", (event) => {
   }
 
   // Track previous route for navigation (only for GET requests)
-  const method = event.detail.visit.method?.toLowerCase() || "get";
   if (method === "get" && !event.detail.visit.prefetch) {
     const currentUrl = new URL(window.location.href);
     const newUrl =
