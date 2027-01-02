@@ -1,0 +1,9 @@
+Hi there,
+
+Good news on the checkout question you raised: we found the cause behind it and the fix is live now.
+
+The "Save card for future purchases" box, which starts ticked for anyone signed in, was quietly keeping checkout on the dollar version of the page, where card is the only option. That is why UPI and the rupee price were missing when you looked, and it was a fault on our side, not a setting you had missed.
+
+With the fix, a signed-in buyer in India keeps the rupee price and still sees UPI with that box ticked. Nothing changes for you: your products stay priced in dollars, buyers in India see the rupee equivalent, and no option needs turning on.
+
+If you or a buyer still sees card only on one of your products, reply with the product link, the date and what was on screen, and I will look at that checkout.
