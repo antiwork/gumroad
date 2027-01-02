@@ -100,7 +100,7 @@ class CheckoutFunnelRollupJob
         after_key = agg["after_key"]
       end
       true
-    rescue Elasticsearch::Transport::Transport::Errors::NotFound => e
+    rescue OpenSearch::Transport::Transport::Errors::NotFound => e
       # False, not an empty page: the caller must be able to tell a missing index from a day with
       # no visits, and must write nothing when the index is gone.
       ErrorNotifier.notify(e, job: self.class.name, date: date.iso8601, index: CheckoutPageView.index_name)

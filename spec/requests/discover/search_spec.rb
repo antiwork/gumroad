@@ -136,7 +136,7 @@ describe("Discover - Search scenarios", js: true, type: :system) do
       add_page_view(visited1, Time.current, user_id: @buyer.id)
       add_page_view(visited2, Time.current, user_id: @buyer.id)
       add_page_view(non_recommendable, Time.current, user_id: @buyer.id)
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
 
       visit discover_url(host: discover_host)
 

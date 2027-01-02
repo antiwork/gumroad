@@ -21,7 +21,7 @@ describe Api::V2::EmailsController do
   def index_audience_members
     recreate_model_index(AudienceMember)
     AudienceMember.find_each { ElasticsearchIndexerWorker.new.perform("index", { "record_id" => _1.id, "class_name" => "AudienceMember" }) }
-    AudienceMember.__elasticsearch__.refresh_index!
+    AudienceMember.__opensearch__.refresh_index!
   end
 
   describe "GET 'index'" do

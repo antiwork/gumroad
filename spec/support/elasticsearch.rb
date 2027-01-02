@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 unless ENV["LOG_ES"] == "true"
-  EsClient.transport.logger = Logger.new(File::NULL)
+  EsClient.transport.transport.logger = Logger.new(File::NULL)
 end
 
-module Elasticsearch::API::Actions
+module OpenSearch::API::Actions
   alias original_index index
   def index_and_wait_for_refresh(arguments = {})
     arguments[:refresh] = "true"
@@ -32,13 +32,13 @@ end
 
 module ElasticsearchHelpers
   def recreate_model_index(model)
-    model.__elasticsearch__.create_index!(force: true)
+    model.__opensearch__.create_index!(force: true)
   end
   alias recreate_model_indices recreate_model_index
 
   def index_model_records(model)
     model.import(refresh: true, force: true)
-  rescue Elasticsearch::Transport::Transport::Errors::BadRequest => e
+  rescue OpenSearch::Transport::Transport::Errors::BadRequest => e
     raise unless e.message.include?("resource_already_exists_exception")
 
     model.import(refresh: true)
@@ -47,13 +47,13 @@ end
 
 class ElasticsearchSetup
   def self.recreate_index(model)
-    model.__elasticsearch__.delete_index!(force: true)
+    model.__opensearch__.delete_index!(force: true)
 
     10.times do
       return if create_index(model)
 
       puts "Waiting to recreate ES index '#{model.index_name}' ..."
-      model.__elasticsearch__.delete_index!(force: true)
+      model.__opensearch__.delete_index!(force: true)
       sleep 0.1
     end
 
@@ -103,19 +103,19 @@ class ElasticsearchSetup
       # In case there are any documents, empty the index and refresh
       10.times do |i|
         EsClient.delete_by_query(index: model.index_name, conflicts: "abort", body: { query: { match_all: {} } })
-      rescue Elasticsearch::Transport::Transport::Errors::Conflict => e
+      rescue OpenSearch::Transport::Transport::Errors::Conflict => e
         puts "[Try: #{i}] Failed to empty index for #{model.index_name} due to conflicts (#{e.message})"
         sleep 1
       else
         break # on success, break out of this loop
       end
-      model.__elasticsearch__.refresh_index!
+      model.__opensearch__.refresh_index!
     end
   end
 
   def self.create_index(model)
-    model.__elasticsearch__.create_index! || index_exists?(model)
-  rescue Elasticsearch::Transport::Transport::Errors::BadRequest => e
+    model.__opensearch__.create_index! || index_exists?(model)
+  rescue OpenSearch::Transport::Transport::Errors::BadRequest => e
     raise unless e.message.include?("resource_already_exists_exception")
 
     index_exists?(model)

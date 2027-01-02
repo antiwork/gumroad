@@ -43,12 +43,12 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
   describe "#perform without ActiveRecord objects" do
     before do
       class TravelEvent
-        include Elasticsearch::Model
+        include OpenSearch::Model
         index_name "test_travel_events"
       end
       EsClient.indices.delete(index: TravelEvent.index_name, ignore: [404])
       class FinancialEvent
-        include Elasticsearch::Model
+        include OpenSearch::Model
         index_name "test_financial_events"
         def self.index_name_from_body(body)
           "#{index_name}-#{body["timestamp"].first(7)}"
@@ -103,7 +103,7 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
         t.string :ip_country
       end
       @model.class_eval <<-RUBY, __FILE__, __LINE__ + 1
-        include Elasticsearch::Model
+        include OpenSearch::Model
         include SearchIndexModelCommon
         index_name "test_products"
         mapping do
@@ -262,7 +262,7 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
           indexes :some_integer_field, type: :long
           indexes :null_field, type: :keyword
         end
-        @model.__elasticsearch__.create_index!
+        @model.__opensearch__.create_index!
         @source_record = @model.create!(country: "United States")
         @source_record.define_singleton_method(:search_field_value) do |field_name|
           case field_name
@@ -281,7 +281,7 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
         @record_4 = @model.create!(country: "United States")
 
         [@source_record, @record_2, @record_3, @record_4].each do |record|
-          record.__elasticsearch__.index_document
+          record.__opensearch__.index_document
         end
 
         # To be able to test that a `null` value can be actually set for a field, we need to first set a value to it.
@@ -325,7 +325,7 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
 
       it "scrolls through results if the first query fails" do
         stub_const("#{described_class}::UPDATE_BY_QUERY_SCROLL_SIZE", 1)
-        expect(EsClient).to receive(:update_by_query).once.and_raise(Elasticsearch::Transport::Transport::Errors::Conflict.new)
+        expect(EsClient).to receive(:update_by_query).once.and_raise(OpenSearch::Transport::Transport::Errors::Conflict.new)
         expect(EsClient).to receive(:search).and_call_original
         expect(EsClient).to receive(:scroll).twice.and_call_original
         expect(EsClient).to receive(:update_by_query).twice.and_call_original
@@ -346,7 +346,7 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
 
       it "handles conflicts when updating scrolled results" do
         stub_const("#{described_class}::UPDATE_BY_QUERY_SCROLL_SIZE", 1)
-        expect(EsClient).to receive(:update_by_query).twice.and_raise(Elasticsearch::Transport::Transport::Errors::Conflict.new)
+        expect(EsClient).to receive(:update_by_query).twice.and_raise(OpenSearch::Transport::Transport::Errors::Conflict.new)
         expect(EsClient).to receive(:search).and_call_original
         expect(EsClient).to receive(:scroll).twice.and_call_original
         expect(EsClient).to receive(:update_by_query).twice.times.and_call_original
@@ -434,6 +434,6 @@ describe ElasticsearchIndexerWorker, :elasticsearch_wait_for_refresh do
 
   def get_document_attributes(record = @record)
     @client.get(index: @model.index_name, id: record.id).fetch("_source")
-  rescue Elasticsearch::Transport::Transport::Errors::NotFound => _
+  rescue OpenSearch::Transport::Transport::Errors::NotFound => _
   end
 end

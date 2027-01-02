@@ -5,8 +5,8 @@ if Rails.env.staging? && ENV["BRANCH_DEPLOYMENT"] == "true"
     [Link, Purchase, Installment, ConfirmedFollowerEvent, ProductPageView, CheckoutPageView].each do |model|
       model.index_name("branch-app-#{ENV['DATABASE_NAME']}__#{model.name.parameterize}")
       begin
-        model.__elasticsearch__.create_index!
-      rescue Elasticsearch::Transport::Transport::Errors::BadRequest => e
+        model.__opensearch__.create_index!
+      rescue OpenSearch::Transport::Transport::Errors::BadRequest => e
         # Shared staging ES sits at a 1000-shard cap. A failed create used to
         # abort boot (js:export and puma), so Nomad crash-looped the preview
         # and GitHub still recorded a successful deploy. Search on this app

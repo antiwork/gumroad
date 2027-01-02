@@ -7,14 +7,14 @@ describe DevTools do
   describe ".reindex_all_for_user" do
     it "succeeds after indexing at least one record" do
       product = create(:product)
-      Link.__elasticsearch__.create_index!(force: true)
+      Link.__opensearch__.create_index!(force: true)
       described_class.reindex_all_for_user(product.user)
       expect(get_product_document(product.id)["found"]).to eq(true)
     end
 
     it "does not delete the indices" do
       product = create(:product)
-      Link.__elasticsearch__.create_index!(force: true)
+      Link.__opensearch__.create_index!(force: true)
       EsClient.index(index: Link.index_name, id: "test", body: {})
       described_class.reindex_all_for_user(product.user)
       expect(get_product_document("test")["found"]).to eq(true)
@@ -25,14 +25,14 @@ describe DevTools do
   describe ".delete_all_indices_and_reindex_all" do
     it "succeeds after indexing at least one record" do
       product = create(:product)
-      Link.__elasticsearch__.delete_index!(force: true)
+      Link.__opensearch__.delete_index!(force: true)
       described_class.delete_all_indices_and_reindex_all
       expect(get_product_document(product.id)["found"]).to eq(true)
     end
 
     it "does not execute in production" do
       allow(Rails.env).to receive(:production?).and_return(true)
-      Link.__elasticsearch__.create_index!(force: true)
+      Link.__opensearch__.create_index!(force: true)
       EsClient.index(index: Link.index_name, id: "test", body: {})
       expect { described_class.delete_all_indices_and_reindex_all }.to raise_error(StandardError, /production/)
       expect(get_product_document("test")["found"]).to eq(true)
@@ -51,7 +51,7 @@ describe DevTools do
       EsClient.index(index: index_name, body: { name: "added", followed_user_id: user.id, timestamp: 8.days.ago })
       event_belonging_to_another_user_id = SecureRandom.uuid
       EsClient.index(index: index_name, id: event_belonging_to_another_user_id, body: { name: "added", timestamp: 10.days.ago })
-      index_class.__elasticsearch__.refresh_index!
+      index_class.__opensearch__.refresh_index!
 
       create(:follower, user:)
       create(:deleted_follower, user:)
@@ -61,7 +61,7 @@ describe DevTools do
       ]
 
       described_class.reimport_follower_events_for_user!(user)
-      index_class.__elasticsearch__.refresh_index!
+      index_class.__opensearch__.refresh_index!
 
       documents = EsClient.search(
         index: index_name,

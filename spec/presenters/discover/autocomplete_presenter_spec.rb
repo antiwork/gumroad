@@ -57,7 +57,7 @@ describe Discover::AutocompletePresenter do
       context "when the user has viewed products" do
         before do
           add_page_view(product, Time.current, user_id: user.id)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
         end
 
         it "returns recently viewed products" do
@@ -79,7 +79,7 @@ describe Discover::AutocompletePresenter do
         before do
           add_page_view(product2, 2.days.ago.iso8601, user_id: user.id)
           described_class::PRODUCT_RESULT_COUNT.times { |i| add_page_view(product, (i + 1).hours.ago.iso8601, user_id: user.id) }
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
         end
 
         it "returns each viewed product once, including ones viewed before the repeats" do
@@ -93,7 +93,7 @@ describe Discover::AutocompletePresenter do
       context "when the user's only views are older than 30 days" do
         before do
           add_page_view(product2, 31.days.ago.iso8601, user_id: user.id)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
         end
 
         it "returns top products instead of the old views" do
@@ -107,7 +107,7 @@ describe Discover::AutocompletePresenter do
       context "when not logged in and this browser's only views are older than 30 days" do
         before do
           add_page_view(product2, 31.days.ago.iso8601, browser_guid:)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
         end
 
         it "returns top products instead of the old views" do
@@ -121,7 +121,7 @@ describe Discover::AutocompletePresenter do
       context "when not logged in but has viewed products in this browser" do
         before do
           add_page_view(product2, Time.current, browser_guid:)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
         end
 
         it "returns recently viewed products" do

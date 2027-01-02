@@ -68,7 +68,7 @@ describe SendToElasticsearchWorker do
     expect(Link).to receive(:find_by).with(id: @product.id)
     allow(Link).to receive(:find_by).with(id: @product.id).and_return(@product_double)
 
-    expect(@product_double).to receive_message_chain(:__elasticsearch__, :index_document)
+    expect(@product_double).to receive_message_chain(:__opensearch__, :index_document)
 
     SendToElasticsearchWorker.new.perform(@product.id, "index")
   end
@@ -83,7 +83,7 @@ describe SendToElasticsearchWorker do
 
     allow(@product_double).to receive(:build_search_update).with(%w[name tags]).and_return(search_update)
     expect(@product_double).to(
-      receive_message_chain(:__elasticsearch__, :update_document_attributes).with(
+      receive_message_chain(:__opensearch__, :update_document_attributes).with(
         search_update.as_json
       )
     )

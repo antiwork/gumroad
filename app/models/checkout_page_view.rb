@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class CheckoutPageView
-  include Elasticsearch::Model
+  include OpenSearch::Model
 
   index_name "checkout_page_views#{ENV.fetch("ES_INDEX_SUFFIX", "")}"
 

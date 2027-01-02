@@ -17,7 +17,7 @@ describe CreatorAnalytics::Following do
       add_event("added", Time.utc(2021, 1, 2))
       add_event("removed", Time.utc(2021, 1, 2))
       add_event("added", Time.utc(2021, 1, 4))
-      ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+      ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
       expect(@service).to receive(:counts).and_call_original
       expect(@service).to receive(:first_follower_date).and_call_original
@@ -68,7 +68,7 @@ describe CreatorAnalytics::Following do
       add_event("added", Time.utc(2021, 1, 2))
       add_event("added", Time.utc(2021, 1, 2))
       add_event("removed", Time.utc(2021, 1, 2))
-      ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+      ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
       expect(@service.net_total).to eq(2)
     end
@@ -78,7 +78,7 @@ describe CreatorAnalytics::Following do
         add_event("added", Time.utc(2021, 1, 1))
         add_event("added", Time.utc(2021, 1, 2))
         add_event("removed", Time.utc(2021, 1, 3))
-        ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+        ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
         expect(@service.net_total(before_date: Date.new(2021, 1, 4))).to eq(1)
         expect(@service.net_total(before_date: Date.new(2021, 1, 3))).to eq(2)
@@ -88,7 +88,7 @@ describe CreatorAnalytics::Following do
 
       it "supports time zones" do
         add_event("added", Time.utc(2021, 1, 2, 1)) # Jan 2nd @ 1AM in UTC == Jan 1st @ 8PM in EST
-        ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+        ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
         before_date = Date.new(2021, 1, 2)
         expect(@service.net_total(before_date:)).to eq(0)
@@ -108,14 +108,14 @@ describe CreatorAnalytics::Following do
     it "returns the date of the first follower" do
       add_event("added", Time.utc(2021, 1, 1))
       add_event("added", Time.utc(2021, 3, 5))
-      ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+      ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
       expect(@service.first_follower_date).to eq(Date.new(2021, 1, 1))
     end
 
     it "supports time zones" do
       add_event("added", Time.utc(2021, 1, 1))
-      ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+      ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
       @user.update!(timezone: "Eastern Time (US & Canada)")
       expect(@service.first_follower_date).to eq(Date.new(2020, 12, 31))
@@ -134,7 +134,7 @@ describe CreatorAnalytics::Following do
       add_event("added", Time.utc(2021, 1, 2))
       add_event("removed", Time.utc(2021, 1, 2))
       add_event("added", Time.utc(2021, 1, 4))
-      ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+      ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
       expect(@service).to receive(:net_total).with(before_date: Date.new(2021, 1, 1)).and_call_original
 
@@ -178,7 +178,7 @@ describe CreatorAnalytics::Following do
           index: ConfirmedFollowerEvent.index_name,
           body: { followed_user_id: user.id, name: "added", timestamp: Time.utc(2025, 7, 15, 7, 30) }
         )
-        ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+        ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
         result = service.send(:counts, [Date.new(2025, 7, 14), Date.new(2025, 7, 15)])
 
@@ -201,7 +201,7 @@ describe CreatorAnalytics::Following do
           index: ConfirmedFollowerEvent.index_name,
           body: { followed_user_id: user.id, name: "added", timestamp: Time.utc(2025, 3, 10, 8, 0) }
         )
-        ConfirmedFollowerEvent.__elasticsearch__.refresh_index!
+        ConfirmedFollowerEvent.__opensearch__.refresh_index!
 
         result = service.send(:counts, (Date.new(2025, 3, 8)..Date.new(2025, 3, 10)).to_a)
 

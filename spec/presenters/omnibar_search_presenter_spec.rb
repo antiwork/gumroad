@@ -77,7 +77,7 @@ describe OmnibarSearchPresenter do
       end
 
       it "says when the index could not answer" do
-        [Faraday::TimeoutError, Faraday::ConnectionFailed.new("down"), Elasticsearch::Transport::Transport::Errors::ServiceUnavailable].each do |error|
+        [Faraday::TimeoutError, Faraday::ConnectionFailed.new("down"), OpenSearch::Transport::Transport::Errors::ServiceUnavailable].each do |error|
           allow(PurchaseSearchService).to receive(:search).and_raise(error)
 
           expect(sales("widget")).to eq(sales: [], sales_unavailable: true)
@@ -85,8 +85,8 @@ describe OmnibarSearchPresenter do
       end
 
       it "reports a query the index rejects" do
-        allow(PurchaseSearchService).to receive(:search).and_raise(Elasticsearch::Transport::Transport::Errors::BadRequest)
-        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(Elasticsearch::Transport::Transport::Errors::BadRequest))
+        allow(PurchaseSearchService).to receive(:search).and_raise(OpenSearch::Transport::Transport::Errors::BadRequest)
+        expect(ErrorNotifier).to receive(:notify).with(an_instance_of(OpenSearch::Transport::Transport::Errors::BadRequest))
 
         expect(sales("widget")).to eq(sales: [], sales_unavailable: true)
       end

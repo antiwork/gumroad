@@ -6,7 +6,7 @@ describe "Product::Searchable - Offer codes filtering" do
   describe "filtering by offer_codes", :elasticsearch_wait_for_refresh do
     before do
       create(:merchant_account, user: nil, charge_processor_merchant_id: "offer_search_#{SecureRandom.hex(12)}")
-      Link.__elasticsearch__.create_index!(force: true)
+      Link.__opensearch__.create_index!(force: true)
 
       Feature.activate(:offer_codes_search)
 
@@ -31,7 +31,7 @@ describe "Product::Searchable - Offer codes filtering" do
 
     it "returns only products with BLACKFRIDAY2025 offer code" do
       args = Link.search_options(offer_code: "BLACKFRIDAY2025")
-      records = Link.__elasticsearch__.search(args).records.to_a
+      records = Link.__opensearch__.search(args).records.to_a
 
       expect(records).to include(@product_with_offer)
       expect(records).not_to include(@product_without_offer)
@@ -40,7 +40,7 @@ describe "Product::Searchable - Offer codes filtering" do
 
     it "returns all products when offer_code param is not provided" do
       args = Link.search_options({})
-      records = Link.__elasticsearch__.search(args).records.to_a
+      records = Link.__opensearch__.search(args).records.to_a
 
       expect(records).to include(@product_with_offer)
       expect(records).to include(@product_without_offer)
@@ -49,7 +49,7 @@ describe "Product::Searchable - Offer codes filtering" do
 
     it "stops matching a product removed from the discount" do
       args = Link.search_options(offer_code: @offer_code.code)
-      expect(Link.__elasticsearch__.search(args).records.to_a).to include(@product_with_offer)
+      expect(Link.__opensearch__.search(args).records.to_a).to include(@product_with_offer)
       ReindexSellerOfferCodesJob.clear
 
       @offer_code.reload.update!(products: [])
@@ -57,14 +57,14 @@ describe "Product::Searchable - Offer codes filtering" do
       ReindexSellerOfferCodesJob.new.perform(@creator.id)
 
       expect(@product_with_offer.reload.product_and_universal_offer_codes).not_to include(@offer_code)
-      expect(Link.__elasticsearch__.search(args).records.to_a).not_to include(@product_with_offer)
+      expect(Link.__opensearch__.search(args).records.to_a).not_to include(@product_with_offer)
     end
 
     it "returns no products when searching with __no_match__ code" do
       # When feature flag is inactive or invalid code is provided,
       # SearchProducts concern sets offer_code to "__no_match__"
       args = Link.search_options(offer_code: "__no_match__")
-      records = Link.__elasticsearch__.search(args).records.to_a
+      records = Link.__opensearch__.search(args).records.to_a
 
       expect(records).to be_empty
     end
@@ -75,7 +75,7 @@ describe "Product::Searchable - Offer codes filtering" do
       index_model_records(Link)
 
       args = Link.search_options(offer_code: "BLACKFRIDAY2025")
-      records = Link.__elasticsearch__.search(args).records.to_a
+      records = Link.__opensearch__.search(args).records.to_a
 
       expect(records).not_to include(@product_with_offer)
     end

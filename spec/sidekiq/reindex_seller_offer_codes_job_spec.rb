@@ -49,7 +49,7 @@ describe ReindexSellerOfferCodesJob do
     code.update!(code: "AFTER")
     4.times { run_batch }
     products.each do |product|
-      expect(product.__elasticsearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")).to include("AFTER")
+      expect(product.__opensearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")).to include("AFTER")
     end
     expect($redis.get("#{key}:version")).to be_nil
   end
@@ -92,7 +92,7 @@ describe ReindexSellerOfferCodesJob do
     verify = lambda do
       4.times { run_batch }
       products.each do |product|
-        actual = product.__elasticsearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")
+        actual = product.__opensearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")
         expect(actual).to eq(product.reload.build_search_update(["offer_codes"])["offer_codes"])
       end
     end
@@ -133,7 +133,7 @@ describe ReindexSellerOfferCodesJob do
     expect(batches.max).to eq(25)
     expect($redis.get("#{key}:version")).to be_nil
     [products.first, products.last].each do |product|
-      expect(product.__elasticsearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")).to eq(["SAVE9"])
+      expect(product.__opensearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")).to eq(["SAVE9"])
     end
   end
 
@@ -218,7 +218,7 @@ describe ReindexSellerOfferCodesJob do
     described_class.enqueue(seller.id)
     expect(ProductOfferCodeIndexingService).to receive(:new).with([unpublished]).and_call_original
     run_batch
-    expect(unpublished.__elasticsearch__.client.get(index: Link.index_name, id: unpublished.id).dig("_source", "offer_codes")).to include("KEEP")
+    expect(unpublished.__opensearch__.client.get(index: Link.index_name, id: unpublished.id).dig("_source", "offer_codes")).to include("KEEP")
   end
 
   it "skips deleted catalogue rows without consuming batch capacity" do
@@ -284,7 +284,7 @@ describe ReindexSellerOfferCodesJob do
     code.reload.update!(products: [products.last])
     expect($redis.zrange("#{key}:products", 0, -1)).to include(products.last.id.to_s)
     3.times { run_batch }
-    expect(products.last.__elasticsearch__.client.get(index: Link.index_name, id: products.last.id).dig("_source", "offer_codes")).to include(code.code)
+    expect(products.last.__opensearch__.client.get(index: Link.index_name, id: products.last.id).dig("_source", "offer_codes")).to include(code.code)
   end
 
   it "moves hot targeted products behind older pending work" do
@@ -328,10 +328,10 @@ describe ReindexSellerOfferCodesJob do
     unpublished = create(:product, user: seller, purchase_disabled_at: Time.current, price_cents: 1000)
     code = create(:universal_offer_code, user: seller, code: "KEEP")
     ProductOfferCodeIndexingService.new([unpublished]).perform
-    expect(unpublished.__elasticsearch__.client.get(index: Link.index_name, id: unpublished.id).dig("_source", "offer_codes")).to include("KEEP")
+    expect(unpublished.__opensearch__.client.get(index: Link.index_name, id: unpublished.id).dig("_source", "offer_codes")).to include("KEEP")
     code.update!(excluded_products: [unpublished])
     3.times { run_batch }
-    expect(unpublished.__elasticsearch__.client.get(index: Link.index_name, id: unpublished.id).dig("_source", "offer_codes")).not_to include("KEEP")
+    expect(unpublished.__opensearch__.client.get(index: Link.index_name, id: unpublished.id).dig("_source", "offer_codes")).not_to include("KEEP")
   end
 
   it "does not advance the catalogue cursor on an unclassified Elasticsearch failure" do
@@ -341,8 +341,8 @@ describe ReindexSellerOfferCodesJob do
       service = original.call(batch)
       allow(service).to receive(:perform).and_wrap_original do |perform_original, &block|
         batch.each do |product|
-          allow(product.__elasticsearch__).to receive(:update_document_attributes).and_raise(
-            Elasticsearch::Transport::Transport::Errors::Unauthorized, "[401] security_exception"
+          allow(product.__opensearch__).to receive(:update_document_attributes).and_raise(
+            OpenSearch::Transport::Transport::Errors::Unauthorized, "[401] security_exception"
           )
         end
         perform_original.call(&block)
@@ -350,11 +350,11 @@ describe ReindexSellerOfferCodesJob do
       service
     end
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::Unauthorized),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::Unauthorized),
       product_id: products.first.id,
       user_id: seller.id
     )
-    expect { job.perform(seller.id) }.to raise_error(Elasticsearch::Transport::Transport::Errors::Unauthorized, /401/)
+    expect { job.perform(seller.id) }.to raise_error(OpenSearch::Transport::Transport::Errors::Unauthorized, /401/)
     expect($redis.get("#{key}:cursor")).to be_nil
     expect($redis.get("#{key}:version")).to eq("1")
   end
@@ -366,8 +366,8 @@ describe ReindexSellerOfferCodesJob do
       service = original.call(batch)
       allow(service).to receive(:perform).and_wrap_original do |perform_original, &block|
         batch.each do |product|
-          allow(product.__elasticsearch__).to receive(:update_document_attributes).and_raise(
-            Elasticsearch::Transport::Transport::Errors::Unauthorized, "[401] security_exception"
+          allow(product.__opensearch__).to receive(:update_document_attributes).and_raise(
+            OpenSearch::Transport::Transport::Errors::Unauthorized, "[401] security_exception"
           )
         end
         perform_original.call(&block)
@@ -375,7 +375,7 @@ describe ReindexSellerOfferCodesJob do
       service
     end
     expect(ErrorNotifier).to receive(:notify)
-    expect { job.perform(seller.id) }.to raise_error(Elasticsearch::Transport::Transport::Errors::Unauthorized, /401/)
+    expect { job.perform(seller.id) }.to raise_error(OpenSearch::Transport::Transport::Errors::Unauthorized, /401/)
     expect($redis.zrange("#{key}:products", 0, -1)).to match_array(products.map { _1.id.to_s })
   end
 
@@ -388,8 +388,8 @@ describe ReindexSellerOfferCodesJob do
       allow(service).to receive(:perform).and_wrap_original do |perform_original, &block|
         batch.each do |product|
           next unless product.id == products.first.id
-          allow(product.__elasticsearch__).to receive(:update_document_attributes).and_raise(
-            Elasticsearch::Transport::Transport::Errors::BadRequest, "mapper_parsing_exception"
+          allow(product.__opensearch__).to receive(:update_document_attributes).and_raise(
+            OpenSearch::Transport::Transport::Errors::BadRequest, "mapper_parsing_exception"
           )
         end
         perform_original.call(&block)
@@ -397,15 +397,15 @@ describe ReindexSellerOfferCodesJob do
       service
     end
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::BadRequest),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::BadRequest),
       product_id: products.first.id,
       user_id: seller.id
     )
     run_batch
     expect($redis.get("#{key}:cursor")).to eq(products.second.id.to_s)
-    expect(products.second.__elasticsearch__.client.get(index: Link.index_name, id: products.second.id).dig("_source", "offer_codes")).to include("KEEP")
+    expect(products.second.__opensearch__.client.get(index: Link.index_name, id: products.second.id).dig("_source", "offer_codes")).to include("KEEP")
     2.times { run_batch }
-    expect(products.third.__elasticsearch__.client.get(index: Link.index_name, id: products.third.id).dig("_source", "offer_codes")).to include("KEEP")
+    expect(products.third.__opensearch__.client.get(index: Link.index_name, id: products.third.id).dig("_source", "offer_codes")).to include("KEEP")
     expect($redis.get("#{key}:version")).to be_nil
   end
 

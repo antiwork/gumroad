@@ -14,7 +14,7 @@ describe CheckoutPageView, :elasticsearch_wait_for_refresh do
   end
 
   it "has a strict mapping with no ip, email or url field" do
-    expect { add_view(ip_address: "1.2.3.4") }.to raise_error(Elasticsearch::Transport::Transport::Errors::BadRequest)
+    expect { add_view(ip_address: "1.2.3.4") }.to raise_error(OpenSearch::Transport::Transport::Errors::BadRequest)
   end
 
   describe ".erase!" do

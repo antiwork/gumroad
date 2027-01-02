@@ -437,11 +437,11 @@ RSpec.configure do |config|
   config.around(:each, :elasticsearch_wait_for_refresh) do |example|
     actions = [:index, :update, :update_by_query, :delete]
     actions.each do |action|
-      Elasticsearch::API::Actions.send(:alias_method, action, :"#{action}_and_wait_for_refresh")
+      OpenSearch::API::Actions.send(:alias_method, action, :"#{action}_and_wait_for_refresh")
     end
     example.run
     actions.each do |action|
-      Elasticsearch::API::Actions.send(:alias_method, action, :"original_#{action}")
+      OpenSearch::API::Actions.send(:alias_method, action, :"original_#{action}")
     end
   end
 

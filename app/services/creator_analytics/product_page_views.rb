@@ -122,7 +122,7 @@ class CreatorAnalytics::ProductPageViews
         end
       end
       buckets
-    rescue Elasticsearch::Transport::Transport::Errors::NotFound
+    rescue OpenSearch::Transport::Transport::Errors::NotFound
       []
     end
 

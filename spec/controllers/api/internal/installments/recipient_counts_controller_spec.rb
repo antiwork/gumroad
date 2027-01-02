@@ -30,7 +30,7 @@ describe Api::Internal::Installments::RecipientCountsController do
 
     def sync_elasticsearch_audience_index
       AudienceMember.find_each { ElasticsearchIndexerWorker.new.perform("index", { "record_id" => _1.id, "class_name" => "AudienceMember" }) }
-      AudienceMember.__elasticsearch__.refresh_index!
+      AudienceMember.__opensearch__.refresh_index!
     end
 
     it_behaves_like "authentication required for action", :get, :show do

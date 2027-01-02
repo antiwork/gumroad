@@ -4,7 +4,7 @@ class CustomersController < Sellers::BaseController
   include CurrencyHelper
 
   rescue_from Faraday::TimeoutError, with: :handle_search_timeout
-  rescue_from Elasticsearch::Transport::Transport::Errors::BadRequest, with: :handle_search_error
+  rescue_from OpenSearch::Transport::Transport::Errors::BadRequest, with: :handle_search_error
 
 
   before_action :authorize

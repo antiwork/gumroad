@@ -4,7 +4,7 @@ require "spec_helper"
 
 describe Reports::GenerateYtdSalesReportJob do
   let(:job) { described_class.new }
-  let(:es_results_double) { double("Elasticsearch::Persistence::Repository::Response::Results") }
+  let(:es_results_double) { double("OpenSearch::Model::Response::Response") }
   let(:mailer_double) { double("ActionMailer::MessageDelivery", deliver_now: true) }
   let(:recipient_emails) { ["test1@example.com", "test2@example.com"] }
   let(:redis_key) { RedisKey.ytd_sales_report_emails }

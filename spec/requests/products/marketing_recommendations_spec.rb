@@ -38,7 +38,7 @@ RSpec.describe "Marketing recommendations" do
     AudienceMember.find_each do |member|
       ElasticsearchIndexerWorker.new.perform("index", { "record_id" => member.id, "class_name" => "AudienceMember" })
     end
-    AudienceMember.__elasticsearch__.refresh_index!
+    AudienceMember.__opensearch__.refresh_index!
   end
 
   it "shows the launch email draft with per-segment counts that exclude the new product's buyers" do

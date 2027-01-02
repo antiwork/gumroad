@@ -146,7 +146,7 @@ describe CheckoutFunnelRollupJob, :elasticsearch_wait_for_refresh do
     )
     visit(product, "g1")
 
-    allow(EsClient).to receive(:search).and_raise(Elasticsearch::Transport::Transport::Errors::NotFound.new("[404] no such index"))
+    allow(EsClient).to receive(:search).and_raise(OpenSearch::Transport::Transport::Errors::NotFound.new("[404] no such index"))
     expect(ErrorNotifier).to receive(:notify).at_least(:once)
 
     described_class.new.perform

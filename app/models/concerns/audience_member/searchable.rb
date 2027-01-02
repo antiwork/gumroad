@@ -14,7 +14,7 @@ module AudienceMember::Searchable
   EMAIL_FILTER_SQL_FALLBACK_SIZE = 10_000
 
   included do
-    include Elasticsearch::Model
+    include OpenSearch::Model
     include SearchIndexModelCommon
     include ElasticsearchModelAsyncCallbacks
 

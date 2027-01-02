@@ -100,7 +100,7 @@ describe UpdateUserCountry do
 
       UpdateUserCountry.new(new_country_code: "GB", user: seller).process
       RefreshUserProductsRecommendationEligibilityJob.drain
-      Link.__elasticsearch__.refresh_index!
+      Link.__opensearch__.refresh_index!
 
       expect(product.reload.recommendable?).to eq(false)
       expect(EsClient.get(index: Link.index_name, id: product.id).dig("_source", "is_recommendable")).to eq(false)

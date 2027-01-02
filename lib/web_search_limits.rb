@@ -18,7 +18,8 @@ module WebSearchLimits
   SLOW_SEARCH_SECONDS = 1
   MAX_RETRIES = 1
 
-  SEARCH_PATH = %r{(\A|/)_(search|count)\z}
+  # "/" too: before its first request a client asks the server for its version.
+  LIMITED_PATH = %r{\A/?\z|(\A|/)_(search|count)\z}
 
   # A timeout, so code that already handles a slow Elasticsearch handles this too.
   class BudgetExceeded < Faraday::TimeoutError
@@ -64,7 +65,7 @@ module WebSearchLimits
 
   module Transport
     def perform_request(method, path, params = {}, body = nil, headers = nil, opts = {})
-      return super unless WebSearchLimits.active? && SEARCH_PATH.match?(path)
+      return super unless WebSearchLimits.active? && LIMITED_PATH.match?(path)
 
       # Before the client's own retry loop, which would log every refused try.
       WebSearchLimits.check!
@@ -81,7 +82,7 @@ module WebSearchLimits
   # Runs once per try, so a retry gets only what the first try left.
   class Middleware < Faraday::Middleware
     def call(env)
-      return @app.call(env) unless WebSearchLimits.active? && SEARCH_PATH.match?(env.url.path)
+      return @app.call(env) unless WebSearchLimits.active? && LIMITED_PATH.match?(env.url.path)
 
       WebSearchLimits.check!
       env.request.timeout = WebSearchLimits.timeout

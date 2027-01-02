@@ -62,7 +62,7 @@ class DevTools
         end
         print "Recreating index #{ConfirmedFollowerEvent.index_name} and importing confirmed followers => #{Follower.active.count} records..."
         do_with_time do
-          ConfirmedFollowerEvent.__elasticsearch__.create_index!(force: true)
+          ConfirmedFollowerEvent.__opensearch__.create_index!(force: true)
           Follower.active.group(:followed_id).each do |follower|
             DevTools.reimport_follower_events_for_user!(follower.user)
           end
@@ -70,7 +70,7 @@ class DevTools
         [ProductPageView, CheckoutPageView].each do |model|
           print "Recreating index #{model.index_name}"
           do_with_time do
-            model.__elasticsearch__.create_index!(force: true)
+            model.__opensearch__.create_index!(force: true)
           end
         end
       end
@@ -121,13 +121,13 @@ class DevTools
 
     # Useful for use inside and outside this class to process large amount of data without logs
     def without_loggers
-      es_logger = EsClient.transport.logger
+      es_logger = EsClient.transport.transport.logger
       ar_logger = ActiveRecord::Base.logger
-      EsClient.transport.logger = Logger.new(File::NULL)
+      EsClient.transport.transport.logger = Logger.new(File::NULL)
       ActiveRecord::Base.logger = Logger.new(File::NULL)
       yield
     ensure
-      EsClient.transport.logger = es_logger
+      EsClient.transport.transport.logger = es_logger
       ActiveRecord::Base.logger = ar_logger
     end
 

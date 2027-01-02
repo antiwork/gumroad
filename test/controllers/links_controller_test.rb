@@ -6634,7 +6634,7 @@ class LinksControllerIncrementViewsDataRecordedTest < ActionController::TestCase
   end
 
   def last_page_view_data
-    ProductPageView.__elasticsearch__.refresh_index!
+    ProductPageView.__opensearch__.refresh_index!
     ProductPageView.search({ sort: { timestamp: :desc }, size: 1 }).first["_source"]
   end
 
@@ -6746,7 +6746,7 @@ class LinksControllerSearchTest < ActionController::TestCase
   end
 
   test "GET search accepts a string ids param when searching by user" do
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     creator = create_compliant_user(username: "creatordudey", name: "Creator Dudey")
     section = create_seller_profile_products_section(seller: creator)
     product = create_product(name: "Top quality weasel", user: creator)
@@ -6764,7 +6764,7 @@ class LinksControllerSearchTest < ActionController::TestCase
   end
 
   test "GET search searches by explicit ids when the section is not persisted yet" do
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     creator = create_compliant_user(username: "creatordudey", name: "Creator Dudey")
     product = create_product(name: "Top quality weasel", user: creator)
     other_product = create_product(name: "First product", user: creator)
@@ -6785,7 +6785,7 @@ class LinksControllerSearchTest < ActionController::TestCase
   end
 
   def setting_and_ordering_setup
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     @creator = create_compliant_user(username: "creatordudey", name: "Creator Dudey")
     @section = create_seller_profile_products_section(seller: @creator)
     @sao_product = create_product(name: "Top quality weasel", user: @creator, taxonomy: Taxonomy.find_or_create_by(slug: "3d"))
@@ -7029,10 +7029,10 @@ class LinksControllerSearchTest < ActionController::TestCase
     index_model_records(Purchase)
     products.each do |_key, product|
       product.stubs(:reviews_count).returns(1)
-      product.__elasticsearch__.index_document
+      product.__opensearch__.index_document
       product.unstub(:reviews_count)
     end
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.refresh_index!
     get :search, params: { query: "ocelot" }
 
     assert_equal [
@@ -7052,7 +7052,7 @@ class LinksControllerSearchTest < ActionController::TestCase
   end
 
   def loose_matching_setup
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     @loose_products = {
       name: create_product(name: "North American river otter"),
       desc: create_product(description: "The North American river otter, also known as the northern river otter or the common otter, is a semiaquatic mammal."),
@@ -7067,10 +7067,10 @@ class LinksControllerSearchTest < ActionController::TestCase
     @loose_products.each do |_key, product|
       product.expects(:recommendable?).at_least_once.returns(true)
       product.stubs(:reviews_count).returns(1)
-      product.__elasticsearch__.index_document
+      product.__opensearch__.index_document
       product.unstub(:reviews_count)
     end
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.refresh_index!
     sleep 0.5
   end
 
@@ -7109,7 +7109,7 @@ class LinksControllerSearchTest < ActionController::TestCase
   end
 
   test "GET search filters on discover for products with no reviews" do
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     user = create_recommendable_user
     create_seller_profile_products_section(seller: user)
     create_product(name: "sample 2", user:)
@@ -7122,14 +7122,14 @@ class LinksControllerSearchTest < ActionController::TestCase
     # rspec factory defaulted higher.
     create_product_review(purchase: create_purchase(link: product_with_review, created_at: 1.week.ago), rating: 5)
     Link.import(force: true, refresh: true)
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.refresh_index!
 
     get :search, params: { query: "sample" }
     assert_equal [product_json(product_with_review, "discover")], response.parsed_body["products"]
   end
 
   test "GET search does not filter on profile for products with no reviews" do
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     user = create_recommendable_user
     section = create_seller_profile_products_section(seller: user)
     product_without_review = create_product(name: "sample 2", user:)
@@ -7137,7 +7137,7 @@ class LinksControllerSearchTest < ActionController::TestCase
     create_product_review(purchase: create_purchase(link: product_with_review, created_at: 1.week.ago), rating: 5)
     create_product_review(purchase: create_purchase(link: product_with_review))
     Link.import(force: true, refresh: true)
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.refresh_index!
 
     @recommended_by = nil
     @on_profile = true

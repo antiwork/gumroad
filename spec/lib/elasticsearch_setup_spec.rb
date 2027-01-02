@@ -17,7 +17,7 @@ RSpec.describe ElasticsearchSetup do
 
     let(:indices_proxy) { instance_double("IndicesProxy") }
     let(:elasticsearch_proxy) { instance_double("ElasticsearchProxy", delete_index!: true) }
-    let(:model) { double("Model", index_name: "link-test", __elasticsearch__: elasticsearch_proxy) }
+    let(:model) { double("Model", index_name: "link-test", __opensearch__: elasticsearch_proxy) }
 
     before do
       allow(EsClient).to receive(:indices).and_return(indices_proxy)
@@ -25,7 +25,7 @@ RSpec.describe ElasticsearchSetup do
 
     it "treats index already exists errors as success when the index is present" do
       allow(elasticsearch_proxy).to receive(:create_index!).and_raise(
-        Elasticsearch::Transport::Transport::Errors::BadRequest.new("resource_already_exists_exception")
+        OpenSearch::Transport::Transport::Errors::BadRequest.new("resource_already_exists_exception")
       )
       allow(indices_proxy).to receive(:exists?).with(index: "link-test").and_return(true)
 

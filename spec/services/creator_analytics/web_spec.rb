@@ -16,7 +16,7 @@ describe CreatorAnalytics::Web do
     add_page_view(@products[0], Time.utc(2021, 1, 3), referrer_domain: "google.com", country: "France", state: "75")
     add_page_view(@products[0], Time.utc(2021, 1, 3), referrer_domain: "google.com", country: "United States", state: "NY")
     add_page_view(@products[1], Time.utc(2021, 1, 3), referrer_domain: "google.com", country: "United States", state: "NY")
-    ProductPageView.__elasticsearch__.refresh_index!
+    ProductPageView.__opensearch__.refresh_index!
 
     create(:purchase, link: @products[0], created_at: Time.utc(2021, 1, 1))
     create(:purchase, link: @products[0], created_at: Time.utc(2021, 1, 3), ip_country: "France")
@@ -167,7 +167,7 @@ describe CreatorAnalytics::Web do
         create(:purchase, link: @products[0], created_at: Time.utc(2021, 1, 2, 11), referrer: "https://t.co", price_cents: 400)
         add_page_view(@products[1], Time.utc(2021, 1, 2, 10), referrer_domain: "twitter.com")
         create(:purchase, link: @products[1], created_at: Time.utc(2021, 1, 2, 10), referrer: "https://twitter.com", price_cents: 500)
-        ProductPageView.__elasticsearch__.refresh_index!
+        ProductPageView.__opensearch__.refresh_index!
         index_model_records(Purchase)
 
         dates = interval == "day" ? (Date.new(2021, 1, 1)..Date.new(2021, 1, 3)).to_a : [Date.new(2021, 1, 2)]
@@ -313,7 +313,7 @@ describe CreatorAnalytics::Web do
         create(:free_purchase, link: product, created_at: Time.zone.parse("2026-03-22 01:15:00").utc, referrer: "https://google.com")
         create(:free_purchase, link: product, created_at: Time.zone.parse("2026-03-23 00:15:00").utc, referrer: "https://t.co")
       end
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
       index_model_records(Purchase)
 
       expect { service.by_referral }.not_to raise_error

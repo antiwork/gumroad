@@ -305,7 +305,7 @@ class SellerLifecycleDailyRefreshService
       }
       buckets = EsClient.search(index: ProductPageView.index_name, body:)["aggregations"]["by_seller"]["buckets"]
       buckets.map { |bucket| bucket["key"] }.to_set
-    rescue Elasticsearch::Transport::Transport::Error, Faraday::ConnectionFailed, Faraday::TimeoutError => e
+    rescue OpenSearch::Transport::Transport::Error, Faraday::ConnectionFailed, Faraday::TimeoutError => e
       ErrorNotifier.notify(e, service: self.class.name, read: "product_page_views", sellers: ids.size)
       Set.new
     end

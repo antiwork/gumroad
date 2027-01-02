@@ -25,7 +25,7 @@ describe CreatorAnalytics::CachingProxy do
         add_page_view(@product, Time.utc(2019, 1, 30, 12), referrer_domain: domain)
         create(:purchase, link: @product, created_at: Time.utc(2019, 1, 30, 12), referrer: "https://#{domain}", price_cents: (index + 1) * 100)
       end
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
       index_model_records(Purchase)
 
       permalink = @product.unique_permalink
@@ -56,7 +56,7 @@ describe CreatorAnalytics::CachingProxy do
       create(:large_seller, user: @user)
       date = @dates.first
       add_page_view(@product, Time.utc(2019, 1, 30, 12), referrer_domain: "example.com", country: "Japan")
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
       purchase = create(:purchase, link: @product, created_at: Time.utc(2019, 1, 30, 12), price_cents: 10_00, email: "buyer@example.com", ip_country: "Japan", referrer: "https://example.com")
       purchase.refund_purchase!(FlowOfFunds.build_simple_flow_of_funds(Currency::USD, -3_00), @user.id)
       purchase.update!(chargeback_date: Time.utc(2019, 2, 1))
@@ -126,7 +126,7 @@ describe CreatorAnalytics::CachingProxy do
         create(:purchase, link: products.first, created_at: date)
         add_page_view(products.first, date)
       end
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
       index_model_records(Purchase)
 
       expect(@service.data_for_dates(dates.first, dates.last, by: :date, options: { group_by: :day })).to eq(
@@ -276,7 +276,7 @@ describe CreatorAnalytics::CachingProxy do
       expect(@service.send(:fetch_data, date)).to equal_with_indifferent_access(@service.send(:analytics_data, date, date))
       # add a page view
       add_page_view(create(:product, user: @user), date)
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
       # check that the stored data is indeed different than freshly generated data
       expect(@service.send(:fetch_data, date)).not_to equal_with_indifferent_access(@service.send(:analytics_data, date, date))
       # overwrite cached data

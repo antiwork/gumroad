@@ -588,7 +588,7 @@ describe PaypalMerchantAccountManager, :vcr do
         described_class.new.disconnect(user: seller)
       end.to change(RefreshMerchantAccountProductsRecommendationEligibilityJob.jobs, :size).by(1)
       RefreshMerchantAccountProductsRecommendationEligibilityJob.drain
-      Link.__elasticsearch__.refresh_index!
+      Link.__opensearch__.refresh_index!
 
       expect(product.reload.recommendable?).to eq(false)
       expect(EsClient.get(index: Link.index_name, id: product.id).dig("_source", "is_recommendable")).to eq(false)

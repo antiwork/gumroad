@@ -40,7 +40,7 @@ class Onetime::BackfillAudienceMemberPurchaseDetails
     attr_reader :batch_size, :seller_id
 
     def ensure_index_exists!
-      raise "The #{AudienceMember.index_name} index is missing; run the CreateAudienceMembersIndex migration first" unless AudienceMember.__elasticsearch__.index_exists?
+      raise "The #{AudienceMember.index_name} index is missing; run the CreateAudienceMembersIndex migration first" unless AudienceMember.__opensearch__.index_exists?
     end
 
     def scope

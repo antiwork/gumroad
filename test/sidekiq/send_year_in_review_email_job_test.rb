@@ -495,7 +495,7 @@ class SendYearInReviewEmailJobTest < ActiveSupport::TestCase
     # Makes every page view written so far searchable. The RSpec original got this
     # per-write from its :elasticsearch_wait_for_refresh tag.
     def refresh_page_views!
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
     end
 
     # One product, one sale of $1,000 from the US, two views — the "sold only one

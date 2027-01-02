@@ -30,7 +30,7 @@ RSpec.describe AddSubscriptionCurrentEmailToPurchasesIndex do
 
   it "makes the field writable, and it was not writable before" do
     expect { write_current_email }
-      .to raise_error(Elasticsearch::Transport::Transport::Errors::BadRequest, /strict_dynamic_mapping_exception/)
+      .to raise_error(OpenSearch::Transport::Transport::Errors::BadRequest, /strict_dynamic_mapping_exception/)
 
     described_class.new.up
 
@@ -39,7 +39,7 @@ RSpec.describe AddSubscriptionCurrentEmailToPurchasesIndex do
 
   it "makes the domain field writable, and it was not writable before" do
     expect { write_current_email_domain }
-      .to raise_error(Elasticsearch::Transport::Transport::Errors::BadRequest, /strict_dynamic_mapping_exception/)
+      .to raise_error(OpenSearch::Transport::Transport::Errors::BadRequest, /strict_dynamic_mapping_exception/)
 
     described_class.new.up
 

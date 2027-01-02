@@ -125,7 +125,7 @@ class ElasticsearchIndexerWorker
             query: params.fetch("query")
           }
         )
-      rescue Elasticsearch::Transport::Transport::Errors::Conflict, Faraday::TimeoutError => _e
+      rescue OpenSearch::Transport::Transport::Errors::Conflict, Faraday::TimeoutError => _e
         # noop
       else
         return
@@ -174,7 +174,7 @@ class ElasticsearchIndexerWorker
             query: { terms: { _id: ids } }
           }
         )
-      rescue Elasticsearch::Transport::Transport::Errors::Conflict => e
+      rescue OpenSearch::Transport::Transport::Errors::Conflict => e
         raise e if tries == max_retries
         sleep 1
         retry

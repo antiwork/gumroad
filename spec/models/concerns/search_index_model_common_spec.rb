@@ -5,7 +5,7 @@ describe SearchIndexModelCommon do
     @klass = Class.new(User)
     @klass.class_eval <<-RUBY, __FILE__, __LINE__ + 1
       include SearchIndexModelCommon
-      include Elasticsearch::Model
+      include OpenSearch::Model
 
       index_name "user-fake-index-for-test"
 

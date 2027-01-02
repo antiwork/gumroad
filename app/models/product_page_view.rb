@@ -3,7 +3,7 @@
 require "digest"
 
 class ProductPageView
-  include Elasticsearch::Model
+  include OpenSearch::Model
 
   # Older crawler views remain indexed, so seller-facing counts exclude their recorded fingerprint.
   BYTESPIDER_USER_AGENT = "Mozilla/5.0 (compatible; Bytespider; spider-feedback@bytedance.com) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.0.0 Safari/537.36"

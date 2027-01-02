@@ -17,7 +17,7 @@ describe "Product::Searchable - Filtered search scenarios" do
       # Search by user_id to avoid check on "recommendable" field which
       # filters products with is_adult by default
       search_options = Link.search_options(user_id: @creator.id)
-      records = Link.__elasticsearch__.search(search_options).records
+      records = Link.__opensearch__.search(search_options).records
       expect(records).to include(product_1, product_2)
     end
   end
@@ -30,7 +30,7 @@ describe "Product::Searchable - Filtered search scenarios" do
     Link.import(refresh: true, force: true)
 
     search_options = Link.search_options(query: "photo -presets")
-    records = Link.__elasticsearch__.search(search_options).records
+    records = Link.__opensearch__.search(search_options).records
     expect(records).not_to include product_1
     expect(records).to include product_2
   end

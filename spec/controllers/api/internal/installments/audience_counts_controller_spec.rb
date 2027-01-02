@@ -51,7 +51,7 @@ describe Api::Internal::Installments::AudienceCountsController do
       # in the fake Sidekiq queue — run them synchronously so the index has the members.
       recreate_model_index(AudienceMember)
       AudienceMember.find_each { ElasticsearchIndexerWorker.new.perform("index", { "record_id" => _1.id, "class_name" => "AudienceMember" }) }
-      AudienceMember.__elasticsearch__.refresh_index!
+      AudienceMember.__opensearch__.refresh_index!
 
       get :show, params: { id: create(:audience_post, seller:).external_id }
       expect(response).to be_successful

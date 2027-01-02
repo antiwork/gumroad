@@ -297,7 +297,7 @@ describe Product::Caching do
         context "when Elasticsearch is unavailable" do
           it "returns default values instead of raising" do
             allow(product).to receive(:successful_sales_count).and_raise(
-              Elasticsearch::Transport::Transport::Errors::NotFound.new("[404] no such index [purchases]")
+              OpenSearch::Transport::Transport::Errors::NotFound.new("[404] no such index [purchases]")
             )
 
             result = described_class.dashboard_collection_data([product], cache: true) { |p| { "id" => p.id } }

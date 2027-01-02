@@ -19,7 +19,7 @@ class ProductOfferCodeIndexingService
   def perform
     return if @products.empty?
 
-    raise Elasticsearch::Transport::Transport::Errors::NotFound, "index_not_found_exception" unless Link.__elasticsearch__.client.indices.exists?(index: Link.index_name)
+    raise OpenSearch::Transport::Transport::Errors::NotFound, "index_not_found_exception" unless Link.__opensearch__.client.indices.exists?(index: Link.index_name)
 
     product_ids = @products.map(&:id)
     universal_codes = OfferCode.alive.universal.where(user_id: @products.map(&:user_id).uniq).to_a.group_by(&:user_id)
@@ -45,13 +45,13 @@ class ProductOfferCodeIndexingService
 
   private
     def index_offer_codes(product, values)
-      product.__elasticsearch__.update_document_attributes("offer_codes" => values)
-    rescue Elasticsearch::Transport::Transport::Errors::NotFound => error
+      product.__opensearch__.update_document_attributes("offer_codes" => values)
+    rescue OpenSearch::Transport::Transport::Errors::NotFound => error
       raise unless error.message.include?("document_missing_exception")
 
       yield if block_given?
       begin
-        product.__elasticsearch__.index_document unless product.deleted?
+        product.__opensearch__.index_document unless product.deleted?
       rescue => error
         report_indexing_failure(product, error)
       end
@@ -60,7 +60,7 @@ class ProductOfferCodeIndexingService
     end
 
     def report_indexing_failure(product, error)
-      raise if error.is_a?(Elasticsearch::Transport::Transport::Errors::NotFound) && error.message.include?("index_not_found")
+      raise if error.is_a?(OpenSearch::Transport::Transport::Errors::NotFound) && error.message.include?("index_not_found")
       raise if retryable_indexing_error?(error)
 
       ErrorNotifier.notify(error, product_id: product.id, user_id: product.user_id)
@@ -83,8 +83,8 @@ class ProductOfferCodeIndexingService
     end
 
     def elasticsearch_status_code(error)
-      status = Elasticsearch::Transport::Transport::ERRORS.key(error.class)
-      if status.nil? && error.is_a?(Elasticsearch::Transport::Transport::ServerError)
+      status = OpenSearch::Transport::Transport::ERRORS.key(error.class)
+      if status.nil? && error.is_a?(OpenSearch::Transport::Transport::ServerError)
         status = Integer(Regexp.last_match(1), 10) if error.message =~ /\A\[(\d{3})\]/
       end
       status

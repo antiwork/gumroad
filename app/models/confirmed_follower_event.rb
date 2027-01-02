@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class ConfirmedFollowerEvent
-  include Elasticsearch::Model
+  include OpenSearch::Model
   index_name "confirmed_follower_events#{ENV.fetch("ES_INDEX_SUFFIX", "")}"
 
   settings(

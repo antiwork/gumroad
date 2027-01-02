@@ -6,22 +6,26 @@ describe WebSearchLimits do
   # A client wired like EsClient, with a fake server that records what each try was given.
   let(:tries) { [] }
   let(:server) { ->(_env) { ok } }
-  def ok = [200, { "content-type" => "application/json" }, +"{}"]
+  def ok(body = {}) = [200, { "content-type" => "application/json" }, body.to_json]
+  # A client asks for the server's version before its first request.
+  let(:version_check) { -> { ok(version: { number: "3.9.0", distribution: "opensearch" }) } }
   let(:client) do
     recorder = tries
     respond = ->(env) { server.call(env) }
     stubs = Faraday::Adapter::Test::Stubs.new do |stub|
       [:get, :post].each do |verb|
         stub.public_send(verb, /.*/) do |env|
+          next version_check.call if env.url.path == "/"
+
           recorder << env.request.timeout
           respond.call(env)
         end
       end
     end
-    Elasticsearch::Client.new(host: "http://search.test:9200", retry_on_failure: 5, transport_options: { request: { timeout: 15 } }) do |faraday|
+    OpenSearch::Client.new(host: "http://search.test:9200", retry_on_failure: 5, transport_options: { request: { timeout: 15 } }) do |faraday|
       faraday.use WebSearchLimits::Middleware
       faraday.adapter :test, stubs
-    end.tap { _1.transport.extend(WebSearchLimits::Transport) }
+    end.tap { _1.transport.transport.extend(WebSearchLimits::Transport) }
   end
   let(:clock) { [0.0] }
 
@@ -41,8 +45,9 @@ describe WebSearchLimits do
   end
 
   it "is wired into the application's client" do
-    expect(EsClient.transport.singleton_class.include?(WebSearchLimits::Transport)).to eq(true)
-    expect(EsClient.transport.connections.first.connection.builder.handlers).to include(WebSearchLimits::Middleware)
+    transport = EsClient.transport.transport
+    expect(transport.singleton_class.include?(WebSearchLimits::Transport)).to eq(true)
+    expect(transport.connections.first.connection.builder.handlers).to include(WebSearchLimits::Middleware)
   end
 
   it "gives up on a server that accepts the connection and never answers" do
@@ -50,10 +55,10 @@ describe WebSearchLimits do
     stub_const("#{described_class}::SEARCH_TIMEOUT_SECONDS", 0.2)
     stub_const("#{described_class}::MINIMUM_TIMEOUT_SECONDS", 0.1)
     silent_server = TCPServer.new("127.0.0.1", 0)
-    real_client = Elasticsearch::Client.new(host: "http://127.0.0.1:#{silent_server.addr[1]}", retry_on_failure: 5, transport_options: { request: { timeout: 15 } }) do |faraday|
+    real_client = OpenSearch::Client.new(host: "http://127.0.0.1:#{silent_server.addr[1]}", retry_on_failure: 5, transport_options: { request: { timeout: 15 } }) do |faraday|
       faraday.use WebSearchLimits::Middleware
     end
-    real_client.transport.extend(WebSearchLimits::Transport)
+    real_client.transport.transport.extend(WebSearchLimits::Transport)
     described_class.start
 
     started_at = Time.now
@@ -85,6 +90,15 @@ describe WebSearchLimits do
 
         expect { search }.to raise_error(described_class::BudgetExceeded)
         expect(tries.size).to eq(2)
+      end
+
+      it "limits the client's check of the server's version" do
+        version_checks = 0
+        allow(version_check).to receive(:call) { (version_checks += 1) && raise(Faraday::TimeoutError) }
+
+        expect { search }.to raise_error(described_class::BudgetExceeded)
+        expect(version_checks).to eq(2)
+        expect(tries).to be_empty
       end
 
       it "limits counts" do

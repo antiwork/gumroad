@@ -2,7 +2,7 @@
 
 class AddRefundedAmountCentsToPurchaseIndex < ActiveRecord::Migration[6.0]
   def up
-    Elasticsearch::Model.client.indices.put_mapping(
+    OpenSearch::Model.client.indices.put_mapping(
       index: "purchases_v2",
       type: "purchase",
       body: {

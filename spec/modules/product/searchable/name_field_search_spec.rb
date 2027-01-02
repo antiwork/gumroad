@@ -9,17 +9,17 @@ describe "Product::Searchable - Name fields search scenarios" do
 
   describe "on name fields for all products", :elasticsearch_wait_for_refresh do
     before do
-      Link.__elasticsearch__.create_index!(force: true)
+      Link.__opensearch__.create_index!(force: true)
       @product_1 = create(:product, name: "Sample propaganda for antienvironmentalists")
       allow(@product_1).to receive(:recommendable?).and_return(true)
       create(:product_review, purchase: create(:purchase, link: @product_1))
-      @product_1.__elasticsearch__.index_document
+      @product_1.__opensearch__.index_document
     end
 
     shared_examples_for "includes product" do |query|
       it "when query is '#{query}'" do
         args = Link.partial_search_options(query:)
-        records = Link.__elasticsearch__.search(args).records.to_a
+        records = Link.__opensearch__.search(args).records.to_a
         expect(records).to include(@product_1)
       end
     end
@@ -27,7 +27,7 @@ describe "Product::Searchable - Name fields search scenarios" do
     shared_examples_for "not includes product" do |query|
       it "when query is '#{query}'" do
         args = Link.partial_search_options(query:)
-        records = Link.__elasticsearch__.search(args).records.to_a
+        records = Link.__opensearch__.search(args).records.to_a
         expect(records).to_not include(@product_1)
       end
     end
@@ -49,10 +49,10 @@ describe "Product::Searchable - Name fields search scenarios" do
       product_2 = create(:product, name: "Sample photography book")
       allow(product_2).to receive(:recommendable?).and_return(true)
       create(:product_review, purchase: create(:purchase, link: product_2))
-      product_2.__elasticsearch__.index_document
+      product_2.__opensearch__.index_document
 
       args = Link.partial_search_options(query: "sample -propaganda")
-      records = Link.__elasticsearch__.search(args).records.to_a
+      records = Link.__opensearch__.search(args).records.to_a
       expect(records).to_not include(@product_1)
       expect(records).to include(product_2)
     end
@@ -64,10 +64,10 @@ describe "Product::Searchable - Name fields search scenarios" do
         allow(product).to receive(:recommendable?).and_return(true)
         i.times { create(:purchase, link: product) }
         create(:product_review, purchase: create(:purchase, link: product))
-        product.__elasticsearch__.index_document
+        product.__opensearch__.index_document
       end
       args = Link.partial_search_options(query: "sampl")
-      records = Link.__elasticsearch__.search(args).records.to_a
+      records = Link.__opensearch__.search(args).records.to_a
       expect(records).to start_with(*products.values_at(2, 3, 1, 0))
     end
 

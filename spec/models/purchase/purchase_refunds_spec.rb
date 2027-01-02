@@ -23,7 +23,7 @@ describe "PurchaseRefunds", :vcr do
     flow_of_funds = FlowOfFunds.build_simple_flow_of_funds(Currency::USD, purchase.total_transaction_cents)
     expect(purchase.refund_purchase!(flow_of_funds, seller.id)).to eq(true)
     SendToElasticsearchWorker.drain
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.refresh_index!
 
     expect(product.reload.recommendable?).to eq(false)
     expect(EsClient.get(index: Link.index_name, id: product.id).dig("_source", "is_recommendable")).to eq(false)

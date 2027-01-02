@@ -26,9 +26,9 @@ describe ReindexRecommendableProductsWorker do
     allow(products[4]).to receive(:created_at).and_return(4.seconds.from_now)
     create(:purchase, link: products[4], created_at: Product::Searchable::DEFAULT_SALES_VOLUME_RECENTNESS.ago - 1.day)
 
-    Link.__elasticsearch__.create_index!(force: true)
-    products.each { |product| product.__elasticsearch__.index_document }
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.create_index!(force: true)
+    products.each { |product| product.__opensearch__.index_document }
+    Link.__opensearch__.refresh_index!
 
     stub_const("#{described_class}::SCROLL_SIZE", 2)
     stub_const("#{described_class}::SCROLL_SORT", ["created_at"])

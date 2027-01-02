@@ -860,8 +860,8 @@ describe PurchasesController, :vcr do
           # We don't expect ES to return documents in any specific order,
           # because we expect the purchases.find_each in #purchases_data to order them.
           # The following lines manufactures a situation where ES will return purchase_2 after purchase_3:
-          @purchase_2.__elasticsearch__.delete_document
-          @purchase_2.__elasticsearch__.index_document
+          @purchase_2.__opensearch__.delete_document
+          @purchase_2.__opensearch__.index_document
           get :export
           expect(response.header["Content-Type"]).to include "text/csv"
           expect_correct_csv(response.body.to_s)

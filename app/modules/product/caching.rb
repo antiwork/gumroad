@@ -71,7 +71,7 @@ module Product::Caching
             "revenue_pending" => cache_or_product.revenue_pending.to_f,
             "total_usd_cents" => cache_or_product.total_usd_cents.to_f,
           }
-        rescue Elasticsearch::Transport::Transport::Error, Faraday::ConnectionFailed, Faraday::TimeoutError => e
+        rescue OpenSearch::Transport::Transport::Error, Faraday::ConnectionFailed, Faraday::TimeoutError => e
           Rails.logger.warn("[Product::Caching] Elasticsearch unavailable for product #{product.id}: #{e.class}")
           {
             "successful_sales_count" => 0,

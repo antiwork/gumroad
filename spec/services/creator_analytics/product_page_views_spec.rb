@@ -23,7 +23,7 @@ describe CreatorAnalytics::ProductPageViews do
       add_page_view(@products[1], Time.utc(2021, 1, 1, 2))
       add_page_view(@products[0], Time.utc(2021, 1, 3, 23, 30))
       add_page_view(@products[0], Time.utc(2021, 1, 4))
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
     end
 
     it "returns expected data" do
@@ -67,7 +67,7 @@ describe CreatorAnalytics::ProductPageViews do
       add_page_view(@products[0], Time.utc(2021, 1, 1))
       add_page_view(@products[0], Time.utc(2021, 1, 1, 1))
       add_page_view(@products[1], Time.utc(2021, 1, 1, 2))
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
     end
 
     let(:hourly_service) do
@@ -95,7 +95,7 @@ describe CreatorAnalytics::ProductPageViews do
       # the same "2026-11-01T01:00" wall-clock key.
       add_page_view(product, Time.utc(2026, 11, 1, 8, 30))
       add_page_view(product, Time.utc(2026, 11, 1, 9, 30))
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
 
       service = described_class.new(user:, products: [product], dates: [Date.new(2026, 11, 1)], interval: "hour")
 
@@ -124,7 +124,7 @@ describe CreatorAnalytics::ProductPageViews do
       add_page_view(@products[1], Time.utc(2021, 1, 1, 2), country: "United States", state: "NY")
       add_page_view(@products[0], Time.utc(2021, 1, 3), country: "United States", state: "CA")
       add_page_view(@products[0], Time.utc(2021, 1, 4), country: "United States", state: "WA")
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
     end
 
     let(:expected_result) do
@@ -158,7 +158,7 @@ describe CreatorAnalytics::ProductPageViews do
       add_page_view(@products[0], Time.utc(2021, 1, 3), referrer_domain: "direct")
       add_page_view(@products[0], Time.utc(2021, 1, 3, 23, 30), referrer_domain: "t.co")
       add_page_view(@products[0], Time.utc(2021, 1, 4), referrer_domain: "medium.com")
-      ProductPageView.__elasticsearch__.refresh_index!
+      ProductPageView.__opensearch__.refresh_index!
     end
 
     let(:expected_result) do
@@ -330,7 +330,7 @@ describe CreatorAnalytics::ProductPageViews do
 
   context "when the product_page_views Elasticsearch index does not exist" do
     before do
-      allow(ProductPageView).to receive(:search).and_raise(Elasticsearch::Transport::Transport::Errors::NotFound)
+      allow(ProductPageView).to receive(:search).and_raise(OpenSearch::Transport::Transport::Errors::NotFound)
     end
 
     it "by_product_and_date returns an empty hash" do
@@ -356,7 +356,7 @@ describe CreatorAnalytics::ProductPageViews do
 
         # Page view at July 15, 00:30 PDT = July 15, 07:30 UTC
         add_page_view(product, Time.utc(2025, 7, 15, 7, 30))
-        ProductPageView.__elasticsearch__.refresh_index!
+        ProductPageView.__opensearch__.refresh_index!
 
         service = described_class.new(
           user: user,
@@ -382,7 +382,7 @@ describe CreatorAnalytics::ProductPageViews do
         add_page_view(product, Time.utc(2025, 3, 9, 7, 0))
         # Page view on March 10 at 01:00 AM PDT = March 10, 08:00 UTC (after DST starts)
         add_page_view(product, Time.utc(2025, 3, 10, 8, 0))
-        ProductPageView.__elasticsearch__.refresh_index!
+        ProductPageView.__opensearch__.refresh_index!
 
         service = described_class.new(
           user: user,
@@ -409,7 +409,7 @@ describe CreatorAnalytics::ProductPageViews do
           add_page_view(product, Time.zone.parse("2026-03-22 01:15:00").utc, referrer_domain: "google.com")
           add_page_view(product, Time.zone.parse("2026-03-23 00:15:00").utc, referrer_domain: "t.co")
         end
-        ProductPageView.__elasticsearch__.refresh_index!
+        ProductPageView.__opensearch__.refresh_index!
 
         service = described_class.new(
           user: user,

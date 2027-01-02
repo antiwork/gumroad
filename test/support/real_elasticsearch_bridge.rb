@@ -15,7 +15,7 @@
 # (or an ensure block, when only one test in a large class needs it).
 module RealElasticsearchBridge
   def self.real_client
-    @real_client ||= Elasticsearch::Client.new(
+    @real_client ||= OpenSearch::Client.new(
       host: ENV.fetch("ELASTICSEARCH_HOST"),
       retry_on_failure: 5,
       transport_options: { request: { timeout: 15 } },
@@ -26,7 +26,7 @@ module RealElasticsearchBridge
   # Point the stubbed client (installed everywhere) at real Elasticsearch for the
   # duration of the test via the thread-local flag test_helper honors, and give
   # the models isolated index names so runs on the shared cluster don't collide.
-  # No client objects are swapped, so elasticsearch-model's per-class client
+  # No client objects are swapped, so opensearch-model's per-class client
   # memoization is a non-issue and nothing leaks between test classes.
   #
   # Two limits worth knowing before extending this:
@@ -48,7 +48,7 @@ module RealElasticsearchBridge
     Thread.current[:minitest_real_es] = RealElasticsearchBridge.real_client
     models.each do |model|
       model.index_name("minitest-#{ENV.fetch('TEST_DATABASE_NAME', 'test')}-#{model.name.parameterize}")
-      model.__elasticsearch__.create_index!(force: true)
+      model.__opensearch__.create_index!(force: true)
     end
   end
 
@@ -56,7 +56,7 @@ module RealElasticsearchBridge
     return unless @es_models
     @es_models.each do |model|
       begin
-        model.__elasticsearch__.delete_index!
+        model.__opensearch__.delete_index!
       rescue StandardError
         # index may already be gone; ignore
       end
@@ -67,12 +67,12 @@ module RealElasticsearchBridge
   end
 
   def recreate_model_index(model)
-    model.__elasticsearch__.create_index!(force: true)
+    model.__opensearch__.create_index!(force: true)
   end
 
   def index_model_records(model)
     model.import(refresh: true, force: true)
-  rescue Elasticsearch::Transport::Transport::Errors::BadRequest => e
+  rescue OpenSearch::Transport::Transport::Errors::BadRequest => e
     raise unless e.message.include?("resource_already_exists_exception")
     model.import(refresh: true)
   end

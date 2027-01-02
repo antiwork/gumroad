@@ -9,9 +9,9 @@ describe "ProductCustomDomainScenario", type: :system, js: true do
 
   before do
     allow(Resolv::DNS).to receive_message_chain(:new, :getresources).and_return([double(name: "domains.gumroad.com")])
-    Link.__elasticsearch__.create_index!(force: true)
-    product.__elasticsearch__.index_document
-    Link.__elasticsearch__.refresh_index!
+    Link.__opensearch__.create_index!(force: true)
+    product.__opensearch__.index_document
+    Link.__opensearch__.refresh_index!
   end
 
   it "successfully purchases the linked product" do

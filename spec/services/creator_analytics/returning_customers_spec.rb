@@ -203,7 +203,7 @@ describe CreatorAnalytics::ReturningCustomers, :elasticsearch_wait_for_refresh d
     buy(book_one, "reader@example.com", Time.utc(2025, 6, 1))
     index_model_records(Purchase)
     # Global ordinals exist only for an index with more than one segment, so this order gets its own.
-    buy(book_one, "reader@example.com", Time.utc(2026, 1, 5)).__elasticsearch__.index_document
+    buy(book_one, "reader@example.com", Time.utc(2026, 1, 5)).__opensearch__.index_document
 
     result = described_class.new(seller:, start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 1, 31)).as_json
 

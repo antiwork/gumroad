@@ -73,11 +73,11 @@ class OmnibarSearchPresenter
           url: customer_sale_path(purchase.external_id),
         }
       end
-    rescue Elasticsearch::Transport::Transport::Errors::BadRequest => e
+    rescue OpenSearch::Transport::Transport::Errors::BadRequest => e
       # A query the index rejects is ours to fix; an index that is down is already being paged about.
       ErrorNotifier.notify(e)
       nil
-    rescue Faraday::Error, Elasticsearch::Transport::Transport::Error
+    rescue Faraday::Error, OpenSearch::Transport::Transport::Error
       nil
     end
 end

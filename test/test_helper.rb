@@ -26,7 +26,7 @@ DynamodbSetup.prepare_test_environment
 # request to localhost:9200, where 6 Faraday retries × N parallel test workers
 # saturates the connection pool (each retry holds the AR thread inside an
 # Executor wrapper) and crashes the whole suite.
-require "elasticsearch"
+require "opensearch"
 fake_es = Object.new
 # Real Elasticsearch echoes every requested aggregation back with a computed
 # value; the empty-data equivalent is a zero. Stats code (User#sales_cents_total,
@@ -81,10 +81,10 @@ if defined?(EsClient)
   Object.send(:remove_const, :EsClient)
 end
 Object.const_set(:EsClient, fake_es)
-# Elasticsearch::Model.client is the lookup used by classes that `include
-# Elasticsearch::Model` (Purchase, ConfirmedFollowerEvent, ProductPageView,
+# OpenSearch::Model.client is the lookup used by classes that `include
+# OpenSearch::Model` (Purchase, ConfirmedFollowerEvent, ProductPageView,
 # etc.). Set it to the fake too.
-Elasticsearch::Model.client = fake_es if defined?(Elasticsearch::Model)
+OpenSearch::Model.client = fake_es if defined?(OpenSearch::Model)
 
 # Stub WithMaxExecutionTime in tests — it issues SET SESSION max_execution_time
 # on the AR connection. Tests don't need real query timeouts; just yield the block.

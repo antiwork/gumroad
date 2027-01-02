@@ -8,7 +8,7 @@ describe ProductOfferCodeIndexingService do
   let(:eur) { create(:product, user: seller, price_currency_type: "eur", price_cents: 1000) }
 
   def indexed_codes(product)
-    product.__elasticsearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")
+    product.__opensearch__.client.get(index: Link.index_name, id: product.id).dig("_source", "offer_codes")
   end
 
   it "matches the existing search value for currencies, exclusions, deleted codes and mixed associations" do
@@ -27,21 +27,21 @@ describe ProductOfferCodeIndexingService do
 
   it "continues past a missing document but raises on a missing index" do
     products = [usd, eur]
-    usd.__elasticsearch__.delete_document
+    usd.__opensearch__.delete_document
     expect { described_class.new(products).perform }.not_to raise_error
     expect(indexed_codes(eur)).to eq([])
     expect(indexed_codes(usd)).to eq([])
-    allow(eur.__elasticsearch__).to receive(:update_document_attributes).and_raise(Elasticsearch::Transport::Transport::Errors::NotFound, "index_not_found_exception")
-    expect { described_class.new([eur]).perform }.to raise_error(Elasticsearch::Transport::Transport::Errors::NotFound, /index_not_found/)
+    allow(eur.__opensearch__).to receive(:update_document_attributes).and_raise(OpenSearch::Transport::Transport::Errors::NotFound, "index_not_found_exception")
+    expect { described_class.new([eur]).perform }.to raise_error(OpenSearch::Transport::Transport::Errors::NotFound, /index_not_found/)
   end
 
   it "raises without creating or acknowledging an absent index" do
     product = usd
     original_name = Link.index_name
     allow(Link).to receive(:index_name).and_return("missing-offer-code-index-#{SecureRandom.hex(8)}")
-    expect { described_class.new([product]).perform }.to raise_error(Elasticsearch::Transport::Transport::Errors::NotFound, /index_not_found/)
-    expect(Link.__elasticsearch__.client.indices.exists?(index: Link.index_name)).to be(false)
-    expect(Link.__elasticsearch__.client.indices.exists?(index: original_name)).to be(true)
+    expect { described_class.new([product]).perform }.to raise_error(OpenSearch::Transport::Transport::Errors::NotFound, /index_not_found/)
+    expect(Link.__opensearch__.client.indices.exists?(index: Link.index_name)).to be(false)
+    expect(Link.__opensearch__.client.indices.exists?(index: original_name)).to be(true)
   end
 
   it "matches the existing capped value when timestamps tie across both sources" do
@@ -85,9 +85,9 @@ describe ProductOfferCodeIndexingService do
   it "reports a single product failure and keeps indexing the rest of the batch" do
     products = [usd, eur]
     create(:universal_offer_code, user: seller, code: "KEEP", currency_type: nil, amount_cents: nil, amount_percentage: 10)
-    allow(usd.__elasticsearch__).to receive(:update_document_attributes).and_raise(Elasticsearch::Transport::Transport::Errors::BadRequest, "mapper_parsing_exception")
+    allow(usd.__opensearch__).to receive(:update_document_attributes).and_raise(OpenSearch::Transport::Transport::Errors::BadRequest, "mapper_parsing_exception")
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::BadRequest),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::BadRequest),
       product_id: usd.id,
       user_id: seller.id
     )
@@ -98,10 +98,10 @@ describe ProductOfferCodeIndexingService do
   it "reports a missing-document fallback permanent failure without stopping later products" do
     products = [usd, eur]
     create(:universal_offer_code, user: seller, code: "KEEP", currency_type: nil, amount_cents: nil, amount_percentage: 10)
-    usd.__elasticsearch__.delete_document
-    allow(usd.__elasticsearch__).to receive(:index_document).and_raise(Elasticsearch::Transport::Transport::Errors::BadRequest, "mapper_parsing_exception")
+    usd.__opensearch__.delete_document
+    allow(usd.__opensearch__).to receive(:index_document).and_raise(OpenSearch::Transport::Transport::Errors::BadRequest, "mapper_parsing_exception")
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::BadRequest),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::BadRequest),
       product_id: usd.id,
       user_id: seller.id
     )
@@ -111,48 +111,48 @@ describe ProductOfferCodeIndexingService do
 
 
   it "re-raises index-wide HTTP 400 failures after notifying so pending work stays pinned" do
-    allow(usd.__elasticsearch__).to receive(:update_document_attributes)
-      .and_raise(Elasticsearch::Transport::Transport::Errors::BadRequest, "[400] index_closed_exception")
+    allow(usd.__opensearch__).to receive(:update_document_attributes)
+      .and_raise(OpenSearch::Transport::Transport::Errors::BadRequest, "[400] index_closed_exception")
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::BadRequest),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::BadRequest),
       product_id: usd.id,
       user_id: seller.id
     )
-    expect { described_class.new([usd, eur]).perform }.to raise_error(Elasticsearch::Transport::Transport::Errors::BadRequest, /index_closed/)
+    expect { described_class.new([usd, eur]).perform }.to raise_error(OpenSearch::Transport::Transport::Errors::BadRequest, /index_closed/)
   end
 
   it "re-raises request-wide parsing_exception after notifying so pending work stays pinned" do
-    allow(usd.__elasticsearch__).to receive(:update_document_attributes)
-      .and_raise(Elasticsearch::Transport::Transport::Errors::BadRequest, "[400] parsing_exception")
+    allow(usd.__opensearch__).to receive(:update_document_attributes)
+      .and_raise(OpenSearch::Transport::Transport::Errors::BadRequest, "[400] parsing_exception")
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::BadRequest),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::BadRequest),
       product_id: usd.id,
       user_id: seller.id
     )
-    expect { described_class.new([usd, eur]).perform }.to raise_error(Elasticsearch::Transport::Transport::Errors::BadRequest, /parsing_exception/)
+    expect { described_class.new([usd, eur]).perform }.to raise_error(OpenSearch::Transport::Transport::Errors::BadRequest, /parsing_exception/)
   end
 
   it "re-raises unclassified Elasticsearch failures after notifying so pending work stays pinned" do
-    allow(usd.__elasticsearch__).to receive(:update_document_attributes)
-      .and_raise(Elasticsearch::Transport::Transport::Errors::Unauthorized, "[401] security_exception")
+    allow(usd.__opensearch__).to receive(:update_document_attributes)
+      .and_raise(OpenSearch::Transport::Transport::Errors::Unauthorized, "[401] security_exception")
     expect(ErrorNotifier).to receive(:notify).with(
-      an_instance_of(Elasticsearch::Transport::Transport::Errors::Unauthorized),
+      an_instance_of(OpenSearch::Transport::Transport::Errors::Unauthorized),
       product_id: usd.id,
       user_id: seller.id
     )
-    expect { described_class.new([usd, eur]).perform }.to raise_error(Elasticsearch::Transport::Transport::Errors::Unauthorized, /401/)
+    expect { described_class.new([usd, eur]).perform }.to raise_error(OpenSearch::Transport::Transport::Errors::Unauthorized, /401/)
   end
 
   it "re-raises retryable transport failures so the seller scan stays pinned" do
-    allow(usd.__elasticsearch__).to receive(:update_document_attributes).and_raise(Faraday::TimeoutError)
+    allow(usd.__opensearch__).to receive(:update_document_attributes).and_raise(Faraday::TimeoutError)
     expect(ErrorNotifier).not_to receive(:notify)
     expect { described_class.new([usd, eur]).perform }.to raise_error(Faraday::TimeoutError)
   end
 
   it "re-raises Elasticsearch 429 throttling delivered as a generic ServerError" do
-    allow(usd.__elasticsearch__).to receive(:update_document_attributes)
-      .and_raise(Elasticsearch::Transport::Transport::ServerError, "[429] es_rejected_execution_exception")
+    allow(usd.__opensearch__).to receive(:update_document_attributes)
+      .and_raise(OpenSearch::Transport::Transport::ServerError, "[429] es_rejected_execution_exception")
     expect(ErrorNotifier).not_to receive(:notify)
-    expect { described_class.new([usd, eur]).perform }.to raise_error(Elasticsearch::Transport::Transport::ServerError, /429/)
+    expect { described_class.new([usd, eur]).perform }.to raise_error(OpenSearch::Transport::Transport::ServerError, /429/)
   end
 end

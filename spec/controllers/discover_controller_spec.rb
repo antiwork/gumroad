@@ -230,7 +230,7 @@ describe DiscoverController, type: :controller, inertia: true do
           product = create(:product, :recommendable, name: "Seen Before")
           Link.import(force: true, refresh: true)
           add_page_view(product, 1.day.ago.iso8601, user_id: user.id)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
 
           get :index
 
@@ -261,7 +261,7 @@ describe DiscoverController, type: :controller, inertia: true do
           product = create(:product, :recommendable, name: "Seen Anonymously")
           Link.import(force: true, refresh: true)
           add_page_view(product, 1.day.ago.iso8601, browser_guid:)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
 
           get :index
 
@@ -284,7 +284,7 @@ describe DiscoverController, type: :controller, inertia: true do
           product = create(:product, :recommendable)
           Link.import(force: true, refresh: true)
           add_page_view(product, 1.day.ago.iso8601, browser_guid: control_guid)
-          ProductPageView.__elasticsearch__.refresh_index!
+          ProductPageView.__opensearch__.refresh_index!
 
           logged_lines = []
           allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|

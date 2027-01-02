@@ -76,7 +76,7 @@ module Product::Searchable
   MAX_TOP_CREATORS_SIZE = 50
 
   included do
-    include Elasticsearch::Model
+    include OpenSearch::Model
     include AfterCommitEverywhere
 
     index_name "products#{ENV.fetch("ES_INDEX_SUFFIX", "")}"
@@ -192,7 +192,7 @@ module Product::Searchable
       # Integer only: public search endpoints pass request params (strings, arrays) straight through,
       # so only server-side callers can change the size.
       top_creators_size = params[:top_creators_size].is_a?(Integer) ? params[:top_creators_size].clamp(1, MAX_TOP_CREATORS_SIZE) : TOP_CREATORS_SIZE
-      search_options = Elasticsearch::DSL::Search.search do
+      search_options = OpenSearch::DSL::Search.search do
         size params.fetch(:size, RECOMMENDED_PRODUCTS_PER_PAGE).to_i
         from (params[:from].to_i - 1).clamp(0, MAX_RESULT_WINDOW - size)
         _source false
@@ -482,7 +482,7 @@ module Product::Searchable
     def page_layout_page_ids(query, product_ids, from:, size:)
       matching = []
       product_ids.each_slice(MAX_RESULT_WINDOW) do |ids|
-        response = __elasticsearch__.search(
+        response = __opensearch__.search(
           query: { bool: { filter: [query, { terms: { _id: ids } }] } },
           _source: false,
           size: ids.size,
@@ -506,7 +506,7 @@ module Product::Searchable
 
     def filetype_options(params)
       filetype_search_options = search_options(params.except(:filetypes, :sort))
-      Elasticsearch::DSL::Search.search do
+      OpenSearch::DSL::Search.search do
         query filetype_search_options[:query]
 
         aggregation "filetypes.keyword" do
@@ -520,7 +520,7 @@ module Product::Searchable
 
     def taxonomy_attribute_options(params)
       taxonomy_attribute_search_options = search_options(params.except(:taxonomy_attribute_filters, :sort))
-      Elasticsearch::DSL::Search.search do
+      OpenSearch::DSL::Search.search do
         query taxonomy_attribute_search_options[:query]
 
         aggregation "taxonomy_attribute_filters" do
@@ -533,7 +533,7 @@ module Product::Searchable
     end
 
     def partial_search_options(params)
-      Elasticsearch::DSL::Search.search do
+      OpenSearch::DSL::Search.search do
         size MAX_PARTIAL_SEARCH_RESULTS
         query do
           bool do

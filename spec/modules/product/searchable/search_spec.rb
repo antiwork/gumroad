@@ -137,9 +137,9 @@ describe "Product::Searchable - Search scenarios" do
         params = { min_price: "0", max_price: "2344444444444444" }
         search_options = Link.search_options(params)
 
-        # Should not raise Elasticsearch::Transport::Transport::Errors::BadRequest
+        # Should not raise OpenSearch::Transport::Transport::Errors::BadRequest
         records = Link.search(search_options).records
-        expect(records).to be_an(Elasticsearch::Model::Response::Records)
+        expect(records).to be_an(OpenSearch::Model::Response::Records)
       end
 
       it "clamps negative price filter values to zero" do
@@ -147,7 +147,7 @@ describe "Product::Searchable - Search scenarios" do
         search_options = Link.search_options(params)
 
         records = Link.search(search_options).records
-        expect(records).to be_an(Elasticsearch::Model::Response::Records)
+        expect(records).to be_an(OpenSearch::Model::Response::Records)
       end
 
       it "ignores a non-Hash :search param instead of injecting it into the bool query" do
@@ -156,7 +156,7 @@ describe "Product::Searchable - Search scenarios" do
 
         expect(search_options[:query][:bool][:must]).to all(be_a(Hash))
         records = Link.search(search_options).records
-        expect(records).to be_an(Elasticsearch::Model::Response::Records)
+        expect(records).to be_an(OpenSearch::Model::Response::Records)
       end
 
       it "still appends a Hash :search param as a query clause" do
@@ -502,9 +502,9 @@ describe "Product::Searchable - Search scenarios" do
         creator = create(:compliant_user)
         created_at = Time.current.change(usec: 0)
         products = create_list(:product, 11, user: creator, created_at:)
-        Link.__elasticsearch__.create_index!(force: true)
-        products.each { |product| product.__elasticsearch__.index_document }
-        Link.__elasticsearch__.refresh_index!
+        Link.__opensearch__.create_index!(force: true)
+        products.each { |product| product.__opensearch__.index_document }
+        Link.__opensearch__.refresh_index!
 
         [ProductSortKey::PAGE_LAYOUT, ProductSortKey::NEWEST, ProductSortKey::HIGHEST_RATED].each do |sort|
           pages = [1, 10].map do |from|

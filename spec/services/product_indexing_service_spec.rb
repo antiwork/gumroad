@@ -14,19 +14,19 @@ describe ProductIndexingService do
 
       described_class.perform(product: @product, action: "index")
 
-      Link.__elasticsearch__.refresh_index!
-      # This would have raised Elasticsearch::Transport::Transport::Errors::NotFound if the document wasn't found
+      Link.__opensearch__.refresh_index!
+      # This would have raised OpenSearch::Transport::Transport::Errors::NotFound if the document wasn't found
       expect { EsClient.get(index: Link.index_name, id: @product.id) }.not_to raise_error
     end
 
     it "can update documents" do
-      Link.__elasticsearch__.refresh_index!
+      Link.__opensearch__.refresh_index!
       # Change the name without triggering callbacks for the purpose of this test
       @product.update_column(:name, "updated name")
 
       described_class.perform(product: @product, action: "update", attributes_to_update: ["name"])
 
-      Link.__elasticsearch__.refresh_index!
+      Link.__opensearch__.refresh_index!
       expect(EsClient.get(index: Link.index_name, id: @product.id).dig("_source", "name")).to eq("updated name")
     end
 
@@ -36,7 +36,7 @@ describe ProductIndexingService do
 
       expect do
         described_class.perform(product: @product, action: "update", attributes_to_update: ["name"])
-      end.to raise_error(Elasticsearch::Transport::Transport::Errors::NotFound)
+      end.to raise_error(OpenSearch::Transport::Transport::Errors::NotFound)
     end
 
     context "when on_failure = :async" do

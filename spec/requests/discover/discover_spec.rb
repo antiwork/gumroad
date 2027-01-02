@@ -147,12 +147,12 @@ describe("Discover", js: true, type: :system) do
       end
 
       it "sets the tags, and search query based on the URL and displays the correct results" do
-        Link.__elasticsearch__.create_index!(force: true)
+        Link.__opensearch__.create_index!(force: true)
         @product.tag!("action")
         @product.tag!("book")
         @product.update_attribute(:taxonomy, films_taxonomy)
-        @product.__elasticsearch__.index_document
-        Link.__elasticsearch__.refresh_index!
+        @product.__opensearch__.index_document
+        Link.__opensearch__.refresh_index!
 
         visit discover_url(host: discover_host, tags: "action,book", query: @product.name.split(" ")[0])
         wait_for_ajax
@@ -411,12 +411,12 @@ describe("Discover", js: true, type: :system) do
   end
 
   it "displays a link to the user's profile page with the recommended_by query parameter" do
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     product = create(:product, name: "Nothing but pine martens", price_cents: 3378, user: create(:compliant_user, name: "Sam Smith", username: "sam"))
     allow(product).to receive(:recommendable?).and_return(true)
     allow(product).to receive(:reviews_count).and_return(1)
-    product.__elasticsearch__.index_document
-    Link.__elasticsearch__.refresh_index!
+    product.__opensearch__.index_document
+    Link.__opensearch__.refresh_index!
 
     visit discover_url(host: discover_host)
 
@@ -434,7 +434,7 @@ describe("Discover", js: true, type: :system) do
   end
 
   it "displays thumbnail in preview if available" do
-    Link.__elasticsearch__.create_index!(force: true)
+    Link.__opensearch__.create_index!(force: true)
     product = create(:product, name: "Nothing but pine martens", price_cents: 3378, user: create(:compliant_user, name: "Sam Smith", username: "sam"))
 
     create(:thumbnail, product:)
@@ -443,8 +443,8 @@ describe("Discover", js: true, type: :system) do
 
     allow(product).to receive(:recommendable?).and_return(true)
     allow(product).to receive(:reviews_count).and_return(1)
-    product.__elasticsearch__.index_document
-    Link.__elasticsearch__.refresh_index!
+    product.__opensearch__.index_document
+    Link.__opensearch__.refresh_index!
 
     visit discover_url(host: discover_host)
 
