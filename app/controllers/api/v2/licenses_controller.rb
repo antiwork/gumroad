@@ -37,6 +37,9 @@ class Api::V2::LicensesController < Api::V2::BaseController
   def verify
     return render json: { success: false, message: "This license key has been disabled." }, status: :not_found if @license.disabled?
 
+    check_device
+    return if performed?
+
     update_license_uses
     success_with_license
   end
@@ -56,6 +59,30 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
     def update_license_uses
       @license.increment!(:uses) if params[:increment_uses_count]
+    end
+
+    # Nothing is checked or stored when the app sends no device_id or the seller set no device limit.
+    def check_device
+      limit = @license.device_limit
+      return if limit.nil? || params[:device_id].nil?
+      return unless valid_string_params?(:device_id)
+      return if params[:device_id].blank?
+      return unless valid_string_params?(:device_name)
+
+      device = @license.claim_device(params[:device_id], limit:, name: params[:device_name])
+      if device.nil?
+        message = "This license key has reached its limit of #{limit} #{"device".pluralize(limit)}. Ask the seller to remove a device."
+        render json: { success: false, message:, error_code: "device_limit_reached" }, status: :not_found
+      elsif device.removed?
+        message = "The seller removed this device from the license key. Ask the seller to allow it again."
+        render json: { success: false, message:, error_code: "device_removed" }, status: :not_found
+      end
+    rescue License::KeyChanged
+      license_not_found
+    end
+
+    def license_not_found
+      render json: { success: false, message: "That license does not exist for the provided product." }, status: :not_found
     end
 
     def fetch_valid_license
@@ -83,8 +110,7 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
       # Skip verifying product_permalink when product_id is present
       if @license.blank? || (params[:product_id].blank? && !product.matches_permalink?(params[:product_permalink]))
-        message = "That license does not exist for the provided product."
-        render json: { success: false, message: }, status: :not_found
+        license_not_found
       elsif @license.purchase&.is_access_revoked?
         message = "Access to the purchase associated with this license has expired."
         render json: { success: false, message: }, status: :not_found
@@ -93,6 +119,9 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
     def success_with_license
       json = { success: true }.merge(@license.as_json(only: [:uses]))
+      if (device_limit = @license.device_limit)
+        json.merge!(device_count: @license.license_devices.active.count, device_limit:)
+      end
       if @license.purchase.present?
         purchase = @license.purchase
         json[:purchase] = purchase.payload_for_ping_notification.merge(purchase_as_json(purchase))
@@ -102,13 +131,16 @@ class Api::V2::LicensesController < Api::V2::BaseController
       render json:
     end
 
-    def clean_params
-      %i[license_key product_id product_permalink id link_id].each do |key|
-        next if params[key].nil?
-        next if params[key].is_a?(String)
+    def valid_string_params?(*keys)
+      key = keys.find { |k| !params[k].nil? && !params[k].is_a?(String) }
+      return true unless key
 
-        return render json: { success: false, message: "The '#{key}' parameter must be a string." }, status: :bad_request
-      end
+      render json: { success: false, message: "The '#{key}' parameter must be a string." }, status: :bad_request
+      false
+    end
+
+    def clean_params
+      return unless valid_string_params?(:license_key, :product_id, :product_permalink, :id, :link_id)
 
       # `link_id` and `id` are legacy ways to pass in the product's permalink, no longer documented but used in the wild
       # The order of these parameters matters to properly support legacy requests!

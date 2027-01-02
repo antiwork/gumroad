@@ -1620,8 +1620,17 @@ export const ContentTabContent = ({ selectedVariantId }: { selectedVariantId: st
 };
 
 export const ContentTab = () => {
-  const { id, awsKey, s3Url, currentSellerExternalId, product, updateProduct, uniquePermalink, variantIdMappings } =
-    useProductEditContext();
+  const {
+    id,
+    awsKey,
+    s3Url,
+    currentSellerExternalId,
+    product,
+    updateProduct,
+    uniquePermalink,
+    variantIdMappings,
+    licenseDeviceLimitHelpAvailable,
+  } = useProductEditContext();
   const [rawSelectedVariantId, setSelectedVariantId] = React.useState(product.variants[0]?.id ?? null);
   // A successful save swaps the client-generated ids of variants created this
   // session for their canonical server ids — follow the mapping so the
@@ -1725,6 +1734,9 @@ export const ContentTab = () => {
     isMultiSeatLicense: product.native_type === "call" ? null : product.is_multiseat_license,
     seats: product.is_multiseat_license ? 5 : null,
     onIsMultiSeatLicenseChange: (value: boolean) => updateProduct({ is_multiseat_license: value }),
+    deviceLimit: product.license_device_limit,
+    deviceLimitHelpAvailable: licenseDeviceLimitHelpAvailable ?? false,
+    onDeviceLimitChange: (value: number | null) => updateProduct({ license_device_limit: value }),
     productId: id,
   };
 

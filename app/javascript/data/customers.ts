@@ -13,7 +13,16 @@ export type Discount = ({ type: "fixed"; cents: number } | { type: "percent"; pe
   code: string | null;
 };
 
-export type License = { id: string; key: string; enabled: boolean; uses: number };
+export type LicenseDevice = { id: string; name: string; last_seen_at: string; removed: boolean };
+export type LicenseDevices = { limit: number; count: number; next_page: number | null; items: LicenseDevice[] };
+export type License = {
+  id: string;
+  key: string;
+  enabled: boolean;
+  uses: number;
+  // null when the product has no device limit, and in lists of sales.
+  devices: LicenseDevices | null;
+};
 export type Address = {
   full_name: string;
   street_address: string;
@@ -363,6 +372,28 @@ export const adjustLicenseUses = async (licenseId: string, delta: number) => {
   if (!response.ok) throw new ResponseError(await getErrorMessage(response));
   return cast<{ uses: number }>(await response.json()).uses;
 };
+
+export const getLicenseDevices = async (licenseId: string, page: number) => {
+  const response = await request({
+    method: "GET",
+    accept: "json",
+    url: Routes.license_devices_path(licenseId, { page }),
+  });
+  if (!response.ok) throw new ResponseError(await getErrorMessage(response));
+  return cast<{ devices: LicenseDevices }>(await response.json()).devices;
+};
+
+const updateLicenseDevice = async (method: "PUT" | "DELETE", licenseId: string, deviceId: string) => {
+  const response = await request({ method, accept: "json", url: Routes.license_device_path(licenseId, deviceId) });
+  if (!response.ok) throw new ResponseError(await getErrorMessage(response));
+  return cast<{ count: number; device: LicenseDevice }>(await response.json());
+};
+
+export const removeLicenseDevice = (licenseId: string, deviceId: string) =>
+  updateLicenseDevice("DELETE", licenseId, deviceId);
+
+export const allowLicenseDeviceAgain = (licenseId: string, deviceId: string) =>
+  updateLicenseDevice("PUT", licenseId, deviceId);
 
 export const markShipped = (purchaseId: string, trackingUrl: string) =>
   request({

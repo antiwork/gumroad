@@ -1118,6 +1118,35 @@ describe "Sales page", type: :system, js: true do
           expect(page).to_not have_button("Reset uses")
         end
       end
+
+      it "removes a device from the license and allows it again" do
+        Feature.activate_user(:license_device_limit, seller)
+        membership.update!(license_device_limit: 10)
+        purchase2.license.update!(link: membership)
+        create_list(:license_device, 10, license: purchase2.license)
+        device = create(:license_device, license: purchase2.license, name: "Studio iMac", last_seen_at: 1.day.ago)
+        visit customer_sale_path(purchase2.external_id)
+
+        within_section "License key", section_element: :section do
+          expect(page).to have_text("Devices 11 of 20", normalize_ws: true)
+          expect(page).to_not have_text("Studio iMac")
+          click_on "Show more"
+          click_on "Remove: Studio iMac"
+        end
+        expect(page).to have_alert(text: "Device removed")
+        expect(device.reload).to be_removed
+
+        within_section "License key", section_element: :section do
+          expect(page).to have_text("Devices 10 of 20", normalize_ws: true)
+          click_on "Allow again: Studio iMac"
+        end
+        expect(page).to have_alert(text: "Device allowed again")
+        expect(device.reload).to_not be_removed
+
+        within_section "License key", section_element: :section do
+          expect(page).to have_text("Devices 11 of 20", normalize_ws: true)
+        end
+      end
     end
 
     describe "shipping" do

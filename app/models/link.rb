@@ -125,6 +125,8 @@ class Link < ApplicationRecord
   # accepting characters at the point the server would reject the value.
   CUSTOM_PERMALINK_MAX_LENGTH = 255
 
+  MAX_LICENSE_DEVICE_LIMIT = 1_000
+
   belongs_to :user, optional: true
   has_many :prices
   has_many :alive_prices, -> { alive }, class_name: "Price"
@@ -287,6 +289,7 @@ class Link < ApplicationRecord
   validate :custom_failed_payment_text_is_plain_text
   validates :receipt_upsell_text, length: { maximum: Product::Validations::MAX_RECEIPT_UPSELL_TEXT_LENGTH }
   validate :receipt_upsell_product_is_valid
+  validate :license_device_limit_is_in_range
   validates_presence_of :filetype
   validates_presence_of :filegroup
   validate :bundle_is_not_in_bundle, if: :is_bundle_changed?
@@ -368,6 +371,9 @@ class Link < ApplicationRecord
   # `offers_membership_length_choice?`, which also checks the feature flag.
   attr_json_data_accessor :membership_length_choice_enabled, default: -> { false }
   attr_json_data_accessor :membership_renews_by_default, default: -> { false }
+  # How many devices can use each license key. Read through `enforced_license_device_limit`, which also
+  # checks the feature flag.
+  attr_json_data_reader :license_device_limit
   attr_json_data_accessor :product_layout, default: "classic"
   attr_json_data_accessor :content_moderation_disabled, default: -> { false }
   alias_method :content_moderation_disabled?, :content_moderation_disabled
@@ -899,6 +905,14 @@ class Link < ApplicationRecord
   # Read this instead of the raw flag anywhere that decides whether to show or apply seats.
   def multiseat_license_enabled?
     is_multiseat_license? && native_type != NATIVE_TYPE_CALL
+  end
+
+  def license_device_limit=(value)
+    set_json_data_for_attr("license_device_limit", ActiveModel::Type::Integer.new.cast(value))
+  end
+
+  def enforced_license_device_limit
+    license_device_limit if license_device_limit && Feature.active?(:license_device_limit, user)
   end
 
   def eligible_for_installment_plans?

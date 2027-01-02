@@ -116,6 +116,21 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
       )
     end
 
+    it "exposes the devices of a license key, also for a product in a bundle" do
+      Feature.activate_user(:license_device_limit, seller)
+      licensed_product = create(:product, user: seller, is_licensed: true, license_device_limit: 3)
+      bundle_purchase = create(:purchase, seller:, link: create(:product, user: seller, is_bundle: true), is_bundle_purchase: true)
+      product_purchase = create(:purchase, seller:, link: licensed_product, is_bundle_product_purchase: true)
+      create(:bundle_product_purchase, bundle_purchase:, product_purchase:)
+      create(:license_device, license: create(:license, link: licensed_product, purchase: product_purchase), name: "MacBook Pro")
+
+      get :show, params: { purchase_id: product_purchase.external_id }
+      expect(inertia.props[:customer][:license][:devices]).to include(limit: 3, count: 1, items: [include(name: "MacBook Pro")])
+
+      get :show, params: { purchase_id: bundle_purchase.external_id }
+      expect(inertia.props[:product_purchases].sole[:license][:devices]).to include(limit: 3, count: 1)
+    end
+
     describe "purchase history" do
       let(:other_product) { create(:product, user: seller, name: "Second book") }
       let(:membership_product) { create(:membership_product, user: seller) }

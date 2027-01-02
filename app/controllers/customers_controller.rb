@@ -36,7 +36,7 @@ class CustomersController < Sellers::BaseController
   def show
     purchase = current_seller.sales.find_by_external_id!(params[:purchase_id])
     presenter = CustomerPresenter.new(purchase:)
-    customer_data = presenter.customer(pundit_user:)
+    customer_data = presenter.customer(pundit_user:, include_license_devices: true)
     user_presenter = UserPresenter.new(user: current_seller)
 
     render inertia: "Customers/Show",
@@ -50,7 +50,7 @@ class CustomersController < Sellers::BaseController
              missed_posts: InertiaRails.defer { presenter.missed_posts },
              charges: build_charges(purchase),
              purchase_history: build_purchase_history(purchase),
-             product_purchases: purchase.is_bundle_purchase ? purchase.product_purchases.map { CustomerPresenter.new(purchase: _1).customer(pundit_user:) } : [],
+             product_purchases: purchase.is_bundle_purchase ? purchase.product_purchases.map { CustomerPresenter.new(purchase: _1).customer(pundit_user:, include_license_devices: true) } : [],
            }
   end
 

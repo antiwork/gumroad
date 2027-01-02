@@ -871,6 +871,30 @@ describe Api::V2::SalesController do
         expect(response.parsed_body["sale"]["checkout_id"]).to eq(order.external_id)
       end
 
+      it "includes the devices of the license key when the seller set a device limit" do
+        Feature.activate_user(:license_device_limit, @seller)
+        @purchase.link.update!(is_licensed: true)
+        device = create(:license_device, license: create(:license, link: @purchase.link, purchase: @purchase), name: "MacBook Pro")
+
+        get :show, params: @params
+        expect(response.parsed_body["sale"].keys.grep(/\Alicense_device/)).to be_empty
+
+        @purchase.link.update!(license_device_limit: 3)
+        get :show, params: @params
+        expect(response.parsed_body["sale"]).to include(
+          "license_device_limit" => 3,
+          "license_device_count" => 1,
+          "license_devices" => [
+            { "id" => device.external_id, "name" => "MacBook Pro", "last_seen_at" => device.last_seen_at.iso8601, "removed" => false },
+          ]
+        )
+
+        stub_const("#{described_class}::MAX_LICENSE_DEVICES", 1)
+        create(:license_device, license: device.license, name: "Studio iMac", last_seen_at: 1.day.ago)
+        get :show, params: @params
+        expect(response.parsed_body["sale"]).to include("license_device_count" => 2, "license_devices" => [include("name" => "MacBook Pro")])
+      end
+
       it "includes invoice_url in the response" do
         get :show, params: @params
 

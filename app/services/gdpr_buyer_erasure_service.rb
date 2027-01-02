@@ -84,6 +84,7 @@ class GdprBuyerErasureService
       charges: -> { anonymize_charges! },
       dispute_evidences: -> { anonymize_dispute_evidences! },
       purchase_custom_fields: -> { anonymize_purchase_custom_fields! },
+      license_devices: -> { delete_license_devices! },
       credit_cards: -> { anonymize_credit_cards! },
     }.each do |step_name, step|
       run_step(step_name, &step)
@@ -422,6 +423,11 @@ class GdprBuyerErasureService
       counts[:purchase_custom_fields] = PurchaseCustomField.where(purchase_id: @purchase_ids).update_all(
         value: ANONYMIZED_VALUE,
       )
+    end
+
+    def delete_license_devices!
+      # The imported customer step can finish before a timeout rolls back this step.
+      counts[:license_devices] = LicenseDevice.erase_for_buyer!(purchase_ids: @purchase_ids, imported_customer_emails: [email, @anonymized_email])
     end
 
     def anonymize_credit_cards!

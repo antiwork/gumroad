@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class License < ApplicationRecord
+  class KeyChanged < StandardError; end
+  class DeviceLimitInactive < StandardError; end
+
   MANAGE_SECURE_ID_SCOPE = "manage_license"
 
   # Re-minted on every page load, so a TTL only ever costs a click from a tab left open past it.
@@ -23,6 +26,7 @@ class License < ApplicationRecord
   belongs_to :link, optional: true
   belongs_to :purchase, optional: true
   belongs_to :imported_customer, optional: true
+  has_many :license_devices
 
   before_validation :generate_serial, on: :create
   after_commit :update_purchase_search_index, on: :update
@@ -77,10 +81,53 @@ class License < ApplicationRecord
     set_uses!(0)
   end
 
+  # Frees the slots too, because the new key has not been used on any device yet. A device that the
+  # seller removed stays removed.
   def rotate!
-    self.serial = nil
-    generate_serial
-    save!
+    with_lock do
+      license_devices.active.delete_all
+      self.serial = nil
+      generate_serial
+      save!
+    end
+  end
+
+  # How many devices can use this key, or nil for any number. Each seat or copy of the purchase adds
+  # the same number again.
+  def device_limit
+    limit_per_seat = link&.enforced_license_device_limit
+    limit_per_seat * [purchase&.quantity.to_i, 1].max if limit_per_seat
+  end
+
+  # Finds the device, or links it when a slot is free. Returns nil when every slot is taken. A device
+  # that the seller removed comes back as removed, so it can't take a new slot.
+  def claim_device(device_id, limit:, name: nil)
+    verified_serial = serial
+    device_digest = LicenseDevice.digest(self, device_id)
+    device = license_devices.find_by(device_digest:) || with_lock do
+      # A rotation between verification and this lock must leave the new key's slots free.
+      raise KeyChanged if serial != verified_serial
+
+      license_devices.find_by(device_digest:) ||
+        (license_devices.create!(device_digest:, name:, last_seen_at: Time.current) if license_devices.active.count < limit)
+    end
+    device.seen!(name:) if device && !device.removed?
+    device
+  end
+
+  # Returns false when every slot is taken.
+  def allow_device_again!(device)
+    with_device_limit do |limit|
+      next false if license_devices.active.where.not(id: device.id).count >= limit
+
+      device.update!(removed_at: nil)
+    end
+  end
+
+  def remove_device!(device)
+    with_device_limit do
+      device.update!(removed_at: Time.current) unless device.removed?
+    end
   end
 
   def increment!(attribute, by = 1, touch: nil)
@@ -90,6 +137,17 @@ class License < ApplicationRecord
   end
 
   private
+    def with_device_limit
+      with_lock do
+        # The editor can change the limit while the seller manages devices in another tab.
+        link&.lock!
+        limit = device_limit
+        raise DeviceLimitInactive unless limit
+
+        yield limit
+      end
+    end
+
     def update_purchase_search_index
       fields = []
       fields << "license_serial" if previous_changes.key?("serial")

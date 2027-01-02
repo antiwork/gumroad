@@ -25,7 +25,7 @@ class CustomerPresenter
     end
   end
 
-  def customer(pundit_user:)
+  def customer(pundit_user:, include_license_devices: false)
     offer_code = purchase.original_offer_code
     variant = purchase.variant_attributes.first
     review = purchase.alive_original_product_review
@@ -108,6 +108,7 @@ class CustomerPresenter
           key: purchase.linked_license.serial,
           enabled: !purchase.linked_license.disabled?,
           uses: purchase.linked_license.uses,
+          devices: (LicenseDevicesPresenter.new(purchase.linked_license).props if include_license_devices && Pundit.policy!(pundit_user, [:audience, purchase]).manage_license?),
         } : nil,
       review: review.present? ?
         {

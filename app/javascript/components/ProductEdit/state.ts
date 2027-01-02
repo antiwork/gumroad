@@ -229,6 +229,8 @@ export type Product = {
   files: FileEntry[];
   has_same_rich_content_for_all_variants: boolean;
   is_multiseat_license: boolean;
+  // Absent when the seller cannot limit devices. A save then leaves the stored limit alone.
+  license_device_limit?: number | null;
   call_limitation_info: CallLimitationInfo | null;
   require_shipping: boolean;
   cancellation_discount: CancellationDiscount | null;
@@ -409,6 +411,7 @@ export const ProductEditContext = React.createContext<{
   hideWishlistButton?: boolean;
   descriptionImageGalleryEnabled?: boolean;
   mediaEmbedDisplaySettingsEnabled?: boolean;
+  licenseDeviceLimitHelpAvailable?: boolean;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;

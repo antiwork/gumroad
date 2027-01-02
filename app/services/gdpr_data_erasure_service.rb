@@ -933,6 +933,7 @@ class GdprDataErasureService
       # cutover may have counted.
       opted_out.each { |seller_id, email| FeatureAnnouncementNewsletterCutover.fence_buyer_resubscribe(seller_id, email) }
       @counts[:versions] += GdprVersionRedactor.redact!(item_type: "Purchase", item_ids: purchase_ids, attributes: pii.keys)
+      @counts[:license_devices] = LicenseDevice.erase_for_buyer!(purchase_ids:, imported_customer_emails: [original_email])
       anonymize_events!(purchase_ids)
       anonymize_gifts!(anonymized_email:, original_email:, purchase_ids:, purchase_pii: pii)
     end
@@ -1068,6 +1069,7 @@ class GdprDataErasureService
         products_deleted: @products_deleted,
         carts_anonymized: @counts[:carts],
         gifts_anonymized: @counts[:gifts],
+        license_devices_deleted: @counts[:license_devices],
         sent_post_emails_deleted: @counts[:sent_post_emails],
         audience_members_anonymized: @counts[:audience_members],
         followers_anonymized: @counts[:followers],

@@ -8,6 +8,9 @@
     <li><a href="#Setting-up-a-product-with-license-keys-CG7_h">Setting up a product with license keys</a>
       <ul>
         <li><a href="#multi-seat">Issuing multi-seat licenses</a></li>
+        <% if Feature.active?(:license_device_limit) %>
+          <li><a href="#device-limit">Limiting the number of devices</a></li>
+        <% end %>
       </ul>
     </li>
     <li><a href="#where-customers-find-their-key">Where your customers find their license key</a></li>
@@ -39,11 +42,23 @@
   <figure><%= image_tag "https://d33v4339jhl8k0.cloudfront.net/docs/assets/5c4657ad2c7d3a66e32d763f/images/639b0a1c2e586565571c20eb/file-4oW74KD2yB.gif" %></figure>
   <p>For memberships, customers will immediately be charged a prorated amount if the number of seats increases. However, for a decrease in seats, their membership will get updated at the end of the current billing cycle. After that, they will be charged the reduced amount starting from the next renewal.</p>
   <p>For such purchases, the is_multiseat_license field will be set to true in our API response, and the value of quantity will indicate the number of seats.</p>
+  <% if Feature.active?(:license_device_limit) %>
+    <h3 id="device-limit">Limiting the number of devices</h3>
+    <p>You can set how many devices can use each license key. In the License key block on your content page, toggle on "Limit how many devices can use each license key" and enter a number. If your customers can choose a number of seats, or buy more than one copy, every seat or copy gets that many devices. A limit of 2 on a license with 3 seats allows 6 devices.</p>
+    <p>Gumroad can only count devices that your app tells us about, so the limit does nothing until your app sends a <code class="inline-code">device_id</code> with each <a href="https://gumroad.com/api#licenses">verify call</a>:</p>
+    <ul>
+      <li><code class="inline-code">device_id</code> : Any text that stays the same on one device. The simplest choice is a random ID that your app creates and saves the first time it runs. We don't store the ID itself, only a code made from it.</li>
+      <li><code class="inline-code">device_name</code> : Optional. A name that helps you recognize the device in your Sales dashboard. The name of a computer often includes the name of its owner, so send it only if you need it.</li>
+    </ul>
+    <p>The first call from a device links it to the key. Later calls from the same device keep working, even if you lower the limit. When the key is at its device limit, a call from a new device gets a 404 response with the <code class="inline-code">error_code</code> "device_limit_reached", and the key's uses count does not go up. Calls without a <code class="inline-code">device_id</code> skip the limit, so add it to every version of your app you still support.</p>
+    <p>When a customer replaces a computer, open the sale in your <a href="https://gumroad.com/customers/">Sales</a> dashboard and click <strong>Remove</strong> next to the old device in the License key section. This makes room for the new one. The removed device then gets the <code class="inline-code">error_code</code> "device_removed" until you click <strong>Allow again</strong>.</p>
+    <p>If you <a href="https://gumroad.com/api#licenses">rotate a license key</a>, the new key starts with no devices linked. Devices you removed stay removed.</p>
+  <% end %>
   <h3 id="where-customers-find-their-key">Where your customers find their license key</h3>
   <p>Customers can find their key in the receipt emailed to them after checkout, on the product's download page, and on the product's page on Gumroad. On the product page, the key appears in the card that says they already own the product, but only when we can tell who the visitor is: they are signed in to the Gumroad account the purchase is linked to (which happens when they were signed in at checkout), or they arrived from a Gumroad email link that identifies their purchase (our bundle review reminder emails do this, for example — an ordinary email link is not enough on its own). We do not show the key to a visitor we only recognize by their browser, because a shared or public computer would otherwise expose the previous buyer's key.</p>
   <p>Customers who do not see their key on the product page can get it from the <a href="https://gumroad.com/license-key-lookup">license key lookup page</a>: they enter the email they purchased with, or their PayPal invoice ID, and we email their receipt, including the license key, to that address. When we do not recognize the visitor as a buyer at all, a licensed product's page links that page for them under "Already bought this?".</p>
   <h3 id="enforcement">How license key enforcement works</h3>
-  <p>License key enforcement is completely up to the creator. You can decide how many uses each key gets depending on your “verify” <a href="https://gumroad.com/api#licenses">license API calls</a>. Gumroad performs no additional license key verification.</p>
+  <p>License key enforcement is completely up to the creator. You can decide how many uses each key gets depending on your “verify” <a href="https://gumroad.com/api#licenses">license API calls</a>. <% if Feature.active?(:license_device_limit) %>Gumroad performs no additional license key verification, unless you <a href="#device-limit">limit the number of devices</a>.<% else %>Gumroad performs no additional license key verification.<% end %></p>
   <p>Remember that checking for a valid license on each launch will increment the usage count unless you set the “increment_uses_count” flag to false. If the count ends up wrong, you can correct it from the <a href="268-customer-dashboard">Sales dashboard</a>, on the <strong>Uses</strong> row of the License key section for that sale. To find keys with a high count, filter your Sales by <a href="268-customer-dashboard#Search-and-Filter-5a7fG">minimum license uses</a>. You can also check if a purchase has been refunded or disputed by checking the refunded/disputed fields of the API call response.</p>
   <h3 id="verification"> Verifying a license key in your application</h3>
   <p>Use these parameters to verify a license key:</p>
@@ -51,6 +66,9 @@
     <li><strong>product_id</strong> (the unique ID of the product, shown in the License key block on your product's content page while editing)</li>
     <li><strong>license_key</strong> (the license key provided by your customer)</li>
     <li><strong>increment_uses_count</strong> ("true"/"false", optional, default: "true")</li>
+    <% if Feature.active?(:license_device_limit) %>
+      <li><strong>device_id</strong> and <strong>device_name</strong> (optional, used when you <a href="#device-limit">limit the number of devices</a>)</li>
+    <% end %>
   </ul>
   <h3 id="curl">cURL example</h3>
   <pre>curl https://api.gumroad.com/v2/licenses/verify \

@@ -108,7 +108,7 @@ class PublicController < ApplicationController
 
     set_meta_tag(title: "API")
     set_markdown_twin(markdown, url: api_url(format: :md))
-    render inertia: "Public/Api"
+    render inertia: "Public/Api", props: { license_device_limit_enabled: Feature.active?(:license_device_limit) }
   end
 
   def api_resource

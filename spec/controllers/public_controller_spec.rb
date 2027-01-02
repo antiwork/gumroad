@@ -15,6 +15,14 @@ describe PublicController, type: :controller, inertia: true do
       expect(response).to be_successful
       expect(controller.send(:page_title)).to eq("API")
       expect(inertia).to render_component("Public/Api")
+      expect(inertia.props).to include(license_device_limit_enabled: false)
+    end
+
+    it "documents license devices once sellers can limit them" do
+      Feature.activate(:license_device_limit)
+
+      get :api
+      expect(inertia.props).to include(license_device_limit_enabled: true)
     end
   end
 

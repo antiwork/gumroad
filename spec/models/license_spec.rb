@@ -78,6 +78,112 @@ describe License do
       expect(license.reload.serial).not_to eq old_serial
       expect(license.serial).to match(/\A.{8}-.{8}-.{8}-.{8}\z/)
     end
+
+    it "unlinks the devices of the old key, and keeps the removed ones removed" do
+      create(:license_device, license:)
+      removed_device = create(:license_device, license:, removed_at: 1.day.ago)
+      device_of_another_license = create(:license_device)
+
+      license.rotate!
+
+      expect(LicenseDevice.all).to contain_exactly(removed_device, device_of_another_license)
+    end
+  end
+
+  describe "device limit" do
+    let(:product) { create(:product, license_device_limit: 2) }
+    let(:license) { create(:license, link: product, purchase: create(:purchase, link: product)) }
+
+    before { Feature.activate_user(:license_device_limit, product.user) }
+
+    describe "#device_limit" do
+      it "is the number that the seller set, for each seat of the purchase" do
+        expect(license.device_limit).to eq(2)
+
+        license.purchase.update!(quantity: 3)
+        expect(license.device_limit).to eq(6)
+      end
+
+      it "is the number for one seat when the license has no purchase" do
+        expect(create(:license, link: product, purchase: nil).device_limit).to eq(2)
+      end
+
+      it "is nil without a limit or while the feature is off" do
+        product.license_device_limit = nil
+        expect(license.device_limit).to be_nil
+
+        product.license_device_limit = 2
+        Feature.deactivate_user(:license_device_limit, product.user)
+        expect(license.device_limit).to be_nil
+      end
+    end
+
+    describe "#claim_device" do
+      it "links new devices until every slot is taken, and keeps known ones" do
+        laptop = license.claim_device("laptop", limit: 2, name: "Laptop")
+        phone = license.claim_device("phone", limit: 2)
+
+        expect(license.claim_device("tablet", limit: 2)).to be_nil
+        expect(license.claim_device("laptop", limit: 2)).to eq(laptop)
+        expect(license.license_devices).to contain_exactly(laptop, phone)
+        expect(laptop.name).to eq("Laptop")
+      end
+
+      it "counts the devices of this license only" do
+        create_list(:license_device, 2, license: create(:license, link: product))
+
+        expect(license.claim_device("laptop", limit: 1)).to be_present
+      end
+
+      it "gives the slot of a removed device to a new one, and returns the removed device as it is" do
+        laptop = license.claim_device("laptop", limit: 1)
+        laptop.update!(removed_at: Time.current)
+
+        expect(license.claim_device("phone", limit: 1)).to be_present
+        expect { expect(license.claim_device("laptop", limit: 1, name: "New name")).to eq(laptop) }.not_to change { laptop.reload.attributes }
+      end
+
+      context "when another request links a device while this one waits for the lock" do
+        let(:other_request) { License.find(license.id) }
+
+        def link_in_other_request(device_id)
+          allow(license).to receive(:with_lock).and_wrap_original do |original, &block|
+            other_request.claim_device(device_id, limit: 1)
+            original.call(&block)
+          end
+        end
+
+        it "gives the last slot to one device" do
+          link_in_other_request("laptop")
+
+          expect(license.claim_device("phone", limit: 1)).to be_nil
+        end
+
+        it "finds the same device" do
+          link_in_other_request("laptop")
+
+          expect(license.claim_device("laptop", limit: 1)).to eq(license.license_devices.sole)
+        end
+      end
+    end
+
+    describe "#allow_device_again!" do
+      let(:device) { create(:license_device, license:, removed_at: 1.day.ago) }
+
+      it "takes a free slot" do
+        create(:license_device, license:)
+
+        expect(license.allow_device_again!(device)).to be(true)
+        expect(device.reload).not_to be_removed
+      end
+
+      it "changes nothing when every slot is taken" do
+        create_list(:license_device, 2, license:)
+
+        expect(license.allow_device_again!(device)).to be(false)
+        expect(device.reload).to be_removed
+      end
+    end
   end
 
   describe "#set_uses!" do

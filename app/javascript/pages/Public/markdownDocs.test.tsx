@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Api from "$app/pages/Public/Api";
 import Ping from "$app/pages/Public/Ping";
 
+// The Markdown copies leave license devices out until the license_device_limit switch is removed.
+vi.mock("@inertiajs/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@inertiajs/react")>()),
+  usePage: () => ({ props: { license_device_limit_enabled: false } }),
+}));
 vi.mock("$app/components/Developer/Layout", () => ({
   Layout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));

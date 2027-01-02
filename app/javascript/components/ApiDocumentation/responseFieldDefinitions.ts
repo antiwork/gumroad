@@ -543,6 +543,61 @@ export const SALE_FIELDS: FieldDefinition[] = [
   { name: "quantity", type: "number", description: "Number of units purchased" },
 ];
 
+const DEVICE_LIMIT_CONDITION = "only when the product limits devices";
+
+export const LICENSE_DEVICE_FIELDS: FieldDefinition[] = [
+  {
+    name: "device_count",
+    type: "number",
+    description: "How many devices use this license now",
+    condition: DEVICE_LIMIT_CONDITION,
+  },
+  {
+    name: "device_limit",
+    type: "number",
+    description: "How many devices can use this license, for all its seats together",
+    condition: DEVICE_LIMIT_CONDITION,
+  },
+  {
+    name: "error_code",
+    type: "string",
+    description:
+      '"device_limit_reached" when the license is at its device limit, or "device_removed" when you removed this device in your Sales dashboard',
+    condition: "only when a device is refused",
+  },
+];
+
+export const SALE_DEVICE_FIELDS: FieldDefinition[] = [
+  {
+    name: "license_device_limit",
+    type: "number",
+    description: "How many devices can use the license, for all its seats together",
+    condition: DEVICE_LIMIT_CONDITION,
+  },
+  {
+    name: "license_device_count",
+    type: "number",
+    description: "How many devices use the license now",
+    condition: DEVICE_LIMIT_CONDITION,
+  },
+  {
+    name: "license_devices",
+    type: "array",
+    description: "Up to 100 devices, the most recently used first",
+    condition: DEVICE_LIMIT_CONDITION,
+    children: [
+      { name: "id", type: "string", description: "Unique identifier of the device" },
+      {
+        name: "name",
+        type: "string",
+        description: "The device_name your app sent, or a short code when it sent none",
+      },
+      { name: "last_seen_at", type: "string", description: "When the device last verified the license, to the hour" },
+      { name: "removed", type: "boolean", description: "Whether you removed the device in your Sales dashboard" },
+    ],
+  },
+];
+
 export const SUBSCRIBER_FIELDS: FieldDefinition[] = [
   { name: "id", type: "string", description: "Unique identifier for the subscriber" },
   { name: "email", type: "string", description: "Email address associated with the subscription" },
