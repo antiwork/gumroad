@@ -42,8 +42,7 @@ module BasePrice::Recurrence
   LONG_RENEWAL_ADVANCE_REMINDER_EMAIL_DAYS = 30.days
 
   PERMITTED_PARAMS = ALLOWED_RECURRENCES.inject({}) do |c, recurrence|
-    # TODO: :product_edit_react cleanup
-    c.merge!(recurrence.to_sym => [:enabled, :price, :price_cents, :suggested_price, :suggested_price_cents])
+    c.merge!(recurrence.to_sym => [:enabled, :price_cents, :suggested_price_cents])
   end.freeze
 
   def self.all

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Product::VariantCategoryUpdaterService
-  include CurrencyHelper
-
   # Distinct from ActiveRecord::RecordNotFound so the per-variant rescue in
   # `perform` can't also catch a downstream missing-record failure (e.g. a
   # missing ProductFile) raised later in the same begin block.
@@ -11,8 +9,7 @@ class Product::VariantCategoryUpdaterService
   attr_reader :product, :category_params, :confirmed_removed_variant_ids, :payload_page_ids, :confirmed_removed_rich_content_ids, :preserved_rich_content_ids, :rewrite_budget, :deletion_guard_diagnostics, :id_mappings, :legacy_dead_file_embed_ids_by_rich_content_id, :deletion_audit_context, :contract
   attr_accessor :variant_category
 
-  delegate :price_currency_type,
-           :is_tiered_membership,
+  delegate :is_tiered_membership,
            :product_files,
            :errors,
            :variant_categories, to: :product
@@ -226,10 +223,7 @@ class Product::VariantCategoryUpdaterService
                                         name: option[:name],
                                         description: option[:description],
                                         duration_in_minutes: option[:duration_in_minutes],
-                                        price_difference_cents: string_to_price_cents(
-                                          price_currency_type.to_sym,
-                                          option[:price_difference].to_s
-                                        ),
+                                        price_difference_cents: option[:price_difference_cents].to_i,
                                         customizable_price: option[:customizable_price],
                                         max_purchase_count: option[:max_purchase_count],
                                         position_in_category: index,

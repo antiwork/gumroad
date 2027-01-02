@@ -464,7 +464,7 @@ describe LinksController, type: :controller do
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
-    [{ price: "x" }, { price: "2.50", price_cents: nil }, { price: "2.50", suggested_price: "x" }].each do |amounts|
+    [{}, { price_cents: nil }, { price_cents: 250, suggested_price_cents: "x" }].each do |amounts|
       it "rejects invalid tier amounts #{amounts.inspect}" do
         variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
         variants.first[:recurrence_price_values] = { monthly: { enabled: true, **amounts } }
@@ -487,10 +487,28 @@ describe LinksController, type: :controller do
       expect(tier.reload.alive_prices.is_buy.find_by!(recurrence: BasePrice::Recurrence::MONTHLY).price_cents).to eq(334)
     end
 
-    it "accepts a legacy decimal price without restoring a cleared suggestion" do
+    it "refuses to clear a suggested price that another tab changed" do
+      Feature.activate_user(:product_editor_stale_content_block, seller)
       tier = product.tiers.first
+      tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: 250, suggested_price_cents: 400 })
+      snapshot = Product::StaleContentWriteGuard.snapshot_at(tier).as_json
+      travel 1.minute
+      tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: 250, suggested_price_cents: 500 })
       variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
-      variants.first[:recurrence_price_values] = { monthly: { enabled: true, price: "2,50", suggested_price_cents: nil, suggested_price: "4.00" } }
+      variants.first[:updated_at] = snapshot
+      variants.first[:recurrence_price_values] = { monthly: { enabled: true, price_cents: 250, suggested_price_cents: nil } }
+
+      json_put(variants:)
+
+      expect(response).to have_http_status(:conflict)
+      expect(tier.reload.alive_prices.is_buy.find_by!(recurrence: BasePrice::Recurrence::MONTHLY).suggested_price_cents).to eq(500)
+    end
+
+    it "clears the suggested price when the editor sends none" do
+      tier = product.tiers.first
+      tier.save_recurring_prices!("monthly" => { enabled: true, price_cents: 250, suggested_price_cents: 400 })
+      variants = product.tiers.map { |t| { id: t.external_id, name: t.name, rich_content: [] } }
+      variants.first[:recurrence_price_values] = { monthly: { enabled: true, price_cents: 250, suggested_price_cents: nil } }
 
       json_put(variants:)
 
