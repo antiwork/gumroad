@@ -42,4 +42,10 @@ describe "Chargebacks help article" do
     expect(text).not_to include("you're not informed")
     expect(text).to include("If we don't win it, we email you with the order number and the date it was decided.")
   end
+
+  it "keeps the tips that the chargeback rate emails and the payouts page link to" do
+    render partial: "help_center/articles/contents/134-how-does-gumroad-handle-chargebacks"
+
+    expect(rendered).to include('<p id="tips-to-lower-your-rate">A refund is cheaper for everyone than a dispute')
+  end
 end

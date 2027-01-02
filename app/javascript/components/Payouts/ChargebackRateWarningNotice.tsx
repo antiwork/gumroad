@@ -11,7 +11,7 @@ export const ChargebackRateWarningNotice = ({ warning }: { warning: ChargebackRa
       : `hold ${warning.reserve_percent}% of your balance in reserve`}
     .{" "}
     <a
-      href="/help/article/134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2"
+      href="/help/article/134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate"
       target="_blank"
       rel="noreferrer"
     >

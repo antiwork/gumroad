@@ -160,7 +160,7 @@ describe("chargeback rate warning", () => {
       "Your chargeback rate is 1.3% by sales value over the last 365 days. If it is above 1.5% when a buyer opens a new dispute, we will hold 25% of your balance in reserve. See how to lower your rate.",
     );
     expect(screen.getByRole("link", { name: "See how to lower your rate" }).getAttribute("href")).toBe(
-      "/help/article/134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2",
+      "/help/article/134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate",
     );
   });
 

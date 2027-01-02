@@ -4752,7 +4752,7 @@ describe ContactingCreatorMailer do
         "we will keep 25% of your balance in reserve. We will pay out up to the other 75%",
         "The hold ends when your rate is back at 1.5% or less."
       )
-      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2")
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate")
     end
 
     it "says that payouts are held back once the hold has started" do
@@ -4766,7 +4766,7 @@ describe ContactingCreatorMailer do
         "we keep 25% of your balance in reserve and pay out up to the other 75%",
         "your chargeback rate is 4.2%, and our limit is 1.5%.", "When it is back at 1.5% or less, we lift the hold"
       )
-      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2", balance_url)
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate")
     end
 
     it "speaks of a full pause in both emails while the reserve is switched off" do

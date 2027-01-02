@@ -6,7 +6,7 @@
     <p>Hi there. We have <strong>paused all your payouts</strong> for now.</p>
   <% end %>
   <p>This is because your chargeback rate is <strong><%= @rate %></strong>, and our limit is <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>%. Your chargeback rate is the share, by value, of your card sales in the last <%= User::PAYOUT_CHARGEBACK_RATE_WINDOW.in_days.to_i %> days that buyers disputed with their bank.</p>
-  <p>We check your rate every day. When it is back at <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% or less, we lift the hold, and the money we kept goes out with your next payout. You don't need to contact us. <%= link_to "See your current rate", balance_url %>.</p>
+  <p>We check your rate every day. When it is back at <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% or less, we lift the hold, and the money we kept becomes part of your next payout. You don't need to contact us.</p>
   <p>What helps bring your rate down:</p>
   <%= render "contacting_creator_mailer/chargeback_rate_tips" %>
 </div>
