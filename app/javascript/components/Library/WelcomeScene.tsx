@@ -64,7 +64,7 @@ const PROPS: { covers: [min: number, max: number]; rect: Rect; spin: number; rol
 
 type Slot = { x: number; shelf: number; size: number };
 const HERO: Slot = { x: 114, shelf: 318, size: 156 };
-const PAIR: Slot[] = [67, 195].map((x) => ({ x, shelf: 318, size: 122 }));
+const PAIR: Slot[] = [67, 195].map((x) => ({ x, shelf: 318, size: 118 }));
 const SMALL: Slot[] = [68, 155].flatMap((x) => [136, 418].map((shelf) => ({ x, shelf, size: 80 })));
 const slotsFor = (count: number) => [...(count === 1 || count === 3 ? [HERO] : PAIR), ...SMALL];
 
@@ -122,7 +122,7 @@ export const WelcomeScene = ({ products }: { products: WelcomeProduct[] }) => {
         className="welcome-stage relative mx-auto"
         style={{
           aspectRatio: `${STAGE.width} / ${STAGE.height}`,
-          width: "min(100%, calc((100dvh - 9rem) * 0.755), 36rem)",
+          width: "min(100% - 1rem, calc((100dvh - 9rem) * 0.755), 36rem)",
           "--props": props.length,
         }}
       >
