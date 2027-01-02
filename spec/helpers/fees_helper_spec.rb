@@ -49,7 +49,7 @@ describe FeesHelper do
       helper.formatted_dollar_amount(purchase.payment_cents)
     end
 
-    [4_99, 19_99, 20_00, 49_00].each do |price_cents|
+    [4_99, 9_99, 14_99, 19_99, 20_00, 24_99, 49_00].each do |price_cents|
       it "matches what billing leaves on a sale of #{price_cents} cents" do
         allow_any_instance_of(Link).to receive(:recommendable?).and_return(true)
 
@@ -61,6 +61,11 @@ describe FeesHelper do
     it "keeps $16.62 of a $20 direct sale and $14 of a $20 Discover sale" do
       expect(helper.kept_from_direct_sale(20_00)).to eq("$16.62")
       expect(helper.kept_from_discover_sale(20_00)).to eq("$14")
+    end
+
+    it "gives the same amounts in cents" do
+      expect(helper.cents_kept_from_direct_sale(20_00)).to eq(16_62)
+      expect(helper.cents_kept_from_discover_sale(20_00)).to eq(14_00)
     end
   end
 end

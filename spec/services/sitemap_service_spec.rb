@@ -186,7 +186,7 @@ describe SitemapService do
       service.generate_categories
 
       xml = Zlib::GzipReader.open(path, &:read)
-      ["/features", "/pricing", "/saas"].each do |page|
+      ["/features", "/pricing", "/saas", "/sell/ebooks"].each do |page|
         expect(xml).to include("<loc>#{UrlService.root_domain_with_protocol}#{page}</loc>")
       end
       expect(xml).not_to include("/sell/3d")

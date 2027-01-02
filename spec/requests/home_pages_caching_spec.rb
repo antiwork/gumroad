@@ -38,6 +38,7 @@ describe "Marketing page edge caching", type: :request do
         "dpa" => "/dpa",
         "hackathon" => "/hackathon",
         "saas" => "/saas",
+        "sell_ebooks" => "/sell/ebooks",
         "small_bets" => "/small-bets",
       }.fetch(action)
 

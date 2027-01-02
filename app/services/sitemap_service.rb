@@ -39,7 +39,7 @@ class SitemapService
                           host: UrlService.discover_domain_with_protocol
         end
 
-        creator_pages = ["/features", "/pricing", "/saas"]
+        creator_pages = ["/features", "/pricing", "/saas", "/sell/ebooks"]
         creator_pages << "/sell/3d" if Feature.active?(:sell_3d_page)
         creator_pages.each do |page|
           add page, changefreq: "weekly", priority: 0.8, host: UrlService.root_domain_with_protocol

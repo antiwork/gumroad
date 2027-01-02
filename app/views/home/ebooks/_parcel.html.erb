@@ -1,0 +1,19 @@
+<%# A parcel addressed to a reader, with the signed hardcover in front of it. Decorative. %>
+<div class="relative aspect-square w-full max-w-md" aria-hidden="true">
+  <svg viewBox="0 0 200 200" class="absolute inset-0 size-full text-black" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round" focusable="false">
+    <polygon points="114,16 196,57 114,98 32,57" class="fill-orange" />
+    <polygon points="32,57 114,98 114,186 32,145" class="fill-orange" />
+    <polygon points="114,98 196,57 196,145 114,186" class="fill-white" />
+    <%# Tape over the top and down the left side. %>
+    <polygon points="66.4,74.2 79.6,80.8 161.6,39.8 148.4,33.2" class="fill-green" />
+    <polygon points="66.4,74.2 79.6,80.8 79.6,104.8 66.4,98.2" class="fill-green" />
+    <%# The right side, drawn flat and skewed into place. %>
+    <g transform="matrix(1 -0.5 0 1 114 98)">
+      <rect x="10" y="14" width="62" height="42" class="fill-yellow" />
+      <rect x="57" y="18" width="11" height="13" class="fill-pink" />
+      <text x="15" y="26" font-size="7" font-weight="500" fill="currentColor" stroke="none">To your reader</text>
+      <path d="M15 37h34M15 43h26M15 49h30" />
+    </g>
+  </svg>
+  <div class="absolute bottom-0 left-0 w-[44%] -rotate-6"><%= render "home/ebooks/printed_book" %></div>
+</div>
