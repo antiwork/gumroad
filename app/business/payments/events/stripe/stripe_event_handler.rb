@@ -16,7 +16,11 @@ class StripeEventHandler
   end
 
   def handle_stripe_event
-    unless ALL_HANDLED_EVENTS.any? { |evt| params[:type].to_s.starts_with?(evt) }
+    type = params[:type].to_s
+    # Stripe can still send these events. The unhandled event log includes customer data.
+    return if type == "checkout.session.completed" || type.start_with?("customer.subscription.")
+
+    unless type.start_with?(*ALL_HANDLED_EVENTS)
       Rails.logger.error("Unhandled event #{params[:type]}:: #{params}")
       return
     end
