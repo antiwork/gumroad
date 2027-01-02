@@ -473,6 +473,25 @@ export default function SettingsPage() {
                   from Pages.
                 </FieldsetDescription>
               </Fieldset>
+              {profileSettings.follow_redirect_url !== null ? (
+                <Fieldset>
+                  <FieldsetTitle>
+                    <Label htmlFor={`${uid}-follow-redirect-url`}>Page to show new subscribers</Label>
+                  </FieldsetTitle>
+                  <Input
+                    id={`${uid}-follow-redirect-url`}
+                    type="url"
+                    placeholder="https://example.com/welcome"
+                    value={profileSettings.follow_redirect_url}
+                    disabled={!canUpdate}
+                    onChange={(evt) => updateProfileSettings({ follow_redirect_url: evt.target.value })}
+                  />
+                  <FieldsetDescription>
+                    Subscribers land here after they confirm their email address. Leave it empty to send them to your
+                    Gumroad profile.
+                  </FieldsetDescription>
+                </Fieldset>
+              ) : null}
               {profileSettings.hide_wishlist_button !== null ? (
                 <Fieldset>
                   <ToggleSettingRow

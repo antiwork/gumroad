@@ -21,6 +21,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   product_page_storefront_enabled: false,
   hide_follow_form: false,
   hide_wishlist_button: false,
+  follow_redirect_url: "",
   ...overrides,
 });
 
@@ -73,6 +74,15 @@ describe("profile settings synchronization", () => {
     expect(changedProfileSettings(current, baseline)).toEqual({ hide_wishlist_button: true });
     expect(rebaseProfileSettings(current, baseline, settings()).hide_wishlist_button).toBe(true);
     expect(rebaseProfileSettings(baseline, baseline, current).hide_wishlist_button).toBe(true);
+  });
+
+  it("includes follow_redirect_url among dirty settings and keeps an unsaved change on a refresh", () => {
+    const baseline = settings();
+    const current = settings({ follow_redirect_url: "https://example.com" });
+
+    expect(changedProfileSettings(current, baseline)).toEqual({ follow_redirect_url: "https://example.com" });
+    expect(rebaseProfileSettings(current, baseline, settings()).follow_redirect_url).toBe("https://example.com");
+    expect(rebaseProfileSettings(baseline, baseline, current).follow_redirect_url).toBe("https://example.com");
   });
 
   it("includes hide_follow_form among dirty settings", () => {

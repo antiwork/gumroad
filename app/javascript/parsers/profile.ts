@@ -38,4 +38,5 @@ export type ProfileSettings = {
   product_page_storefront_enabled: boolean;
   hide_follow_form: boolean;
   hide_wishlist_button: boolean | null;
+  follow_redirect_url: string | null;
 };

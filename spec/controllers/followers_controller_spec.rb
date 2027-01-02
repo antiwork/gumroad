@@ -468,6 +468,37 @@ describe FollowersController, inertia: true do
         expect(unconfirmed_follower.reload.confirmed_at).to_not eq(nil)
       end
 
+      describe "when the seller set a page for new subscribers" do
+        let(:seller) { create(:compliant_user, follow_redirect_url: "https://example.com/welcome") }
+
+        before { Feature.activate_user(:follow_redirect_url, seller) }
+
+        it "confirms the follow and sends the subscriber to that page" do
+          get :confirm, params: { id: unconfirmed_follower.external_id }
+
+          expect(response).to redirect_to("https://example.com/welcome")
+          expect(flash[:notice]).to be_nil
+          expect(unconfirmed_follower.reload.confirmed_at).to be_present
+        end
+
+        it "goes to the profile while the feature is off" do
+          Feature.deactivate_user(:follow_redirect_url, seller)
+
+          get :confirm, params: { id: unconfirmed_follower.external_id }
+
+          expect(response).to redirect_to(seller.profile_url)
+          expect(flash[:notice]).to eq("Thanks for the follow!")
+        end
+
+        it "goes to the profile once the seller's account is no longer compliant" do
+          seller.update!(user_risk_state: "on_probation")
+
+          get :confirm, params: { id: unconfirmed_follower.external_id }
+
+          expect(response).to redirect_to(seller.profile_url)
+        end
+      end
+
       it "returns 404 when follower is invalid" do
         expect { get :confirm, params: { id: "invalid follower" } }.to raise_error(ActionController::RoutingError)
       end

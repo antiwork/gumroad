@@ -86,6 +86,44 @@ describe Settings::ProfileController, :vcr, type: :controller, inertia: true do
       expect(seller.reload).to have_attributes(name: "New name", hide_wishlist_button: false)
     end
 
+    describe "the page for new subscribers" do
+      before do
+        seller.update!(user_risk_state: "compliant")
+        Feature.activate_user(:follow_redirect_url, seller)
+      end
+
+      it "saves and clears the URL" do
+        put :update, params: { user: { follow_redirect_url: "example.com/welcome" } }
+        expect(seller.reload.follow_redirect_url).to eq("https://example.com/welcome")
+
+        put :update, params: { user: { follow_redirect_url: "" } }
+        expect(seller.reload.follow_redirect_url).to be_nil
+      end
+
+      it "refuses a URL that is not a web page" do
+        put :update, params: { user: { name: "New name", follow_redirect_url: "javascript:alert(1)" } }
+
+        expect(seller.reload.follow_redirect_url).to be_nil
+        expect(seller.name).not_to eq("New name")
+      end
+
+      it "ignores the URL while the feature is off" do
+        Feature.deactivate_user(:follow_redirect_url, seller)
+
+        put :update, params: { user: { name: "New name", follow_redirect_url: "https://example.com" } }
+
+        expect(seller.reload).to have_attributes(name: "New name", follow_redirect_url: nil)
+      end
+
+      it "ignores the URL until the account is reviewed" do
+        seller.update!(user_risk_state: "not_reviewed")
+
+        put :update, params: { user: { name: "New name", follow_redirect_url: "https://example.com" } }
+
+        expect(seller.reload).to have_attributes(name: "New name", follow_redirect_url: nil)
+      end
+    end
+
     it "updates the profile design fields" do
       seller.seller_profile.update!(background_color: "#ffffff", highlight_color: "#ff90e8", font: "ABC Favorit")
 

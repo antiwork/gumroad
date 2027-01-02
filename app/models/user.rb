@@ -52,6 +52,7 @@ class User < ApplicationRecord
   MAX_LENGTH_FACEBOOK_META_TAG = 100
 
   # Max length for google_meta_tag. Google's token is 43 characters, so the whole tag is 94.
+  MAX_LENGTH_FOLLOW_REDIRECT_URL = 2_048
   MAX_LENGTH_GOOGLE_META_TAG = 100
 
   MAX_LENGTH_REVIEW_REMINDER_MESSAGE = 500
@@ -289,6 +290,9 @@ class User < ApplicationRecord
   # Seller setting (profile settings page): takes "Add to wishlist" off the seller's product pages.
   # Read it through `hides_wishlist_button?`.
   attr_json_data_reader :hide_wishlist_button, default: false
+  # Seller setting (profile settings page): where a new subscriber lands after confirming their email.
+  # Read it through `follow_redirect_destination`.
+  attr_json_data_reader :follow_redirect_url
   # The seller's upsells (their database IDs) in the order checkout offers them. Read it through
   # `checkout_upsell_positions`.
   attr_json_data_accessor :checkout_upsell_order, default: -> { [] }
@@ -583,6 +587,7 @@ class User < ApplicationRecord
   validates :google_meta_tag, length: { maximum: MAX_LENGTH_GOOGLE_META_TAG }
   validate :review_reminder_message_length
   validate :checkout_design_is_valid, if: :json_data_changed?
+  validate :follow_redirect_url_is_valid, if: :json_data_changed?
   validates :purchasing_power_parity_limit, allow_nil: true, numericality: { greater_than_or_equal_to: 1, less_than_or_equal_to: 100 }
 
   validates_presence_of :email, if: :email_required?
@@ -1876,6 +1881,26 @@ class User < ApplicationRecord
     hide_wishlist_button && Feature.active?(:wishlist_button_setting, self)
   end
 
+  def follow_redirect_url=(value)
+    url = value.to_s.strip
+    url = "https://#{url}" if url.present? && !url.match?(/\A[a-z][a-z0-9+.-]*:(?!\d)/i)
+    url = Addressable::URI.parse(url).normalize.to_s unless url.ascii_only?
+  rescue Addressable::URI::InvalidURIError
+    # Kept as typed, so validation refuses it.
+  ensure
+    set_json_data_for_attr("follow_redirect_url", url.presence)
+  end
+
+  # Only for reviewed accounts: the redirect starts from a link in an email that Gumroad sends, so an
+  # account nobody has checked could use it to dress up a phishing link.
+  def can_set_follow_redirect_url?
+    Feature.active?(:follow_redirect_url, self) && compliant?
+  end
+
+  def follow_redirect_destination
+    follow_redirect_url if can_set_follow_redirect_url?
+  end
+
   def checkout_upsell_positions
     return {} unless Feature.active?(:checkout_upsell_order, self)
 
@@ -2109,6 +2134,14 @@ class User < ApplicationRecord
 
       design = CheckoutDesign.new(checkout_design)
       design.errors.each { errors.add(:base, _1.message) } if design.invalid?
+    end
+
+    # Only when the URL itself changes: an old value must not block an unrelated save.
+    def follow_redirect_url_is_valid
+      return if follow_redirect_url.blank? || follow_redirect_url == json_data_was&.dig("follow_redirect_url")
+      return if follow_redirect_url.length <= MAX_LENGTH_FOLLOW_REDIRECT_URL && PiracyReport.parse_http_url(follow_redirect_url)
+
+      errors.add(:base, "Please enter a valid URL to send new subscribers to, like https://example.com/welcome.")
     end
 
     def name_does_not_impersonate_gumroad
