@@ -704,6 +704,12 @@ describe UrlRedirectPresenter do
         expect(content_props[:download_all_button]).to eq(name: "Bundle")
       end
 
+      it "lists the products in the order the seller gave them" do
+        bundle.bundle_products.each_with_index { |bundle_product, i| bundle_product.update!(position: 1 - i) }
+
+        expect(content_props[:bundle_products].map { _1[:name] }).to eq(["Bundle Product 2", "Bundle Product 1"])
+      end
+
       it "gives the mobile app the ID it needs to open each product" do
         expect(content_props[:bundle_products].map { _1[:url_redirect_external_id] })
           .to match_array(purchase.product_purchases.map { _1.url_redirect.external_id })
