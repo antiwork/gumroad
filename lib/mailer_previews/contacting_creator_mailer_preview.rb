@@ -286,6 +286,16 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.refund_policy_enforced_notification(SellerRefundPolicy.where(product_id: nil).last&.seller_id)
   end
 
+  def chargeback_rate_warning
+    ContactingCreatorMailer.chargeback_rate_warning(User.last&.id, "1.3%")
+  end
+
+  # Renders only for a seller whose payouts are held for their chargeback rate.
+  def chargeback_rate_hold_started
+    held = Comment.where(author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate]).last
+    ContactingCreatorMailer.chargeback_rate_hold_started(held&.commentable_id, "1.8%")
+  end
+
   def product_level_refund_policies_reverted
     ContactingCreatorMailer.product_level_refund_policies_reverted(User.last&.id)
   end

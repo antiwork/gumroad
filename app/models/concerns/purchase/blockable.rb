@@ -583,7 +583,7 @@ module Purchase::Blockable
     return if chargeback_volume_percentage == "NA"
 
     volume_rate = chargeback_volume_percentage.to_f
-    return if volume_rate <= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS
+    return warn_seller_about_chargeback_rate!(chargeback_volume_percentage) if volume_rate <= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS
 
     # Flag and comment must land together — see the same note in Payment. Both automatic checks
     # write source "system", so the comment is the only thing that says which one holds this
@@ -592,7 +592,7 @@ module Purchase::Blockable
     # The rate aggregate is slow enough for an admin to pause the account meanwhile, so re-check
     # the source on the locked row: relabelling that pause "system" would let
     # ReleaseChargebackRatePayoutPauseForSellerJob lift it once the rate recovers.
-    seller.with_lock do
+    hold_comment = seller.with_lock do
       next if outranking_sources.include?(seller.payouts_paused_by_source)
 
       seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
@@ -602,6 +602,10 @@ module Purchase::Blockable
         author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate]
       )
     end
+    return if hold_comment.nil? || !email_seller_about_chargeback_rate?
+
+    # Most holds start without a warning: one dispute can take a small account far over the limit.
+    ContactingCreatorMailer.chargeback_rate_hold_started(seller.id, chargeback_volume_percentage).deliver_later
   end
 
   # Called when a dispute (chargeback) lands on one of this seller's purchases.
@@ -719,6 +723,30 @@ module Purchase::Blockable
   end
 
   private
+    # The caller passes the rate it just read: on a large catalog the aggregate takes too long to run twice.
+    def warn_seller_about_chargeback_rate!(chargeback_volume_percentage)
+      return if chargeback_volume_percentage.to_f < User::CHARGEBACK_RATE_WARNING_THRESHOLD
+      return unless email_seller_about_chargeback_rate?
+
+      warning_comment = seller.with_lock do
+        next if seller.warned_about_chargeback_rate_since?(User::CHARGEBACK_RATE_WARNING_INTERVAL.ago)
+
+        seller.comments.create!(
+          content: "Warned by email: chargeback rate (#{chargeback_volume_percentage}) is close to the #{User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS}% volume limit over the last #{User::PAYOUT_CHARGEBACK_RATE_WINDOW.inspect}.",
+          comment_type: Comment::COMMENT_TYPE_NOTE,
+          author_name: User::CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR
+        )
+      end
+
+      ContactingCreatorMailer.chargeback_rate_warning(seller.id, chargeback_volume_percentage).deliver_later if warning_comment
+    end
+
+    # Card sales of a seller with Stripe Connect go straight to their own Stripe account, so a hold on
+    # Gumroad payouts does not touch them.
+    def email_seller_about_chargeback_rate?
+      seller.account_active? && !seller.has_stripe_account_connected?
+    end
+
     def recent_stripe_fingerprint
       [self, *sibling_buyer_purchases].select { |purchase| purchase.stripe_fingerprint.present? }.max_by(&:id)&.stripe_fingerprint
     end

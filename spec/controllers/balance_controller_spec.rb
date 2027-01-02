@@ -171,6 +171,21 @@ describe BalanceController, type: :controller, inertia: true do
         expect(inertia.props[:automatic_payout_hold]).to include(reason: "chargeback_rate", progress: nil)
       end
 
+      it "warns a creator whose rate is close to the limit before any hold" do
+        create(:purchase, chargeback_date: Time.current, link: create(:product, price_cents: 260, user: seller))
+        create(:purchase, link: create(:product, price_cents: 19_740, user: seller))
+        seller.comments.create!(
+          content: "Warned by email: chargeback rate (1.3%)",
+          comment_type: Comment::COMMENT_TYPE_NOTE,
+          author_name: User::CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR
+        )
+
+        get :index
+
+        expect(inertia.props[:automatic_payout_hold]).to be_nil
+        expect(inertia.props[:chargeback_rate_warning]).to eq({ volume: "1.3%", window_days: 365, limit_percent: 1.5, reserve_percent: 25 })
+      end
+
       it "names a failed-payouts hold" do
         expect_any_instance_of(User).not_to receive(:lost_chargebacks_for_payout_gate)
         seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)

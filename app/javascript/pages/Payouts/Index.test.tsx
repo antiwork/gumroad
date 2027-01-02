@@ -37,6 +37,7 @@ const props = (overrides: Record<string, unknown> = {}) => ({
   payouts_status: "paused",
   payouts_paused_by: "system",
   automatic_payout_hold: null,
+  chargeback_rate_warning: null,
   payouts_paused_by_user: false,
   instant_payout: null,
   early_payout: null,
@@ -145,6 +146,34 @@ describe("payout hold instructions", () => {
   it("keeps the security review message for other system holds", () => {
     renderPage();
     expect(bannerText()).toContain("security review");
+  });
+});
+
+describe("chargeback rate warning", () => {
+  const warning = { volume: "1.3%", window_days: 365, limit_percent: 1.5, reserve_percent: 25 };
+  const payable = { payouts_status: "payable", payouts_paused_by: null };
+
+  it("shows the rate, the limit, what a hold would do and how to lower the rate", () => {
+    renderPage({ ...payable, chargeback_rate_warning: warning });
+
+    expect(bannerText()).toBe(
+      "Your chargeback rate is 1.3% by sales value over the last 365 days. If it is above 1.5% when a buyer opens a new dispute, we will hold 25% of your balance in reserve. See how to lower your rate.",
+    );
+    expect(screen.getByRole("link", { name: "See how to lower your rate" }).getAttribute("href")).toBe(
+      "/help/article/134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2",
+    );
+  });
+
+  it("says that all payouts would stop when no reserve would be held", () => {
+    renderPage({ ...payable, chargeback_rate_warning: { ...warning, reserve_percent: null } });
+
+    expect(bannerText()).toContain("we will pause all payouts");
+    expect(bannerText()).not.toMatch(/reserve/iu);
+  });
+
+  it("shows nothing to a seller without a warning", () => {
+    renderPage(payable);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 

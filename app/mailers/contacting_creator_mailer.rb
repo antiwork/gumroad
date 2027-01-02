@@ -1077,6 +1077,25 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Important: Your refund policy has been updated"
   end
 
+  # Sent by Purchase::Blockable#pause_payouts_for_seller_based_on_chargeback_rate!, which passes the rate it
+  # measured. Reading it again here could take a minute for a large seller.
+  def chargeback_rate_warning(seller_id, rate)
+    @seller = User.find(seller_id)
+    return do_not_send unless @seller.account_active?
+    @rate = rate
+    @reserve_percent = User.chargeback_rate_hold_reserve_percent
+    @subject = "Your chargeback rate is close to our limit"
+  end
+
+  # Sent by the same check when the hold starts.
+  def chargeback_rate_hold_started(seller_id, rate)
+    @seller = User.find(seller_id)
+    return do_not_send unless @seller.account_active? && @seller.payouts_paused_for_chargeback_rate?
+    @rate = rate
+    @reserve_percent = User.chargeback_rate_hold_reserve_percent
+    @subject = @reserve_percent ? "We now hold back part of your payouts" : "Your payouts are paused"
+  end
+
   def product_level_refund_policies_reverted(seller_id)
     @seller = User.find(seller_id)
     @subject = "Important: Refund policy changes effective immediately"

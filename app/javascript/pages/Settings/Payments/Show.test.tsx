@@ -175,6 +175,7 @@ const pageProps = (userOverrides: Partial<User> = {}, complianceOverrides: Parti
   paypal_switch_loses_bank_rail: false,
   payouts_paused_internally: false,
   automatic_payout_hold: null,
+  chargeback_rate_warning: null,
   payouts_paused_by: null,
   account_status: {
     show_section: false,
@@ -2123,6 +2124,22 @@ describe("Pause payouts switch under an internal hold", () => {
 
 // gumroad-private#6228: a bank save reached the server with no account number and was answered
 // "Thanks! You're all set." with nothing stored.
+describe("chargeback rate warning", () => {
+  it("shows the warning above the payout settings", () => {
+    mocks.usePage.mockReturnValue({
+      props: {
+        ...pageProps(),
+        chargeback_rate_warning: { volume: "1.3%", window_days: 365, limit_percent: 1.5, reserve_percent: 25 },
+      },
+    });
+    render(<PaymentsPage />);
+
+    expect(screen.getByText("1.3%").closest("[role=status]")?.textContent).toContain(
+      "If it is above 1.5% when a buyer opens a new dispute, we will hold 25% of your balance in reserve.",
+    );
+  });
+});
+
 describe("bank save without an account number", () => {
   const bankProps = (country: string, currency: string, countries: Record<string, string>) => ({
     ...pageProps({ country_code: country, payout_currency: currency }, { country }),

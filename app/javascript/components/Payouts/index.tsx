@@ -244,6 +244,15 @@ export type AutomaticPayoutHold =
     }
   | { reason: "failed_payout"; bank_update_received?: boolean };
 
+// The seller is close to the chargeback rate that starts a hold, or over it while no hold is on yet.
+export type ChargebackRateWarning = {
+  volume: string;
+  window_days: number;
+  limit_percent: number;
+  // Null when a hold would stop every payout.
+  reserve_percent: number | null;
+};
+
 // All amounts are USD cents.
 export type EarlyPayout = {
   // The settled balance. It can be lower than the full balance on the page.
@@ -265,6 +274,7 @@ export type PayoutsProps = {
   payouts_status: "paused" | "payable";
   payouts_paused_by: "stripe" | "admin" | "system" | "user" | null;
   automatic_payout_hold: AutomaticPayoutHold | null;
+  chargeback_rate_warning: ChargebackRateWarning | null;
   payouts_paused_by_user: boolean;
   past_payout_period_data: PayoutPeriodData[];
   instant_payout: {

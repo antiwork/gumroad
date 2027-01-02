@@ -21,6 +21,7 @@ import {
   type PaypalAccount,
 } from "$app/components/Payouts";
 import { AutomaticPayoutHoldNotice } from "$app/components/Payouts/AutomaticPayoutHoldNotice";
+import { ChargebackRateWarningNotice } from "$app/components/Payouts/ChargebackRateWarningNotice";
 import { ExportPayoutsPopover } from "$app/components/Payouts/ExportPayoutsPopover";
 import { showAlert } from "$app/components/server-components/Alert";
 import { Alert } from "$app/components/ui/Alert";
@@ -631,6 +632,7 @@ export default function PayoutsIndex() {
     payouts_status,
     payouts_paused_by,
     automatic_payout_hold,
+    chargeback_rate_warning,
     payouts_paused_by_user,
     instant_payout,
     early_payout,
@@ -996,6 +998,11 @@ export default function PayoutsIndex() {
                 </strong>
               )}
             </p>
+          </Alert>
+        ) : null}
+        {chargeback_rate_warning ? (
+          <Alert variant="warning" role="status">
+            <ChargebackRateWarningNotice warning={chargeback_rate_warning} />
           </Alert>
         ) : null}
         {next_payout_period_data != null ? (

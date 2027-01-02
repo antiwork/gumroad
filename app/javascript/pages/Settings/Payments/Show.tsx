@@ -31,7 +31,7 @@ import { Button } from "$app/components/Button";
 import { ConfirmBalanceForfeitOnPayoutMethodChangeModal } from "$app/components/ConfirmBalanceForfeitOnPayoutMethodChangeModal";
 import { CountrySelectionModal } from "$app/components/CountrySelectionModal";
 import { FeeInfoDetails, type FeeInfo } from "$app/components/FeeInfo";
-import type { AutomaticPayoutHold } from "$app/components/Payouts";
+import type { AutomaticPayoutHold, ChargebackRateWarning } from "$app/components/Payouts";
 import { PriceInput } from "$app/components/PriceInput";
 import { CreditCardForm } from "$app/components/Settings/AdvancedPage/CreditCardForm";
 import { Layout } from "$app/components/Settings/Layout";
@@ -299,6 +299,7 @@ type PaymentsPageProps = {
   paypal_switch_loses_bank_rail: boolean;
   payouts_paused_internally: boolean;
   automatic_payout_hold: AutomaticPayoutHold | null;
+  chargeback_rate_warning: ChargebackRateWarning | null;
   payouts_paused_by: "stripe" | "admin" | "system" | "user" | null;
   account_status: AccountStatus;
   payouts_paused_by_user: boolean;
@@ -1574,6 +1575,7 @@ export default function PaymentsPage() {
           accountStatus={props.account_status}
           payoutsPausedBy={props.payouts_paused_by}
           hold={hold}
+          chargebackRateWarning={props.chargeback_rate_warning}
           pausedByUser={props.payouts_paused_by_user}
           canEditSettings={!props.is_form_disabled}
         />

@@ -20,6 +20,7 @@ class BalanceController < Sellers::BaseController
              payouts_status: -> { current_seller.payouts_status },
              payouts_paused_by: -> { current_seller.payouts_paused_by_source },
              automatic_payout_hold: -> { payouts_presenter.automatic_payout_hold(include_progress: true) },
+             chargeback_rate_warning: -> { payouts_presenter.chargeback_rate_warning },
              payouts_paused_by_user: -> { current_seller.payouts_paused_by_user? },
              instant_payout: -> { payouts_presenter.instant_payout_data },
              early_payout: -> { payouts_presenter.early_payout_data if policy(:early_payout).create? },
