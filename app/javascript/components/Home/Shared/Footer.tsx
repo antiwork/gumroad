@@ -101,6 +101,7 @@ export const HomeFooter = ({ currencySelector = false }: { currencySelector?: bo
             >
               Board meetings
             </a>
+            <FooterLink href={Routes.sell_ebooks_path()}>Sell ebooks</FooterLink>
             <FooterLink href={Routes.sell_3d_path()}>Sell 3D models</FooterLink>
             <FooterLink href={Routes.saas_path()}>Sell SaaS</FooterLink>
             <FooterLink href={Routes.alternative_path("patreon")}>Patreon alternative</FooterLink>

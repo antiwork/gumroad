@@ -32,14 +32,22 @@ module FeesHelper
   end
 
   # What a creator keeps from a direct sale paid by card, before sales tax. Rounds as Purchase#calculate_fees does.
-  def kept_from_direct_sale(price_cents)
+  def cents_kept_from_direct_sale(price_cents)
     per_thousand = Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND + Purchase::PROCESSOR_FEE_PER_THOUSAND
     fixed_cents = Purchase::GUMROAD_FIXED_FEE_CENTS + Purchase::PROCESSOR_FIXED_FEE_CENTS
-    formatted_dollar_amount(price_cents - (price_cents * per_thousand / 1000.0).round - fixed_cents)
+    price_cents - (price_cents * per_thousand / 1000.0).round - fixed_cents
+  end
+
+  def kept_from_direct_sale(price_cents)
+    formatted_dollar_amount(cents_kept_from_direct_sale(price_cents))
+  end
+
+  def cents_kept_from_discover_sale(price_cents)
+    price_cents - (price_cents * Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND / 1000.0).round
   end
 
   def kept_from_discover_sale(price_cents)
-    formatted_dollar_amount(price_cents - (price_cents * Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND / 1000.0).round)
+    formatted_dollar_amount(cents_kept_from_discover_sale(price_cents))
   end
 
   def fee_percentage(per_thousand)

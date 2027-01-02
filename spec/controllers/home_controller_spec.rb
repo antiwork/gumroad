@@ -282,12 +282,86 @@ describe HomeController do
     end
   end
 
+  describe "GET sell_ebooks" do
+    it "sets the title, description, canonical link, and share tags" do
+      get :sell_ebooks
+
+      title = "Sell ebooks online with Gumroad: PDF, EPUB, and print"
+      description = "Sell your ebook as a PDF or EPUB, and printed copies from the same page. No monthly fee. You pay 10% + 50¢ plus card processing on sales you bring."
+      document = Nokogiri::HTML(response.body)
+      expect(response).to be_successful
+      expect(assigns(:hide_layouts)).to be(true)
+      expect(controller.send(:page_title)).to eq(title)
+      expect(document.at_css(%(meta[name="description"]))["content"]).to eq(description)
+      expect(document.at_css(%(meta[property="og:title"]))["content"]).to eq(title)
+      expect(document.at_css(%(meta[property="og:description"]))["content"]).to eq(description)
+      expect(document.at_css(%(meta[property="og:url"]))["content"]).to eq(sell_ebooks_url)
+      expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(sell_ebooks_url)
+    end
+
+    it "compares what an author keeps from a direct sale, a Discover sale, and a Kindle sale" do
+      get :sell_ebooks
+
+      section = Nokogiri::HTML(response.body).at_css("#what-you-keep")
+      expect(section.at_css("h2").text).to eq("Keep $12.26 of a $14.99 ebook")
+      rows = section.css("tbody tr").map { |row| row.css("th, td").map { _1.text.squish }.join(" ") }
+      expect(rows).to eq(["$4.99 $3.55 $3.49 $3.49", "$9.99 $7.90 $6.99 $6.99", "$14.99 $12.26 $10.49 $5.25", "$24.99 $20.97 $17.49 $8.75"])
+      expect(section.text).to include("outside the US and Canada comes out of the price")
+    end
+
+    it "states our fees from the constants that billing uses" do
+      stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
+      stub_const("Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND", 255)
+      stub_const("Purchase::PROCESSOR_FEE_PER_THOUSAND", 31)
+      stub_const("User::HIGH_VOLUME_FEE_PER_THOUSAND", 70)
+
+      get :sell_ebooks
+
+      section = Nokogiri::HTML(response.body).at_css("#what-you-keep")
+      expect(section.text.squish).to include(
+        "Our fee on a direct sale like this is 12.5% + $0.50, plus 3.1% + $0.30 for card processing.",
+        "After $20,000 in sales in a month, our fee on new direct sales drops to 7% + $0.50.",
+        "the fee is a flat 25.5% with processing included"
+      )
+      expect(section.at_css("tbody tr").text.squish).to start_with("$4.99 $3.41 $3.72")
+    end
+
+    it "offers the yearly rate only while sellers can get it" do
+      get :sell_ebooks
+      expect(response.body).not_to include("$100,000")
+
+      Feature.activate(:annual_high_volume_seller_fee)
+
+      get :sell_ebooks
+      expect(Nokogiri::HTML(response.body).at_css("#what-you-keep").text).to include("After $100,000 in a year, you keep that rate through December 31.")
+    end
+
+    it "says who can sell printed copies, from the limits that the product editor uses" do
+      stub_const("User::MIN_ACCOUNT_AGE_FOR_PHYSICAL_PRODUCTS", 60.days)
+      stub_const("User::MIN_SALES_CENTS_VALUE_FOR_PHYSICAL_PRODUCTS", 500_00)
+
+      get :sell_ebooks
+
+      section = Nokogiri::HTML(response.body).at_css("#printed-copies")
+      expect(section.text.squish).to include("once your account is 60 days old, with one completed payout and $500 in total sales")
+      expect(section.at_css("a")["href"]).to eq("/help/article/126-setting-up-versions-on-a-digital-product#printed")
+    end
+
+    it "links to sign up" do
+      get :sell_ebooks
+
+      expect(Nokogiri::HTML(response.body).css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Sign up for Gumroad")
+      expect(response.body).not_to include("&lt;a href")
+    end
+  end
+
   describe "marketing footer" do
     it "links to the creator pages and the comparison pages" do
       get :pricing
 
       links = Nokogiri::HTML(response.body).css("a").to_h { [_1.text.squish, _1["href"]] }
       expect(links).to include(
+        "Sell ebooks" => "/sell/ebooks",
         "Sell 3D models" => "/sell/3d",
         "Sell SaaS" => "/saas",
         "Patreon alternative" => "/patreon-alternative",

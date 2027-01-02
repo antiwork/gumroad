@@ -1,0 +1,211 @@
+<%
+  link_class = "underline underline-offset-4 hover:no-underline"
+  section_heading_class = "text-balance text-4xl font-medium leading-none tracking-tight md:text-6xl"
+  price_in_heading = 14_99
+  ebook_prices = [4_99, 9_99, 14_99, 24_99]
+  kindle_source_url = "https://kdp.amazon.com/en_US/help/topic/G200634560"
+
+  # What Kindle pays for a sale on Amazon.com before its delivery cost, read on kdp.amazon.com in January 2027.
+  kindle_royalty = ->(price_cents) { (price_cents * (price_cents.between?(2_99, 12_99) ? 0.70 : 0.35)).round }
+
+  columns = [
+    { name: "Your own link", cents_kept: ->(price_cents) { cents_kept_from_direct_sale(price_cents) } },
+    { name: "Discover", cents_kept: ->(price_cents) { cents_kept_from_discover_sale(price_cents) } },
+    { name: "Kindle", cents_kept: kindle_royalty }
+  ]
+
+  versions = [
+    ["Ebook", "PDF and EPUB", "$15"],
+    ["Paperback", "Ships to you", "$25"],
+    ["Signed hardcover", "Ships to you", "$40"]
+  ]
+
+  panels = [
+    { image: "features/features-5.svg", color: "bg-purple", title: "Readers open it their way",
+      body: "They can download the PDF or EPUB, read it in the browser or our app, or send it to a Kindle." },
+    { image: "about/book-gumhead.svg", color: "bg-orange", title: "Tell readers about your next book",
+      body: "Every sale gives you the reader's email address. Once you've earned $100 and had a payout, you can email them all from Gumroad." },
+    { image: "discover/education.svg", color: "bg-green", title: "Sell the series together",
+      body: "Put your books in a bundle with one price. Readers pay once and get them all." }
+  ]
+
+  rows = [
+    { label: "Price you can set",
+      gumroad: { value: "Free, or $0.99 and up", note: "Readers can also pay what they want." },
+      other: { value: "$0.99 to $200", note: "Files of 3 MB or more start at $1.99, and 10 MB or more at $2.99. You can't set the price to free." } },
+    { label: "Printed copies",
+      gumroad: { value: "You print and ship them", note: "So you can sign each one." },
+      other: { value: "Amazon prints and ships them", note: "The printing cost comes out of your royalty." } },
+    { label: "When you're paid",
+      gumroad: { value: "Every week", note: "By bank deposit or PayPal, once your balance reaches the minimum for your country." },
+      other: { value: "Every month", note: safe_join(["About 60 days after the month of the sale ends. ", link_to("See when Amazon pays", "https://kdp.amazon.com/en_US/help/topic/GK2MKZUL6U3SFBPZ", class: link_class, rel: "noopener nofollow", target: "_blank")]) } },
+    { label: "Selling it elsewhere",
+      gumroad: { check: true, value: "Always allowed", note: "Including on Amazon." },
+      other: { check: true, value: "Allowed outside KDP Select", note: safe_join(["While an ebook is in KDP Select, you can't sell it anywhere else. You enroll for 90 days at a time. ", link_to("See the KDP Select rules", "https://kdp.amazon.com/en_US/help/topic/GD9PMU58BV24QFZ7", class: link_class, rel: "noopener nofollow", target: "_blank")]) } }
+  ]
+
+  questions = [
+    { question: "Which files can I sell?",
+      answer: "PDF and EPUB work best, because readers can open both in the browser. You can add a MOBI, an audiobook, or any other file to the same product. Each file can be up to 20 GB." },
+    { question: "Can I stop people from sharing my PDF?",
+      answer: safe_join(["No shop can stop it completely. You can ", link_to("stamp each PDF with the buyer's email address", help_center_article_path("130-pdf-stamping"), class: link_class), ". You can also turn off downloads, so people read the PDF in the browser. There, you can limit how much they copy or print."]) },
+    { question: "Do readers need a Gumroad account?",
+      answer: "No. They get a receipt by email with a link to the book." },
+    { question: "Do I need an ISBN?",
+      answer: "No. If your book has one, you can add it to the file." },
+    { question: "Who handles sales tax and VAT?",
+      answer: safe_join(["We do. We collect the tax and pay it to the tax authority. There's one exception: when you ship a printed copy to an EU country, the reader pays import VAT when it arrives. ", link_to("See how sales tax works", help_center_article_path("121-sales-tax-on-gumroad"), class: link_class), "."]) }
+  ]
+%>
+
+<%= render layout: "home/alternatives/hero", locals: {
+  eyebrow: "For authors",
+  title: "Sell your ebook and printed book from one page",
+  description: "Upload a PDF or EPUB and set your price. If you have printed copies, sell those too and ship them yourself.",
+  points: ["No monthly fees", "We handle the sales tax"],
+  copy_color: "bg-orange",
+  scene_color: "bg-green",
+  secondary: { text: "See what you keep", url: "#what-you-keep" }
+} do %>
+  <div class="relative aspect-square">
+    <div class="absolute inset-x-0 top-0 overflow-hidden rounded-[2.5cqw] border border-black bg-gray shadow-[1.6cqw_1.6cqw_0_#000]">
+      <div class="flex items-center gap-[3cqw] border-b border-black bg-white px-[5cqw] py-[3.5cqw]">
+        <div class="text-[5.4cqw] font-medium leading-tight">Your book</div>
+        <div class="ml-auto rounded-[1cqw] border border-black bg-black px-[3.4cqw] py-[1.4cqw] text-[3.8cqw] leading-tight text-white">I want this!</div>
+      </div>
+      <div class="p-[5cqw] pb-[41cqw]">
+        <div class="overflow-hidden rounded-[2cqw] border border-black bg-white">
+          <% versions.each_with_index do |(name, note, price), index| %>
+            <div class="flex items-center gap-[2.6cqw] border-black px-[4cqw] py-[2.4cqw] leading-tight not-last:border-b">
+              <span class="flex size-[4.2cqw] shrink-0 items-center justify-center rounded-full border border-black">
+                <% if index.zero? %><span class="size-[2.2cqw] rounded-full bg-black"></span><% end %>
+              </span>
+              <span class="text-[4.2cqw]"><%= name %></span>
+              <span class="text-[3.4cqw] text-black/60"><%= note %></span>
+              <span class="ml-auto border border-black bg-pink px-[1.8cqw] py-[0.6cqw] text-[3.6cqw] tabular-nums"><%= price %></span>
+            </div>
+          <% end %>
+        </div>
+      </div>
+    </div>
+    <div class="hero-coin absolute bottom-0 left-[11%] w-[34%]" data-parallax-intensity="-0.012" data-scroll-intensity="-0.03">
+      <div class="-rotate-6 rounded-[3cqw] border border-black bg-yellow p-[2.4cqw] pb-[5.6cqw] shadow-[1.2cqw_1.2cqw_0_#000]">
+        <div class="flex aspect-[4/5] flex-col gap-[1.9cqw] rounded-[1cqw] border border-black bg-white p-[3cqw]">
+          <div class="mb-[0.6cqw] text-[4cqw] font-medium leading-tight">Chapter 1</div>
+          <% ["w-full", "w-[92%]", "w-full", "w-[84%]", "w-[96%]", "w-full", "w-[58%]"].each do |width| %>
+            <div class="h-[0.9cqw] rounded-full bg-black/80 <%= width %>"></div>
+          <% end %>
+          <div class="mt-auto text-center text-[2.6cqw] leading-none text-black/60">1 of 240</div>
+        </div>
+      </div>
+    </div>
+    <div class="hero-coin absolute bottom-0 right-[9%] w-[35%]" data-parallax-intensity="0.016" data-scroll-intensity="-0.04">
+      <div class="rotate-6"><%= render "home/ebooks/printed_book" %></div>
+    </div>
+  </div>
+<% end %>
+
+<%# relative keeps the sr-only caption inside <main>, which scrolls; without it the page gets blank space under the footer. %>
+<section id="what-you-keep" class="relative border-b border-black bg-gray dark:border-white/35 dark:bg-dark-gray">
+  <div class="mx-auto max-w-7xl px-8 py-20 lg:px-12 lg:py-28">
+    <h2 class="<%= section_heading_class %>">Keep <%= kept_from_direct_sale(price_in_heading) %> of a <%= formatted_dollar_amount(price_in_heading) %> ebook</h2>
+    <p class="mt-4 max-w-2xl text-pretty text-lg md:text-xl">That's a card sale through your own link to a reader in the US. Kindle pays <%= formatted_dollar_amount(kindle_royalty.call(price_in_heading)) %> at the same price, because its 70% royalty stops at $12.99.</p>
+
+    <table class="mt-12 w-full table-fixed border-separate border-spacing-0 text-left lg:mt-16">
+      <caption class="sr-only">What you keep from one ebook sale on Gumroad and on Kindle</caption>
+      <thead>
+        <tr>
+          <td class="w-[22%] md:w-[19%]"></td>
+          <th scope="colgroup" colspan="2" class="rounded-t border-x border-t border-black bg-pink px-2 pt-4 text-xl font-medium text-black shadow-[6px_6px_0_#000] sm:px-3 md:px-6 md:pt-6 md:text-3xl lg:px-8">Gumroad</th>
+          <th scope="colgroup" class="pl-4 pt-4 text-xl font-medium sm:pl-5 md:pl-10 md:pt-6 md:text-3xl lg:pl-14"><span class="max-sm:sr-only">Amazon</span></th>
+        </tr>
+        <tr class="text-xs leading-tight min-[360px]:text-sm md:text-lg">
+          <th scope="col" class="border-b border-black/20 pb-3 pr-2 pt-1 align-bottom font-normal dark:border-white/20 md:pb-5">Ebook price</th>
+          <th scope="col" class="border-b border-l border-b-black/20 border-l-black bg-pink px-2 pb-3 pt-1 align-bottom font-normal text-black sm:px-3 md:px-6 md:pb-5 lg:px-8">Your own link</th>
+          <th scope="col" class="border-b border-r border-b-black/20 border-r-black bg-pink px-2 pb-3 pt-1 align-bottom font-normal text-black shadow-[6px_0_0_#000] sm:px-3 md:px-6 md:pb-5 lg:px-8">Discover</th>
+          <th scope="col" class="border-b border-black/20 pb-3 pl-4 pt-1 align-bottom font-normal dark:border-white/20 sm:pl-5 md:pb-5 md:pl-10 lg:pl-14">Kindle</th>
+        </tr>
+      </thead>
+      <tbody class="tabular-nums">
+        <% ebook_prices.each_with_index do |price_cents, index| %>
+          <%
+            last = index == ebook_prices.size - 1
+            cell_classes = [
+              "border-b border-l border-l-black bg-pink px-2 text-black sm:px-3 md:px-6 lg:px-8 #{last ? "rounded-bl border-b-black shadow-[6px_6px_0_#000]" : "border-b-black/20"}",
+              "border-b border-r border-r-black bg-pink px-2 text-black sm:px-3 md:px-6 lg:px-8 #{last ? "rounded-br border-b-black shadow-[6px_0_0_#000,6px_6px_0_#000]" : "border-b-black/20 shadow-[6px_0_0_#000]"}",
+              "pl-4 sm:pl-5 md:pl-10 lg:pl-14 #{"border-b border-black/20 dark:border-white/20" unless last}"
+            ]
+          %>
+          <tr>
+            <th scope="row" class="whitespace-nowrap py-5 pr-2 align-top text-sm font-normal leading-none min-[360px]:text-lg md:py-8 md:text-3xl <%= "border-b border-black/20 dark:border-white/20" unless last %>"><%= formatted_dollar_amount(price_cents) %></th>
+            <% columns.zip(cell_classes).each do |column, cell_class| %>
+              <% cents_kept = column[:cents_kept].call(price_cents) %>
+              <td class="py-5 align-top md:py-8 <%= cell_class %>">
+                <div class="whitespace-nowrap text-sm font-medium leading-none min-[360px]:text-lg md:text-4xl"><%= formatted_dollar_amount(cents_kept) %></div>
+                <div class="mt-3 h-2 rounded-full border border-current md:mt-5 md:h-3" aria-hidden="true">
+                  <div class="h-full rounded-full bg-current" style="width: <%= (cents_kept * 100.0 / price_cents).round %>%"></div>
+                </div>
+              </td>
+            <% end %>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+
+    <dl class="mt-14 grid gap-8 md:grid-cols-3 md:gap-10 lg:mt-20 lg:gap-14">
+      <div>
+        <dt class="text-xl font-medium md:text-2xl">Your own link</dt>
+        <dd class="mt-2 text-pretty text-lg">Our fee on a direct sale like this is <%= direct_fee %>, plus <%= card_processing_fee %> for card processing. After <%= high_volume_monthly_threshold %> in sales in a month, our fee on new direct sales drops to <%= high_volume_fee %>.<% if yearly_high_volume_fee_offered? %> After <%= high_volume_yearly_threshold %> in a year, you keep that rate through December 31.<% end %></dd>
+      </div>
+      <div>
+        <dt class="text-xl font-medium md:text-2xl">Discover</dt>
+        <dd class="mt-2 text-pretty text-lg">This is our marketplace. When a reader finds your book there, the fee is a flat <%= discover_fee %> with processing included. We can list your book once your balance reaches $100 and our team has reviewed your account. <%= link_to "How to get listed on Discover", help_center_article_path("79-gumroad-discover", anchor: "Discover-eligibility-OtTcp"), class: link_class %></dd>
+      </div>
+      <div>
+        <dt class="text-xl font-medium md:text-2xl">Kindle</dt>
+        <dd class="mt-2 text-pretty text-lg">On Amazon.com you get 70% from $2.99 to $12.99 and 35% at other prices. Amazon also takes a delivery cost out of the 70%, based on file size. This table leaves that cost out. From $2.99 to about $4.50, Kindle pays a little more than a sale through your own link. We checked these rates in January 2027. <%= link_to "See Kindle's price rules", kindle_source_url, class: link_class, rel: "noopener nofollow", target: "_blank" %></dd>
+      </div>
+    </dl>
+
+    <p class="mt-10 max-w-3xl text-pretty text-lg">On new accounts, any VAT or GST we collect from buyers outside the US and Canada comes out of the price, so you keep less on those sales. You can have it added at checkout instead. <%= link_to "See how to change your tax setting", help_center_article_path("121-sales-tax-on-gumroad", anchor: "include-tax-in-your-prices"), class: link_class %></p>
+  </div>
+</section>
+
+<section id="printed-copies" class="flex flex-col border-b border-black dark:border-white/35 lg:flex-row">
+  <div class="flex items-center justify-center overflow-hidden border-b border-black bg-yellow p-8 py-16 sm:p-12 md:p-16 lg:w-1/2 lg:border-b-0 lg:border-r xl:p-24">
+    <%= render "home/ebooks/parcel" %>
+  </div>
+  <div class="flex flex-col justify-center bg-white p-8 py-16 dark:bg-black sm:p-12 md:p-16 lg:w-1/2 xl:p-24">
+    <div class="max-w-xl">
+      <h2 class="<%= section_heading_class %>">Ship signed copies from the same page</h2>
+      <p class="mt-6 text-pretty text-lg md:text-xl">Add a paperback or hardcover as a second version of your ebook. Readers who choose it give you their address and pay the shipping you set. You print the copies and ship them.</p>
+      <p class="mt-4 text-pretty text-lg md:text-xl">You can add a printed version once your account is <%= User::MIN_ACCOUNT_AGE_FOR_PHYSICAL_PRODUCTS.in_days.to_i %> days old, with one completed payout and <%= formatted_dollar_amount(User::MIN_SALES_CENTS_VALUE_FOR_PHYSICAL_PRODUCTS) %> in total sales. If you already sell physical products on Gumroad, you can add one now.</p>
+      <p class="mt-6 text-lg md:text-xl"><%= link_to "How to add a printed version", help_center_article_path("126-setting-up-versions-on-a-digital-product", anchor: "printed"), class: link_class %></p>
+    </div>
+  </div>
+</section>
+
+<%= render "home/alternatives/feature_panels", title: "From the first sale to the next book", panels: %>
+
+<%= render "home/alternatives/comparison_table",
+           competitor: "Amazon KDP",
+           heading: "Gumroad or Amazon KDP? You can use both",
+           intro: "Amazon has far more book buyers, and it prints your paperbacks for you. On Gumroad you get each reader's email address, and our rate is the same at every price.",
+           rows:,
+           source_name: "kdp.amazon.com",
+           source_url: kindle_source_url,
+           checked: "January 2027" %>
+
+<%= render "home/alternatives/proof",
+           quote: "I love Gumroad because it can't be any simpler. I upload a file, set a price, and I can start selling on the internet. The money I make from my sales lands directly in my bank account every Friday.",
+           name: "Daniel Vassallo",
+           sells: "Sells business insights and expertise",
+           avatar: "creators/daniel-full.png" %>
+
+<%= render "home/alternatives/faq", heading: "Questions from authors", items: questions %>
+
+<%= render "home/shared/section_cta", title: "Put your book<br>on sale today", button_text: "Sign up for Gumroad" %>
+
+<%= render "home/shared/footer" %>
+
+<%= render "home/shared/hero_parallax" %>

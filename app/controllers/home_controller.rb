@@ -29,7 +29,7 @@ class HomeController < ApplicationController
   # Note: these headers are advisory until a Cloudflare Cache Rule makes HTML
   # eligible for caching; without that rule behavior is unchanged in
   # production.
-  EDGE_CACHEABLE_ACTIONS = %w[about features features_md pricing terms privacy prohibited dpa hackathon saas small_bets].freeze
+  EDGE_CACHEABLE_ACTIONS = %w[about features features_md pricing terms privacy prohibited dpa hackathon saas sell_ebooks small_bets].freeze
 
   PREV_WEEK_PAYOUT_DEFAULT = "3129297"
 
@@ -145,6 +145,19 @@ class HomeController < ApplicationController
     set_meta_tag(property: "og:description", content: "Sell software and SaaS with Gumroad. We handle checkout, license keys, subscriptions, taxes, fraud, and chargebacks so you can keep building.")
     set_meta_tag(property: "og:type", content: "website")
     set_meta_tag(property: "og:url", content: saas_url)
+  end
+
+  def sell_ebooks
+    title = "Sell ebooks online with Gumroad: PDF, EPUB, and print"
+    description = "Sell your ebook as a PDF or EPUB, and printed copies from the same page. No monthly fee. You pay 10% + 50¢ plus card processing on sales you bring."
+    set_meta_tag(title:)
+    set_meta_tag(name: "description", content: description)
+    set_meta_tag(tag_name: "link", rel: "canonical", href: sell_ebooks_url, head_key: "canonical")
+    set_meta_tag(property: "og:title", content: title)
+    set_meta_tag(property: "og:description", content: description)
+    set_meta_tag(property: "og:type", content: "website")
+    set_meta_tag(property: "og:url", content: sell_ebooks_url)
+    @prev_week_payout_usd = prev_week_payout_usd
   end
 
   # Off for everyone until the sell_3d_page flag is on. Not in EDGE_CACHEABLE_ACTIONS:

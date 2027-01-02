@@ -26,6 +26,7 @@ beforeEach(() => {
     help_center_root_path: () => "/help",
     terms_path: () => "/terms",
     privacy_path: () => "/privacy",
+    sell_ebooks_path: () => "/sell/ebooks",
     sell_3d_path: () => "/sell/3d",
     saas_path: () => "/saas",
     alternative_path: (competitor: string) => `/${competitor}-alternative`,
@@ -41,9 +42,10 @@ it("links to the comparison pages", () => {
   );
 });
 
-it("links to the 3D creator page", () => {
+it("links to the ebook and 3D creator pages", () => {
   render(<HomeFooter />);
 
+  expect(screen.getByRole("link", { name: "Sell ebooks" }).getAttribute("href")).toBe("/sell/ebooks");
   expect(screen.getByRole("link", { name: "Sell 3D models" }).getAttribute("href")).toBe("/sell/3d");
 });
 
