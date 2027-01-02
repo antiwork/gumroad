@@ -75,6 +75,21 @@ class BankAccount < ApplicationRecord
     "CanadianBankAccount" => "12345678",
   }.freeze
 
+  # Accounts that many sellers saved although they belong to someone else. These companies give every customer the
+  # same number and tell them apart by the payment reference, which our payouts don't carry.
+  THIRD_PARTY_ACCOUNT_NUMBERS = [
+    "CH3704835284238523000", # Revolut, Swiss francs
+    "HR5223400091511175097", # Aircash, Croatia
+    "AZ71AIIB45010019442900005299", # Kapital Bank, card top-ups
+  ].freeze
+
+  # More of them, whose owners have not published the number. This file is public, so each one is written as
+  # account_number_digest gives it in production.
+  THIRD_PARTY_ACCOUNT_NUMBER_DIGESTS = [
+    "f334477f254dc882ab64b027f7a9ee2ffd88bfe76df9864089ee52a58be15167", # EasyStaff, a payment service for freelancers
+    "4b0da8c24bf86d078fecf89a3802b6160a1feaddce6f1e2dc500f8d2c989e18b", # one person's account at Wise
+  ].freeze
+
   belongs_to :user, optional: true
   has_many :payments
   belongs_to :credit_card, optional: true
@@ -88,6 +103,7 @@ class BankAccount < ApplicationRecord
 
   validate :refuse_example_bank_code, unless: -> { Stripe.api_key.to_s.start_with?("sk_test_") }
   validate :refuse_example_account_number, unless: -> { Stripe.api_key.to_s.start_with?("sk_test_") }
+  validate :refuse_third_party_account_number
 
   after_create_commit :handle_stripe_bank_account
   after_create_commit :handle_compliance_info_request
@@ -114,13 +130,15 @@ class BankAccount < ApplicationRecord
 
   # True for a number that unrelated sellers type and that never identifies a person.
   def shared_account_number?
-    example_account_number? || bank_owned_account_number?
+    example_account_number? || third_party_account_number?
   end
 
-  # True for an account that belongs to the bank itself. No payout sent to it reaches the seller.
+  # True for an account that is known to belong to someone else. Payouts sent to it don't reach the seller.
   # Countries can add their own.
-  def bank_owned_account_number?
-    false
+  def third_party_account_number?
+    number = compact_account_number
+    THIRD_PARTY_ACCOUNT_NUMBERS.include?(number) ||
+      THIRD_PARTY_ACCOUNT_NUMBER_DIGESTS.include?(account_number_digest(number))
   end
 
   # Reads the column, because CardBankAccount#account_number returns the card's masked number.
@@ -280,6 +298,25 @@ class BankAccount < ApplicationRecord
       return unless example_account_number?
 
       errors.add :base, "That is the form's example, not a real account number. Enter your own account number."
+    end
+
+    def refuse_third_party_account_number
+      return unless new_record? || will_save_change_to_account_number?
+      return unless third_party_account_number?
+
+      errors.add :base, "That IBAN belongs to someone else, such as a bank or company. Enter the IBAN of a bank account in your name."
+    end
+
+    # Older payout settings kept spaces between IBAN groups, but Stripe received the number without them. Compares
+    # bytes, because a decrypted number is binary and a Unicode pattern raises on the few that are not plain ASCII.
+    def compact_account_number
+      self[:account_number].to_s.b.gsub(/[^A-Za-z0-9]/, "").upcase
+    end
+
+    # One way, so that nobody can turn a published digest back into the number. This key never changes, because
+    # external ids depend on it.
+    def account_number_digest(number)
+      OpenSSL::HMAC.hexdigest("SHA256", ObfuscateIds::CIPHER_KEY, "account-number:#{number}")
     end
 
     def handle_stripe_bank_account

@@ -271,7 +271,7 @@ module PayoutsHelper
 
     details = if stripe_connect_account_id
       { payout_method_type: "stripe_connect", stripe_connect_account_id: }
-    elsif payment.blank? && bank_account&.bank_owned_account_number?
+    elsif payment.blank? && bank_account&.third_party_account_number?
       # StripePayoutProcessor.is_user_payable skips this account, so the page must not announce a payout to it.
       { payout_method_type: "none" }
     elsif bank_account.present?

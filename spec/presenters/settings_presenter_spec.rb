@@ -1531,7 +1531,7 @@ describe SettingsPresenter do
         end
       end
 
-      describe "a saved IBAN that belongs to the bank" do
+      describe "a saved IBAN that belongs to someone else" do
         let!(:bank_account) { create(:azerbaijan_bank_account, user: seller) }
 
         before { bank_account.update_column(:account_number, "AZ03NABZ01350100000000002944") }
@@ -1541,7 +1541,7 @@ describe SettingsPresenter do
 
           expect(account_status[:show_section]).to eq(true)
           expect(account_status[:compliance_actions]).to eq(
-            [{ message: "The IBAN you saved belongs to your bank, not to you, so we can't send your payouts to it. Enter the IBAN of your own account.", href: nil }]
+            [{ message: "The IBAN you saved belongs to someone else, such as a bank or company, so we can't send your payouts to it. Enter the IBAN of a bank account in your name.", href: nil }]
           )
         end
 

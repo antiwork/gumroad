@@ -600,9 +600,9 @@ class SettingsPresenter
 
       # StripePayoutProcessor.is_user_payable skips every payout to such an account, except for sellers
       # who are paid through their own Stripe account.
-      if !stripe_rejected && seller.active_bank_account&.bank_owned_account_number? && !StripePayoutProcessor.pays_user_via_stripe_connect?(seller)
+      if !stripe_rejected && seller.active_bank_account&.third_party_account_number? && !StripePayoutProcessor.pays_user_via_stripe_connect?(seller)
         compliance_actions << {
-          message: "The IBAN you saved belongs to your bank, not to you, so we can't send your payouts to it. Enter the IBAN of your own account.",
+          message: "The IBAN you saved belongs to someone else, such as a bank or company, so we can't send your payouts to it. Enter the IBAN of a bank account in your name.",
           href: nil,
         }
       end

@@ -91,6 +91,66 @@ describe BankAccount do
     end
   end
 
+  describe "accounts that belong to someone else" do
+    let(:message) { "That IBAN belongs to someone else, such as a bank or company. Enter the IBAN of a bank account in your name." }
+
+    it "refuses the accounts in which Revolut, Aircash and Kapital Bank collect money for all customers" do
+      [
+        build(:swiss_bank_account, account_number: "CH3704835284238523000"),
+        build(:swiss_bank_account, account_number: "ch37 0483 5284 2385 2300 0"),
+        build(:european_bank_account, account_number: "HR5223400091511175097"),
+        build(:azerbaijan_bank_account, account_number: "AZ71AIIB45010019442900005299"),
+      ].each do |account|
+        expect(account).not_to be_valid
+        expect(account.errors.full_messages).to eq([message]), account.type
+      end
+    end
+
+    it "refuses an account that is listed as a digest" do
+      digest = OpenSSL::HMAC.hexdigest("SHA256", GlobalConfig.get("OBFUSCATE_IDS_CIPHER_KEY"), "account-number:BE68539007547034")
+      stub_const("BankAccount::THIRD_PARTY_ACCOUNT_NUMBER_DIGESTS", [digest])
+
+      ["BE68539007547034", "be68 5390 0754 7034"].each do |account_number|
+        account = build(:european_bank_account, account_number:)
+
+        expect(account).not_to be_valid
+        expect(account.errors.full_messages).to eq([message])
+      end
+      expect(build(:european_bank_account, account_number: "BE71096123456769")).to be_valid
+    end
+
+    it "accepts a customer's own account at the same bank" do
+      expect(build(:azerbaijan_bank_account, account_number: "AZ92AIIB45010019442900005298")).to be_valid
+    end
+
+    it "still saves a stored row that already holds one" do
+      account = create(:european_bank_account)
+      account.update_column(:account_number, "HR5223400091511175097")
+      account.account_holder_full_name = "Renamed"
+
+      expect(account).to be_valid
+    end
+
+    it "does not identify the sellers who share one" do
+      accounts = create_list(:swiss_bank_account, 2, stripe_fingerprint: "revolut")
+      accounts.each { _1.update_column(:account_number, "CH3704835284238523000") }
+
+      expect(accounts.first.user.bank_accounts.identifying_stripe_fingerprints).to be_empty
+      expect(described_class.user_ids_identified_by(["revolut"])).to be_empty
+    end
+
+    it "accepts a debit card, which has no account number" do
+      expect(CardBankAccount.new).not_to be_third_party_account_number
+    end
+
+    it "reads a stored number that holds raw bytes" do
+      account = create(:ach_account)
+      account.update_column(:account_number, "1234\xC2\xA05678".b)
+
+      expect(account.reload).not_to be_third_party_account_number
+    end
+  end
+
   describe ".identifying_stripe_fingerprints" do
     it "returns each fingerprint once, without blanks, example numbers or other users' banks" do
       user = create(:user)

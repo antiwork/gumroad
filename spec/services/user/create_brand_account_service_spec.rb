@@ -209,6 +209,17 @@ describe User::CreateBrandAccountService do
         expect(CreateStripeMerchantAccountWorker.jobs.map { _1["args"] }).not_to include([service.brand_user.id])
       end
 
+      it "does not copy a saved account that belongs to someone else" do
+        create(:user_compliance_info, user: creator, country: "Switzerland")
+        create(:swiss_bank_account, user: creator).update_column(:account_number, "CH3704835284238523000")
+
+        service = build_service_with_port
+
+        expect(service.perform).to eq(true)
+        expect(service.brand_user.active_bank_account).to be_nil
+        expect(CreateStripeMerchantAccountWorker.jobs.map { _1["args"] }).not_to include([service.brand_user.id])
+      end
+
       it "does not copy a bank account when the creator has no compliance record" do
         create(:ach_account, user: creator)
         creator.update!(payment_address: "")

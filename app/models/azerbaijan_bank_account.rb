@@ -25,7 +25,6 @@ class AzerbaijanBankAccount < BankAccount
   validate :validate_bank_code
   validate :validate_branch_code
   validate :validate_account_number, if: -> { Rails.env.production? }
-  validate :refuse_central_bank_account_number
 
   def routing_number
     "#{bank_code}-#{branch_code}"
@@ -51,19 +50,11 @@ class AzerbaijanBankAccount < BankAccount
     }
   end
 
-  def bank_owned_account_number?
-    # Older payout settings kept spaces between IBAN groups, but Stripe received the number without them.
-    self[:account_number].to_s.gsub(/[[:space:]\p{Cf}-]/, "").upcase.match?(CENTRAL_BANK_IBAN_REGEX)
+  def third_party_account_number?
+    super || compact_account_number.match?(CENTRAL_BANK_IBAN_REGEX)
   end
 
   private
-    def refuse_central_bank_account_number
-      return unless new_record? || will_save_change_to_account_number?
-      return unless bank_owned_account_number?
-
-      errors.add :base, "That IBAN belongs to your bank, not to you. Enter the IBAN of your own account."
-    end
-
     def validate_bank_code
       if bank_code.to_s.strip == NOT_A_BANK_CODE
         errors.add :base, "Enter the 6-digit code of your own bank." if new_record? || will_save_change_to_bank_number?
