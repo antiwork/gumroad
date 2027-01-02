@@ -6,7 +6,7 @@
       gumroad: { value: "10%", plus: "+ $0.50", note: "For each direct sale." },
       other: { value: "10%", plus: "of income", note: "For new creators." } },
     { label: "After $20,000 in a month",
-      gumroad: { value: "5%", plus: "+ $0.50", note: "The standard rate drops automatically on new direct sales. It resets on the first of each month.#{" After #{high_volume_yearly_threshold} in a year, you keep it through December 31." if yearly_high_volume_fee_offered?}" },
+      gumroad: { value: "5%", plus: "+ $0.50", note: "The standard rate drops automatically on new direct sales. It resets on the first of each month.#{" After #{high_volume_yearly_threshold} in a year, you keep the #{fee_percentage(User::HIGH_VOLUME_FEE_PER_THOUSAND)} rate through December 31." if yearly_high_volume_fee_offered?}" },
       other: { value: "10%", plus: "of income", note: "No volume discount listed." } },
     { label: "Other fees",
       gumroad: { value: "Processing", note: "2.9% + $0.30 by card, or PayPal fees." },

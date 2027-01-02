@@ -118,7 +118,7 @@ describe HomeController do
     it "sets the title, description, canonical link, and share tags" do
       get :pricing
 
-      description = "No monthly fee. Direct sales: 10% + 50¢ plus card processing (5% + 50¢ after $20,000 in a month). Discover sales: 30%. We handle sales tax and VAT."
+      description = "No monthly fee. Direct sales: 10% + 50¢, or 5% + 50¢ after $20,000 in a month, plus card processing. Discover sales: 30%. We handle sales tax and VAT."
       document = Nokogiri::HTML(response.body)
       expect(controller.send(:page_title)).to eq("Gumroad pricing: 10% + 50¢ direct, 30% via Discover")
       expect(document.at_css(%(meta[name="description"]))["content"]).to eq(description)
@@ -368,7 +368,7 @@ describe HomeController do
 
       get :alternative, params: { competitor: "patreon" }
       document = Nokogiri::HTML(response.body)
-      expect(document.at_css("#comparison").text).to include("After $100,000 in a year, you keep it through December 31.")
+      expect(document.at_css("#comparison").text).to include("After $100,000 in a year, you keep the 5% rate through December 31.")
       expect(document.at_css("#faq").text).to include("reach $20,000 in a calendar month or $100,000 in a calendar year")
     end
 
