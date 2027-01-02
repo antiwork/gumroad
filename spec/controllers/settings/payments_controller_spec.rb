@@ -301,6 +301,103 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
       end
     end
 
+    # Sentry GUMROAD-2NK: `bank_account` sent as a bare String raised TypeError at
+    # `params[:bank_account][:account_number]`. A card sent as a String, a payment_address sent
+    # as an Array and a user sent as a String raised the same way further down the action.
+    describe "payout method params sent in a non-object shape" do
+      it "ignores a bank_account sent as a String and saves the rest of the page" do
+        put :update, params: { user: params, bank_account: "btok_synthetic" }
+
+        expect_save_success_flash_message
+        expect(user.reload.bank_accounts.alive).to be_empty
+        expect(user.alive_user_compliance_info.first_name).to eq("barnabas")
+      end
+
+      it "ignores a bank_account sent as an Array" do
+        put :update, params: { user: params, bank_account: ["btok_synthetic"] }
+
+        expect_save_success_flash_message
+        expect(user.reload.bank_accounts.alive).to be_empty
+      end
+
+      it "ignores a card sent as a String" do
+        put :update, params: { user: params, card: "tok_synthetic" }
+
+        expect_save_success_flash_message
+        expect(user.reload.bank_accounts.alive).to be_empty
+      end
+
+      it "ignores a payment_address sent as an Array" do
+        put :update, params: { user: params, payment_address: ["new-paypal@example.com"] }
+
+        expect_save_success_flash_message
+        expect(user.reload.payment_address).not_to eq(["new-paypal@example.com"])
+      end
+
+      it "ignores a user sent as a String" do
+        put :update, params: { user: "not-a-object" }
+
+        expect(response).to redirect_to(settings_payments_path)
+        expect(user.reload.alive_user_compliance_info.first_name).not_to eq("barnabas")
+      end
+
+      it "ignores tax ids sent as an Array or a Hash and saves the rest of the page" do
+        put :update, params: { user: params.merge(individual_tax_id: ["222334444"], ssn_last_four: ["6789"]) }
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.first_name).to eq("barnabas")
+        expect(user.alive_user_compliance_info.individual_tax_id).to be_blank
+
+        put :update, params: { user: params.merge(business_tax_id: { a: "123456789" }, is_business: "on", individual_tax_id: "222334444") }
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.business_tax_id).to be_blank
+      end
+
+      it "ignores a date of birth sent as an Array or a Hash instead of raising" do
+        put :update, params: { user: params.merge(dob_year: ["1955"]) }
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.birthday).to be_nil
+
+        put :update, params: { user: params.merge(dob_month: { a: "3" }) }
+        expect_save_success_flash_message
+
+        put :update, params: { user: params.merge(dob_year: ["1955"]), payment_address: "kept@example.com" }, as: :json
+        expect(response).to redirect_to(settings_payments_path)
+        expect(user.reload.alive_user_compliance_info.birthday).to be_nil
+      end
+
+      it "ignores an updated_country_code sent as an Array and keeps the country" do
+        put :update, params: { user: params.merge(updated_country_code: ["GB"]) }
+
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.country).to eq("United States")
+      end
+
+      it "ignores text fields sent as an Array or a Hash" do
+        put :update, params: { user: params.merge(first_name: ["arr"], city: { a: "x" }, nationality: ["US"]) }
+
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.first_name).to be_blank
+        expect(user.alive_user_compliance_info.city).to be_blank
+        expect(user.alive_user_compliance_info.nationality).to be_blank
+      end
+
+      it "ignores a date of birth sent as a JSON boolean" do
+        put :update, params: { user: params.except(:ssn_last_four).merge(dob_year: true) }, as: :json
+
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.birthday).to be_nil
+        expect(user.alive_user_compliance_info.first_name).to eq("barnabas")
+      end
+
+      it "ignores an individual tax id sent as a JSON number" do
+        put :update, params: { user: params.except(:ssn_last_four).merge(individual_tax_id: 222334444) }, as: :json
+
+        expect_save_success_flash_message
+        expect(user.reload.alive_user_compliance_info.individual_tax_id).to be_blank
+        expect(user.alive_user_compliance_info.first_name).to eq("barnabas")
+      end
+    end
+
     describe "US outlying area handling (issue #394)" do
       def expect_territory_rejection_error
         expect(session[:inertia_errors][:base]).to include(

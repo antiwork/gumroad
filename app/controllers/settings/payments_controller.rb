@@ -29,6 +29,7 @@ class Settings::PaymentsController < Settings::BaseController
   end
 
   def update
+    drop_malformed_payout_params
     unless current_seller.email.present?
       return redirect_with_error("You have to confirm your email address before you can do that.")
     end
@@ -447,6 +448,50 @@ class Settings::PaymentsController < Settings::BaseController
   end
 
   private
+    # The Payments form sends `bank_account` and `card` as objects, `payment_address` as a String,
+    # `user` as an object of scalar fields, and a date of birth as a year, month and day number.
+    # A forged request can send any other shape (a bare String, an Array, a nested hash, a boolean
+    # or number where text belongs). Each one reached an indexed read, `.strip`, `.to_i` or `.gsub`
+    # and raised TypeError/NoMethodError (500), and a non-String country code or name was written
+    # to the compliance record as-is (Sentry GUMROAD-2NK). A value of the wrong shape reads as
+    # absent, so the rest of the save goes on unchanged.
+    def drop_malformed_payout_params
+      params.delete(:bank_account) unless params[:bank_account].is_a?(ActionController::Parameters)
+      params.delete(:card) unless params[:card].is_a?(ActionController::Parameters)
+      params.delete(:user) unless params[:user].is_a?(ActionController::Parameters)
+      params.delete(:payment_address) unless params[:payment_address].is_a?(String)
+      drop_malformed_user_params
+    end
+
+    TEXT_USER_FIELDS = %w[
+      first_name last_name first_name_kanji last_name_kanji first_name_kana last_name_kana
+      street_address building_number building_number_kana street_address_kanji street_address_kana
+      city city_kana state zip_code country updated_country_code business_country
+      business_name business_name_kanji business_name_kana business_type
+      business_street_address business_building_number business_building_number_kana
+      business_street_address_kanji business_street_address_kana business_city business_city_kana
+      business_state business_zip_code business_phone job_title nationality business_vat_id_number
+      phone dba individual_tax_id ssn_last_four business_tax_id
+    ].freeze
+    private_constant :TEXT_USER_FIELDS
+
+    def drop_malformed_user_params
+      user_params = params[:user]
+      return unless user_params.is_a?(ActionController::Parameters)
+
+      user_params.each_key.to_a.each do |key|
+        value = user_params[key]
+        keep = if TEXT_USER_FIELDS.include?(key.to_s)
+          value.is_a?(String)
+        elsif %w[dob_year dob_month dob_day].include?(key.to_s)
+          value.is_a?(String) || value.is_a?(Integer)
+        else
+          value.is_a?(String) || value.is_a?(Integer) || value == true || value == false
+        end
+        user_params.delete(key) unless keep
+      end
+    end
+
     # Identity fields the Payments form submits for the seller. Rather than keeping a second,
     # hand-written list that silently goes stale whenever the form gains a field (nationality,
     # job title, business type, the Japanese kana/kanji name and address fields, ...), reuse the
