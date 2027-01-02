@@ -67,7 +67,7 @@ class StaleTransientSuppressionSweepJob
           active += 1 if signed_in_since_suppression?(entry)
           next unless clearable?(entry)
 
-          status_code = sendgrid(api_key).client.suppression.public_send(list)._(entry[:email]).delete.status_code
+          status_code = sendgrid(api_key).client.suppression.public_send(list)._(EmailSuppressionManager.path_segment(entry[:email])).delete.status_code
           if (200..299).cover?(status_code.to_i)
             cleared += 1
             subuser_cleared += 1
