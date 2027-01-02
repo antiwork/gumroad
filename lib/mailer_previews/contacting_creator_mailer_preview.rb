@@ -55,6 +55,10 @@ class ContactingCreatorMailerPreview < ActionMailer::Preview
     ContactingCreatorMailer.chargeback_lost_no_refund_policy(Purchase.last&.id)
   end
 
+  def chargeback_lost
+    ContactingCreatorMailer.chargeback_lost(Dispute.where(state: "lost").last&.id)
+  end
+
   def chargeback_notice
     ContactingCreatorMailer.chargeback_notice(Purchase.last&.id)
   end

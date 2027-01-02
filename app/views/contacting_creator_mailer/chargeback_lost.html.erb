@@ -1,0 +1,40 @@
+<%= header_section(@subject) %>
+<div>
+  <p>
+    The dispute on <%= @disputable.customer_email %>'s purchase of <%= @disputable.multiple_purchases? ? "the following items" : @disputable.disputed_purchases.first.link.name %> for <%= @disputable.formatted_disputed_amount %> was decided in the customer's favor on <%= @decided_on %>.
+  </p>
+  <% if @disputable.multiple_purchases? %>
+    <table class="list">
+      <thead>
+        <tr>
+          <th>Product</th>
+          <th>Order number</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% @disputable.disputed_purchases.each do |purchase| %>
+          <tr>
+            <td><%= purchase.link.name %></td>
+            <td class="nowrap"><%= link_to purchase.external_id_numeric, customer_sale_url(purchase.external_id) %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table>
+  <% else %>
+    <% purchase = @disputable.disputed_purchases.first %>
+    <p>
+      Order number: <%= link_to purchase.external_id_numeric, customer_sale_url(purchase.external_id) %>
+    </p>
+  <% end %>
+  <% if @dispute_reason_copy %>
+    <p>
+      Reason given for the dispute: <%= @dispute_reason_copy %>.
+    </p>
+  <% end %>
+  <% if @product_without_refund_policy %>
+    <p>
+      <%= @product_without_refund_policy.name %> doesn't have a refund policy. A clear policy can encourage customers to contact you before they open a dispute.
+    </p>
+    <p><%= link_to "Add a refund policy to this product", edit_link_url(@product_without_refund_policy), class: "button primary" %></p>
+  <% end %>
+</div>
