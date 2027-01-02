@@ -488,7 +488,7 @@ export default function SettingsPage() {
               {profileSettings.follow_redirect_url !== null ? (
                 <Fieldset state={followRedirectUrlError ? "danger" : undefined}>
                   <FieldsetTitle>
-                    <Label htmlFor={`${uid}-follow-redirect-url`}>Page to show new subscribers</Label>
+                    <Label htmlFor={`${uid}-follow-redirect-url`}>Where to send new subscribers</Label>
                   </FieldsetTitle>
                   <Input
                     ref={followRedirectUrlRef}

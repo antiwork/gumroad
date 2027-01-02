@@ -594,7 +594,7 @@ describe("Profile settings wishlist button", () => {
 });
 
 describe("Profile settings page for new subscribers", () => {
-  const label = "Page to show new subscribers";
+  const label = "Where to send new subscribers";
   const renderSettings = (follow_redirect_url: string | null) => {
     page.set(pageProps(settings({ follow_redirect_url })));
     render(
