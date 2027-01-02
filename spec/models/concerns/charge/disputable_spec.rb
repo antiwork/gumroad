@@ -2187,6 +2187,23 @@ describe Charge::Disputable, :vcr do
           end
         end
 
+        context "when the lost dispute email is on for the seller" do
+          before { Feature.activate_user(:lost_dispute_email, seller) }
+
+          it "emails the seller once when the product has no refund policy" do
+            expect(ContactingCreatorMailer).not_to receive(:chargeback_lost_no_refund_policy)
+            expect { Purchase.handle_charge_event(event) }
+              .to have_enqueued_mail(ContactingCreatorMailer, :chargeback_lost).once.with { |id| expect(id).to eq(purchase.reload.dispute.id) }
+          end
+
+          it "emails the seller when the product has a refund policy" do
+            create(:product_refund_policy, seller:, product:)
+            product.update!(product_refund_policy_enabled: true)
+
+            expect { Purchase.handle_charge_event(event) }.to have_enqueued_mail(ContactingCreatorMailer, :chargeback_lost).once
+          end
+        end
+
         context "with an unsubmitted dispute evidence on the purchase" do
           let!(:dispute) { create(:dispute_formalized, purchase:) }
           let!(:dispute_evidence) { create(:dispute_evidence, dispute:) }
