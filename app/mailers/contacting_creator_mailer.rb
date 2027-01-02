@@ -20,7 +20,7 @@ class ContactingCreatorMailer < ApplicationMailer
 
   # Registered above `after_action :deliver_email` on purpose: the template renders inside that
   # callback, and an around filter only encloses the callbacks declared after it.
-  around_action :read_from_primary, only: %i[notify chargeback_lost]
+  around_action :read_from_primary, only: %i[notify chargeback_lost chargeback_rate_warning chargeback_rate_hold_started]
   after_action :deliver_email
   after_action :send_push_notification!, only: :notify
   # `around` rather than `after`, because the notice claimed at render has to be given back on every
@@ -1182,7 +1182,7 @@ class ContactingCreatorMailer < ApplicationMailer
 
     # Delivered by a worker seconds after the commit, so a replica read can miss rows the template
     # walks lazily — a sale's tip or affiliate credit — and drop their line without raising, or read
-    # a dispute as still open and drop the whole email.
+    # a dispute as still open, or a payout hold as not started, and drop the whole email.
     def read_from_primary(&block)
       ApplicationRecord.connected_to(role: :writing, &block)
     end

@@ -16,12 +16,12 @@ describe ContactingCreatorMailer do
   end
 
   # No replica role is configured in the test environment, so a pinned read and an unpinned one look
-  # the same at the connection level. Record placement instead: every Purchase/Refund read inside the
+  # the same at the connection level. Record placement instead: every read of these models inside the
   # block has to run while the writing role is on the stack.
-  def reads_with_pin_state
+  def reads_with_pin_state(of: ["Purchase Load", "Refund Load"])
     reads = []
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
-      reads << [payload[:name], writing_role_pinned?] if ["Purchase Load", "Refund Load"].include?(payload[:name])
+      reads << [payload[:name], writing_role_pinned?] if of.include?(payload[:name])
     end
     yield
     reads
@@ -4778,6 +4778,18 @@ describe ContactingCreatorMailer do
       expect(hold.subject).to eq("Your payouts are paused")
       expect(text_of(hold)).to include("We have paused all your payouts for now.")
       [warning, hold].each { expect(text_of(_1)).not_to include("reserve") }
+    end
+
+    it "reads the seller and the hold from the primary, so a worker's replica lag cannot drop the email" do
+      hold_for_chargeback_rate!
+
+      reads = reads_with_pin_state(of: ["User Load", "Comment Load"]) do
+        described_class.chargeback_rate_warning(seller.id, "1.3%").message
+        described_class.chargeback_rate_hold_started(seller.id, "4.2%").message
+      end
+
+      expect(reads.map(&:first).uniq).to match_array(["User Load", "Comment Load"])
+      expect(reads.map(&:last)).to all(be(true))
     end
 
     it "sends nothing to a suspended seller, and no hold email once the hold is lifted" do
