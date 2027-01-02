@@ -122,6 +122,7 @@ class LibraryController < Sellers::BaseController
         logged_in_user.resend_confirmation_instructions
       end
 
+      flash.keep(:alert)
       flash[:warning] = "Please check your email to confirm your address before you can see that."
 
       redirect_to settings_main_path
