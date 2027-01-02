@@ -74,6 +74,20 @@ describe "Profile settings on product pages", type: :system, js: true do
     end
   end
 
+  it "shows the featured product to the seller on their own subdomain without an error" do
+    login_as seller
+    featured_product = create(:product, user: seller, name: "Featured product")
+    section = create(:seller_profile_featured_product_section, seller:, product:, header: "Start here", featured_product_id: featured_product.id)
+    product.update!(sections: [section.id], main_section_index: 0)
+
+    visit product.long_url
+    expect(page).to have_link("Edit product")
+    within_section "Start here", section_element: :section do
+      expect(page).to have_section("Featured product", section_element: :article)
+    end
+    expect(page).not_to have_alert(text: "Something went wrong.")
+  end
+
   it "paginates product sections with more than 9 products", :elasticsearch_wait_for_refresh do
     products = 12.times.map { |i| create(:product, user: seller, name: "Product #{i + 1}") }
     Link.import(refresh: true, force: true)
