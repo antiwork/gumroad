@@ -16,12 +16,12 @@ describe ContactingCreatorMailer do
   end
 
   # No replica role is configured in the test environment, so a pinned read and an unpinned one look
-  # the same at the connection level. Record placement instead: every Purchase/Refund read inside the
+  # the same at the connection level. Record placement instead: every read of these models inside the
   # block has to run while the writing role is on the stack.
-  def reads_with_pin_state
+  def reads_with_pin_state(of: ["Purchase Load", "Refund Load"])
     reads = []
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
-      reads << [payload[:name], writing_role_pinned?] if ["Purchase Load", "Refund Load"].include?(payload[:name])
+      reads << [payload[:name], writing_role_pinned?] if of.include?(payload[:name])
     end
     yield
     reads
@@ -3167,6 +3167,78 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "chargeback_lost" do
+    let(:seller) { create(:user, timezone: "Pacific Time (US & Canada)") }
+    let(:product) { create(:product, user: seller) }
+    let(:purchase) { create(:purchase, seller:, link: product) }
+    let(:lost_at) { Time.utc(2027, 1, 2, 3) }
+    let(:dispute) do
+      create(:dispute, purchase:, state: :lost, lost_at:, reason: Dispute::REASON_PRODUCT_NOT_RECEIVED,
+                       charge_processor_id: StripeChargeProcessor.charge_processor_id)
+    end
+    let(:mail) { ContactingCreatorMailer.chargeback_lost(dispute.id) }
+    let(:text) { Nokogiri::HTML(mail.body.encoded).text.squish }
+
+    it "gives the order number, the decision date in the seller's timezone and the reason" do
+      expect(mail.subject).to eq("A dispute has been lost")
+      expect(mail.to).to eq([seller.email])
+      expect(text).to include("The dispute on #{purchase.email}'s purchase of #{product.name} for #{purchase.formatted_disputed_amount} " \
+        "was decided in the customer's favor on January 1, 2027.")
+      expect(text).to include("Reason given for the dispute: the cardholder says they did not receive the product.")
+      expect(text).to include("Order number")
+      expect(text).to include(purchase.external_id_numeric.to_s)
+      expect(mail.body.encoded).to include(customer_sale_url(purchase.external_id))
+    end
+
+    it "suggests a refund policy when the product has none" do
+      seller.update!(refund_policy_enabled: false)
+
+      expect(text).to include("#{product.name} doesn't have a refund policy.")
+      expect(mail.body.encoded).to include(edit_link_url(product))
+    end
+
+    it "suggests no refund policy when the product has one" do
+      create(:product_refund_policy, seller:, product:)
+      product.update!(product_refund_policy_enabled: true)
+      seller.update!(refund_policy_enabled: false)
+
+      expect(text).to include("was decided in the customer's favor")
+      expect(text).not_to include("refund policy")
+    end
+
+    it "suggests no refund policy when an account-level policy covers the product" do
+      seller.update!(refund_policy_enabled: true)
+
+      expect(text).to include("was decided in the customer's favor")
+      expect(text).not_to include("refund policy")
+    end
+
+    it "leaves the reason out when the processor gave none that we can explain" do
+      dispute.update!(reason: Dispute::REASON_GENERAL)
+
+      expect(text).to include("was decided in the customer's favor")
+      expect(text).not_to include("Reason given")
+    end
+
+    it "lists the order number of every sale in a combined charge" do
+      charge = create(:charge, seller:)
+      purchases = create_list(:purchase, 2, seller:, link: product)
+      charge.purchases << purchases
+      charge_dispute = create(:dispute_on_charge, charge:, state: :lost, lost_at:)
+
+      body = ContactingCreatorMailer.chargeback_lost(charge_dispute.id).body.encoded
+
+      expect(body).to include("the following items")
+      purchases.each { expect(body).to include(_1.external_id_numeric.to_s) }
+    end
+
+    it "does not send when the dispute was won before delivery" do
+      dispute.mark_won!
+
+      expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
   describe "chargeback_won" do
     let!(:seller) { create(:user) }
 
@@ -4653,6 +4725,83 @@ describe ContactingCreatorMailer do
       mail = ContactingCreatorMailer.refund_policy_enforced_notification(seller.id)
 
       expect(mail.to).to be_nil
+    end
+  end
+
+  describe "chargeback rate emails" do
+    let(:seller) { create(:user) }
+
+    def text_of(mail) = Nokogiri::HTML(mail.body.decoded).text.squish
+
+    def hold_for_chargeback_rate!
+      seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+      seller.comments.create!(
+        content: "Payouts automatically paused due to chargeback rate.",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+        author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate]
+      )
+    end
+
+    it "warns the seller with their rate, the limit and what a hold does" do
+      mail = described_class.chargeback_rate_warning(seller.id, "1.3%")
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("Your chargeback rate is close to our limit")
+      expect(text_of(mail)).to include(
+        "Your chargeback rate is now 1.3%.", "card sales in the last 365 days", "Our limit is 1.5%.",
+        "we will keep 25% of your balance in reserve. We will pay out up to the other 75%",
+        "The hold ends when your rate is back at 1.5% or less."
+      )
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate")
+    end
+
+    it "says that payouts are held back once the hold has started" do
+      hold_for_chargeback_rate!
+
+      mail = described_class.chargeback_rate_hold_started(seller.id, "4.2%")
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("We now hold back part of your payouts")
+      expect(text_of(mail)).to include(
+        "we keep 25% of your balance in reserve and pay out up to the other 75%",
+        "your chargeback rate is 4.2%, and our limit is 1.5%.", "When it is back at 1.5% or less, we lift the hold"
+      )
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate")
+    end
+
+    it "speaks of a full pause in both emails while the reserve is switched off" do
+      Feature.activate(:disable_chargeback_rate_payout_reserve)
+      hold_for_chargeback_rate!
+
+      warning = described_class.chargeback_rate_warning(seller.id, "1.3%")
+      hold = described_class.chargeback_rate_hold_started(seller.id, "4.2%")
+
+      expect(text_of(warning)).to include("we will pause all your payouts. The pause ends when your rate is back at 1.5% or less.")
+      expect(hold.subject).to eq("Your payouts are paused")
+      expect(text_of(hold)).to include("We have paused all your payouts for now.")
+      [warning, hold].each { expect(text_of(_1)).not_to include("reserve") }
+    end
+
+    it "reads the seller and the hold from the primary, so a worker's replica lag cannot drop the email" do
+      hold_for_chargeback_rate!
+
+      reads = reads_with_pin_state(of: ["User Load", "Comment Load"]) do
+        described_class.chargeback_rate_warning(seller.id, "1.3%").message
+        described_class.chargeback_rate_hold_started(seller.id, "4.2%").message
+      end
+
+      expect(reads.map(&:first).uniq).to match_array(["User Load", "Comment Load"])
+      expect(reads.map(&:last)).to all(be(true))
+    end
+
+    it "sends nothing to a suspended seller, and no hold email once the hold is lifted" do
+      expect(described_class.chargeback_rate_hold_started(seller.id, "4.2%").message).to be_a(ActionMailer::Base::NullMail)
+
+      hold_for_chargeback_rate!
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(described_class.chargeback_rate_warning(seller.id, "1.3%").message).to be_a(ActionMailer::Base::NullMail)
+      expect(described_class.chargeback_rate_hold_started(seller.id, "4.2%").message).to be_a(ActionMailer::Base::NullMail)
     end
   end
 

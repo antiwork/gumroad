@@ -2,7 +2,7 @@
   bg_color: "orange",
   subtitle: "Pricing",
   title: "Simple, transparent pricing",
-  description: "We believe in transparent pricing that helps you grow. No hidden fees, no monthly charges." do %>
+  description: "No monthly fee. You pay only when you sell." do %>
   <div class="pointer-events-none absolute inset-0 overflow-visible parallax-up">
     <div class="absolute -left-8 top-48 z-1 w-27.5 lg:left-auto lg:right-[10vw] lg:top-88">
       <%= image_tag "pricing-coin-4.svg", alt: "Decorative pricing coin 4" %>
@@ -26,36 +26,55 @@
 <% end %>
 
 <div class="flex flex-col border-b border-black dark:border-white/35 overflow-hidden lg:flex-row">
-  <div class="bg-purple dark:text-black flex items-center justify-center text-center lg:w-1/2 px-4 py-16 md:p-24 xl:p-32 border-b lg:border-b-0 lg:border-r">
-  <div class="max-w-xl space-y-12 md:space-y-8">
-  <div class="space-y-8">
-    <h3 class="font-medium text-5xl lg:text-6xl">
-      10% + $0.50
-    </h3>
-    <p class="text-xl lg:text-2xl">
-      Per transaction for all sales through your profile or direct links to your customers.
-    </p>
-  </div>
-</div>
-  </div>
-  <div class="bg-green dark:text-black flex items-center justify-center text-center lg:w-1/2 px-4 py-16 md:p-16 xl:p-32">
-    <div class="max-w-xl space-y-12 md:space-y-8">
-      <div class="space-y-8">
-        <h3 class="font-medium text-5xl lg:text-6xl">
-          30%
-        </h3>
-        <p class="text-xl lg:text-2xl">
-        Per transaction when new customers find and buy from you through our discover marketplace.
+  <div class="bg-purple dark:text-black flex items-center justify-center text-center lg:w-1/2 px-8 py-16 md:p-24 xl:p-32 border-b lg:border-b-0 lg:border-r">
+    <div class="max-w-xl space-y-8">
+      <h2 class="space-y-4 font-medium">
+        <span class="block text-xl lg:text-2xl">You bring the customer</span>
+        <span class="block text-5xl lg:text-6xl"><%= direct_fee %></span>
+      </h2>
+      <p class="text-xl lg:text-2xl text-pretty">
+        For each sale through your profile or a direct link, plus card processing <span class="whitespace-nowrap">(<%= card_processing_fee %>)</span> or PayPal fees.
       </p>
-      </div>
+    </div>
+  </div>
+  <div class="bg-green dark:text-black flex items-center justify-center text-center lg:w-1/2 px-8 py-16 md:p-24 xl:p-32">
+    <div class="max-w-xl space-y-8">
+      <h2 class="space-y-4 font-medium">
+        <span class="block text-xl lg:text-2xl">We bring the customer</span>
+        <span class="block text-5xl lg:text-6xl"><%= discover_fee %></span>
+      </h2>
+      <p class="text-xl lg:text-2xl text-pretty">
+        For each sale to someone who finds you on <%= link_to "Discover", discover_path, class: "underline underline-offset-4 hover:no-underline" %>, our marketplace. Processing is included.
+      </p>
     </div>
   </div>
 </div>
 
+<div class="bg-yellow dark:text-black flex flex-col items-center gap-8 border-b border-black dark:border-white/35 px-8 py-16 text-center md:p-24 lg:flex-row lg:gap-0 lg:px-0 lg:text-left">
+  <h2 class="space-y-4 font-medium lg:w-1/2 lg:px-24 lg:text-center xl:px-32">
+    <span class="block text-xl lg:text-2xl">You sell a lot</span>
+    <span class="block text-5xl lg:text-6xl"><%= high_volume_fee %></span>
+  </h2>
+  <div class="max-w-xl space-y-4 lg:w-1/2 lg:max-w-none lg:px-24 xl:px-32">
+    <p class="text-xl lg:text-2xl text-pretty">
+      Reach <%= high_volume_monthly_threshold %> in sales in a calendar month, and our fee on new direct sales drops to this for the rest of the month.
+      <% if yearly_high_volume_fee_offered? %>
+        Reach <%= high_volume_yearly_threshold %> in a calendar year, and it stays there through December 31.
+      <% end %>
+    </p>
+    <p class="text-lg text-pretty">
+      You don't need to apply. Processing and Discover fees stay the same.
+      <% if yearly_high_volume_fee_offered? %>
+        The yearly rate is introductory, and we may change or end it sooner.
+      <% end %>
+    </p>
+  </div>
+</div>
+
 <%= render "home/shared/section_header",
-  subtitle: "Tax management",
-  title: "We're a Merchant <br> of Record",
-  description: "Since January 1, 2025, Gumroad handles ALL your tax obligations. Yes, you read that right – we manage sales tax collection and remittance worldwide." %>
+  subtitle: "Sales tax, VAT, and GST",
+  title: "We're your <br> merchant of record",
+  description: "We collect the tax on your sales and send it to the tax authorities. That's included in our fee." %>
 
 <div class="border-b border-black dark:border-white/35"></div>
 
@@ -72,21 +91,21 @@
           What this means for you
         </h3>
         <p class="text-lg lg:text-xl xl:text-2xl">
-        Build your creative business with confidence. We're taking care of all tax complexity worldwide, so you can focus on what you do best: creating.
+          Set your price and sell. We work out the tax on every sale.
         </p>
       </div>
       <ul class="grid grid-cols-1 gap-3 pl-0 text-lg">
-        <li class="flex items-center gap-4">
-          <span>→</span>
-          No more tax headaches - we handle everything
+        <li class="flex items-start gap-4">
+          <span class="shrink-0">→</span>
+          In the US and Canada, customers pay tax on top of your price
         </li>
-        <li class="flex items-center gap-4">
-          <span>→</span>
-          Simplified global selling - we manage international tax compliance
+        <li class="flex items-start gap-4">
+          <span class="shrink-0">→</span>
+          Everywhere else, you choose whether your price includes VAT or GST
         </li>
-        <li class="flex items-center gap-4">
-          <span>→</span>
-          More time for creating - less time dealing with paperwork
+        <li class="flex items-start gap-4">
+          <span class="shrink-0">→</span>
+          We file the returns and pay the tax
         </li>
       </ul>
     </div>
@@ -99,73 +118,34 @@
   </h2>
 </div>
 
+<%
+  sample_price_cents = 20_00
+  questions = [
+    { title: "What can I sell on Gumroad?",
+      content: "Digital products, e-books, courses, tutorials, software, and memberships. You can also sell physical products and ship them yourself once your account is at least #{User::MIN_ACCOUNT_AGE_FOR_PHYSICAL_PRODUCTS.in_days.to_i} days old and has one completed payout and #{formatted_dollar_amount(User::MIN_SALES_CENTS_VALUE_FOR_PHYSICAL_PRODUCTS)} in total sales. See #{link_to "how to sell a printed edition of your e-book", help_center_article_path("126-setting-up-versions-on-a-digital-product", anchor: "printed")}." },
+    { title: "What can't I sell on Gumroad?",
+      content: "You can't sell illegal goods or services, investments, credit repair, gambling, harassing or extremist content, pirated work, or adult content. See the #{link_to "full list of what we don't allow", prohibited_path}." },
+    { title: "How do I get paid?",
+      content: "In most countries, we send payouts to your bank account at no cost. Where we can't, we use PayPal, usually with a #{PaypalPayoutProcessor::PAYPAL_PAYOUT_FEE_PERCENT}% payout fee. See #{link_to "how payouts work in your country", help_center_article_path("13-getting-paid")}." },
+    { title: "How much do I keep from a sale?",
+      content: "On a #{formatted_dollar_amount(sample_price_cents)} sale paid by card, you keep #{kept_from_direct_sale(sample_price_cents)} when you bring the customer and #{kept_from_discover_sale(sample_price_cents)} when Discover does. On new accounts, any VAT or GST we collect from buyers outside the US and Canada comes out of the price, so you keep less on those sales. You can have it added at checkout instead. See #{link_to "all the details on our fees", help_center_article_path("66-gumroads-fees")}." },
+    { title: "Can I use Gumroad for memberships?",
+      content: "Yes!<br><br>Whether it's for a podcast, online course, or SaaS subscriptions, Gumroad makes it easy to manage memberships." },
+    { title: "What do I need to do about taxes?",
+      content: "Usually nothing for the sales tax, VAT, and GST on your Gumroad sales. We collect it and pay it. You still pay tax on your own income." },
+    { title: "Will Gumroad collect taxes everywhere?",
+      content: "We collect tax wherever the law makes it our job as merchant of record. There is one exception: when you ship a physical product to an EU country, your customer pays the import VAT when it arrives. See #{link_to "how we handle sales tax, VAT, and GST", help_center_article_path("121-sales-tax-on-gumroad")}." },
+    { title: "Need a Reseller Certificate from Gumroad?",
+      content: "Some creators may have an obligation to file sales tax (or other indirect tax) returns already, and will need to report their sales on Gumroad as \"sales to other retailers for purposes of resale\", which are not taxable. To justify this treatment to your tax authority, you will need to download and save <a href='/Gumroad-CA-Resale Certificate-01JAN25.pdf'>this Reseller Certificate</a>." }
+  ]
+%>
+
 <div class="mx-auto mb-16 px-8 md:px-28">
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What can I sell on Gumroad?",
-      content: "Digital products, e-books, courses, tutorials, and memberships—almost anything! Creators in just about every industry use (and love) Gumroad, from digital artists, writers, musicians and other creative-types to business-minded entrepreneurs and tech gurus like our SaaS creators. A better question is, \"What can't I sell on Gumroad?\""
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What can't I sell on Gumroad?",
-      content: "Outside of physical goods, things like illegal or illicit goods or services, securities & financial instruments, credit repair, gambling & lotteries, harassment & extremist content, copyright infringement & piracy, or obscene or adult content are not permitted on Gumroad. A full list can be found #{link_to 'here', prohibited_path}."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "How do I get paid?",
-      content: "Gumroad's goal is to help creators make a living doing what they love, so we make it as simple as possible to get paid. How we pay creators, whether through direct deposit or PayPal, varies by country."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What are the fees?",
-      content: "Unlike other platforms, Gumroad doesn't charge you a monthly fee. Instead, our fees are deducted as a small percentage of every sale, so we only make money when you do."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "Can I use Gumroad for memberships?",
-      content: "Yes!<br><br>Whether it's for a podcast, online course, or SaaS subscriptions, Gumroad makes it easy to manage memberships."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "How does Gumroad handle taxes?",
-      content: "Gumroad is your merchant of record, which means we automatically handle all sales tax collection and remittance worldwide. You don't need to manage any tax settings or applications - we take care of everything."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What do I need to do about taxes?",
-      content: "Nothing! The change took effect on January 1, 2025, and our Terms of Service reflect it. You can continue selling as usual."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What about international sales?",
-      content: "We'll handle all tax obligations for your global sales automatically. You don't need to worry about VAT, GST, or any other international tax requirements."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "What happens to my tax collection settings?",
-      content: "All tax settings will be automatically disabled in your dashboard. This includes both the state tax settings in your creator profile and any product-specific tax settings. You won't need to manage these anymore since we'll handle all tax collection automatically."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "Will Gumroad collect taxes everywhere?",
-      content: "We collect taxes in regions where we have tax obligations as a merchant of record. This varies by location, and we automatically handle the appropriate tax collection for each sale."
-    } %>
-  </div>
-  <div class="accordion-container">
-    <%= render partial: "home/shared/accordion_item", locals: {
-      title: "Need a Reseller Certificate from Gumroad?",
-      content: "Some creators may have an obligation to file sales tax (or other indirect tax) returns already, and will need to report their sales on Gumroad as \"sales to other retailers for purposes of resale\", which are not taxable. To justify this treatment to your tax authority, you will need to download and save <a href='/Gumroad-CA-Resale Certificate-01JAN25.pdf'>this Reseller Certificate</a>."
-    } %>
-  </div>
+  <% questions.each do |question| %>
+    <div class="accordion-container">
+      <%= render partial: "home/shared/accordion_item", locals: question %>
+    </div>
+  <% end %>
 </div>
 
 <%= render "home/shared/section_cta" %>

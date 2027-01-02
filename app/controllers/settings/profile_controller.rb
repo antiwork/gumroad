@@ -119,7 +119,10 @@ class Settings::ProfileController < Settings::BaseController
       # Assigning a blob reads its stored bytes, which an interrupted upload never wrote.
       respond_error(BANNER_UPLOAD_MISSING_MESSAGE)
     rescue ActiveRecord::RecordInvalid => e
-      respond_error(e.record.errors.full_messages.to_sentence)
+      errors = e.record.errors
+      # Only when nothing else was refused: the page then marks this one field.
+      error_field = "follow_redirect_url" if errors.one? && errors.of_kind?(:base, :invalid_follow_redirect_url)
+      respond_error(errors.full_messages.to_sentence, error_field:)
     rescue ActiveRecord::SubclassNotFound
       respond_error("Invalid section type")
     end
@@ -191,11 +194,11 @@ class Settings::ProfileController < Settings::BaseController
       [:settings, :profile]
     end
 
-    def respond_error(message)
+    def respond_error(message, error_field: nil)
       if request.inertia?
         redirect_to profile_path, alert: message
       else
-        render json: { success: false, error_message: message }
+        render json: { success: false, error_message: message, error_field: }.compact
       end
     end
 

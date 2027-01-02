@@ -94,6 +94,8 @@ const readBody = async <T>(read: () => Promise<T>): Promise<T> => {
 export const isInvalidGrantError = (error: unknown): boolean =>
   error instanceof RequestError && error.statusCode === 400 && error.message.includes('"invalid_grant"');
 
+export const isNotFoundError = (error: unknown): boolean => error instanceof RequestError && error.statusCode === 404;
+
 // The Gumroad API responds to requests with an invalid or expired session by redirecting to the
 // login page instead of returning 401. fetch follows that redirect transparently, and /login
 // doesn't exist on the API host, so the caller ends up with a 404 for a page it never asked for.

@@ -189,7 +189,48 @@ describe SweepClosedSellerConnectAccountsJob do
       expect(message).to include("payment being created or processed")
     end
 
+    it "skips a seller whose only income was a balance that is already paid out" do
+      create(:balance, user: seller, merchant_account: create_candidate(create(:user)), state: "paid")
+
+      run
+
+      expect(stripe_delete_request).not_to have_been_made
+      expect(merchant_account.reload.charge_processor_deleted_at).to be_nil
+      expect(message).to include("earned a balance before")
+    end
+
+    it "skips a seller with a completed payout" do
+      create(:payment_completed, user: seller)
+
+      run
+
+      expect(stripe_delete_request).not_to have_been_made
+      expect(merchant_account.reload.charge_processor_deleted_at).to be_nil
+      expect(message).to include("paid out before")
+    end
+
+    it "still deletes a seller whose only payout failed" do
+      create(:payment, user: seller, state: Payment::FAILED)
+
+      run
+
+      expect(stripe_delete_request).to have_been_made.once
+    end
+
     context "when a guard changes while the Stripe reads run" do
+      it "rechecks the seller's earnings even when the first check used the query cache" do
+        stub_stripe_balance(stripe_id) do
+          # A write by another worker does not clear the sweep's query cache.
+          ApplicationRecord.uncached(dirties: false) { create(:balance, user: seller) }
+        end
+
+        ApplicationRecord.cache { run }
+
+        expect(stripe_delete_request).not_to have_been_made
+        expect(merchant_account.reload.charge_processor_deleted_at).to be_nil
+        expect(message).to include("earned a balance before")
+      end
+
       {
         "the seller is reopened" => [-> { seller.update_columns(deleted_at: nil) }, "no longer a live candidate"],
         "the account is retired by adoption" => [-> { MerchantAccount.find(merchant_account.id).mark_retired_by_adoption! }, "no longer a live candidate"],

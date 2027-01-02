@@ -320,17 +320,20 @@ class SellerLifecycleDailyRefreshService
       "active"
     end
 
-    # A confirmed, live, unsuspended account: the same test as User#account_active?, read off the
-    # columns this batch already has instead of instantiating each seller (gp#5125). banned_at is
-    # kept as a further exclusion but nothing in the app writes it: the only banned_at writers are
-    # on links (User::Risk), and the column holds no row newer than 2013, so suspension has to be
-    # read from user_risk_state or it is not read at all. Suppression is applied at send time by the
-    # mailer; this is the cheap nightly gate, not the final word.
+    # A confirmed, live account that is neither suspended nor flagged: User#account_active? and not
+    # User#flagged?, read off the columns this batch already has instead of instantiating each
+    # seller (gp#5125). banned_at is kept as a further exclusion but nothing in the app writes it:
+    # the only banned_at writers are on links (User::Risk), and the column holds no row newer than
+    # 2013, so suspension has to be read from user_risk_state or it is not read at all. We may have
+    # taken a flagged seller's listings down ourselves, so they get no relaunch mail (gp#7220).
+    # Suppression is applied at send time by the mailer; this is the cheap nightly gate, not the
+    # final word.
     def send_eligible?(account)
       return false if account.nil?
 
       _id, _last_sign_in_at, confirmed_at, deleted_at, user_risk_state, banned_at = account
       confirmed_at.present? && deleted_at.nil? && banned_at.nil? &&
-        !User::SUSPENDED_STATES.include?(user_risk_state)
+        !User::SUSPENDED_STATES.include?(user_risk_state) &&
+        !User::FLAGGED_STATES.include?(user_risk_state)
     end
 end

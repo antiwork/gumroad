@@ -117,6 +117,7 @@ const settings = (overrides: Partial<ProfileSettingsForm> = {}): ProfileSettings
   product_page_storefront_enabled: false,
   hide_follow_form: false,
   hide_wishlist_button: null,
+  follow_redirect_url: null,
   ...overrides,
 });
 
@@ -589,5 +590,55 @@ describe("Profile settings wishlist button", () => {
 
     await waitFor(() => expect(request).toHaveBeenCalledOnce());
     expect(request.mock.calls[0]?.[0].data).toMatchObject({ user: { hide_wishlist_button: true } });
+  });
+});
+
+describe("Profile settings page for new subscribers", () => {
+  const label = "Where to send new subscribers";
+  const renderSettings = (follow_redirect_url: string | null) => {
+    page.set(pageProps(settings({ follow_redirect_url })));
+    render(
+      <UserAgentProvider value={{ isMobile: false, locale: "en" }}>
+        <SettingsPage />
+      </UserAgentProvider>,
+    );
+  };
+
+  it("leaves the field out for a seller who cannot use it", () => {
+    renderSettings(null);
+
+    expect(screen.queryByLabelText(label)).toBeNull();
+  });
+
+  it("saves the URL the seller typed", async () => {
+    renderSettings("");
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "example.com/welcome" } });
+    page.state.reloadProps = pageProps(settings({ follow_redirect_url: "https://example.com/welcome" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(request.mock.calls[0]?.[0].data).toMatchObject({ user: { follow_redirect_url: "example.com/welcome" } });
+    await waitFor(() => expect(screen.getByLabelText(label)).toHaveProperty("value", "https://example.com/welcome"));
+  });
+
+  it("marks the field when the server refuses the URL, until the seller edits it", async () => {
+    const message = "Please enter a valid URL.";
+    const { scrollIntoView } = Element.prototype;
+    Element.prototype.scrollIntoView = vi.fn();
+    request.mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: false, error_message: message, error_field: "follow_redirect_url" })),
+    );
+    renderSettings("");
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "ftp://example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true"));
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+    expect(screen.getByText(message)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "https://example.com" } });
+    expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByText(message)).toBeNull();
+    Element.prototype.scrollIntoView = scrollIntoView;
   });
 });

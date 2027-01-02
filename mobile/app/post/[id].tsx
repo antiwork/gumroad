@@ -1,5 +1,6 @@
 import { LineIcon } from "@/components/icon";
 import { fetchPurchaseDetail, useInstallment, usePurchase } from "@/components/library/use-purchases";
+import { ListMessage } from "@/components/list-message";
 import { MiniAudioPlayer } from "@/components/mini-audio-player";
 import { StyledImage } from "@/components/styled";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import { productFileDownloadUrl } from "@/lib/download-url";
 import { cacheFileDestination, downloadFileWithRetry, FileUnavailableError } from "@/lib/file-utils";
 import { safeOpenURL } from "@/lib/open-url";
+import { isNotFoundError } from "@/lib/request";
 import * as Sentry from "@sentry/react-native";
 import { File } from "expo-file-system";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -94,7 +96,7 @@ export default function PostScreen() {
     followerId?: string;
   }>();
   const router = useRouter();
-  const post = useInstallment(id, { purchaseId, subscriptionId, followerId });
+  const { data: post, error, refetch } = useInstallment(id, { purchaseId, subscriptionId, followerId });
   const purchase = usePurchase(post?.url_redirect_external_id);
   const { accessToken } = useAuth();
   const webViewRef = useRef<BaseWebView<undefined>>(null);
@@ -251,9 +253,24 @@ export default function PostScreen() {
     return (
       <Screen className="bg-background">
         <Stack.Screen options={{ title: "" }} />
-        <View className="flex-1 items-center justify-center">
-          <LoadingSpinner size="large" />
-        </View>
+        {isNotFoundError(error) ? (
+          <ListMessage
+            className="flex-1 justify-center"
+            title="This post isn't available"
+            description="The seller may have removed it, or this Gumroad account may not have access."
+          />
+        ) : error ? (
+          <ListMessage
+            className="flex-1 justify-center"
+            title="This post didn't load"
+            description="Check your connection and try again."
+            action={{ label: "Try again", onPress: () => void refetch() }}
+          />
+        ) : (
+          <View className="flex-1 items-center justify-center">
+            <LoadingSpinner size="large" />
+          </View>
+        )}
       </Screen>
     );
   }

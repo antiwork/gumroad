@@ -283,6 +283,82 @@ describe PayoutsPresenter do
     end
   end
 
+  describe "#chargeback_rate_warning" do
+    let(:seller) { create(:user) }
+    let(:warning) { described_class.new(seller:).chargeback_rate_warning }
+
+    def warn_seller!(at: Time.current)
+      seller.comments.create!(
+        content: "Warned by email: chargeback rate (1.3%)",
+        comment_type: Comment::COMMENT_TYPE_NOTE,
+        author_name: User::CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR,
+        created_at: at
+      )
+    end
+
+    def stub_rate(volume)
+      allow(seller).to receive(:lost_chargebacks_for_payout_gate).and_return({ volume:, count: "1.0%" })
+    end
+
+    it "gives a warned seller their rate, the limit and what a hold keeps back" do
+      warn_seller!
+      create(:purchase, chargeback_date: Time.current, link: create(:product, price_cents: 260, user: seller))
+      create(:purchase, link: create(:product, price_cents: 19_740, user: seller))
+
+      expect(warning).to eq(volume: "1.3%", window_days: 365, limit_percent: 1.5, reserve_percent: 25)
+    end
+
+    it "names no reserve while the reserve is switched off" do
+      Feature.activate(:disable_chargeback_rate_payout_reserve)
+      warn_seller!
+      stub_rate("1.3%")
+
+      expect(warning).to include(limit_percent: 1.5, reserve_percent: nil)
+    end
+
+    it "does not read the rate of a seller we have not warned in the window" do
+      warn_seller!(at: (User::PAYOUT_CHARGEBACK_RATE_WINDOW + 1.day).ago)
+      expect(seller).not_to receive(:lost_chargebacks_for_payout_gate)
+
+      expect(warning).to be_nil
+    end
+
+    it "goes away once the rate is under the warning threshold or has no sales to count" do
+      warn_seller!
+
+      ["1.1%", "NA"].each do |volume|
+        stub_rate(volume)
+        expect(described_class.new(seller:).chargeback_rate_warning).to be_nil
+      end
+    end
+
+    it "leaves the page to the notice of a hold that has started" do
+      warn_seller!
+      seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+      expect(seller).not_to receive(:lost_chargebacks_for_payout_gate)
+
+      expect(warning).to be_nil
+    end
+
+    it "is nil for a suspended seller and for one with Stripe Connect" do
+      warn_seller!
+      stub_rate("1.3%")
+      allow(seller).to receive(:has_stripe_account_connected?).and_return(true)
+      expect(described_class.new(seller:).chargeback_rate_warning).to be_nil
+
+      allow(seller).to receive(:has_stripe_account_connected?).and_return(false)
+      seller.update!(user_risk_state: "suspended_for_fraud")
+      expect(described_class.new(seller:).chargeback_rate_warning).to be_nil
+    end
+
+    it "is nil when the rate query times out" do
+      warn_seller!
+      allow(seller).to receive(:lost_chargebacks_for_payout_gate).and_raise(WithMaxExecutionTime::QueryTimeoutError)
+
+      expect(warning).to be_nil
+    end
+  end
+
   describe "#past_payout_period_data" do
     it "returns empty array when no past payouts exist" do
       user = create(:user, user_risk_state: "compliant")

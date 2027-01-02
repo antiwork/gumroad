@@ -377,7 +377,24 @@ const CancelStep = ({
   headingRef: React.RefObject<HTMLHeadingElement>;
   onKeep: () => void;
 }) => {
-  const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing } = managed;
+  const { product, subscription, subscriptionEntity, unsubscribe, unsubscribing, offer, acceptOffer, acceptingOffer } =
+    managed;
+  const busy = unsubscribing || acceptingOffer;
+  // What the member pressed on when the server refused it.
+  const [refusedTerms, setRefusedTerms] = React.useState<string | null>(null);
+  let refusal = "This offer is no longer available.";
+  if (offer) {
+    refusal =
+      offer.terms === refusedTerms
+        ? "We couldn't save this. Please try again."
+        : "This offer just changed. Check it and try again.";
+  }
+  const offerGone = refusedTerms !== null && !offer;
+  const keepButton = (
+    <Button disabled={busy} onClick={onKeep}>
+      {offer ? "Back" : `Keep ${subscriptionEntity}`}
+    </Button>
+  );
 
   return (
     <>
@@ -390,13 +407,27 @@ const CancelStep = ({
             ? "It ends today and you pay nothing more."
             : `You keep ${product.is_multiseat_license ? seats(subscription.quantity) : `your ${subscriptionEntity}`} until ${managed.formattedSubscriptionEndDate} and pay nothing more.`}
         </p>
+        {offer ? <p className="text-sm">{offer.terms}</p> : null}
       </div>
-      <Button color="primary" disabled={unsubscribing} onClick={unsubscribe}>
+      {refusedTerms === null ? null : <Alert variant="danger">{refusal}</Alert>}
+      {offer ? (
+        <Button
+          color="primary"
+          disabled={busy}
+          onClick={() => {
+            setRefusedTerms(null);
+            acceptOffer(() => setRefusedTerms(offer.terms));
+          }}
+        >
+          {acceptingOffer ? "Saving..." : offer.label}
+        </Button>
+      ) : null}
+      {/* It takes the place of the offer's button, so that a second press there doesn't cancel. */}
+      {offerGone ? keepButton : null}
+      <Button color={offer ? undefined : "primary"} disabled={busy} onClick={unsubscribe}>
         {unsubscribing ? "Cancelling..." : `Cancel ${subscriptionEntity}`}
       </Button>
-      <Button disabled={unsubscribing} onClick={onKeep}>
-        {`Keep ${subscriptionEntity}`}
-      </Button>
+      {offerGone ? null : keepButton}
     </>
   );
 };
@@ -563,12 +594,14 @@ const ManageForm = ({
   startsWithCancel,
   done,
   onDone,
+  onOfferTaken,
 }: {
   quantity: number | null;
   noun: string;
   startsWithCancel: boolean;
   done: string | null;
   onDone: (done: string) => void;
+  onOfferTaken: (done: string) => void;
 }) => {
   const [error, setError] = React.useState<Refusal | null>(null);
   const [asked, setAsked] = React.useState<string | null>(null);
@@ -579,6 +612,7 @@ const ManageForm = ({
       setFinished(true);
       onDone(words.done);
     },
+    onOfferTaken,
     onAsked: (message) => {
       setAsked(message);
       tellParentOfMembership("confirmation_sent");
@@ -673,6 +707,10 @@ export default function EmbeddedManage() {
               onDone={(done) => {
                 tellParentOfMembership("updated");
                 router.reload({ onFinish: () => setChanged(({ times }) => ({ times: times + 1, done })) });
+              }}
+              onOfferTaken={(done) => {
+                tellParentOfMembership("updated");
+                setChanged(({ times }) => ({ times: times + 1, done }));
               }}
             />
           )}

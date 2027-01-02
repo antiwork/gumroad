@@ -57,6 +57,53 @@ describe "Account Confirmation", js: true, type: :system do
     end
   end
 
+  it "builds the library of a buyer who made the account from a receipt, then opens it" do
+    buyer = create(:user, confirmed_at: nil, buyer_signup: true)
+    purchase = create(:purchase, purchaser: nil, email: buyer.email)
+
+    visit user_confirmation_path(confirmation_token: buyer.confirmation_token)
+
+    expect(page).to have_current_path(library_welcome_path)
+    expect(page).to have_link("Go to library", href: library_path)
+    expect(page).to have_current_path(library_path, wait: 15)
+    expect(page).to have_product_card(purchase.link)
+  end
+
+  # These run on the domain whose root is the marketing homepage, as it is in production.
+  context "when the confirmation link no longer works" do
+    let(:dead_link) { user_confirmation_url(confirmation_token: "superseded-token", host: DISCOVER_DOMAIN, protocol: PROTOCOL) }
+    let(:buyer) { create(:user) }
+    let!(:purchase) { create(:purchase, purchaser: buyer, email: buyer.email) }
+
+    it "opens the library for a signed-in buyer" do
+      login_as(buyer)
+
+      visit dead_link
+
+      expect(page).to have_text("This confirmation link is no longer valid.")
+      expect(page).to have_current_path(library_path)
+      expect(page).to have_product_card(purchase.link)
+    end
+
+    it "still shows the message to a signed-in buyer whose unconfirmed address sends them to settings" do
+      buyer.update_columns(confirmed_at: nil)
+      login_as(buyer)
+
+      visit dead_link
+
+      expect(page).to have_current_path(settings_main_path)
+      expect(page).to have_text("This confirmation link is no longer valid.")
+    end
+
+    it "opens login with the message for a signed-out person who comes from another page" do
+      visit about_url(host: DISCOVER_DOMAIN, protocol: PROTOCOL)
+      execute_script("window.location.assign(arguments[0])", dead_link)
+
+      expect(page).to have_text("This confirmation link is no longer valid.")
+      expect(page).to have_current_path(login_path)
+    end
+  end
+
   context "when user has already requested password reset instructions" do
     before do
       # User requests reset password instructions

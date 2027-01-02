@@ -940,6 +940,7 @@ Rails.application.routes.draw do
     delete "/library/transfers", to: "library/transfers#destroy"
     get "/library/transfers/:token", to: "library/transfers#show", as: :library_transfer
     post "/library/transfers/:token/accept", to: "library/transfers#accept", as: :accept_library_transfer
+    get "/library/welcome", to: "library/welcomes#show", as: :library_welcome
 
     # customers
     get "/customers/sales", controller: "customers", action: "customers_paged", format: "json", as: :sales_paged
@@ -1111,7 +1112,6 @@ Rails.application.routes.draw do
 
     get "/products/:id/edit", to: "links#edit", as: :edit_link
     get "/products/:id/edit/*other", to: "links#edit"
-    get "/seller_plan/checkout", to: "seller_plan#checkout", as: :seller_plan_checkout
     get "/products/:id/card", to: "links#card", as: :product_card
     post "/products/:id/price_check", to: "links#price_check", as: :price_check_product, defaults: { format: :json }
     get "/products/search", to: "links#search"
@@ -1240,6 +1240,7 @@ Rails.application.routes.draw do
       member do
         get :manage
         post :unsubscribe_by_user
+        post :accept_cancellation_offer
         post :unsubscribe_by_seller
         put :update, to: "purchases#update_subscription"
       end
@@ -1378,6 +1379,7 @@ Rails.application.routes.draw do
     get "crossdomain", to: "public#crossdomain"
 
     get "/api", to: "public#api"
+    get "/api/:resource.md", to: "public#api_resource", resource: /[a-z-]+/, format: false
 
     # old API route
     namespace "api" do

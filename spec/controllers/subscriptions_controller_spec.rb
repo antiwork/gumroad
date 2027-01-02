@@ -101,6 +101,44 @@ describe SubscriptionsController do
       end
     end
 
+    describe "POST accept_cancellation_offer" do
+      let(:product) { create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: [{ "monthly": { enabled: true, price_cents: 10_00 } }, { "monthly": { enabled: true, price_cents: 20_00 } }]) }
+      let(:card) { create(:indian_stripe_credit_card, card_country: Compliance::Countries::USA.alpha2) }
+      let(:membership) { create(:subscription, link: product, credit_card: card) }
+
+      before do
+        create(:membership_purchase, subscription: membership, link: product, tier: product.tiers.first, price_cents: 10_00, displayed_price_cents: 10_00, credit_card: card)
+        create(:percentage_cancellation_discount_offer_code, user: seller, products: [product], amount_percentage: 25)
+        Feature.activate_user(Subscription::CancellationOffer::FEATURE, seller)
+        cookies.encrypted[membership.cookie_key] = membership.external_id
+      end
+
+      def next_price = Subscription.find(membership.id).next_charge_price_cents
+      def accept(price_cents: 7_50, payments: 3) = post(:accept_cancellation_offer, params: { id: membership.external_id, price_cents:, payments:, plan_revision: Subscription::CancellationOffer.new(membership).plan_revision })
+
+      it "lowers the price of the next payment" do
+        expect { accept }.to change { next_price }.from(10_00).to(7_50)
+
+        expect(response).to redirect_to(manage_subscription_path(membership.external_id))
+        expect(flash[:alert]).to be_nil
+      end
+
+      it "says why when the offer can't be taken" do
+        expect { accept(price_cents: 5_00) }.not_to change { next_price }
+
+        expect(response).to redirect_to(manage_subscription_path(membership.external_id))
+        expect(flash[:alert]).to eq("This offer just changed. Check it and try again.")
+      end
+
+      it "is only for the member" do
+        cookies.encrypted[membership.cookie_key] = nil
+
+        expect { accept }.not_to change { next_price }
+
+        expect(response).to redirect_to(new_subscription_magic_link_path(membership.external_id))
+      end
+    end
+
     describe "GET manage" do
       context "when subscription has ended" do
         it "returns 404" do

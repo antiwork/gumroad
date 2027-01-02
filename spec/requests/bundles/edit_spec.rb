@@ -321,6 +321,21 @@ describe("Bundle edit page", type: :system, js: true) do
       expect(bundle.bundle_products.fourth.position).to eq(2)
     end
 
+    it "saves the order the seller drags the products into" do
+      visit edit_bundle_content_path(bundle.external_id)
+
+      within "[aria-label='Bundle products']" do
+        expect(all("h4").map(&:text)).to eq(["Bundle Product 1", "Bundle Product 2"])
+        first("[aria-grabbed]").drag_to all("[role='listitem']").last
+        expect(page).to have_selector("[role='listitem']:first-child", text: "Bundle Product 2")
+      end
+      in_preview { expect(page).to have_text(/Bundle Product 2.*Bundle Product 1/m) }
+
+      click_on "Save changes"
+      expect(page).to have_alert(text: "Changes saved!")
+      expect(bundle.bundle_products.alive.in_order.map { _1.product.name }).to eq(["Bundle Product 2", "Bundle Product 1"])
+    end
+
     it "loads more products when scrolled to the bottom" do
       visit edit_bundle_content_path(bundle.external_id)
       wait_for_ajax

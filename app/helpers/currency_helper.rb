@@ -106,8 +106,7 @@ module CurrencyHelper
     if rate && rate.to_f > 0
       CurrencyHelper.remember_rate(formatted_currency, rate).to_f.to_s
     else
-      new_rate = query_rate(formatted_currency)
-      currency_namespace.set(formatted_currency.to_s, new_rate)
+      new_rate = ExchangeRateGuard.store(formatted_currency, query_rate(formatted_currency))
       CurrencyHelper.remember_rate(formatted_currency, new_rate).to_f.to_s
     end
   rescue *REDIS_TRANSPORT_ERRORS
@@ -339,6 +338,17 @@ module CurrencyHelper
     )
 
     buyer_local_currency_rate(from_currency: buyer_currency, to_currency: Currency::USD).present?
+  end
+
+  # Whether this seller's account can charge a listing in `currency` at its listed price through a
+  # quote. Only the won and the Taiwan dollar: see BuyerCurrencyEligibility.listed_price_quotable?.
+  def listed_price_quote_settleable?(seller:, currency:)
+    return false unless Checkout::BuyerCurrencyEligibility.listed_price_quotes_enabled?(seller:, currency:)
+
+    merchant_account = buyer_currency_merchant_account(seller)
+    merchant_account.present? && merchant_account.stripe_charge_processor? &&
+      Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account, seller:) &&
+      Checkout::BuyerCurrencyEligibility.usd_settling_merchant_account?(merchant_account, presentment_currency: currency, seller:)
   end
 
   # The product-shape half of the gate, kept in step with

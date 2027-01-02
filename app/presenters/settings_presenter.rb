@@ -301,6 +301,7 @@ class SettingsPresenter
       paypal_switch_loses_bank_rail: seller.paypal_switch_loses_bank_rail?,
       payouts_paused_internally: seller.payouts_paused_internally?,
       automatic_payout_hold: PayoutsPresenter.new(seller:).automatic_payout_hold,
+      chargeback_rate_warning: PayoutsPresenter.new(seller:).chargeback_rate_warning,
       payouts_paused_by: seller.payouts_paused_by_source,
       account_status: account_status_details(payments_policy),
       payouts_paused_by_user: seller.payouts_paused_by_user?,

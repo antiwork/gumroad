@@ -298,6 +298,19 @@ describe SellerLifecycleDailyRefreshService do
     expect(lifecycle_for(seller).send_eligible).to be(false)
   end
 
+  User::FLAGGED_STATES.each do |risk_state|
+    it "marks a #{risk_state} seller ineligible to send and keeps them out of the Relaunch cohort" do
+      buy!(days_ago: 400, price_cents: 4_000)
+      create(:follower, followed_id: seller.id, created_at: now - 40.days, confirmed_at: now - 40.days)
+      seller.update_column(:user_risk_state, risk_state)
+
+      refresh!
+
+      expect(lifecycle_for(seller)).to have_attributes(state: "lapsed", send_eligible: false)
+      expect(Marketing::HoldoutAssignment.where(user_id: seller.id)).to be_empty
+    end
+  end
+
   it "marks a deleted seller ineligible to send" do
     buy!(days_ago: 10)
     seller.update_column(:deleted_at, now - 1.day)

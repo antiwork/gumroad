@@ -15,8 +15,10 @@ class ConfirmationsController < Devise::ConfirmationsController
       # A token that resolves to no user is a superseded or mistyped link, not an
       # already-confirmed account — that case lands in the branch below.
       flash[:alert] = "This confirmation link is no longer valid. If you requested a new confirmation email, please use the link in the most recent one."
-      return redirect_to root_url
+      return redirect_to_home_or_login
     end
+
+    new_buyer = @user.buyer_signup? && !@user.confirmed?
 
     if @user.confirm
       if user_signed_in? && logged_in_user != @user
@@ -31,6 +33,9 @@ class ConfirmationsController < Devise::ConfirmationsController
         invalidate_active_sessions_except_the_current_session!(revoke_mobile_tokens: false)
       end
 
+      # This page says itself that the account is confirmed.
+      return redirect_to library_welcome_path if new_buyer && logged_in_user == @user && @user.is_buyer?
+
       flash[:notice] = "Your account has been successfully confirmed!"
       redirect_to after_confirmation_path_for(:user, logged_in_user)
     else
@@ -41,11 +46,21 @@ class ConfirmationsController < Devise::ConfirmationsController
       else
         @user.errors.full_messages.to_sentence
       end
-      redirect_to root_url
+      redirect_to_home_or_login
     end
   end
 
   def after_confirmation_path_for(_resource_name, user)
     helpers.signed_in_user_home(user)
   end
+
+  private
+    def redirect_to_home_or_login
+      return redirect_to helpers.signed_in_user_home(logged_in_user) if user_signed_in?
+
+      # The login page takes an outside referrer, such as webmail, as the page to return to. That
+      # drops the message and can send the person to the marketing homepage after they log in.
+      response.headers["Referrer-Policy"] = "no-referrer"
+      redirect_to login_path
+    end
 end

@@ -136,6 +136,7 @@ export type Customer = {
   refunded: boolean;
   partially_refunded: boolean;
   chargedback: boolean;
+  dispute_lost: boolean;
   paypal_refund_expired: boolean;
   has_options: boolean;
   option: Option | null;
@@ -154,7 +155,7 @@ export type Customer = {
 
 export type PurchaseHistoryItem = Pick<
   Customer,
-  "id" | "created_at" | "is_bundle_purchase" | "refunded" | "partially_refunded" | "chargedback"
+  "id" | "created_at" | "is_bundle_purchase" | "refunded" | "partially_refunded" | "chargedback" | "dispute_lost"
 > & {
   product: Pick<Customer["product"], "name">;
   price: Pick<Customer["price"], "cents" | "currency_type" | "recurrence" | "is_single_charge">;
@@ -431,6 +432,7 @@ export type Charge = {
   transaction_url_for_seller: string | null;
   is_upgrade_purchase: boolean;
   chargedback: boolean;
+  dispute_lost: boolean;
   paypal_refund_expired: boolean;
 };
 

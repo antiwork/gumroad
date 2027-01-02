@@ -85,10 +85,10 @@ class HomeController < ApplicationController
 
   def pricing
     set_meta_tag(title: "Gumroad pricing: 10% + 50¢ direct, 30% via Discover")
-    set_meta_tag(name: "description", content: "Direct sales: 10% + 50¢ per sale, $0 monthly. Discover marketplace sales: 30%. Gumroad handles sales tax worldwide as Merchant of Record, at no extra cost.")
+    set_meta_tag(name: "description", content: "No monthly fee. Direct sales: 10% + 50¢, or 5% + 50¢ after $20,000 in a month, plus card processing. Discover sales: 30%. We handle sales tax and VAT.")
     set_meta_tag(tag_name: "link", rel: "canonical", href: pricing_url, head_key: "canonical")
     set_meta_tag(property: "og:title", content: "Gumroad pricing: 10% + 50¢ direct, 30% via Discover")
-    set_meta_tag(property: "og:description", content: "Direct sales: 10% + 50¢ per sale, $0 monthly. Discover marketplace sales: 30%. Gumroad handles sales tax worldwide as Merchant of Record, at no extra cost.")
+    set_meta_tag(property: "og:description", content: "No monthly fee. Direct sales: 10% + 50¢, or 5% + 50¢ after $20,000 in a month, plus card processing. Discover sales: 30%. We handle sales tax and VAT.")
     set_meta_tag(property: "og:type", content: "website")
     set_meta_tag(property: "og:url", content: pricing_url)
   end

@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class CustomerPresenter
+  LOST_DISPUTE_PILL_FEATURE = :lost_dispute_pill
+
   attr_reader :purchase
 
   def initialize(purchase:)
@@ -147,7 +149,8 @@ class CustomerPresenter
       paypal_refund_expired: purchase.paypal_refund_expired?,
       refunded: purchase.stripe_refunded?,
       partially_refunded: purchase.stripe_partially_refunded?,
-      chargedback: purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?,
+      chargedback: chargedback?,
+      dispute_lost: dispute_lost?,
       has_options: variant.present? || purchase.link.alive_variants.any?,
       option: variant.present? ?
         (variant.is_a?(Sku) ? variant.to_option_for_product : variant.to_option) :
@@ -185,7 +188,8 @@ class CustomerPresenter
       currency_type: purchase.displayed_price_currency_type.to_s,
       transaction_url_for_seller: purchase.transaction_url_for_seller,
       is_upgrade_purchase: purchase.is_upgrade_purchase?,
-      chargedback: purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?,
+      chargedback: chargedback?,
+      dispute_lost: dispute_lost?,
       paypal_refund_expired: purchase.paypal_refund_expired?,
     }
   end
@@ -210,11 +214,34 @@ class CustomerPresenter
         } : nil,
       refunded: purchase.stripe_refunded?,
       partially_refunded: purchase.stripe_partially_refunded?,
-      chargedback: purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?,
+      chargedback: chargedback?,
+      dispute_lost: dispute_lost?,
     }
   end
 
   private
+    def chargedback?
+      purchase.chargedback? && !purchase.chargeback_reversed? && !purchase.stripe_refunded?
+    end
+
+    # Old chargebacks can have no dispute row. Those stay "Chargedback".
+    def dispute_lost?
+      return false unless chargedback? && Feature.active?(LOST_DISPUTE_PILL_FEATURE, purchase.seller)
+
+      paid_purchase = purchase_paid_by_buyer
+      return false if paid_purchase.nil?
+
+      # The dispute is on the charge when the buyer paid for the cart with one charge.
+      [*paid_purchase.disputes, paid_purchase.charge&.dispute].compact.max_by(&:id)&.lost? || false
+    end
+
+    # A chargeback also marks the products of a bundle and the receiver's copy of a gift,
+    # but only the purchase that the buyer paid for has the dispute.
+    def purchase_paid_by_buyer
+      sale = purchase.is_bundle_product_purchase? ? purchase.bundle_purchase : purchase
+      sale&.is_gift_receiver_purchase? ? sale.gift_received&.gifter_purchase : sale
+    end
+
     # Completions are excluded from the sales-list query so they don't get their own
     # row; fold a charged completion into the deposit row so the list matches the
     # detail charges. `!failed?` is not enough: create_completion_purchase! links the

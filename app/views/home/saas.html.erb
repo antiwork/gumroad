@@ -1,10 +1,9 @@
 <%
-  rate_label = ->(per_thousand) { number_to_percentage(per_thousand / 10.0, precision: 1, strip_insignificant_zeros: true) }
-  standard_rate = rate_label.(Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND)
-  volume_rate = rate_label.(User::HIGH_VOLUME_FEE_PER_THOUSAND)
+  standard_rate = fee_percentage(Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND)
+  volume_rate = fee_percentage(User::HIGH_VOLUME_FEE_PER_THOUSAND)
   fixed_fee = formatted_dollar_amount(Purchase::GUMROAD_FIXED_FEE_CENTS)
-  processing_fee = "#{rate_label.(Purchase::PROCESSOR_FEE_PER_THOUSAND)} + #{formatted_dollar_amount(Purchase::PROCESSOR_FIXED_FEE_CENTS)}"
-  volume_threshold = formatted_dollar_amount(User::HIGH_VOLUME_FEE_THRESHOLD_CENTS)
+  processing_fee = card_processing_fee
+  volume_threshold = high_volume_monthly_threshold
   calculator_fees = {
     volumeThresholdCents: User::HIGH_VOLUME_FEE_THRESHOLD_CENTS,
     gumroadPerThousand: Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND,
@@ -318,7 +317,7 @@
         ["Do I need to write code to use this?", "No. You set up products and tiers in the Gumroad dashboard and share a checkout link. If you want to verify license keys from your app, you can call our REST API — no SDK required."],
         ["How does the license key API work?", "Every sale creates a unique license key. You hit our API to verify, disable, or rotate it — the response includes a use counter so you can enforce activation limits from your app."],
         ["What does 'merchant of record' actually mean?", "Gumroad is the seller on the invoice. We charge the buyer, collect and file VAT and sales tax in every country that requires it, handle chargebacks, and absorb fraud. You receive a net payout."],
-        ["When does the rate drop to #{volume_rate}?", "Once your paid sales in a calendar month reach #{volume_threshold}, new direct sales that month are #{volume_rate} + #{fixed_fee} instead of #{standard_rate} + #{fixed_fee}. The rate changes automatically and resets on the first of each month. If you have a custom fee, it still applies."],
+        ["When does the rate drop to #{volume_rate}?", "Once your paid sales in a calendar month reach #{volume_threshold}, new direct sales that month are #{volume_rate} + #{fixed_fee} instead of #{standard_rate} + #{fixed_fee}. The rate changes automatically and resets on the first of each month.#{" If your paid sales in a calendar year reach #{high_volume_yearly_threshold}, you keep the #{volume_rate} rate through December 31. The yearly rate is introductory, and we may change or end it sooner." if yearly_high_volume_fee_offered?} If you have a custom fee, it still applies."],
         ["Can I use my own domain?", "Yes. Point your own domain at Gumroad and sell from there instead of gumroad.com — your branding stays consistent through checkout."]
       ].each do |question, answer| %>
         <div class="accordion-item border-b border-black dark:border-white/35">

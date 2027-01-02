@@ -20,7 +20,7 @@ class ContactingCreatorMailer < ApplicationMailer
 
   # Registered above `after_action :deliver_email` on purpose: the template renders inside that
   # callback, and an around filter only encloses the callbacks declared after it.
-  around_action :read_notify_from_primary, only: :notify
+  around_action :read_from_primary, only: %i[notify chargeback_lost chargeback_rate_warning chargeback_rate_hold_started]
   after_action :deliver_email
   after_action :send_push_notification!, only: :notify
   # `around` rather than `after`, because the notice claimed at render has to be given back on every
@@ -675,6 +675,20 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "A dispute has been lost"
   end
 
+  def chargeback_lost(dispute_id)
+    dispute = Dispute.find(dispute_id)
+    # A processor can reverse a loss before this is delivered, and chargeback_won covers that.
+    return do_not_send unless dispute.lost?
+
+    @disputable = dispute.disputable
+    @seller = @disputable.seller
+    @dispute_reason_copy = dispute_reason_copy(dispute)
+    @decided_on = dispute.lost_at.in_time_zone(@seller.timezone.presence || Time.zone).to_fs(:formatted_date_full_month)
+    # An account-level policy covers every product, whatever the product's own setting says.
+    @product_without_refund_policy = @disputable.first_product_without_refund_policy unless @seller.account_level_refund_policy_enabled?
+    @subject = "A dispute has been lost"
+  end
+
   def chargeback_evidence_file_omitted(dispute_id)
     dispute = Dispute.find(dispute_id)
     @disputable = dispute.disputable
@@ -1077,6 +1091,25 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Important: Your refund policy has been updated"
   end
 
+  # Sent by Purchase::Blockable#pause_payouts_for_seller_based_on_chargeback_rate!, which passes the rate it
+  # measured. Reading it again here could take a minute for a large seller.
+  def chargeback_rate_warning(seller_id, rate)
+    @seller = User.find(seller_id)
+    return do_not_send unless @seller.account_active?
+    @rate = rate
+    @reserve_percent = User.chargeback_rate_hold_reserve_percent
+    @subject = "Your chargeback rate is close to our limit"
+  end
+
+  # Sent by the same check when the hold starts.
+  def chargeback_rate_hold_started(seller_id, rate)
+    @seller = User.find(seller_id)
+    return do_not_send unless @seller.account_active? && @seller.payouts_paused_for_chargeback_rate?
+    @rate = rate
+    @reserve_percent = User.chargeback_rate_hold_reserve_percent
+    @subject = @reserve_percent ? "We now hold back part of your payouts" : "Your payouts are paused"
+  end
+
   def product_level_refund_policies_reverted(seller_id)
     @seller = User.find(seller_id)
     @subject = "Important: Refund policy changes effective immediately"
@@ -1147,9 +1180,10 @@ class ContactingCreatorMailer < ApplicationMailer
       sentence
     end
 
-    # Delivered by a worker 3 seconds after the sale commits, so a replica read can miss rows the
-    # template walks lazily — the tip, the affiliate credit — and drop their line without raising.
-    def read_notify_from_primary(&block)
+    # Delivered by a worker seconds after the commit, so a replica read can miss rows the template
+    # walks lazily — a sale's tip or affiliate credit — and drop their line without raising, or read
+    # a dispute as still open, or a payout hold as not started, and drop the whole email.
+    def read_from_primary(&block)
       ApplicationRecord.connected_to(role: :writing, &block)
     end
 

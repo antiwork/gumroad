@@ -9,6 +9,7 @@ module User::Risk
 
   PAYMENT_REMINDER_RISK_STATES = %w[flagged_for_tos_violation not_reviewed compliant].freeze
   SUSPENDED_STATES = %w[suspended_for_tos_violation suspended_for_fraud].freeze
+  FLAGGED_STATES = %w[flagged_for_tos_violation flagged_for_fraud].freeze
   INCREMENTAL_ENQUEUE_BALANCE = 100_00
   PROBATION_WITH_REMINDER_DAYS = 30
   PROBATION_REVIEW_DAYS = 2
@@ -31,6 +32,11 @@ module User::Risk
   # 25% rolling reserve while the chargeback-volume pause is on (Terms 11.3(b) fraction).
   # Feature `:disable_chargeback_rate_payout_reserve` restores the old 100% skip.
   CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT = 25
+  # From here up to the limit above we warn the seller, so that the hold is not the first they hear of
+  # their rate. Every new dispute runs the check, so the emails are also spaced out.
+  CHARGEBACK_RATE_WARNING_THRESHOLD = 1.2
+  CHARGEBACK_RATE_WARNING_INTERVAL = 30.days
+  CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR = "warn_seller_about_chargeback_rate"
 
   # Only sales inside this trailing window count toward the payout gate's chargeback rate. Keep the
   # pause and the release measuring the identical window — a release that reads a different span
@@ -524,6 +530,10 @@ module User::Risk
     last_system_payout_pause_comment&.author_name == SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:chargeback_ring_signal]
   end
 
+  def warned_about_chargeback_rate_since?(time)
+    comments.where(author_name: CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR).where("comments.created_at >= ?", time).exists?
+  end
+
   # When the current chargeback-volume hold began. The reserve calculation anchors on this so
   # payouts made under the hold keep counting toward the 25% base instead of shrinking it.
   def chargeback_rate_payout_hold_started_at
@@ -602,5 +612,9 @@ module User::Risk
   end
 
   class_methods do
+    # What a hold that starts now keeps back from each payout. Nil when it stops every payout.
+    def chargeback_rate_hold_reserve_percent
+      CHARGEBACK_RATE_PAYOUT_RESERVE_PERCENT unless Feature.active?(:disable_chargeback_rate_payout_reserve)
+    end
   end
 end

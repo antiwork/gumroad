@@ -2,7 +2,7 @@ import { assertDefined } from "@/lib/assert";
 import { useAuth } from "@/lib/auth-context";
 import { isEmailUnconfirmedError, shouldRetry } from "@/lib/email-confirmation";
 import { reportLibraryLoadFailure } from "@/lib/library-load-report";
-import { requestAPI, UnauthorizedError } from "@/lib/request";
+import { isNotFoundError, requestAPI, UnauthorizedError, useAPIRequest } from "@/lib/request";
 import { InfiniteData, keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -191,25 +191,21 @@ interface InstallmentResponse {
 export const useInstallment = (
   installmentId: string,
   params: { purchaseId?: string; subscriptionId?: string; followerId?: string },
-): Post | undefined => {
-  const { accessToken } = useAuth();
-
+) => {
   const queryParams = new URLSearchParams();
   if (params.purchaseId) queryParams.set("purchase_id", params.purchaseId);
   else if (params.subscriptionId) queryParams.set("subscription_id", params.subscriptionId);
   else if (params.followerId) queryParams.set("follower_id", params.followerId);
   const query = queryParams.toString();
 
-  const { data } = useQuery<InstallmentResponse>({
+  return useAPIRequest<InstallmentResponse, Post>({
     queryKey: ["installment", installmentId, query],
-    queryFn: () =>
-      requestAPI<InstallmentResponse>(`mobile/installments/${installmentId}${query ? `?${query}` : ""}`, {
-        accessToken: assertDefined(accessToken),
-      }),
-    enabled: !!accessToken && !!installmentId,
+    url: `mobile/installments/${installmentId}${query ? `?${query}` : ""}`,
+    enabled: !!installmentId,
+    select: (data) => data.installment,
+    // A 404 is the server's answer that this person can't open the post, so a second request gets the same one.
+    retry: (failureCount, error) => !isNotFoundError(error) && failureCount < 2,
   });
-
-  return data?.installment;
 };
 
 export const usePurchase = (url_redirect_external_id: string | undefined): Purchase | undefined => {

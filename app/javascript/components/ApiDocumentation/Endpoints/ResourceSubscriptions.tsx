@@ -172,7 +172,7 @@ const ResourceSubscriptionsDescription = () => (
       <p>
         <em>Testing:</em> refund, dispute and dispute_won events only fire from real charges. A test purchase of your
         own product creates no charge, so it cannot be refunded or disputed. To exercise any handler without moving
-        money, use <a href="#post-/resource_subscriptions/:resource_subscription_id/test_event">send a test event</a>.
+        money, <a href="#post-/resource_subscriptions/:resource_subscription_id/test_event">send a test event</a>.
       </p>
     </div>
   </>

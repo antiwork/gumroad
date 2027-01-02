@@ -66,4 +66,30 @@ describe EmailSuppressionManager, :vcr do
       expect(result[:bounces]).to eq([])
     end
   end
+
+  describe "SendGrid path" do
+    def segments_sent_for(address)
+      segments = []
+      list_chain = double
+      allow(list_chain).to receive(:_) do |segment|
+        segments << segment
+        double(get: double(parsed_body: []), delete: double(status_code: 204))
+      end
+      allow_any_instance_of(SendGrid::Client).to receive(:bounces).and_return(list_chain)
+
+      described_class.new(address).detailed_status(lists: [:bounces])
+      described_class.new(address).remove_from_lists([:bounces])
+      segments.uniq
+    end
+
+    it "keeps an address with path or query syntax inside one segment" do
+      expect(segments_sent_for("x/../../../scopes")).to eq(["x%2F..%2F..%2F..%2Fscopes"])
+      expect(segments_sent_for("a b?limit=1#c")).to eq(["a%20b%3Flimit%3D1%23c"])
+      expect(segments_sent_for("..")).to eq(["_"])
+    end
+
+    it "leaves an ordinary address as it is" do
+      expect(segments_sent_for("sam+tag@example.com")).to eq(["sam+tag@example.com"])
+    end
+  end
 end

@@ -254,6 +254,31 @@ describe ProductPresenter do
                                                                                   main_section_index: 1,
                                                                                 })
     end
+
+    it "embeds the featured product in the seller's own view, without edit controls" do
+      featured_product = create(:product, user: seller, name: "My featured product")
+      section = create(:seller_profile_featured_product_section, seller:, product:, featured_product_id: featured_product.id)
+      product.update!(sections: [section.id])
+      presenter = described_class.new(product:, request:, pundit_user: SellerContext.new(user: seller, seller:))
+
+      section_props = presenter.product_page_props(seller_custom_domain_url: nil)[:sections].sole
+
+      expect(section_props[:featured_product_id]).to eq(featured_product.external_id)
+      expect(section_props[:props][:product]).to include(id: featured_product.external_id, name: "My featured product", can_edit: false)
+    end
+
+    it "embeds no featured product in the seller's own view when that product was deleted" do
+      featured_product = create(:product, user: seller)
+      section = create(:seller_profile_featured_product_section, seller:, product:, featured_product_id: featured_product.id)
+      product.update!(sections: [section.id])
+      featured_product.update_column(:deleted_at, 1.day.ago)
+      presenter = described_class.new(product:, request:, pundit_user: SellerContext.new(user: seller, seller:))
+
+      section_props = presenter.product_page_props(seller_custom_domain_url: nil)[:sections].sole
+
+      expect(section_props).to have_key(:props)
+      expect(section_props[:props]).to be_nil
+    end
   end
 
   describe "product page cost with many profile sections (gp#4844)" do

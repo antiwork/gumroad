@@ -418,6 +418,17 @@ describe Charge::Chargeable do
         expect(chargeable.unbundled_purchases.second.link).to eq(bundled_product_two.product)
       end
 
+      it "follows the order the seller gave the products, with the ones since removed last" do
+        bundled_product_three = create(:bundle_product, bundle: product, product: create(:product, user: seller), position: 0)
+        Purchase::CreateBundleProductPurchaseService.new(chargeable, bundled_product_three).perform
+        bundled_product_two.update!(position: 1)
+        bundled_product_one.mark_deleted!
+
+        expect(chargeable.reload.unbundled_purchases.map(&:link)).to eq(
+          [bundled_product_three, bundled_product_two, bundled_product_one].map(&:product)
+        )
+      end
+
       it "also returns the original purchase when it was made before the product became a bundle" do
         chargeable.update_columns(created_at: 1.year.ago)
 

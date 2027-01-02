@@ -353,9 +353,11 @@ module Charge::Disputable
       resolve_pending_dispute_evidence_if_any!("Dispute closed (lost) before evidence was submitted.")
     end
 
-    return unless first_product_without_refund_policy.present?
-
-    ContactingCreatorMailer.chargeback_lost_no_refund_policy(dispute.id).deliver_later
+    if Feature.active?(:lost_dispute_email, seller)
+      ContactingCreatorMailer.chargeback_lost(dispute.id).deliver_later
+    elsif first_product_without_refund_policy.present?
+      ContactingCreatorMailer.chargeback_lost_no_refund_policy(dispute.id).deliver_later
+    end
   end
 
   def paypal_partial_refund_carve_out?(purchase)

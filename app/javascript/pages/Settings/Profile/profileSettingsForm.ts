@@ -15,6 +15,8 @@ export type ProfileSettingsForm = {
   hide_follow_form: boolean;
   // null while the feature is off for this seller.
   hide_wishlist_button: boolean | null;
+  // null while this seller cannot use the setting.
+  follow_redirect_url: string | null;
 };
 
 export const changedProfileSettings = (
@@ -42,6 +44,9 @@ export const changedProfileSettings = (
   }
   if (current.hide_wishlist_button !== baseline.hide_wishlist_button) {
     changes.hide_wishlist_button = current.hide_wishlist_button;
+  }
+  if (current.follow_redirect_url !== baseline.follow_redirect_url) {
+    changes.follow_redirect_url = current.follow_redirect_url;
   }
   return changes;
 };
@@ -83,4 +88,8 @@ export const rebaseProfileSettings = (
     current.hide_wishlist_button === previousBaseline.hide_wishlist_button
       ? incoming.hide_wishlist_button
       : current.hide_wishlist_button,
+  follow_redirect_url:
+    current.follow_redirect_url === previousBaseline.follow_redirect_url
+      ? incoming.follow_redirect_url
+      : current.follow_redirect_url,
 });
