@@ -189,6 +189,34 @@ describe SweepClosedSellerConnectAccountsJob do
       expect(message).to include("payment being created or processed")
     end
 
+    it "skips a seller whose only income was a balance that is already paid out" do
+      create(:balance, user: seller, merchant_account: create_candidate(create(:user)), state: "paid")
+
+      run
+
+      expect(stripe_delete_request).not_to have_been_made
+      expect(merchant_account.reload.charge_processor_deleted_at).to be_nil
+      expect(message).to include("earned a balance before")
+    end
+
+    it "skips a seller with a completed payout" do
+      create(:payment_completed, user: seller)
+
+      run
+
+      expect(stripe_delete_request).not_to have_been_made
+      expect(merchant_account.reload.charge_processor_deleted_at).to be_nil
+      expect(message).to include("paid out before")
+    end
+
+    it "still deletes a seller whose only payout failed" do
+      create(:payment, user: seller, state: Payment::FAILED)
+
+      run
+
+      expect(stripe_delete_request).to have_been_made.once
+    end
+
     context "when a guard changes while the Stripe reads run" do
       {
         "the seller is reopened" => [-> { seller.update_columns(deleted_at: nil) }, "no longer a live candidate"],

@@ -133,6 +133,10 @@ class SweepClosedSellerConnectAccountsJob
       return "seller has a payment being created or processed" if user.payments.where(state: [Payment::CREATING, Payment::PROCESSING]).exists?
       return "seller has an unsettled balance on this account" if merchant_account.balances.where(state: %w[unpaid processing]).exists?
       return "seller has an uncommitted balance transaction" if merchant_account.balance_transactions.where(balance_id: nil).exists?
+      # Anyone who ever earned or was paid may still need this account's identity record, for example for a tax form.
+      # Purchases alone miss a seller whose only income was affiliate or collaborator earnings.
+      return "seller was paid out before" if user.payments.completed.exists?
+      return "seller has earned a balance before" if user.balances.exists?
       nil
     end
 
