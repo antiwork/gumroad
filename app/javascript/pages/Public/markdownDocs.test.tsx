@@ -18,10 +18,13 @@ const DOCS_DIRECTORY = "../../../views/public/markdown";
 const isResource = (element: Element) =>
   element.parentElement?.tagName === "ARTICLE" && element.querySelector('[role="heading"]') !== null;
 
-const linkUrl = (href: string) => {
+// Markdown has no anchors, so a link to a part of the same page keeps only its text.
+const linkUrl = (link: Element) => {
+  const href = link.getAttribute("href") ?? "#";
   if (!href.startsWith("#")) return new URL(href, ORIGIN).href;
   const target = document.getElementById(href.slice(1));
-  return target && isResource(target) ? `${ORIGIN}/api/${target.id}.md` : null;
+  const resource = [...document.querySelectorAll("article > *")].filter(isResource).find((section) => section.contains(target));
+  return resource && !resource.contains(link) ? `${ORIGIN}/api/${resource.id}.md` : null;
 };
 
 const isField = (element: Element | null) =>
@@ -77,7 +80,7 @@ const toMarkdown = (node: Node): string => {
     case "BR":
       return "\n\n";
     case "A": {
-      const url = linkUrl(node.getAttribute("href") ?? "#");
+      const url = linkUrl(node);
       return url ? `[${content}](${url})` : content;
     }
     default:
@@ -100,7 +103,10 @@ const renderArticle = (page: React.ReactElement) => {
 
 const endpointLine = (heading: Element) => {
   const [method] = heading.children;
-  const url = heading.parentElement?.querySelector("pre")?.textContent;
+  // A description can hold a <pre> with an example before the one with the URL.
+  const url = [...(heading.parentElement?.querySelectorAll("pre") ?? [])]
+    .map((pre) => pre.textContent)
+    .find((text) => text.startsWith("https://"));
   const description = heading.nextElementSibling;
   if (!method || !url || !description) return null;
   const [firstLine = ""] = tidy(toMarkdown(description)).split("\n");

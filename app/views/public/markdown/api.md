@@ -2,7 +2,7 @@
 
 ## Command line
 
-Prefer a terminal? The [Gumroad CLI](https://github.com/antiwork/gumroad-cli) wraps most endpoints below and is built for humans and AI agents alike.
+Prefer a terminal? The [Gumroad CLI](https://github.com/antiwork/gumroad-cli) wraps most endpoints and is built for humans and AI agents alike.
 
 Install with Homebrew:
 
@@ -16,7 +16,7 @@ Or run the install script:
 curl -fsSL https://gumroad.com/install-cli.sh | bash
 ```
 
-Most endpoints below show the matching `gumroad` invocation next to their cURL example. Run `gumroad <command> --help` for the full list of flags.
+Most endpoint examples include the matching `gumroad` command. Run `gumroad <command> --help` for the full list of flags.
 
 The Gumroad OAuth API is based around REST. We return JSON for every request, including errors.
 
@@ -26,7 +26,7 @@ After creating an application, you'll be given a unique application id and appli
 
 ## Authentication
 
-On the application page, choose Read only or Full access, then click Generate access token to get the token you will use with the API.
+On the application page, choose Read only or Full access, then click [Generate access token](https://gumroad.com/help/article/280-create-application-api#Generating-an-access-token-mWCDy) to get the token you will use with the API.
 
 ## Scopes
 
@@ -56,7 +56,7 @@ We've provided the following scopes that you may request when the user authorize
 
 ## Resources
 
-Create an OAuth application - A getting started guide for creating an application with our API.
+[Create an OAuth application](https://gumroad.com/help/article/280-create-application-api) - A getting started guide for creating an application with our API.
 
 [omniauth-gumroad](http://rubygems.org/gems/omniauth-gumroad) - (Ruby) an OmniAuth strategy for Gumroad OAuth.
 
@@ -228,23 +228,7 @@ Each resource links to its parameters, response fields and examples.
 
 ### [Resource subscriptions](https://gumroad.com/api/resource-subscriptions.md)
 
-- `PUT {
-  ...
-  type: "upgrade",
-  effective_as_of: "2021-02-23T16:31:44Z",
-  old_plan: {
-    tier: { id: "G_-mnBf9b1j9A7a4ub4nFQ==", name: "Basic tier" },
-    recurrence: "monthly",
-    price_cents: "1000",
-    quantity: 1
-  },
-  new_plan: {
-    tier: { id: "G_-mnBf9b1j9A7a4ub4nFQ==", name: "Basic tier" },
-    recurrence: "yearly",
-    price_cents: "12000",
-    quantity: 2
-  }
-}` Subscribe to a resource.
+- `PUT https://api.gumroad.com/v2/resource_subscriptions` Subscribe to a resource.
 - `GET https://api.gumroad.com/v2/resource_subscriptions` Show all active subscriptions of user for the input resource.
 - `POST https://api.gumroad.com/v2/resource_subscriptions/:resource_subscription_id/test_event` Send a test event to a resource subscription's post_url.
 - `DELETE https://api.gumroad.com/v2/resource_subscriptions/:resource_subscription_id` Unsubscribe from a resource.

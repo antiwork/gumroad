@@ -106,7 +106,7 @@ https://api.gumroad.com/v2/user/custom_html
 
 #### Custom HTML profile page
 
-You can give your public profile at `/:username` a custom HTML landing page, stored in the profile's `custom_html` field. While it's set, visitors see it instead of the default profile sections. Authenticate with a Bearer token that has the `edit_profile` scope (the `view_profile` scope is enough to read it). This is the same sanitized, sandboxed rendering as a product landing page, scoped to your profile.
+You can give your public profile at `/:username` a custom HTML landing page, stored in the profile's `custom_html` field. While it's set, visitors see it instead of the default profile sections. Authenticate with a Bearer token that has the `edit_profile` scope (the `view_profile` scope is enough to read it). This is the same sanitized, sandboxed rendering as a [product landing page](https://gumroad.com/api/products.md), scoped to your profile.
 
 - `GET /v2/user/custom_html` returns the current `custom_html`, a `rendered_html` starting point (the published HTML, or a render of the default storefront when none is set — pull it, edit, preview, and push back), a `has_landing_page` flag, and your public `profile_url`.
 - `PUT /v2/user/custom_html` sets it; send `null` or an empty string to clear it and fall back to the default profile.

@@ -97,7 +97,7 @@ Example
 
 - **access_revoked** and **access_restored** - When subscribed to these resources, you will be notified when a buyer's access to a sale is revoked or restored. The format of the POST is the same as described on the [Gumroad Ping](https://gumroad.com/ping) page, plus **access_revoked** (true or false). A refund does not send these events, so subscribe to "refund" as well.
 
-*Testing:* refund, dispute and dispute_won events only fire from real charges. A test purchase of your own product creates no charge, so it cannot be refunded or disputed. To exercise any handler without moving money, use send a test event.
+*Testing:* refund, dispute and dispute_won events only fire from real charges. A test purchase of your own product creates no charge, so it cannot be refunded or disputed. To exercise any handler without moving money, send a test event.
 
 ```
 https://api.gumroad.com/v2/resource_subscriptions

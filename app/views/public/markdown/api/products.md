@@ -388,7 +388,7 @@ https://api.gumroad.com/v2/products
 - **refund_period** (optional, "inherit", "none", "7", "14", "30", or "183") sets a product-level refund policy; "inherit" uses the account default. Only available when the account-level refund policy is not in effect; otherwise use PUT /v2/refund_policy
 - **refund_fine_print** (optional) fine print for the product-level refund policy; requires refund_period unless the product already has one enabled, and cannot be combined with refund_period "inherit". Empty string clears it
 - **rich_content** (optional) array of { id, title, description, layout } pages; description is a ProseMirror doc; layout is "list" (default) or "grid". Responses include layout only for grid pages
-- **files** (optional) array of files to attach — see Attaching to a product
+- **files** (optional) array of files to attach — see [Attaching to a product](https://gumroad.com/api/files.md)
 
 Cover images and thumbnails are attached separately via `POST /v2/products/:id/covers` and `POST /v2/products/:id/thumbnail`.
 
@@ -563,7 +563,7 @@ https://api.gumroad.com/v2/products/:id
 - **cover_ids** (optional) array of cover GUIDs in display order
 - **rich_content** (optional) array of pages; full replacement. Each page takes an optional layout, "list" or "grid"; a page sent with its id and no layout keeps the layout it has
 - **has_same_rich_content_for_all_variants** (optional, true or false) switches between product-level and per-variant rich content
-- **files** (optional) array of files; full replacement — see Attaching to a product for how to keep existing files
+- **files** (optional) array of files; full replacement — see [Attaching to a product](https://gumroad.com/api/files.md) for how to keep existing files
 
 #### Response fields
 
