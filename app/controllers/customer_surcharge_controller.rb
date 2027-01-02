@@ -580,15 +580,18 @@ class CustomerSurchargeController < ApplicationController
 
       return true if direct_listed_currency_offered_for_cart?(line_items, code)
 
-      # A charge entirely listed in this currency uses the direct-listed lane (or stays
-      # unquoted). A mixed charge instead quotes its canonical USD total, so its already-listed
-      # lines must not remove a currency that the remaining lines can settle. Grouped per
-      # seller inside the predicate, matching how the quote is minted and honored per charge.
+      # A charge entirely listed in this currency uses the direct-listed lane, or stays unquoted,
+      # or (won and Taiwan dollar) is quoted at its listed price when the account can settle it.
+      # A mixed charge instead quotes its canonical USD total, so its already-listed lines must
+      # not remove a currency that the remaining lines can settle. Grouped per seller, matching
+      # how the quote is minted and honored per charge.
       return false unless Checkout::BuyerCurrencyQuote.buyer_currency_listing_quotable?(line_items:, buyer_currency: code)
 
-      line_items.all? do |line_item|
-        product = line_item.product
-        product.price_currency_type.to_s.downcase == code.to_s.downcase || currency_offered_for?(product, code)
+      line_items.group_by { _1.product.user_id }.each_value.all? do |charge_line_items|
+        converted = charge_line_items.map(&:product).reject { _1.price_currency_type.to_s.casecmp?(code.to_s) }
+        next listed_price_quote_settleable?(seller: charge_line_items.first.product.user, currency: code) if converted.empty?
+
+        converted.all? { currency_offered_for?(_1, code) }
       end
     end
 

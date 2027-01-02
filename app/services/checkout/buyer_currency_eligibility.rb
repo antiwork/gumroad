@@ -4,6 +4,7 @@ class Checkout::BuyerCurrencyEligibility
   include CurrencyHelper
 
   FEATURE_NAME = :buyer_currency_charging
+  WHOLE_UNIT_LISTING_CURRENCIES = [Currency::KRW, Currency::TWD].freeze
 
   # Shared with the presenter so wallets render and charge on the same flags.
   # PAYMENT_ELEMENT_WALLETS is checkout-wide; WALLETS is this lane's ramp so we
@@ -105,6 +106,27 @@ class Checkout::BuyerCurrencyEligibility
 
   def self.listed_currency_direct_charge_enabled?(seller)
     seller.present? && Feature.active?(LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
+  end
+
+  # A listing in a currency whose stored cents are not what Stripe charges (the won is stored in
+  # 1/100 won, the Taiwan dollar is charged in whole dollars) cannot use the direct-listed lane.
+  # It is quoted instead, and Checkout::PagePriceAllocation builds the charge from the listed
+  # price, so both switches have to be on.
+  def self.listed_price_quotes_enabled?(seller:, currency:)
+    WHOLE_UNIT_LISTING_CURRENCIES.include?(currency.to_s.downcase) &&
+      listed_currency_direct_charge_enabled?(seller) &&
+      Checkout::PagePrice.enabled_for?(seller)
+  end
+
+  # Only for a product that is paid once and in full. The later charges of a membership, a
+  # preorder or a commission compare stored charge amounts with listed cents, which differ here.
+  def self.listed_price_quotable?(product:, currency:)
+    currency = currency.to_s.downcase
+    return false unless product.price_currency_type.to_s.downcase == currency
+    return false if product.is_recurring_billing? || product.free_trial_enabled? ||
+                    product.is_in_preorder_state? || product.native_type == Link::NATIVE_TYPE_COMMISSION
+
+    listed_price_quotes_enabled?(seller: product.user, currency:)
   end
 
   def self.listed_currency_shipping_enabled?(seller)
@@ -562,8 +584,10 @@ class Checkout::BuyerCurrencyEligibility
       end
 
       # All-listed but not listed-lane (flag off, shipping without its flag, later-charge). Mixed
-      # listing falls through to the quote-lane gates below so it cannot skip them.
-      return fallback(:listed_currency_is_buyer_currency) if listed_in_buyer_currency.all?
+      # listing falls through to the quote-lane gates below so it cannot skip them, and so does a
+      # won or Taiwan dollar listing, which is quoted at its listed price.
+      return fallback(:listed_currency_is_buyer_currency) if listed_in_buyer_currency.all? &&
+                                                             !listed_price_quotable_purchases?(buyer_currency)
     end
 
     # Checked here (not up top with the other account gates) because the settlement
@@ -831,6 +855,15 @@ class Checkout::BuyerCurrencyEligibility
       purchase.is_commission_deposit_purchase? ||
         purchase.is_installment_payment? ||
         purchase.link.native_type == Link::NATIVE_TYPE_COMMISSION
+    end
+
+    # Must match BuyerCurrencyQuote.buyer_currency_listing_quotable?, which mints the token.
+    def listed_price_quotable_purchases?(buyer_currency)
+      purchases.all? do |purchase|
+        purchase.displayed_price_currency_type.to_s.downcase == buyer_currency &&
+          Purchase::FixLaterChargePresentmentService.kind_for(purchase).nil? &&
+          self.class.listed_price_quotable?(product: purchase.link, currency: buyer_currency)
+      end
     end
 
     # Charge-time mirror of BuyerCurrencyQuote's product-shape gates. Free trials remain
