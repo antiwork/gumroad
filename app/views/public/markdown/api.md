@@ -26,7 +26,7 @@ After creating an application, you'll be given a unique application id and appli
 
 ## Authentication
 
-On the application page, choose Read only or Full access, then click [Generate access token](https://gumroad.com/help/article/280-create-application-api#Generating-an-access-token-mWCDy) to get the token you will use with the API.
+On the application page, choose Read only or Full access, then click Generate access token to get the token you will use with the API. [Read the guide](https://gumroad.com/help/article/280-create-application-api#Generating-an-access-token-mWCDy).
 
 ## Scopes
 

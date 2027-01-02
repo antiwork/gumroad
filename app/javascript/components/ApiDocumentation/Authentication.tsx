@@ -9,9 +9,9 @@ export const Authentication = () => (
     </CardContent>
     <CardContent>
       <p className="grow">
-        On the application page, choose Read only or Full access, then click{" "}
-        <a href="/help/article/280-create-application-api#Generating-an-access-token-mWCDy">Generate access token</a> to
-        get the token you will use with the API.
+        On the application page, choose Read only or Full access, then click Generate access token to get the token you
+        will use with the API.{" "}
+        <a href="/help/article/280-create-application-api#Generating-an-access-token-mWCDy">Read the guide</a>.
       </p>
     </CardContent>
   </Card>
