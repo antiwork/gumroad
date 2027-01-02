@@ -18,4 +18,5 @@ paths = [
   '''^\.env\.(development|test)$''',
   # API documentation: example requests with placeholder tokens.
   '''^app/javascript/components/ApiDocumentation/''',
+  '''^app/views/public/markdown/''',
 ]

@@ -1377,6 +1377,7 @@ Rails.application.routes.draw do
     get "crossdomain", to: "public#crossdomain"
 
     get "/api", to: "public#api"
+    get "/api/:resource.md", to: "public#api_resource", resource: /[a-z-]+/, format: false
 
     # old API route
     namespace "api" do

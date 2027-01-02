@@ -2,10 +2,15 @@
 
 class PublicController < ApplicationController
   include ActionView::Helpers::NumberHelper
+  include MarkdownTwin
+
+  # Written by app/javascript/pages/Public/markdownDocs.test.tsx from the React pages.
+  MARKDOWN_DOCS = Rails.root.join("app/views/public/markdown")
 
   before_action { opt_out_of_header(:csp) } # for the use of external JS on public pages
 
   before_action :set_on_public_page
+  before_action :prefer_markdown, only: [:api, :ping]
 
   layout "inertia", only: [:widgets, :ping, :api, :charge, :license_key_lookup]
 
@@ -98,12 +103,27 @@ class PublicController < ApplicationController
   # api methods
 
   def api
+    markdown = MARKDOWN_DOCS.join("api.md").read
+    return render_markdown(markdown, canonical_url: api_url) if request.format.md?
+
     set_meta_tag(title: "API")
+    set_markdown_twin(markdown, url: api_url(format: :md))
     render inertia: "Public/Api"
   end
 
+  def api_resource
+    doc = MARKDOWN_DOCS.join("api", "#{params[:resource]}.md")
+    return e404 unless doc.file?
+
+    render_markdown(doc.read, canonical_url: api_url)
+  end
+
   def ping
+    markdown = MARKDOWN_DOCS.join("ping.md").read
+    return render_markdown(markdown, canonical_url: ping_url) if request.format.md?
+
     set_meta_tag(title: "Ping")
+    set_markdown_twin(markdown, url: ping_url(format: :md))
     render inertia: "Public/Ping"
   end
 

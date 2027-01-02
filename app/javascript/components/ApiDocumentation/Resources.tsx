@@ -5,8 +5,8 @@ import { Card, CardContent } from "$app/components/ui/Card";
 const RESOURCES = [
   {
     title: "Create an OAuth application",
+    url: "/help/article/280-create-application-api",
     description: "A getting started guide for creating an application with our API.",
-    isHelper: true,
   },
   {
     title: "omniauth-gumroad",
@@ -44,15 +44,9 @@ export const Resources = () => (
         <div className="flex grow flex-col gap-4">
           {RESOURCES.map((resource, index) => (
             <p key={index}>
-              {resource.url ? (
-                <a href={resource.url} target="_blank" rel="noopener noreferrer">
-                  {resource.title}
-                </a>
-              ) : (
-                <a href="#" data-helper-prompt={`How do I ${resource.title.toLowerCase()}?`}>
-                  {resource.title}
-                </a>
-              )}{" "}
+              <a href={resource.url} target="_blank" rel="noopener noreferrer">
+                {resource.title}
+              </a>{" "}
               - {resource.description}
             </p>
           ))}

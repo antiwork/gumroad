@@ -9,5 +9,8 @@ vendor/* linguist-vendored
 # Mark VCR cassettes as generated so AI tools and GitHub stats skip them.
 spec/support/fixtures/vcr_cassettes/** linguist-generated
 
+# Mark the docs that app/javascript/pages/Public/markdownDocs.test.tsx writes as generated.
+app/views/public/markdown/** linguist-generated
+
 config/credentials/*.yml.enc diff=rails_credentials
 config/credentials.yml.enc diff=rails_credentials
