@@ -187,6 +187,14 @@ describe CreatorHomePresenter do
         expect(presenter.creator_home_props[:relaunch_card]).to be_nil
       end
 
+      it "is nil for a seller flagged after the nightly row was written" do
+        dormant_row
+        open_relaunch_to(seller)
+        seller.update_column(:user_risk_state, "flagged_for_tos_violation")
+
+        expect(presenter.creator_home_props[:relaunch_card]).to be_nil
+      end
+
       it "gives a dormant seller the audience count, the last sale and the composer" do
         dormant_row
         open_relaunch_to(seller)

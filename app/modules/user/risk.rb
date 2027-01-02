@@ -9,6 +9,7 @@ module User::Risk
 
   PAYMENT_REMINDER_RISK_STATES = %w[flagged_for_tos_violation not_reviewed compliant].freeze
   SUSPENDED_STATES = %w[suspended_for_tos_violation suspended_for_fraud].freeze
+  FLAGGED_STATES = %w[flagged_for_tos_violation flagged_for_fraud].freeze
   INCREMENTAL_ENQUEUE_BALANCE = 100_00
   PROBATION_WITH_REMINDER_DAYS = 30
   PROBATION_REVIEW_DAYS = 2

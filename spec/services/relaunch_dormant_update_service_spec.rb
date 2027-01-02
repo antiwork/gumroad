@@ -44,6 +44,18 @@ describe RelaunchDormantUpdateService do
     expect(@result.sent?).to eq(true)
   end
 
+  (User::FLAGGED_STATES + User::SUSPENDED_STATES).each do |risk_state|
+    it "sends nothing to a #{risk_state} seller whose nightly row still says eligible" do
+      seller.update_column(:user_risk_state, risk_state)
+
+      expect { @result = result }.not_to have_enqueued_mail(ContactingCreatorMailer, :relaunch_dormant_update)
+      expect(@result.sent?).to eq(false)
+      expect(@result.reason).to eq(:not_in_good_standing)
+      expect(LifecycleEmailDelivery.where(user_id: seller.id)).to be_empty
+      expect(described_class.reachable_row_for(seller)).to be_nil
+    end
+  end
+
   it "mails a lapsed seller too" do
     SellerLifecycleDaily.find_by(user_id: seller.id).update!(state: "lapsed")
 
