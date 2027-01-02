@@ -369,8 +369,8 @@ const useFilesInGroup = (node: ProseMirrorNode | undefined) => {
     const files: FileDownloadInfo[] = [];
     const fileIds: string[] = [];
     node.content.descendants((c) => {
-      if (!c.attrs.id) return;
-      const fileId = assertString(c.attrs.id);
+      if (typeof c.attrs.id !== "string" || !c.attrs.id) return;
+      const fileId = c.attrs.id;
       fileIds.push(fileId);
       const file = downloadInfo.downloadableFiles.find((f) => f.id === fileId);
       if (file) files.push(file);

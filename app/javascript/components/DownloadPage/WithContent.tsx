@@ -12,7 +12,6 @@ import { RichContent, RichContentPage } from "$app/parsers/richContent";
 import { assertDefined } from "$app/utils/assert";
 import { classNames } from "$app/utils/classNames";
 import FileUtils from "$app/utils/file";
-import { assertString } from "$app/utils/guards";
 import { purchaseConfirmationMessage } from "$app/utils/purchaseConfirmation";
 import {
   generatePageIcon,
@@ -547,7 +546,7 @@ export const WithContent = ({
 
 const findFileEmbeds = (node: RichContent): string[] =>
   node.content?.flatMap((child) => {
-    if (child.type === FileEmbed.name && child.attrs?.id) return assertString(child.attrs.id);
+    if (child.type === FileEmbed.name) return typeof child.attrs?.id === "string" ? child.attrs.id : [];
     return findFileEmbeds(child);
   }) ?? [];
 
