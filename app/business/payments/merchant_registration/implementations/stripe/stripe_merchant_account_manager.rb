@@ -526,11 +526,13 @@ module StripeMerchantAccountManager
     stripe_account = Stripe::Account.retrieve(user.stripe_account.charge_processor_merchant_id)
     last_user_compliance_info = UserComplianceInfo.find_by_external_id(stripe_account["metadata"]["user_compliance_info_id"])
 
-    # Every settings save records an agreement. Only the seller can renew consent through Stripe.
+    user_compliance_info = user.alive_user_compliance_info
+
+    # Stripe can ask for fresh consent only after it receives the new tax ID.
     requirements = stripe_account["requirements"] || {}
     due = Array(requirements["currently_due"]) + Array(requirements["past_due"])
-    tos_agreement = user.tos_agreements.last unless due.intersect?(TOS_ACCEPTANCE_FIELDS)
-    user_compliance_info = user.alive_user_compliance_info
+    tax_id_changed = last_user_compliance_info&.legal_entity_tax_id != user_compliance_info.legal_entity_tax_id
+    tos_agreement = user.tos_agreements.last unless tax_id_changed || due.intersect?(TOS_ACCEPTANCE_FIELDS)
 
     last_attributes = account_hash(user, nil, last_user_compliance_info, map_canada_legacy_structures: false)
     current_attributes = account_hash(user, tos_agreement, user_compliance_info, map_canada_legacy_structures: false)
