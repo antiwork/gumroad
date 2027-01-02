@@ -258,7 +258,9 @@ class UrlRedirectPresenter
     def bundle_product_props
       return [] unless purchase&.is_bundle_purchase?
 
-      members = purchase.product_purchases.includes(:url_redirect, link: BUNDLE_PRODUCT_THUMBNAIL_ASSOCIATIONS).to_a
+      members = purchase.product_purchases_in_bundle_order(
+        purchase.product_purchases.includes(:url_redirect, link: BUNDLE_PRODUCT_THUMBNAIL_ASSOCIATIONS)
+      )
       # The Library leaves out a seller's test purchase, so its products are all listed here.
       if purchase.purchaser_id.present? && !purchase.test_successful?
         in_library_ids = bundle_page? ? purchase.product_purchases.visible_in_library.where(purchaser_id: purchase.purchaser_id).ids : []

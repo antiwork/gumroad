@@ -31,6 +31,17 @@ describe "The page of a bundle with its own files" do
   end
 
   describe Purchase do
+    describe "#purchase_response" do
+      it "lists the bundle's products in the order the seller gave them" do
+        purchase.create_artifacts_and_send_receipt!
+        first, second = bundle.bundle_products.to_a
+        first.update!(position: 1)
+        second.update!(position: 0)
+
+        expect(purchase.reload.purchase_response[:bundle_products].map { _1[:id] }).to eq([second, first].map { _1.product.external_id })
+      end
+    end
+
     describe "#opens_bundle_page?" do
       it "is true for a purchase of a bundle with a page, and not for one without" do
         expect(purchase.opens_bundle_page?).to be(false)

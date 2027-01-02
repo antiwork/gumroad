@@ -15,6 +15,7 @@ import {
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "$app/components/Popover";
 import { ConfigurationSelector, PriceSelection } from "$app/components/Product/ConfigurationSelector";
 import { Thumbnail } from "$app/components/Product/Thumbnail";
+import { ReorderingHandle } from "$app/components/SortableList";
 import { LinkButton } from "$app/components/ui/LinkButton";
 
 export const BundleProductItem = ({
@@ -40,8 +41,15 @@ export const BundleProductItem = ({
   });
 
   return (
-    <CartItem key={bundleProduct.id} isBundleItem>
-      <CartItemMedia className="h-20 w-20">
+    <CartItem
+      key={bundleProduct.id}
+      isBundleItem
+      className="[&.sortable-chosen]:bg-background [&.sortable-ghost]:opacity-50"
+    >
+      <div className="flex w-8 shrink-0 items-center border-r border-border pl-5.5 *:max-w-none">
+        <ReorderingHandle />
+      </div>
+      <CartItemMedia className="h-20 w-20 group-first/bundle:rounded-tl-none group-last/bundle:rounded-bl-none">
         <Thumbnail url={bundleProduct.thumbnail_url} nativeType={bundleProduct.native_type} />
       </CartItemMedia>
       <CartItemMain className="h-20">

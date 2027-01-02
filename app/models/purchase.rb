@@ -1670,7 +1670,7 @@ class Purchase < ApplicationRecord
     end
     if purchase.is_bundle_purchase?
       json[:has_bundle_page] = link.has_bundle_page?
-      json[:bundle_products] = purchase.product_purchases.map do |product_purchase|
+      json[:bundle_products] = purchase.product_purchases_in_bundle_order.map do |product_purchase|
         {
           id: product_purchase.link.external_id,
           content_url: product_purchase.has_download_page? ? product_purchase.url_redirect.try(:download_page_url) : nil,
@@ -1679,6 +1679,13 @@ class Purchase < ApplicationRecord
     end
 
     json
+  end
+
+  # Follows the seller's current order, so a receipt sent again matches the bundle as it is today.
+  # Products the seller has since removed come last.
+  def product_purchases_in_bundle_order(purchases = product_purchases)
+    product_ids = link.bundle_products.alive.in_order.order(:id).pluck(:product_id)
+    purchases.sort_by { [product_ids.index(_1.link_id) || product_ids.size, _1.id] }
   end
 
   def successful_and_not_reversed?(include_gift: false)

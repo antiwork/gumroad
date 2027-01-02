@@ -12,8 +12,9 @@ type BaseProps = {
   className?: string;
 } & React.HTMLAttributes<HTMLElement>;
 
-export const CartItemList = ({ children, className, ...props }: BaseProps) => (
+export const CartItemList = React.forwardRef<HTMLDivElement, BaseProps>(({ children, className, ...props }, ref) => (
   <div
+    ref={ref}
     data-slot="cart-item-list"
     role="list"
     className={classNames(
@@ -24,7 +25,8 @@ export const CartItemList = ({ children, className, ...props }: BaseProps) => (
   >
     {children}
   </div>
-);
+));
+CartItemList.displayName = "CartItemList";
 
 export const CartItem = ({
   className,

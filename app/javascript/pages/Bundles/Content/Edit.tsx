@@ -2,6 +2,7 @@ import { Plus, Search } from "@boxicons/react";
 import { router, useForm, usePage } from "@inertiajs/react";
 import * as React from "react";
 
+import { reorderPreservingMembership } from "$app/data/product_save_contract";
 import { type RichContent } from "$app/parsers/richContent";
 import { cast } from "$app/utils/cast";
 
@@ -23,6 +24,7 @@ import { LoadingSpinner } from "$app/components/LoadingSpinner";
 import { Card } from "$app/components/Product/Card";
 import { PublishSchedule } from "$app/components/PublishScheduleCard";
 import { showAlert } from "$app/components/server-components/Alert";
+import { SortableList } from "$app/components/SortableList";
 import { Checkbox } from "$app/components/ui/Checkbox";
 import { Input } from "$app/components/ui/Input";
 import { InputGroup } from "$app/components/ui/InputGroup";
@@ -69,6 +71,13 @@ type ContentFormData = {
   unpublish?: boolean;
   redirect_to?: string;
 };
+
+const BundleProductList = React.forwardRef<HTMLDivElement, React.HTMLProps<HTMLDivElement>>(({ children }, ref) => (
+  <CartItemList ref={ref} aria-label="Bundle products">
+    {children}
+  </CartItemList>
+));
+BundleProductList.displayName = "BundleProductList";
 
 export default function BundlesContentEdit() {
   const page = usePage();
@@ -330,7 +339,11 @@ export default function BundlesContentEdit() {
                 </Label>
               </header>
               {form.data.products.length > 0 ? (
-                <CartItemList aria-label="Bundle products">
+                <SortableList
+                  currentOrder={form.data.products.map(({ id }) => id)}
+                  onReorder={(ids) => updateProducts(reorderPreservingMembership(form.data.products, ids))}
+                  tag={BundleProductList}
+                >
                   {form.data.products.map((bundleProduct, idx) => (
                     <BundleProductItem
                       key={bundleProduct.id}
@@ -339,7 +352,7 @@ export default function BundlesContentEdit() {
                       removeBundleProduct={() => removeBundleProduct(bundleProduct.id)}
                     />
                   ))}
-                </CartItemList>
+                </SortableList>
               ) : null}
               <div
                 className="grid gap-4 rounded-sm border border-border bg-background p-4"
