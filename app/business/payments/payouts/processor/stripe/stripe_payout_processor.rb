@@ -65,6 +65,12 @@ class StripePayoutProcessor
       return false
     end
 
+    # Rows saved before the settings form refused these numbers still hold them.
+    if user.active_bank_account.bank_owned_account_number?
+      user.add_payout_note(content: "Payout on #{payout_date} was skipped because the IBAN saved at the time belongs to your bank, not to you. We can send your payouts once the IBAN of your own account is saved in your payment settings.") if add_comment
+      return false
+    end
+
     # Don't payout users whose bank account is not linked to a bank account at Stripe
     if user.active_bank_account.stripe_bank_account_id.blank? || user.stripe_account.nil?
       user.add_payout_note(content: "Payout on #{payout_date} #{UNLINKED_BANK_ACCOUNT_SKIP_REASON}") if add_comment
@@ -106,6 +112,8 @@ class StripePayoutProcessor
     return true if user.has_stripe_account_connected? && !user.has_brazilian_stripe_connect_account?
     # Don't payout users who don't have a bank account
     return false if user.active_bank_account.nil?
+    # Don't payout users whose saved account belongs to the bank itself
+    return false if user.active_bank_account.bank_owned_account_number?
     # Don't payout users whose bank account is not linked to a bank account at Stripe
     return false if user.active_bank_account.stripe_bank_account_id.blank?
     # Don't payout users who don't have an active Stripe merchant account

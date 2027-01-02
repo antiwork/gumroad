@@ -51,19 +51,15 @@ class AzerbaijanBankAccount < BankAccount
     }
   end
 
-  def shared_account_number?
-    super || central_bank_account_number?
+  def bank_owned_account_number?
+    # Older payout settings kept spaces between IBAN groups, but Stripe received the number without them.
+    self[:account_number].to_s.gsub(/[[:space:]\p{Cf}-]/, "").upcase.match?(CENTRAL_BANK_IBAN_REGEX)
   end
 
   private
-    def central_bank_account_number?
-      # Older payout settings kept spaces between IBAN groups, but Stripe received the number without them.
-      self[:account_number].to_s.gsub(/[[:space:]\p{Cf}-]/, "").upcase.match?(CENTRAL_BANK_IBAN_REGEX)
-    end
-
     def refuse_central_bank_account_number
       return unless new_record? || will_save_change_to_account_number?
-      return unless central_bank_account_number?
+      return unless bank_owned_account_number?
 
       errors.add :base, "That IBAN belongs to your bank, not to you. Enter the IBAN of your own account."
     end

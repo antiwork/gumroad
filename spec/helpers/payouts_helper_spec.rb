@@ -585,6 +585,15 @@ describe PayoutsHelper do
         expect(payout_period_data(user)[:payout_method_type]).to eq("none")
       end
 
+      it "is none for a saved account that belongs to the bank itself, which no payout goes to" do
+        bank_account = create(:azerbaijan_bank_account, user:)
+        bank_account.update_column(:account_number, "AZ03NABZ01350100000000002944")
+        payment = create(:payment_completed, user:, bank_account:)
+
+        expect(payout_period_data(user)).to include(payout_method_type: "none", payout_currency: Currency::USD)
+        expect(payout_period_data(user, payment)).to include(payout_method_type: "bank", account_number: bank_account.account_number_visual)
+      end
+
       it "is not none for a connected PayPal account whose details PayPal does not return" do
         create(:merchant_account_paypal, user:)
         allow_any_instance_of(MerchantAccount).to receive(:paypal_account_details).and_return(nil)

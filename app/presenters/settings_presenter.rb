@@ -598,6 +598,15 @@ class SettingsPresenter
         compliance_actions << { message: bank_message, href: nil } if bank_message.present?
       end
 
+      # StripePayoutProcessor.is_user_payable skips every payout to such an account, except for sellers
+      # who are paid through their own Stripe account.
+      if !stripe_rejected && seller.active_bank_account&.bank_owned_account_number? && !StripePayoutProcessor.pays_user_via_stripe_connect?(seller)
+        compliance_actions << {
+          message: "The IBAN you saved belongs to your bank, not to you, so we can't send your payouts to it. Enter the IBAN of your own account.",
+          href: nil,
+        }
+      end
+
       # Name the reason the review is open. "Under review" alone left sellers with nothing to
       # read and nothing to do, which is the complaint in gumroad-private#5640: the reason is a
       # category, never the rule or comment that fired (User#risk_review_reason), and the next

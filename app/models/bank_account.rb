@@ -112,9 +112,15 @@ class BankAccount < ApplicationRecord
     where(stripe_fingerprint: fingerprints).reject(&:shared_account_number?).map(&:user_id).uniq
   end
 
-  # True for a number that unrelated sellers type and that never identifies a person. Countries can add their own.
+  # True for a number that unrelated sellers type and that never identifies a person.
   def shared_account_number?
-    example_account_number?
+    example_account_number? || bank_owned_account_number?
+  end
+
+  # True for an account that belongs to the bank itself. No payout sent to it reaches the seller.
+  # Countries can add their own.
+  def bank_owned_account_number?
+    false
   end
 
   # Reads the column, because CardBankAccount#account_number returns the card's masked number.
