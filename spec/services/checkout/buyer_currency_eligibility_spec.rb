@@ -412,6 +412,55 @@ describe Checkout::BuyerCurrencyEligibility do
     expect(decision.fallback_reason).to eq(:listed_currency_is_buyer_currency)
   end
 
+  context "with a purchase listed in won by a Korean buyer" do
+    let(:switches) { [described_class::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME] }
+
+    before do
+      switches.each { Feature.activate_user(_1, seller) }
+      params[:buyer_currency_quote] = Rails.application.message_verifier(:buyer_currency_quote).generate({ currency: Currency::KRW })
+      purchase.update!(link: create(:product, user: seller, price_cents: 18_000_00, price_currency_type: Currency::KRW),
+                       displayed_price_currency_type: Currency::KRW)
+    end
+
+    after { switches.each { Feature.deactivate_user(_1, seller) } }
+
+    it "is charged from the quote and not as direct-listed cents" do
+      expect(decision).to be_eligible
+      expect(decision.currency).to eq(Currency::KRW)
+      expect(decision.direct_listed_amount).to be_falsey
+    end
+
+    it "falls back while either switch is off" do
+      switches.each do |switch|
+        Feature.deactivate_user(switch, seller)
+        result = described_class.new(order:, seller:, merchant_account:, chargeable:, purchases:, params:, setup_future_charges:, off_session:).decision
+        expect(result.fallback_reason).to eq(:listed_currency_is_buyer_currency)
+        Feature.activate_user(switch, seller)
+      end
+    end
+
+    it "falls back when the purchase was priced in another currency" do
+      purchase.update!(displayed_price_currency_type: Currency::USD)
+
+      expect(decision.fallback_reason).to eq(:listed_currency_is_buyer_currency)
+    end
+
+    it "falls back for an installment payment" do
+      allow(purchase).to receive(:is_installment_payment?).and_return(true)
+      Feature.activate_user(described_class::SUBSCRIPTION_FEATURE_NAME, seller)
+
+      expect(decision).not_to be_eligible
+    ensure
+      Feature.deactivate_user(described_class::SUBSCRIPTION_FEATURE_NAME, seller)
+    end
+
+    it "falls back when the account does not settle in US dollars" do
+      merchant_account.update!(currency: Currency::KRW)
+
+      expect(decision.fallback_reason).to eq(:unsupported_settlement_currency)
+    end
+  end
+
   it "allows direct listed charging when the purchase is priced in the buyer's own currency" do
     Feature.activate_user(described_class::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, seller)
     report_listed_currency_element(params)

@@ -678,7 +678,19 @@ class Checkout::StripePaymentPresenter
       Checkout::BuyerCurrencyEligibility.buyer_presentment_candidate?(
         seller: item[:seller],
         buyer_currency_display: item[:buyer_currency_display]
-      )
+      ) || listed_price_quote_item?(item)
+    end
+
+    # A won or Taiwan dollar listing shows its own price, so it has no converted display, but it
+    # still needs the element that mounts from a quote. Same rule as
+    # Checkout::BuyerCurrencyEligibility.listed_price_quotable?.
+    def listed_price_quote_item?(item)
+      currency = item[:product_currency].to_s.downcase
+      return false if currency.blank? || currency != buyer_currency_for_ip(ip).to_s.downcase
+      return false if item[:recurrence].present? || item[:pay_in_installments] || future_charge_setup_item?(item) ||
+                      item[:native_type] == Link::NATIVE_TYPE_COMMISSION
+
+      listed_price_quote_settleable?(seller: item[:seller], currency:)
     end
 
     def setup_for_future_charges_without_charging?(items)

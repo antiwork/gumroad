@@ -42,6 +42,9 @@ class Checkout::PagePriceAllocation
     return if fx_rate.blank?
     return if (fx_rate / live_fx_rate - 1).abs > MAX_RATE_DRIFT
     return if page_prices.any?(&:nil?)
+    # Nothing in this cart needs a conversion, so a line that would get one means the browser's
+    # US dollar figure is from a rate we cannot confirm.
+    return if line_items.all? { listed_in_buyer_currency?(_1) } && line_items.any? { _1.listed_price_usd_cents.positive? && !listed_price_confirmed?(_1) }
 
     lines = line_items.each_with_index.map { |line_item, index| components_for(line_item, page_prices[index], fx_rate) }
     component_cents = lines.map(&:charged)
@@ -130,10 +133,9 @@ class Checkout::PagePriceAllocation
       return 0 unless usd_cents.positive?
 
       listed_cents = line_item.listed_line_price_cents.to_i
-      listed_currency = line_item.product.price_currency_type.to_s
-      if listed_currency.casecmp?(buyer_currency)
-        return presentment_cents_at(fx_rate, usd_cents) unless listed_cents.positive? && gives_usd_cents?(listed_cents, listed_exchange_rate, usd_cents)
-      elsif listed_currency.casecmp?(Currency::USD)
+      if listed_in_buyer_currency?(line_item)
+        return presentment_cents_at(fx_rate, usd_cents) unless listed_price_confirmed?(line_item)
+      elsif line_item.product.price_currency_type.to_s.casecmp?(Currency::USD)
         listed_cents = usd_cents
       elsif !listed_cents.positive?
         listed_cents = (usd_cents * page_price.exchange_rate).round
@@ -154,6 +156,19 @@ class Checkout::PagePriceAllocation
 
       # Bound the preview too. The signed quote checks both inputs against the purchase before payment.
       [price_cents, page_price.lowest_line_cents(listed_cents)].max
+    end
+
+    def listed_in_buyer_currency?(line_item)
+      line_item.product.price_currency_type.to_s.casecmp?(buyer_currency)
+    end
+
+    # The signed rate is the one the page loaded with. It still holds after an hourly refresh.
+    def listed_price_confirmed?(line_item)
+      listed_cents = line_item.listed_line_price_cents.to_i
+      return false unless listed_cents.positive?
+
+      page_rate = Checkout::PagePrice.verified_exchange_rate(buyer_currency, line_item.page_rate_token)
+      [page_rate, listed_exchange_rate].any? { _1&.positive? && gives_usd_cents?(listed_cents, _1, line_item.listed_price_usd_cents) }
     end
 
     def gives_usd_cents?(listed_cents, exchange_rate, usd_cents)

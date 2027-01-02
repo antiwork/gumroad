@@ -341,6 +341,17 @@ module CurrencyHelper
     buyer_local_currency_rate(from_currency: buyer_currency, to_currency: Currency::USD).present?
   end
 
+  # Whether this seller's account can charge a listing in `currency` at its listed price through a
+  # quote. Only the won and the Taiwan dollar: see BuyerCurrencyEligibility.listed_price_quotable?.
+  def listed_price_quote_settleable?(seller:, currency:)
+    return false unless Checkout::BuyerCurrencyEligibility.listed_price_quotes_enabled?(seller:, currency:)
+
+    merchant_account = buyer_currency_merchant_account(seller)
+    merchant_account.present? && merchant_account.stripe_charge_processor? &&
+      Checkout::BuyerCurrencyEligibility.supported_merchant_account?(merchant_account, seller:) &&
+      Checkout::BuyerCurrencyEligibility.usd_settling_merchant_account?(merchant_account, presentment_currency: currency, seller:)
+  end
+
   # The product-shape half of the gate, kept in step with
   # Checkout::BuyerCurrencyQuote#quotable_line_item? and the charge-time mirror in
   # Checkout::BuyerCurrencyEligibility#unquotable_purchase?. Those two are private to their

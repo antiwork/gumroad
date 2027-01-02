@@ -431,6 +431,52 @@ describe Checkout::StripePaymentPresenter do
     Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller) if seller
   end
 
+  context "with a product listed in won" do
+    let(:seller) { create(:user, check_merchant_account_is_linked: true, disable_buyer_local_currency: false) }
+    let(:product) { create(:product, user: seller, price_currency_type: "krw", price_cents: 18_000_00) }
+    let(:features) do
+      [described_class::STRIPE_PAYMENT_ELEMENT_CHECKOUT_FEATURE_NAME, described_class::STRIPE_PAYMENT_ELEMENT_CLIENT_CONFIRM_FEATURE_NAME,
+       :buyer_local_currency, Checkout::BuyerCurrencyEligibility::FEATURE_NAME,
+       Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME]
+    end
+    let!(:merchant_account) { create(:merchant_account_stripe_connect, user: seller, currency: Currency::USD) }
+
+    before do
+      allow(Stripe).to receive(:api_key).and_return("sk_test_currency")
+      features.each { Feature.activate_user(_1, seller) }
+      stub_geoip_country("203.0.113.9", "Korea, Republic of")
+      stub_geoip_country("24.48.0.1", "Canada")
+      allow_any_instance_of(described_class).to receive(:buyer_currency_for_ip).with("203.0.113.9").and_return(Currency::KRW)
+      allow_any_instance_of(described_class).to receive(:buyer_currency_for_ip).with("24.48.0.1").and_return(Currency::CAD)
+    end
+
+    after { features.each { Feature.deactivate_user(_1, seller) } }
+
+    def mounts_from_quote?(ip: "203.0.113.9", **attributes)
+      line = checkout_product_for(product, buyer_currency_display: { display_mode: "default", buyer_currency_shown: Currency::KRW }).merge(attributes)
+      stripe_payment_props(add_products: [line], ip:).dig(:elements_options, :buyer_currency_presentment)
+    end
+
+    it "mounts the element from the quote for a Korean buyer" do
+      expect(mounts_from_quote?).to be(true)
+    end
+
+    it "does not for a buyer elsewhere, a later charge, or a switch that is off" do
+      expect(mounts_from_quote?(ip: "24.48.0.1")).to be_falsey
+      expect(mounts_from_quote?(recurrence: "monthly")).to be_falsey
+      expect(mounts_from_quote?(pay_in_installments: true)).to be_falsey
+
+      Feature.deactivate_user(Checkout::PagePrice::FEATURE_NAME, seller)
+      expect(mounts_from_quote?).to be_falsey
+    end
+
+    it "does not when the account does not settle in US dollars" do
+      merchant_account.update!(currency: Currency::KRW)
+
+      expect(mounts_from_quote?).to be_falsey
+    end
+  end
+
   it "falls back to CardElement when an item is already priced in the buyer's own currency" do
     seller = create(:user, disable_buyer_local_currency: false)
     product = create(:product, user: seller, price_cents: 1234)

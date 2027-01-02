@@ -1306,6 +1306,63 @@ describe CustomerSurchargeController, :vcr do
       )
     end
 
+    context "with a product listed in won and a Korean buyer" do
+      let(:won_product) { create(:product, user: @user, price_currency_type: Currency::KRW, price_cents: 18_000_00) }
+
+      before do
+        [Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, Checkout::PagePrice::FEATURE_NAME].each { Feature.activate_user(_1, @user) }
+        allow_any_instance_of(CustomerSurchargeController).to receive(:buyer_currency_for_ip).and_return(Currency::KRW)
+        allow_any_instance_of(Checkout::BuyerCurrencyQuote).to receive(:buyer_currency_for_ip).and_return(Currency::KRW)
+        allow(StripeFxQuote).to receive(:create).and_return(
+          StripeFxQuote::Quote.new(id: "fxq_krw", expires_at: 30.minutes.from_now, fx_rate: BigDecimal("0.0006891"))
+        )
+        @saved_won_rate = @controller.currency_namespace.get("KRW")
+        @controller.currency_namespace.set("KRW", "1435.2")
+        allow(Checkout::PagePrice).to receive(:stored_rate).and_call_original
+        allow(Checkout::PagePrice).to receive(:stored_rate).with(Currency::KRW).and_return(BigDecimal("0.0006891"))
+      end
+
+      after do
+        @controller.currency_namespace.set("KRW", @saved_won_rate)
+        Feature.deactivate_user(Checkout::PagePrice::FEATURE_NAME, @user)
+      end
+
+      def calculate_won_product
+        usd_cents = @controller.get_usd_cents(Currency::KRW, 18_000_00)
+        post "calculate_all", params: {
+          products: [{ permalink: won_product.unique_permalink, price: usd_cents, listed_line_price_cents: 18_000_00, quantity: 1 }],
+        }, as: :json
+        response.parsed_body
+      end
+
+      it "quotes the listed price in whole won and offers won in the picker" do
+        body = calculate_won_product
+
+        expect(body.fetch("buyer_currency_quote")).to include(
+          "currency" => Currency::KRW,
+          "subunit_to_unit" => 1,
+          "presentment_total_cents" => 18_000
+        )
+        expect(body.fetch("available_buyer_currencies")).to include(include("code" => Currency::KRW))
+      end
+
+      it "neither quotes nor offers won when Stripe recently refused to settle it in US dollars" do
+        allow_any_instance_of(MerchantAccount).to receive(:settlement_currency_mismatch_active?).and_return(true)
+        body = calculate_won_product
+
+        expect(body["buyer_currency_quote"]).to be_nil
+        expect(body.fetch("available_buyer_currencies").pluck("code")).not_to include(Currency::KRW)
+      end
+
+      it "neither quotes nor offers won when charging listed prices is switched off" do
+        Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @user)
+        body = calculate_won_product
+
+        expect(body["buyer_currency_quote"]).to be_nil
+        expect(body.fetch("available_buyer_currencies").pluck("code")).not_to include(Currency::KRW)
+      end
+    end
+
     it "responds without a quote instead of erroring when a crafted request submits a negative price" do
       # A negative submitted price flows through SalesTaxCalculation.zero_tax unchanged;
       # the line-item tip clamp must not raise (clamp with min > max is an ArgumentError)

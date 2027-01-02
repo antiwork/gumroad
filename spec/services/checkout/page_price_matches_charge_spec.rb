@@ -382,6 +382,111 @@ describe "the product page price and the charged amount" do
     end
   end
 
+  # The direct-listed lane cannot charge these: the won is stored in 1/100 won and the Taiwan
+  # dollar is charged in whole dollars.
+  context "with only products in the buyer's own currency" do
+    let(:flags) { super() + [Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME] }
+
+    it "charges the listed price in whole won" do
+      [1_110_00, 9_900_00, 18_000_00, 1_234_567_00].each do |price_cents|
+        lines = [cart_line(product_at(price_cents, currency: "krw"))]
+
+        expect(quote_for(lines, "krw").presentment_total_cents).to eq(price_cents / 100)
+        expect(charged_cents(lines, "krw")).to eq(price_cents)
+      end
+    end
+
+    it "charges the listed price in whole Taiwan dollars, rounding a part of one" do
+      expect(charged_cents([cart_line(product_at(450_00, currency: "twd"))], "twd")).to eq(450_00)
+      expect(charged_cents([cart_line(product_at(150_50, currency: "twd"))], "twd")).to eq(151_00)
+    end
+
+    it "charges the listed price for several units, several products and a discount" do
+      product = product_at(18_000_00, currency: "krw")
+      lines = [
+        cart_line(product, quantity: 3),
+        cart_line(product_at(9_900_00, currency: "krw")),
+        cart_line(product_at(20_000_00, currency: "krw"), unit_price_cents: 15_000_00),
+      ]
+
+      expect(charged_cents(lines, "krw")).to eq((54_000 + 9_900 + 15_000) * 100)
+    end
+
+    it "charges the listed price of two sellers" do
+      other_seller = create(:user, disable_buyer_local_currency: false)
+      enable_for(other_seller)
+      lines = [cart_line(product_at(18_000_00, currency: "krw")), cart_line(product_at(9_900_00, currency: "krw", user: other_seller))]
+
+      expect(charged_cents(lines, "krw")).to eq(27_900_00)
+    end
+
+    it "adds the typed tip and the tax to the listed price" do
+      lines = [cart_line(product_at(18_000_00, currency: "krw"), tip_cents: 1_38, presentment_tip_cents: 2_000, gumroad_tax_cents: 1_25)]
+      allocation = quote_for(lines, "krw").line_allocations.sole
+
+      expect(allocation.presentment_price_cents).to eq(18_000)
+      expect(allocation.presentment_tip_cents).to eq(2_000)
+      expect(allocation.presentment_gumroad_tax_cents).to eq(StripeChargeProcessor.presentment_cents_for(1_25, BigDecimal(stripe_rates["krw"]), "krw"))
+      expect(charged_cents(lines, "krw")).to eq(allocation.presentment_total_cents * 100)
+    end
+
+    it "takes the whole difference from Gumroad's share" do
+      lines = [cart_line(product_at(18_000_00, currency: "krw"))]
+      charge_quote = quote_for(lines, "krw").charges.sole
+      live_total_cents = StripeChargeProcessor.presentment_cents_for(lines.sole.price_cents, BigDecimal(stripe_rates["krw"]) * live_rate_move, "krw")
+
+      expect(charge_quote.rounding_delta_cents).to eq(18_000 - live_total_cents)
+      expect(charge_quote.canonical_total_cents).to eq(lines.sole.price_cents)
+    end
+
+    it "keeps the listed price when the hourly rate changes after the page was loaded" do
+      product = product_at(18_000_00, currency: "krw")
+      token = Checkout::PagePrice.sign_exchange_rate("krw", market_rates["krw"].to_f)
+      lines = [cart_line(product, page_rate_token: token)]
+      currency_namespace.set("KRW", "1452.6")
+
+      expect(charged_cents(lines, "krw")).to eq(18_000_00)
+    end
+
+    it "does not quote a US dollar price that no known rate gives" do
+      lines = [cart_line(product_at(18_000_00, currency: "krw"))]
+      currency_namespace.set("KRW", "1452.6")
+
+      expect(quote_for(lines, "krw")).to be_nil
+    end
+
+    it "does not quote when Gumroad's fee is waived, because nothing can carry the difference" do
+      allow(Feature).to receive(:active?).with(:waive_gumroad_fee_on_new_sales, seller).and_return(true)
+
+      expect(quote_for([cart_line(product_at(18_000_00, currency: "krw"))], "krw")).to be_nil
+    end
+
+    it "does not quote while either switch is off" do
+      lines = [cart_line(product_at(18_000_00, currency: "krw"))]
+
+      [Checkout::PagePrice::FEATURE_NAME, Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME].each do |flag|
+        allow(Feature).to receive(:active?).with(flag, seller).and_return(false)
+        Current.reset
+        expect(quote_for(lines, "krw")).to be_nil
+        allow(Feature).to receive(:active?).with(flag, seller).and_return(true)
+      end
+    end
+
+    it "does not quote a product that is paid more than once, or a currency with the direct-listed lane" do
+      membership = create(:membership_product, user: seller, price_cents: 18_000_00, price_currency_type: "krw")
+      commission = product_at(18_000_00, currency: "krw").tap { _1.update_columns(native_type: Link::NATIVE_TYPE_COMMISSION) }
+      lines = [
+        cart_line(membership, unit_price_cents: 18_000_00, later_charge_kind: "subscription"),
+        cart_line(commission, later_charge_kind: "commission"),
+        cart_line(product_at(18_000_00, currency: "krw"), later_charge_kind: "installment"),
+      ]
+      lines.each { expect(quote_for([_1], "krw")).to be_nil }
+
+      expect(quote_for([cart_line(product_at(18_00, currency: "eur"))], "eur")).to be_nil
+      expect(quote_for([cart_line(product_at(1_800, currency: "jpy"))], "jpy")).to be_nil
+    end
+  end
+
   it "pays the seller from the US dollar price, and Gumroad's share carries the difference" do
     product = product_at(27_00)
     lines = [cart_line(product)]

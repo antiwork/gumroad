@@ -323,7 +323,8 @@ class Checkout::BuyerCurrencyQuote
 
   # A cart with every line already listed in the buyer's currency takes the direct-listed lane.
   # Any other listing shape can use this quote lane once the separate cart and settlement gates
-  # pass, including a cart that mixes a buyer-currency listing with a USD listing.
+  # pass, including a cart that mixes a buyer-currency listing with a USD listing. So can a won
+  # or Taiwan dollar listing, which the direct-listed lane cannot charge.
   #
   # Decided per prospective CHARGE (per seller), not per cart: eligibility refuses an
   # all-listed charge at charge time, so a multi-seller cart where one seller's lines are all
@@ -337,10 +338,17 @@ class Checkout::BuyerCurrencyQuote
     return false if line_items.any? { _1.product.nil? }
 
     line_items.group_by { _1.product.user_id }.each_value.all? do |charge_line_items|
-      charge_line_items.any? do |line_item|
-        line_item.product.price_currency_type.to_s.downcase != buyer_currency.to_s.downcase
+      next true unless listed_entirely_in?(charge_line_items, buyer_currency)
+
+      charge_line_items.all? do |line_item|
+        line_item.later_charge_kind.blank? &&
+          Checkout::BuyerCurrencyEligibility.listed_price_quotable?(product: line_item.product, currency: buyer_currency)
       end
     end
+  end
+
+  def self.listed_entirely_in?(line_items, currency)
+    line_items.all? { _1.product.price_currency_type.to_s.casecmp?(currency.to_s) }
   end
 
   def self.normalize_requested_currency(currency)
@@ -881,6 +889,10 @@ class Checkout::BuyerCurrencyQuote
         buyer_currency:,
         live_fx_rate: quote.fx_rate
       )
+      # The buyer saw the listed price. Without an allocation the total would be converted from US
+      # dollars, near that price but not equal to it, so charge US dollars instead.
+      return if page_allocation.nil? && self.class.listed_entirely_in?(charge_line_items, buyer_currency)
+
       rounding = if page_allocation
         Checkout::PresentmentRounding::Result.new(
           presentment_total_cents: page_allocation.presentment_total_cents,
@@ -1161,7 +1173,8 @@ class Checkout::BuyerCurrencyQuote
     # roundings), so the buyer would be charged an amount that differs from the price
     # on the page. That cart is withheld from quoting so it is never mispriced by the
     # round trip. Eligible client-confirm cards and method-forced local methods instead
-    # charge the listed amount directly, without an FX quote.
+    # charge the listed amount directly, without an FX quote. A won or Taiwan dollar listing is
+    # the exception: see .buyer_currency_listing_quotable?.
     def quotable_line_item?(line_item, buyer_currency:)
       return false if line_item.product.price_currency_type.to_s.downcase == buyer_currency.to_s.downcase
 

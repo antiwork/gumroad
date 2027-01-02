@@ -59,4 +59,33 @@ describe "Checkout price in the buyer's currency matches the product page", type
     add_to_cart(@product, offer_code:)
     expect(page).to have_text("Total €20.79", normalize_ws: true)
   end
+
+  it "charges a product listed in won at its listed price, and still offers US dollars" do
+    allow(GeoIp).to receive(:lookup).and_return(
+      GeoIp::Result.new(
+        country_name: "Korea, Republic of", country_code: "KR", region_name: "11",
+        city_name: "Seoul", postal_code: "04524", latitude: nil, longitude: nil
+      )
+    )
+    Feature.activate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @seller)
+    saved_rate = @product.currency_namespace.get("KRW")
+    @product.currency_namespace.set("KRW", "1435.2")
+    allow(Checkout::PagePrice).to receive(:stored_rate).and_return(BigDecimal("0.0006891"))
+    allow(StripeFxQuote).to receive(:create) do
+      StripeFxQuote::Quote.new(id: "fxq_won_test", expires_at: 30.minutes.from_now, fx_rate: BigDecimal("0.0006863"))
+    end
+    won_product = create(:product, user: @seller, name: "Won pack", price_currency_type: Currency::KRW, price_cents: 18_000_00)
+
+    visit "/l/#{won_product.unique_permalink}"
+    expect(page).to have_selector("[itemprop='price']", text: "₩18,000")
+    add_to_cart(won_product)
+    within_cart_item("Won pack") { expect(page).to have_text("₩18,000") }
+    expect(page).to have_text("Total ₩18,000", normalize_ws: true)
+
+    select "$ (US Dollars)", from: "Currency"
+    expect(page).to have_text("Total US$12.54", normalize_ws: true)
+  ensure
+    @product.currency_namespace.set("KRW", saved_rate)
+    Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::LISTED_CURRENCY_DIRECT_CHARGE_FEATURE_NAME, @seller)
+  end
 end
