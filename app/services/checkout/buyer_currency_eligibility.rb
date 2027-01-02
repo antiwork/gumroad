@@ -4,6 +4,7 @@ class Checkout::BuyerCurrencyEligibility
   include CurrencyHelper
 
   FEATURE_NAME = :buyer_currency_charging
+  WHOLE_UNIT_LISTING_CURRENCIES = [Currency::KRW, Currency::TWD].freeze
 
   # Shared with the presenter so wallets render and charge on the same flags.
   # PAYMENT_ELEMENT_WALLETS is checkout-wide; WALLETS is this lane's ramp so we
@@ -112,8 +113,7 @@ class Checkout::BuyerCurrencyEligibility
   # It is quoted instead, and Checkout::PagePriceAllocation builds the charge from the listed
   # price, so both switches have to be on.
   def self.listed_price_quotes_enabled?(seller:, currency:)
-    StripeChargeProcessor.charge_minor_units_compatible?(currency) &&
-      !StripeChargeProcessor.listed_amount_matches_charge_units?(currency) &&
+    WHOLE_UNIT_LISTING_CURRENCIES.include?(currency.to_s.downcase) &&
       listed_currency_direct_charge_enabled?(seller) &&
       Checkout::PagePrice.enabled_for?(seller)
   end

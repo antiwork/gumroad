@@ -431,6 +431,14 @@ describe Checkout::StripePaymentPresenter do
     Feature.deactivate_user(Checkout::BuyerCurrencyEligibility::FEATURE_NAME, seller) if seller
   end
 
+  it "skips the listed-price currency lookup for a US dollar product" do
+    line = checkout_product_for(create(:product, price_currency_type: Currency::USD))
+    presenter = described_class.new(cart: nil, add_products: [line], clear_cart: false, saved_credit_card: nil, ip: "203.0.113.9", buyer: nil)
+
+    expect(presenter).not_to receive(:buyer_currency_for_ip)
+    presenter.props
+  end
+
   context "with a product listed in won" do
     let(:seller) { create(:user, check_merchant_account_is_linked: true, disable_buyer_local_currency: false) }
     let(:product) { create(:product, user: seller, price_currency_type: "krw", price_cents: 18_000_00) }

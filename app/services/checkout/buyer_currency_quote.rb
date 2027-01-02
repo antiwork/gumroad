@@ -213,7 +213,8 @@ class Checkout::BuyerCurrencyQuote
     end
 
     def requires_exact_price_in?(currency)
-      currency.to_s.downcase.in?([Currency::KRW, Currency::TWD]) && product.price_currency_type.to_s.casecmp?(currency.to_s)
+      Checkout::BuyerCurrencyEligibility::WHOLE_UNIT_LISTING_CURRENCIES.include?(currency.to_s.downcase) &&
+        product.price_currency_type.to_s.casecmp?(currency.to_s)
     end
 
     # Two fractional prices can add up to a whole amount, but checkout rounds each unit separately.

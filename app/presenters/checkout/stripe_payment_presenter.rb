@@ -686,11 +686,11 @@ class Checkout::StripePaymentPresenter
     # Checkout::BuyerCurrencyEligibility.listed_price_quotable?.
     def listed_price_quote_item?(item)
       currency = item[:product_currency].to_s.downcase
-      return false if currency.blank? || currency != buyer_currency_for_ip(ip).to_s.downcase
+      return false unless Checkout::BuyerCurrencyEligibility::WHOLE_UNIT_LISTING_CURRENCIES.include?(currency)
       return false if item[:recurrence].present? || item[:pay_in_installments] || future_charge_setup_item?(item) ||
                       item[:native_type] == Link::NATIVE_TYPE_COMMISSION
 
-      listed_price_quote_settleable?(seller: item[:seller], currency:)
+      currency == buyer_currency_for_ip(ip).to_s.downcase && listed_price_quote_settleable?(seller: item[:seller], currency:)
     end
 
     def setup_for_future_charges_without_charging?(items)
