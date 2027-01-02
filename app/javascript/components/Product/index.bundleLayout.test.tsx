@@ -235,6 +235,25 @@ describe("bundle contents prices", () => {
   });
 });
 
+describe("bundle contents ratings", () => {
+  const renderRating = (ratings: { average: number; count: number } | null) => {
+    const bundle_products = product.bundle_products.map((bundleProduct) => ({ ...bundleProduct, ratings }));
+    render(
+      <Product product={{ ...product, bundle_products }} purchase={null} selection={selection} disableAnalytics />,
+    );
+    return screen.queryByLabelText("Rating")?.textContent ?? null;
+  };
+
+  it("shows the rating of an included product that has reviews", () => {
+    expect(renderRating({ average: 4.8, count: 12 })).toBe("4.8 (12)");
+  });
+
+  it("shows no rating for an included product without reviews", () => {
+    expect(renderRating({ average: 0, count: 0 })).toBeNull();
+    expect(screen.getByRole("link", { name: product.bundle_products[0]?.name ?? "" })).toBeTruthy();
+  });
+});
+
 describe("product page recovery prompt", () => {
   it("places recovery after the main purchase button", () => {
     render(<Product product={product} purchase={null} selection={selection} disableAnalytics />);
