@@ -17,7 +17,7 @@ describe HelpCenterPresenter do
 
       expect(props[:categories]).to be_an(Array)
       expect(props[:categories]).not_to be_empty
-      expect(props[:categories].first).to include(:title, :url, :audience, :articles)
+      expect(props[:categories].first).to include(:title, :slug, :url, :audience, :articles)
     end
   end
 

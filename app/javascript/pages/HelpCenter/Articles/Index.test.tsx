@@ -5,13 +5,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HelpCenterIndex from "$app/pages/HelpCenter/Articles/Index";
 
+import { categorySticker } from "$app/components/HelpCenterPage/illustrations";
+
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({
     props: {
       categories: [
         {
-          url: "/help/category/payouts",
-          title: "Payouts",
+          url: "/help/category/320-get-paid",
+          slug: "320-get-paid",
+          title: "Get paid",
           audience: "Sellers",
           articles: [{ url: "/help/article/1", title: "Getting paid" }],
         },
@@ -46,5 +49,23 @@ describe("help center search", () => {
     search("paid");
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("link", { name: "Getting paid" })).toBeDefined();
+  });
+});
+
+describe("help center pictures", () => {
+  it("shows the hero picture with its alt text", () => {
+    render(<HelpCenterIndex />);
+
+    expect(screen.getByRole("img", { name: /asks “How\?”/u })).toBeDefined();
+  });
+
+  it("puts the category's sticker next to its heading, hidden from screen readers", () => {
+    const { container } = render(<HelpCenterIndex />);
+
+    const heading = screen.getByRole("heading", { name: "Get paid" });
+    const sticker = heading.parentElement?.querySelector("img");
+    expect(sticker?.getAttribute("src")).toBe(categorySticker("320-get-paid"));
+    expect(sticker?.getAttribute("alt")).toBe("");
+    expect(container.querySelectorAll('img[alt=""]')).toHaveLength(1);
   });
 });
