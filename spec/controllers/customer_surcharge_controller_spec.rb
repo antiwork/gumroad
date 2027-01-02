@@ -1346,6 +1346,16 @@ describe CustomerSurchargeController, :vcr do
         expect(body.fetch("available_buyer_currencies")).to include(include("code" => Currency::KRW))
       end
 
+      it "omits won from the picker when a discount leaves a fractional won price" do
+        post "calculate_all", params: {
+          products: [{ permalink: won_product.unique_permalink, price: @controller.get_usd_cents(Currency::KRW, 17_500_50),
+                       listed_line_price_cents: 17_500_50, undiscounted_line_price_cents: 18_000_00, quantity: 1 }],
+        }, as: :json
+
+        expect(response.parsed_body["buyer_currency_quote"]).to be_nil
+        expect(response.parsed_body.fetch("available_buyer_currencies").pluck("code")).not_to include(Currency::KRW)
+      end
+
       it "neither quotes nor offers won when Stripe recently refused to settle it in US dollars" do
         allow_any_instance_of(MerchantAccount).to receive(:settlement_currency_mismatch_active?).and_return(true)
         body = calculate_won_product

@@ -396,9 +396,43 @@ describe "the product page price and the charged amount" do
       end
     end
 
-    it "charges the listed price in whole Taiwan dollars, rounding a part of one" do
+    it "charges exact Taiwan dollar prices, including whole discounted prices" do
       expect(charged_cents([cart_line(product_at(450_00, currency: "twd"))], "twd")).to eq(450_00)
-      expect(charged_cents([cart_line(product_at(150_50, currency: "twd"))], "twd")).to eq(151_00)
+      product = product_at(175_50, currency: "twd")
+      expect(charged_cents([cart_line(product, unit_price_cents: 150_00, quantity: 3)], "twd")).to eq(450_00)
+    end
+
+    it "withholds the quote when rounding each item would change the listed price" do
+      product = product_at(150_50, currency: "twd")
+      [1, 2, 3].each do |quantity|
+        expect(quote_for([cart_line(product, quantity:)], "twd")).to be_nil
+      end
+      expect(quote_for([cart_line(product, unit_price_cents: 140_49)], "twd")).to be_nil
+      expect(quote_for([cart_line(product_at(18_000_50, currency: "krw"))], "krw")).to be_nil
+    end
+
+    it "withholds the whole quote when a converted item shares the cart with a fractional listing" do
+      lines = [cart_line(product_at(150_50, currency: "twd")), cart_line(product_at(9_99))]
+      expect(quote_for(lines, "twd")).to be_nil
+    end
+
+    it "does not convert an exact Taiwan dollar listing at the live rate when the page rate is missing" do
+      lines = [cart_line(product_at(150_00, currency: "twd")), cart_line(product_at(9_99))]
+      allow(Checkout::PagePrice).to receive(:stored_rate).with("twd").and_return(nil)
+
+      expect(quote_for(lines, "twd")).to be_nil
+    end
+
+    it "keeps the listed won price in a mixed cart only when the exchange rate can be confirmed" do
+      product = product_at(18_000_00, currency: "krw")
+      lines = [cart_line(product), cart_line(product_at(9_99))]
+      token = Checkout::PagePrice.sign_exchange_rate("krw", market_rates["krw"].to_f)
+      currency_namespace.set("KRW", "1452.6")
+      Current.reset
+
+      expect(quote_for(lines, "krw")).to be_nil
+      lines.first.page_rate_token = token
+      expect(charge(quote_for(lines, "krw"), lines, "krw").sole[:lines].first.presentment_price_cents).to eq(18_000)
     end
 
     it "charges the listed price for several units, several products and a discount" do

@@ -42,9 +42,7 @@ class Checkout::PagePriceAllocation
     return if fx_rate.blank?
     return if (fx_rate / live_fx_rate - 1).abs > MAX_RATE_DRIFT
     return if page_prices.any?(&:nil?)
-    # Nothing in this cart needs a conversion, so a line that would get one means the browser's
-    # US dollar figure is from a rate we cannot confirm.
-    return if line_items.all? { listed_in_buyer_currency?(_1) } && line_items.any? { _1.listed_price_usd_cents.positive? && !listed_price_confirmed?(_1) }
+    return if line_items.any? { _1.requires_exact_price_in?(buyer_currency) && _1.listed_price_usd_cents.positive? && !listed_price_confirmed?(_1) }
 
     lines = line_items.each_with_index.map { |line_item, index| components_for(line_item, page_prices[index], fx_rate) }
     component_cents = lines.map(&:charged)

@@ -212,6 +212,19 @@ class Checkout::BuyerCurrencyQuote
       price_cents.to_i + tip_cents.to_i + included_tax_cents.to_i + removed_tax_cents.to_i - listed_tip_usd_cents
     end
 
+    def requires_exact_price_in?(currency)
+      currency.to_s.downcase.in?([Currency::KRW, Currency::TWD]) && product.price_currency_type.to_s.casecmp?(currency.to_s)
+    end
+
+    # Two fractional prices can add up to a whole amount, but checkout rounds each unit separately.
+    def whole_unit_price?
+      cents = listed_line_price_cents.to_i
+      return cents.zero? if listed_price_usd_cents.zero?
+
+      unit = StripeChargeProcessor.subunit_to_unit(product.price_currency_type)
+      cents.positive? && (cents % (unit * [quantity.to_i, 1].max)).zero?
+    end
+
     # The buyer's tip as a part of the whole listed amount. Nil when the price holds all the tax, and the
     # tip is then listed as it is charged.
     def listed_tip_share
@@ -336,6 +349,7 @@ class Checkout::BuyerCurrencyQuote
     # Same reason cart_quotable? guards this: a caller can hand over a line built from a product
     # lookup that found nothing, and a public entry point must fall back rather than raise.
     return false if line_items.any? { _1.product.nil? }
+    return false if line_items.any? { _1.requires_exact_price_in?(buyer_currency) && !_1.whole_unit_price? }
 
     line_items.group_by { _1.product.user_id }.each_value.all? do |charge_line_items|
       next true unless listed_entirely_in?(charge_line_items, buyer_currency)
@@ -891,7 +905,7 @@ class Checkout::BuyerCurrencyQuote
       )
       # The buyer saw the listed price. Without an allocation the total would be converted from US
       # dollars, near that price but not equal to it, so charge US dollars instead.
-      return if page_allocation.nil? && self.class.listed_entirely_in?(charge_line_items, buyer_currency)
+      return if page_allocation.nil? && charge_line_items.any? { _1.requires_exact_price_in?(buyer_currency) }
 
       rounding = if page_allocation
         Checkout::PresentmentRounding::Result.new(
