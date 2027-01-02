@@ -1173,7 +1173,7 @@ describe("copied example bank codes", () => {
     render(<PaymentsPage />);
     for (const [label, value] of fields) fireEvent.change(screen.getByLabelText(label), { target: { value } });
     fireEvent.change(screen.getByLabelText("Pay to the order of"), { target: { value: "Test Seller" } });
-    const accountNumber = supportsIban ? "AZ21NABZ00000000137010001944" : "0000123456789";
+    const accountNumber = supportsIban ? "AZ77ADJE12345678901234567890" : "0000123456789";
     fireEvent.change(screen.getByLabelText(supportsIban ? "IBAN" : "Account #"), { target: { value: accountNumber } });
     fireEvent.change(screen.getByLabelText(supportsIban ? "Confirm IBAN" : "Confirm account #"), {
       target: { value: accountNumber },
