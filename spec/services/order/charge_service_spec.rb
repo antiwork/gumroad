@@ -1486,14 +1486,12 @@ describe Order::ChargeService, :vcr do
         mandate: "mandate_saved_indian_free_trial"
       )
       mandate_amount = nil
-      setup_seller = nil
-      expect(ChargeProcessor).to receive(:setup_future_charges!) do |account, chargeable, mandate_options:, **rest|
+      expect(ChargeProcessor).to receive(:setup_future_charges!) do |account, chargeable, mandate_options:|
         expect(account).to eq(merchant_account)
         expect(chargeable).to be_a(Chargeable)
         mandate = mandate_options.dig(:payment_method_options, :card, :mandate_options)
         expect(mandate[:supported_types]).to eq(["india"])
         mandate_amount = mandate[:amount]
-        setup_seller = rest[:seller]
         setup_intent
       end
       params = {
@@ -1524,7 +1522,6 @@ describe Order::ChargeService, :vcr do
       expect(saved_card.reload.stripe_setup_intent_id).to eq("seti_existing")
       expect(mandate_amount).to eq(purchase.mandate_maximum_amount_cents)
       expect(mandate_amount).to be_positive
-      expect(setup_seller).to eq(seller_2)
     ensure
       Feature.deactivate_user(StripeChargeProcessor::INDIA_CARD_MANDATE_RELIABILITY_FEATURE, seller_2)
     end
@@ -1933,8 +1930,7 @@ describe Order::ChargeService, :vcr do
       expect(ChargeProcessor).to have_received(:setup_future_charges!).with(
         merchant_account,
         chargeable,
-        mandate_options:,
-        seller: purchase.seller
+        mandate_options:
       )
       expect(captured_kwargs[:off_session]).to eq(true)
       # No mandate_options on the charge: the processor resolves the mandate from the
@@ -1971,7 +1967,7 @@ describe Order::ChargeService, :vcr do
         requires_action?: true
       )
       captured_mandate_options = nil
-      allow(ChargeProcessor).to receive(:setup_future_charges!) do |_account, _chargeable, mandate_options:, **_rest|
+      allow(ChargeProcessor).to receive(:setup_future_charges!) do |_account, _chargeable, mandate_options:|
         captured_mandate_options = mandate_options
         setup_intent
       end
@@ -2303,7 +2299,7 @@ describe Order::ChargeService, :vcr do
       fresh_si = instance_double(StripeSetupIntent, id: "seti_fresh", payment_method_id: "pm_fresh", customer_id: nil, mandate: "mandate_fresh", card_mandate_options: { amount: 10_00, currency: "usd" }, succeeded?: true, requires_action?: false)
       allow(fresh_si).to receive_messages(succeeded?: true, requires_action?: false, present?: true, payment_method_id: "pm_fresh_connect")
       captured_mandate = nil
-      allow(ChargeProcessor).to receive(:setup_future_charges!) do |_account, _chargeable, mandate_options:, **_rest|
+      allow(ChargeProcessor).to receive(:setup_future_charges!) do |_account, _chargeable, mandate_options:|
         captured_mandate = mandate_options
         fresh_si
       end
@@ -2376,8 +2372,7 @@ describe Order::ChargeService, :vcr do
       expect(ChargeProcessor).to have_received(:setup_future_charges!).with(
         merchant_account,
         chargeable,
-        mandate_options: { payment_method_options: { card: { mandate_options: { amount: 10_00, currency: Currency::USD } } } },
-        seller: purchase.seller
+        mandate_options: { payment_method_options: { card: { mandate_options: { amount: 10_00, currency: Currency::USD } } } }
       )
       expect(purchase.reload.processor_setup_intent_id).to eq("seti_connect_fresh")
     end
@@ -2480,7 +2475,7 @@ describe Order::ChargeService, :vcr do
       allow_any_instance_of(StripeChargeableCreditCard).to receive(:prepare_with_trusted_setup_intent!)
       chargeables_by_account = {}
       mandate_caps_by_account = {}
-      allow(ChargeProcessor).to receive(:setup_future_charges!) do |account, group_chargeable, mandate_options:, **_rest|
+      allow(ChargeProcessor).to receive(:setup_future_charges!) do |account, group_chargeable, mandate_options:|
         key = account.is_a_stripe_connect_account? ? :connect : :platform
         chargeables_by_account[key] = group_chargeable
         mandate_caps_by_account[key] = mandate_options.dig(:payment_method_options, :card, :mandate_options)
@@ -2592,7 +2587,7 @@ describe Order::ChargeService, :vcr do
         mandate: nil,
         card_mandate_options: nil
       )
-      allow(ChargeProcessor).to receive(:setup_future_charges!) do |_account, _chargeable, mandate_options:, **_rest|
+      allow(ChargeProcessor).to receive(:setup_future_charges!) do |_account, _chargeable, mandate_options:|
         setup_calls << mandate_options
         shared_si
       end
