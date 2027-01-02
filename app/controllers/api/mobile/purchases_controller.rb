@@ -96,7 +96,7 @@ class Api::Mobile::PurchasesController < Api::Mobile::BaseController
 
     def fetch_purchase
       @purchase = library_owner.purchases.find_by_external_id(params[:id])
-      render json: { success: false, message: "Could not find purchase" }, status: :not_found if @purchase.nil? || (!@purchase.successful_and_not_reversed? && !@purchase.subscription)
+      render json: { success: false, message: "Could not find purchase" }, status: :not_found if @purchase.nil? || (!@purchase.successful_and_not_reversed?(include_gift: true) && !@purchase.subscription)
     end
 
     def purchases_to_json(purchases, include_product_updates: true)

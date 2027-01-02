@@ -288,6 +288,16 @@ describe Api::Mobile::PurchasesController do
       }.as_json(api_scopes: ["mobile_api"]))
     end
 
+    it "leaves out purchases whose access the seller revoked, as the web library does" do
+      purchase = create(:purchase_with_balance, link: @mobile_friendly_movie_product, purchaser: @purchaser, seller: @user)
+      create(:purchase_with_balance, link: @mobile_friendly_pdf_product, purchaser: @purchaser, seller: @user, is_access_revoked: true)
+
+      get :index, params: @params
+
+      expect(response.parsed_body[:products].pluck(:purchase_id)).to eq([purchase.external_id])
+      expect(@purchaser.purchases.visible_in_library).to eq([purchase])
+    end
+
     it "returns purchases that are archived" do
       @mobile_friendly_movie_product.update!(rental_price_cents: 0)
       archived_purchase = create(:purchase_with_balance, link: @mobile_friendly_movie_product, purchaser: @purchaser, seller: @user,
@@ -423,6 +433,40 @@ describe Api::Mobile::PurchasesController do
                                                   products: purchases.sort_by { -_1.id }.map(&:json_data_for_mobile).compact.first(2),
                                                   user_id: @purchaser.external_id }.as_json(api_scopes: ["mobile_api"]))
       end
+    end
+  end
+
+  describe "an order received as a gift" do
+    let!(:purchase) { create(:purchase, :gift_receiver, purchaser: @purchaser) }
+
+    it "opens from the library" do
+      get :index, params: @params
+      expect(response.parsed_body[:products].pluck(:purchase_id)).to eq([purchase.external_id])
+
+      get :purchase_attributes, params: @params.merge(id: purchase.external_id)
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body).to eq({ success: true, product: purchase.json_data_for_mobile }.as_json)
+    end
+
+    it "can be archived, unarchived and deleted" do
+      post :archive, params: @params.merge(id: purchase.external_id)
+      expect(response).to have_http_status(:ok)
+      expect(purchase.reload.is_archived).to eq(true)
+
+      post :unarchive, params: @params.merge(id: purchase.external_id)
+      expect(response).to have_http_status(:ok)
+      expect(purchase.reload.is_archived).to eq(false)
+
+      delete :destroy, params: @params.merge(id: purchase.external_id)
+      expect(response).to have_http_status(:ok)
+      expect(purchase.reload.is_deleted_by_buyer).to eq(true)
+    end
+
+    it "is refused after the sender's payment is refunded" do
+      purchase.update!(stripe_refunded: true)
+
+      get :purchase_attributes, params: @params.merge(id: purchase.external_id)
+      expect(response).to have_http_status(:not_found)
     end
   end
 
