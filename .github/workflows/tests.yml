@@ -536,7 +536,8 @@ jobs:
           docker run -d --name stripe_mock -p 12111:12111 -p 12112:12112 stripemock/stripe-mock:latest &
           docker run -d --name dynamodb -p 8002:8000 amazon/dynamodb-local:3.3.1 &
           docker run -d --name elasticsearch -p 9200:9200 -e discovery.type=single-node \
-            -e "ES_JAVA_OPTS=-Xms512m -Xmx512m" elasticsearch:7.9.3 &
+            -e "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m" -e DISABLE_SECURITY_PLUGIN=true \
+            -e DISABLE_INSTALL_DEMO_CONFIG=true opensearchproject/opensearch:3.9.0 &
           docker run -d --name minio -p 9000:9000 -p 9001:9001 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             cgr.dev/chainguard/minio@sha256:bd014394a80898e68c149f2311fdf8d5a2c2f3bb2c33b9327ae6d02b4b065ae1 server /data --console-address ":9001" &
@@ -1437,95 +1438,6 @@ jobs:
           name: flaky-specs-slow-${{ matrix.ci_node_index }}-attempt-${{ github.run_attempt }}
           path: log/flaky_specs.log
           retention-days: 14
-          if-no-files-found: ignore
-
-  test_search_on_opensearch:
-    name: Test Search on OpenSearch ${{ matrix.ci_node_index }}
-    runs-on: ubicloud-standard-4
-    needs: ci_gate
-    # Search moves from Elasticsearch 7.9 to OpenSearch. Until production has moved,
-    # search code has to work on both: every other job runs on Elasticsearch, this one
-    # runs the specs that query or index on OpenSearch.
-    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        ci_node_total: [4]
-        ci_node_index: [0, 1, 2, 3]
-    env:
-      COMPOSE_FILE: docker/docker-compose-test-and-ci.yml:docker/docker-compose-ci-runner.yml
-      COMPOSE_PROJECT_NAME: opensearch_${{ matrix.ci_node_index }}
-      COMPOSE_PROFILES: opensearch
-      ELASTICSEARCH_HOST: http://localhost:9201
-      RAILS_ENV: test
-      NODE_ENV: test
-      RAILS_LOG_LEVEL: info
-      IN_DOCKER: true
-      LANG: C.UTF-8
-      TZ: UTC
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-          # For bin/branch-specs, as in test_relevant_runner.
-          fetch-depth: 0
-          filter: blob:none
-      # Shards beyond what the selection needs skip every step after this one.
-      - name: Select search specs
-        id: specs
-        run: bin/ci-opensearch-specs "$BASE_SHA"
-        env:
-          BASE_SHA: ${{ needs.ci_gate.outputs.base_sha }}
-          CI_NODE_INDEX: ${{ matrix.ci_node_index }}
-          CI_NODE_TOTAL: ${{ matrix.ci_node_total }}
-      - name: Prepare the runner
-        if: steps.specs.outputs.run == 'true'
-        uses: ./.github/actions/runner-test-setup
-        with:
-          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
-          dockerhub-password: ${{ secrets.DOCKERHUB_PASSWORD }}
-          save-caches: false
-      - name: Check that search runs on OpenSearch
-        if: steps.specs.outputs.run == 'true'
-        run: |
-          curl -fsS "$ELASTICSEARCH_HOST" | grep '"distribution" : "opensearch"'
-      - name: Run tests
-        if: steps.specs.outputs.run == 'true'
-        timeout-minutes: 25
-        run: bundle exec rake "knapsack_pro:queue:rspec[--format RSpec::Github::Formatter --tag ~skip --format progress]"
-        env:
-          RUBY_YJIT_ENABLE: 1
-          KNAPSACK_PRO_TEST_SUITE_TOKEN_RSPEC: ${{ secrets.KNAPSACK_PRO_TEST_SUITE_TOKEN_RSPEC_FAST }}
-          KNAPSACK_PRO_CI_NODE_TOTAL: ${{ steps.specs.outputs.shards }}
-          KNAPSACK_PRO_CI_NODE_INDEX: ${{ matrix.ci_node_index }}
-          KNAPSACK_PRO_LOG_LEVEL: info
-          KNAPSACK_PRO_TEST_FILE_LIST: ${{ steps.specs.outputs.files_csv }}
-          KNAPSACK_PRO_COMMIT_HASH: ${{ github.sha }}
-          KNAPSACK_PRO_BRANCH: ${{ github.ref_name }}
-          KNAPSACK_PRO_CI_NODE_BUILD_ID: ${{ github.run_id }}
-          KNAPSACK_PRO_TEST_QUEUE_ID: ${{ github.run_id }}-opensearch
-          KNAPSACK_PRO_FIXED_QUEUE_SPLIT: true
-          CI: true
-      # These copy from Elasticsearch to OpenSearch, so they need both and skip above.
-      - name: Run the specs of the copy between the two
-        if: steps.specs.outputs.run == 'true' && matrix.ci_node_index == 0 && contains(steps.specs.outputs.files_csv, 'search_migration')
-        run: |
-          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors "$ELASTICSEARCH_HOST/_cluster/health?wait_for_status=yellow"
-          bundle exec rspec spec/lib/search_migration_client_spec.rb spec/services/search_migration spec/sidekiq/search_migration
-        env:
-          ELASTICSEARCH_HOST: http://localhost:9200
-          OPENSEARCH_HOST: http://localhost:9201
-          CI: true
-      - name: Archive test logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-logs-opensearch-${{ matrix.ci_node_index }}-attempt-${{ github.run_attempt }}
-          path: log/test.log
-          retention-days: 7
           if-no-files-found: ignore
 
   unblock_deployment_from_buildkite:

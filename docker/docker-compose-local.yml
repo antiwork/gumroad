@@ -67,22 +67,9 @@ services:
       - temporal_data:/data
 
   elasticsearch:
-    image: elasticsearch:7.9.3
+    image: opensearchproject/opensearch:3.9.0
     ports:
       - "9200:9200"
-    environment:
-      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"
-      - "discovery.type=single-node"
-    volumes:
-      - elasticsearch7data:/data
-
-  # The engine search moves to, for trying the app or the specs on it (docs/testing.md).
-  # Starts only with COMPOSE_PROFILES=opensearch.
-  opensearch:
-    image: opensearchproject/opensearch:3.9.0
-    profiles: [ "opensearch" ]
-    ports:
-      - "9201:9200"
     environment:
       - "OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m"
       - "discovery.type=single-node"
@@ -162,7 +149,6 @@ services:
       done < /fixture-files-public.txt; echo \"Fixture files copied successfully\"; exit 0; "
 
 volumes:
-  elasticsearch7data:
   mysql_data:
   redis_data:
   dynamodb_data:

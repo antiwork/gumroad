@@ -22,10 +22,5 @@ build_search_client = ->(host) do
 end
 
 EsClient = Elasticsearch::Model.client = build_search_client.call(ENV.fetch("ELASTICSEARCH_HOST"))
-if ENV["OPENSEARCH_HOST"].present?
-  require Rails.root.join("lib", "search_migration_client").to_s
-  EsClient.extend(SearchMigrationClient)
-  EsClient.opensearch = build_search_client.call(ENV["OPENSEARCH_HOST"])
-end
 
 USE_ES_ALIASES = Rails.env.production? || (Rails.env.staging? && ENV["BRANCH_DEPLOYMENT"] != "true")

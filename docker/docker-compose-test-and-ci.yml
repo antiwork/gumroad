@@ -37,17 +37,7 @@ services:
       - "8000"
 
   elasticsearch:
-    image: elasticsearch:7.9.3
-    ports:
-      - "9200"
-    environment:
-      - "ES_JAVA_OPTS=-Xms256m -Xmx256m"
-      - "discovery.type=single-node"
-
-  # The engine search moves to. Starts only with COMPOSE_PROFILES=opensearch.
-  opensearch:
     image: opensearchproject/opensearch:3.9.0
-    profiles: [ "opensearch" ]
     ports:
       - "9200"
     environment:

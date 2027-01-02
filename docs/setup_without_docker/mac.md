@@ -11,7 +11,7 @@ For the versions required to match the docker setup, checkout `docker/docker-com
 - MySQL
 - Redis
 - DynamoDB
-- Elasticsearch
+- OpenSearch
 
 #### MySQL
 
@@ -61,16 +61,15 @@ Run it on the port `DYNAMODB_ENDPOINT` expects (8002, not its 8000 default):
 dynamodb-local -port 8002
 ```
 
-#### Elasticsearch
+#### OpenSearch
 
 1.  ```sh
-    brew tap elastic/tap
-    brew install elastic/tap/elasticsearch-full
+    brew install opensearch
     ```
 2.  Add the following to your `.bashrc`/`.zshrc` file
 
     ```
-    export ES_JAVA_OPTS=-Xms512m -Xmx512m
+    export OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
     export discovery.type=single-node
     ```
 
