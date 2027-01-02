@@ -7,13 +7,13 @@ class SubscriptionsController < ApplicationController
 
   enable_mobile_app_web_view only: :manage
 
-  PUBLIC_ACTIONS = %i[manage unsubscribe_by_user].freeze
+  PUBLIC_ACTIONS = %i[manage unsubscribe_by_user accept_cancellation_offer].freeze
   before_action :authenticate_user!, except: PUBLIC_ACTIONS
   after_action :verify_authorized, except: PUBLIC_ACTIONS
 
-  before_action :fetch_subscription, only: %i[unsubscribe_by_seller unsubscribe_by_user]
+  before_action :fetch_subscription, only: %i[unsubscribe_by_seller unsubscribe_by_user accept_cancellation_offer]
   before_action :set_noindex_header, only: [:manage]
-  before_action :check_can_manage, only: [:manage, :unsubscribe_by_user]
+  before_action :check_can_manage, only: [:manage, :unsubscribe_by_user, :accept_cancellation_offer]
 
   layout "inertia", only: [:manage]
 
@@ -35,32 +35,53 @@ class SubscriptionsController < ApplicationController
     redirect_to manage_page_path, alert: e.message
   end
 
-  def manage
-    product = @subscription.link
-    @body_id = "product_page"
-
-    set_meta_tag(title: @subscription.is_installment_plan ? "Manage installment plan" : "Manage membership")
-    set_product_page_meta(product)
-
-    props = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
-              .subscription_manager_props(subscription: @subscription)
-    return e404 if props.nil?
-
-    manage_session = params[:manage_session] if @subscription.manage_session?(params[:manage_session])
-    if manage_session
-      # The page sends its session along with each request, because a cookie would outlive it. The
-      # address holds the session too, and the tags would send that to Google, Meta and TikTok.
-      disable_third_party_analytics!
-      set_analytics_meta_tags
-    else
-      set_subscription_confirmed_redirect_cookie
+  # The page says it itself when the offer is taken, with the price, so only a refusal has a message. In a frame the
+  # page says that too: the message needs a cookie, and a frame on another site gets none.
+  def accept_cancellation_offer
+    result = Subscription::AcceptCancellationOfferService.new(
+      subscription: @subscription,
+      price_cents: params[:price_cents]&.to_i,
+      plan_revision: params[:plan_revision],
+      payments: params[:payments].presence&.to_i,
+    ).perform
+    # A frame cannot read a flash cookie, and the price alone cannot confirm acceptance.
+    if request.inertia? && result[:success]
+      @subscription.reload
+      return render_manage(offer_accepted: true)
     end
+    redirect_to manage_page_path, alert: (result[:error_message] unless embedded?)
+  end
 
-    render inertia: embedded? ? "Subscriptions/EmbeddedManage" : "Subscriptions/Manage",
-           props: { **props, manage_session:, scheduled_change: }
+  def manage
+    render_manage
   end
 
   private
+    def render_manage(offer_accepted: false)
+      product = @subscription.link
+      @body_id = "product_page"
+
+      set_meta_tag(title: @subscription.is_installment_plan ? "Manage installment plan" : "Manage membership")
+      set_product_page_meta(product)
+
+      props = CheckoutPresenter.new(logged_in_user:, ip: request.remote_ip)
+                .subscription_manager_props(subscription: @subscription)
+      return e404 if props.nil?
+
+      manage_session = params[:manage_session] if @subscription.manage_session?(params[:manage_session])
+      if manage_session
+        # The page sends its session along with each request, because a cookie would outlive it. The
+        # address holds the session too, and the tags would send that to Google, Meta and TikTok.
+        disable_third_party_analytics!
+        set_analytics_meta_tags
+      else
+        set_subscription_confirmed_redirect_cookie
+      end
+
+      render inertia: embedded? ? "Subscriptions/EmbeddedManage" : "Subscriptions/Manage",
+             props: { **props, manage_session:, scheduled_change:, offer_accepted: }
+    end
+
     def check_can_manage
       (@subscription = Subscription.find_by_external_id(params[:id])) || e404
       return check_can_manage_in_frame if embedded?

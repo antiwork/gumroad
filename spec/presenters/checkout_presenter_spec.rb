@@ -1962,6 +1962,7 @@ describe CheckoutPresenter do
                                  is_gift: false,
                                  is_installment_plan: false,
                                  current_recurrence_available: true,
+                                 cancellation_offer: nil,
                                },
                                contact_info: { city: "San Francisco", country: "US", email: @subscription.email, full_name: "Jane Gumroad", state: "CA", street: "100 Main St", zip: "00000" },
                                discover_url: discover_url(protocol: PROTOCOL, host: DISCOVER_DOMAIN),
@@ -1976,6 +1977,18 @@ describe CheckoutPresenter do
                                paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
                                request_apple_pay_merchant_tokens: false,
                              })
+      end
+
+      it "has the seller's cancellation offer for a member who would pay less with it",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        create(:fixed_cancellation_discount_offer_code, user: @product.user, products: [@product])
+        @subscription.update!(cancelled_at: nil)
+        offer = -> { described_class.new(logged_in_user: nil, ip: "127.0.0.1").subscription_manager_props(subscription: Subscription.find(@subscription.id)).dig(:subscription, :cancellation_offer) }
+        expect(offer.call).to be_nil
+
+        Feature.activate_user(Subscription::CancellationOffer::FEATURE, @product.user)
+
+        expect(offer.call).to eq(price: @original_price_cents - 1_00, regular_price: @original_price_cents, payments: 3, plan_revision: Subscription::CancellationOffer.new(@subscription).plan_revision)
       end
 
       it "returns the score key for saving a card only to a buyer in both CAPTCHA rollouts",
