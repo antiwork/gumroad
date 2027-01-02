@@ -733,7 +733,7 @@ export const Product = ({
                         <h4 className="font-bold wrap-break-word">{bundleProduct.name}</h4>
                       </a>
                     </CartItemTitle>
-                    {bundleProduct.ratings ? (
+                    {bundleProduct.ratings?.count ? (
                       <div className="line-clamp-1 flex shrink-0 items-center gap-1" aria-label="Rating">
                         <Star pack="filled" className="size-5" />
                         {`${bundleProduct.ratings.average.toFixed(1)} (${bundleProduct.ratings.count})`}
