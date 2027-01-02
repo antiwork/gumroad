@@ -403,7 +403,7 @@ class RichContent < ApplicationRecord
     def file_embed_ids_are_strings
       return unless non_string_file_embed_id_in?(description)
 
-      errors.add(:base, "A file on this page has an invalid ID. Remove the file from the page and add it again.")
+      errors.add(:base, "This page wasn't saved because one of its files didn't load. Remove that file and add it again.")
     end
 
     def non_string_file_embed_id_in?(nodes)

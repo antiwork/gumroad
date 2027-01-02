@@ -181,7 +181,7 @@ describe RichContent do
       [[numeric_embed], [group]].each do |description|
         rich_content = build(:product_rich_content, entity: product, description:)
         expect(rich_content).to be_invalid
-        expect(rich_content.errors.full_messages).to eq(["A file on this page has an invalid ID. Remove the file from the page and add it again."])
+        expect(rich_content.errors.full_messages).to eq(["This page wasn't saved because one of its files didn't load. Remove that file and add it again."])
       end
     end
 
