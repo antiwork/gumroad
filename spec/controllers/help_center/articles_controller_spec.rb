@@ -102,6 +102,17 @@ describe HelpCenter::ArticlesController, inertia: true do
       expect(html.xpath("//meta[@name='twitter:description']/@content").text).to eq(article.description)
     end
 
+    it "explains where new subscribers are sent only while sellers can choose it" do
+      get :show, params: { slug: "170-audience" }
+      expect(response.body).not_to include("after-subscribe")
+
+      Feature.activate(:follow_redirect_url)
+      get :show, params: { slug: "170-audience" }
+      html = Nokogiri::HTML.parse(response.body).at_css("noscript")
+      expect(html.at_css("h3#after-subscribe").text).to eq("Choose where to send new subscribers")
+      expect(html.at_css("a[href='#after-subscribe']")).to be_present
+    end
+
     it "redirects to help center root for non-existent articles" do
       get :show, params: { slug: "non-existent-article" }
       expect(response).to redirect_to(help_center_root_path)
