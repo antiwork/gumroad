@@ -16303,6 +16303,21 @@ describe StripeMerchantAccountManager, :vcr do
         create(:tos_agreement, user:)
       end
 
+      it "sends a changed company tax ID without the agreement even before Stripe asks for consent" do
+        previous = create(:user_compliance_info_business, user:)
+        previous.mark_deleted!
+        current = create(:user_compliance_info_business, user:, business_tax_id: "111223333")
+        account = stub_stripe_account(previous, business_type: "company", country: "US")
+
+        expect(Stripe::Account).to receive(:update).with(account.id, hash_excluding(:tos_acceptance)) do |_id, attributes|
+          expect(attributes.dig(:company, :tax_id)).to eq("111223333")
+          expect(attributes[:metadata]).to include(user_compliance_info_id: current.external_id)
+          expect(attributes[:metadata]).not_to have_key(:tos_agreement_id)
+        end
+
+        described_class.update_account(user)
+      end
+
       { "currently_due" => "tos_acceptance.date", "past_due" => "tos_acceptance.ip" }.each do |list, field|
         it "leaves consent to Stripe when #{field} is #{list} during a settings update" do
           current = create(:user_compliance_info, user:)
