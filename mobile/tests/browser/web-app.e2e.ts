@@ -32,6 +32,71 @@ test("Log out ends the session", async ({ context, page }) => {
   await expect(page.getByText("A page of gumroad.com")).toBeVisible();
 });
 
+test("a rejected Library request leaves a valid website session open", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  const purchases = "**/mobile/purchases/search**";
+  await page.route("**/v2/user", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.route(purchases, (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/library");
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  await page.unroute(purchases);
+  await retry.click();
+  await expectProduct(page);
+});
+
+test("a failed logout warns the buyer and lets them try again", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.route("**/logout", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/settings");
+  const logout = page.getByRole("button", { name: "Log out", exact: true });
+  await logout.click();
+  await expect(page.getByRole("alertdialog", { name: "Couldn't log out" })).toBeVisible();
+  await page.getByRole("button", { name: "OK" }).click();
+  await page.unroute("**/logout");
+  await logout.click();
+  await expect(page.getByText("A page of gumroad.com")).toBeVisible();
+});
+
+test("a logout redirect with an active session still warns the buyer", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/settings");
+  await page.locator('meta[name="csrf-token"]').evaluate((tag) => tag.remove());
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await expect(page.getByRole("alertdialog", { name: "Couldn't log out" })).toBeVisible();
+  await expect(page).toHaveURL("/settings");
+});
+
+const expectOnlyLibrarySearch = async (page: Page) => {
+  await expect(page.getByText("Find something you bought")).toBeVisible();
+  await expect(page.getByText("Find a product by name")).toBeHidden();
+  await expect(page.getByText("Find a sale by buyer name or email")).toBeHidden();
+};
+
+test("Search shows only the Library when a buyer opens it directly", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.goto("/search", { waitUntil: "networkidle" });
+  await expectOnlyLibrarySearch(page);
+});
+
+test("Search keeps the Library available when the seller check fails", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.route("**/mobile/analytics/products.json", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/search", { waitUntil: "networkidle" });
+  await expectOnlyLibrarySearch(page);
+});
+
+test("Search includes products and sales when a seller opens it directly", async ({ context, page }) => {
+  await context.addCookies([signedIn]);
+  await page.route("**/mobile/analytics/products.json", (route) =>
+    route.fulfill({ json: { products: [{ id: "1" }] } }),
+  );
+  await page.goto("/search", { waitUntil: "networkidle" });
+  await expect(page.getByText("Find a product by name")).toBeVisible();
+  await expect(page.getByText("Find a sale by buyer name or email")).toBeVisible();
+  await expect(page.getByText("Find something you bought")).toBeVisible();
+});
+
 test("the header draws its buttons, and they work", async ({ context, page }) => {
   await context.addCookies([signedIn]);
   await page.goto("/library");

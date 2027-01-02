@@ -88,7 +88,11 @@ export default function Settings() {
           opens="browser"
           onPress={() => safeOpenURL(`${env.EXPO_PUBLIC_GUMROAD_URL}/help?new_ticket=1`)}
         />
-        <SettingsRow icon="arrow-out-right-square-half" label="Log out" onPress={() => void logout()} />
+        <SettingsRow
+          icon="arrow-out-right-square-half"
+          label="Log out"
+          onPress={() => void logout({ userInitiated: true })}
+        />
       </Group>
 
       <Text className="text-center text-sm text-muted">{version}</Text>

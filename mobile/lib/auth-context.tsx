@@ -48,7 +48,7 @@ export interface AuthContextType {
   isCreator: boolean | null;
   accessToken: string | null;
   login: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { userInitiated: boolean }) => Promise<void>;
   refreshToken: () => Promise<string>;
   refreshCreatorStatus: () => Promise<void>;
   accounts: StoredAccount[];
