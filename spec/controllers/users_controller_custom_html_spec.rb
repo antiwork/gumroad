@@ -258,6 +258,12 @@ describe UsersController, :vcr, type: :controller do
       expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{coffee.unique_permalink}?wanted=true\\u0026clear_cart=true"))
     end
 
+    it "carries the page URL's affiliate id to checkout" do
+      get :coffee, params: { affiliate_id: "12345" }
+
+      expect(response.body).to include(%(BASE_CHECKOUT = "/l/#{coffee.unique_permalink}?wanted=true\\u0026affiliate_id=12345"))
+    end
+
     it "canonicalizes to the coffee URL rather than the short link" do
       get :coffee
 

@@ -9,6 +9,7 @@
 module RendersCustomHtmlPages
   extend ActiveSupport::Concern
   include CurrencyHelper
+  include AffiliateQueryParams
 
   PAGE_ASSET_HOSTS = [CDN_S3_PROXY_HOST, PUBLIC_STORAGE_CDN_S3_PROXY_HOST].compact.uniq.join(" ")
 
@@ -1251,6 +1252,14 @@ module RendersCustomHtmlPages
       checkout_params = { wanted: true }
       checkout_params[:code] = offer_code if offer_code.present?
       checkout_params[:clear_cart] = true if params[:clear_cart] == "true"
+      # Checkout can't rely on the affiliate cookie: a browser that blocks cookies has none. The id
+      # comes from this page's own URL, never from the sandboxed iframe, so the seller's HTML can't
+      # choose who gets credited.
+      if (affiliate_id = fetch_affiliate_id(params))
+        checkout_params[:affiliate_id] = affiliate_id
+        # Checkout uses the time of an earlier click to refuse one that has expired.
+        checkout_params[:affiliate_clicked_at] = params[:affiliate_clicked_at].to_s.to_i if params[:affiliate_clicked_at].present?
+      end
       # The sandboxed document prices its own markers, so it needs the visitor's code too: the
       # wrapper's checkout link alone would leave the page showing the undiscounted amount beside a
       # discounted checkout. Rack::Utils.build_query escapes it for the query string.
