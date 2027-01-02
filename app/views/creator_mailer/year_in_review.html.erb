@@ -1,4 +1,4 @@
-<% formatted_total_amount = Money.new(@analytics_data[:total_amount_cents] * get_rate(@seller.currency_type).to_f, @seller.currency_type.to_sym).format(no_cents_if_whole: true, symbol: true) %>
+<% formatted_total_amount = Money.new(usd_cents_to_currency(@seller.currency_type, @analytics_data[:total_amount_cents]), @seller.currency_type.to_sym).format(no_cents_if_whole: true, symbol: true) %>
 <% rank = @analytics_data[:creator_rank] %>
 
 <div class="hero">
@@ -60,7 +60,7 @@
     </thead>
     <tbody>
       <% @analytics_data[:by_country].each do |(country, (views, sales, total))| %>
-        <% money = Money.new(total * 100 * get_rate(@seller.currency_type).to_f, @seller.currency_type.to_sym) %>
+        <% money = Money.new(usd_cents_to_currency(@seller.currency_type, (total * 100).round), @seller.currency_type.to_sym) %>
         <tr>
           <td><%= country %></td>
           <td class="number"><%= number_to_si(views) %></td>

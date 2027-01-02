@@ -386,14 +386,14 @@ class ContactingCreatorMailer < ApplicationMailer
 
   def credit_notification(user_id, amount_cents, reason = nil)
     @seller = User.find_by(id: user_id)
-    @amount = Money.new(amount_cents * get_rate(@seller.currency_type).to_f, @seller.currency_type.to_sym).format(no_cents_if_whole: true, symbol: true)
+    @amount = Money.new(usd_cents_to_currency(@seller.currency_type, amount_cents), @seller.currency_type.to_sym).format(no_cents_if_whole: true, symbol: true)
     @reason = reason
     @subject = "You've received Gumroad credit!"
   end
 
   def gumroad_day_credit_notification(user_id, amount_cents)
     @seller = User.find_by(id: user_id)
-    @amount = Money.new(amount_cents * get_rate(@seller.currency_type).to_f, @seller.currency_type.to_sym).format(no_cents_if_whole: true, symbol: true)
+    @amount = Money.new(usd_cents_to_currency(@seller.currency_type, amount_cents), @seller.currency_type.to_sym).format(no_cents_if_whole: true, symbol: true)
     @subject = "You've received Gumroad credit!"
   end
 

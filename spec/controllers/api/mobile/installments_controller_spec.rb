@@ -437,7 +437,7 @@ describe Api::Mobile::InstallmentsController do
     end
 
     it "checks the audience of a follower post before creating a link" do
-      follower_post = create(:follower_post, :published, seller:, created_before: 1.day.ago)
+      follower_post = create(:follower_post, :published, seller:, created_before: 1.week.ago)
       get_params = params.merge(id: follower_post.external_id, follower_id: follower.external_id)
       expect { get :show, params: get_params }.not_to change(UrlRedirect, :count)
       expect_no_related_object
