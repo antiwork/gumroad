@@ -127,12 +127,12 @@
     </div>
     <div class="flex flex-col lg:w-1/2">
       <div class="flex flex-1 flex-col justify-center border-b border-black bg-purple p-8 py-12 text-black sm:p-12 xl:px-24">
-        <div class="text-5xl font-medium lg:text-6xl">10% + $0.50</div>
-        <p class="mt-4 max-w-md text-pretty text-lg lg:text-xl">Per transaction for all sales through your profile or direct links to your customers.</p>
+        <div class="text-5xl font-medium lg:text-6xl"><%= direct_fee %></div>
+        <p class="mt-4 max-w-md text-pretty text-lg lg:text-xl">For each sale through your profile or a direct link, plus card processing <span class="whitespace-nowrap">(<%= card_processing_fee %>)</span> or PayPal fees. Our fee drops to <span class="whitespace-nowrap"><%= high_volume_fee %></span> after <%= high_volume_monthly_threshold %> in a month.</p>
       </div>
       <div class="flex flex-1 flex-col justify-center bg-green p-8 py-12 text-black sm:p-12 xl:px-24">
-        <div class="text-5xl font-medium lg:text-6xl">30%</div>
-        <p class="mt-4 max-w-md text-pretty text-lg lg:text-xl">Per transaction when new customers find and buy from you through Discover.</p>
+        <div class="text-5xl font-medium lg:text-6xl"><%= discover_fee %></div>
+        <p class="mt-4 max-w-md text-pretty text-lg lg:text-xl">For each sale to someone who finds you on Discover. Processing is included.</p>
       </div>
     </div>
   </div>

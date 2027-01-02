@@ -74,6 +74,61 @@ describe HomeController do
     end
   end
 
+  describe "GET pricing" do
+    def page_text
+      Nokogiri::HTML(response.body).text.squish
+    end
+
+    it "states each fee from the constants that billing uses" do
+      stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
+      stub_const("Purchase::GUMROAD_FIXED_FEE_CENTS", 60)
+      stub_const("Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND", 255)
+      stub_const("Purchase::PROCESSOR_FEE_PER_THOUSAND", 31)
+      stub_const("Purchase::PROCESSOR_FIXED_FEE_CENTS", 40)
+      stub_const("User::HIGH_VOLUME_FEE_PER_THOUSAND", 70)
+      stub_const("User::HIGH_VOLUME_FEE_THRESHOLD_CENTS", 30_000_00)
+
+      get :pricing
+
+      expect(page_text).to include("You bring the customer 12.5% + $0.60", "plus card processing (3.1% + $0.40) or PayPal fees")
+      expect(page_text).to include("We bring the customer 25.5%")
+      expect(page_text).to include("You sell a lot 7% + $0.60", "Reach $30,000 in sales in a calendar month")
+      # $20 less 15.6% and $1.00 when the creator brings the buyer, and less 25.5% when Discover does.
+      expect(page_text).to include("you keep $15.88 when you bring the customer and $14.90 when Discover does")
+    end
+
+    it "offers the yearly rate only while sellers can get it" do
+      get :pricing
+      expect(page_text).not_to match(/\$100,000|yearly rate/)
+
+      Feature.activate(:annual_high_volume_seller_fee)
+      get :pricing
+      expect(page_text).to include("Reach $100,000 in a calendar year, and it stays there through December 31.")
+      expect(page_text).to include("The yearly rate is introductory, and we may change or end it sooner.")
+    end
+
+    it "says who can sell physical products and who pays tax on them in the EU" do
+      get :pricing
+
+      expect(page_text).to include("You can also sell physical products and ship them yourself once your account is at least 90 days old and has one completed payout and $1,000 in total sales.")
+      expect(page_text).to include("when you ship a physical product to an EU country, your customer pays the import VAT")
+      expect(page_text).not_to include("Outside of physical goods")
+    end
+
+    it "sets the title, description, canonical link, and share tags" do
+      get :pricing
+
+      description = "No monthly fee. Direct sales: 10% + 50¢, or 5% + 50¢ after $20,000 in a month, plus card processing. Discover sales: 30%. We handle sales tax and VAT."
+      document = Nokogiri::HTML(response.body)
+      expect(controller.send(:page_title)).to eq("Gumroad pricing: 10% + 50¢ direct, 30% via Discover")
+      expect(document.at_css(%(meta[name="description"]))["content"]).to eq(description)
+      expect(document.at_css(%(meta[property="og:title"]))["content"]).to eq("Gumroad pricing: 10% + 50¢ direct, 30% via Discover")
+      expect(document.at_css(%(meta[property="og:description"]))["content"]).to eq(description)
+      expect(document.at_css(%(meta[property="og:url"]))["content"]).to eq(pricing_url)
+      expect(document.at_css(%(link[rel="canonical"]))["href"]).to eq(pricing_url)
+    end
+  end
+
   describe "GET small_bets" do
     it "renders successfully" do
       get :small_bets
@@ -100,6 +155,17 @@ describe HomeController do
       expect(document.at_css("#pricing").text).to include("After $20,000 in a month")
       expect(document.at_css("#faq").text).to include("Once your paid sales in a calendar month reach $20,000")
       expect(document.text).not_to match(/lifetime sales/i)
+    end
+
+    it "offers the yearly rate only while sellers can get it" do
+      get :saas
+      expect(Nokogiri::HTML(response.body).at_css("#faq").text).not_to match(/\$100,000|yearly rate/)
+
+      Feature.activate(:annual_high_volume_seller_fee)
+      get :saas
+      expect(Nokogiri::HTML(response.body).at_css("#faq").text).to include(
+        "If your paid sales in a calendar year reach $100,000, you keep the 5% rate through December 31. The yearly rate is introductory, and we may change or end it sooner."
+      )
     end
 
     it "builds the fee copy from the constants that billing uses" do
@@ -185,6 +251,20 @@ describe HomeController do
         expect(document.css(%(a[href="#{signup_path}"])).map { _1.text.squish }).to include("Start selling")
       end
 
+      it "states each fee from the constants that billing uses" do
+        stub_const("Purchase::GUMROAD_FLAT_FEE_PER_THOUSAND", 125)
+        stub_const("Purchase::GUMROAD_DISCOVER_FEE_PER_THOUSAND", 255)
+        stub_const("Purchase::PROCESSOR_FEE_PER_THOUSAND", 31)
+        stub_const("User::HIGH_VOLUME_FEE_PER_THOUSAND", 70)
+
+        get :sell_3d
+
+        text = Nokogiri::HTML(response.body).text.squish
+        expect(text).to include("12.5% + $0.50 For each sale through your profile or a direct link, plus card processing (3.1% + $0.30) or PayPal fees.")
+        expect(text).to include("Our fee drops to 7% + $0.50 after $20,000 in a month.")
+        expect(text).to include("25.5% For each sale to someone who finds you on Discover.")
+      end
+
       it "leaves out the subcategory section when 3D has none" do
         three_d.children.destroy_all
 
@@ -266,6 +346,30 @@ describe HomeController do
 
       get :saas
       expect(Nokogiri::HTML(response.body).at_css("[data-saas-calc-result-panel]").text).to include("outside the US and Canada comes out of the price")
+
+      get :pricing
+      expect(Nokogiri::HTML(response.body).text).to include("outside the US and Canada comes out of the price")
+    end
+
+    it "offers the yearly rate only while sellers can get it" do
+      Feature.activate(:alternative_pages)
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+      expect(response.body).not_to include("$100,000")
+      get :alternative, params: { competitor: "patreon" }
+      expect(response.body).not_to include("$100,000")
+
+      Feature.activate(:annual_high_volume_seller_fee)
+
+      get :alternative, params: { competitor: "lemon-squeezy" }
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#fees").text).to include("After $20,000 in monthly sales or $100,000 in yearly sales")
+      expect(document.at_css("#faq").text).to include("After $20,000 in monthly sales or $100,000 in yearly sales")
+
+      get :alternative, params: { competitor: "patreon" }
+      document = Nokogiri::HTML(response.body)
+      expect(document.at_css("#comparison").text).to include("After $100,000 in a year, you keep the 5% rate through December 31.")
+      expect(document.at_css("#faq").text).to include("reach $20,000 in a calendar month or $100,000 in a calendar year")
     end
 
     it "counts down the days until Lemon Squeezy stops payments" do

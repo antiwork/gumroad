@@ -104,7 +104,7 @@ Taxes for these countries are calculated by using `ZipTaxRate` entities as a loo
 
 ### Tax on All Digital Sales In Certain Countries
 
-Gumroad collects taxes on all _digital_ sales into certain countries. We assume that all sales are digital, except for physical products. Creators can no longer create physical products as of 2025. However, Gumroad still supports the sale of physical products that were created before 2025, and thus needs to support business logic that taxes these sales into account when making calculations.
+Gumroad collects taxes on all _digital_ sales into certain countries. We assume that all sales are digital, except for physical products. Creators can sell physical products once their account qualifies (see `User#can_create_physical_products?`), so the business logic needs to take these sales into account when making calculations.
 
 These countries include:
 

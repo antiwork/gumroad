@@ -82,7 +82,7 @@
 - id: 66
   slug: "66-gumroads-fees"
   title: "Gumroad's fees"
-  description: "Gumroad's fees are simple  For sales made on Gumroad's website, we charge a 10% + $0.50 fee per transaction. This does not include:  Credit card processing  PayPal fees There are "
+  description: "There is no monthly fee. Direct sales cost 10% + $0.50, or 5% + $0.50 after $20,000 in a month, plus card processing. Discover sales cost 30%."
   category_id: <%= HelpCenter::Category::GET_PAID.id %>
 - id: 67
   slug: "67-the-settings-menu"
