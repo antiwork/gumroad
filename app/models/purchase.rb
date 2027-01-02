@@ -5787,7 +5787,7 @@ class Purchase < ApplicationRecord
     end
 
     def determine_affiliate_fee_cents
-      return 0 if fee_cents.blank? || (!affiliate.collaborator? && (seller.bears_affiliate_fee? || Feature.active?(:sellers_bear_affiliate_fees)))
+      return 0 if fee_cents.blank? || (!affiliate.collaborator? && seller.bears_affiliate_fee?)
       # With a direct affiliate on a collab purchase, the collaborator pays their cut of the fee that
       # is left after the direct affiliate's share.
       return affiliate_cut * (shared_fee_cents - determine_direct_affiliate_fee_cents) if credits_direct_affiliate?
@@ -5801,7 +5801,7 @@ class Purchase < ApplicationRecord
 
     # Same rule as a direct affiliate on a product without a collaborator.
     def determine_direct_affiliate_fee_cents
-      return 0 if fee_cents.blank? || seller.bears_affiliate_fee? || Feature.active?(:sellers_bear_affiliate_fees)
+      return 0 if fee_cents.blank? || seller.bears_affiliate_fee?
       direct_affiliate_cut * shared_fee_cents
     end
 
