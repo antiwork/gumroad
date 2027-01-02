@@ -631,6 +631,7 @@ Rails.application.routes.draw do
       resources :categories, only: [:show], param: :slug, path: "category"
       resource :contact, only: [:create], controller: "contacts"
     end
+    get "/help.md", to: "help_center/articles#index", as: :help_center_markdown, format: false, defaults: { format: "md" }
 
     get "/ifttt/v1/status" => "api/v2/users#ifttt_status"
     get "/ifttt/v1/oauth2/authorize/:code(.:format)" => "oauth/authorizations#show"

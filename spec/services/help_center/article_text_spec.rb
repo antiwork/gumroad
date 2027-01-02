@@ -60,6 +60,27 @@ describe HelpCenter::ArticleText do
     end
   end
 
+  describe ".markdown" do
+    it "starts with the title and the address of the article, and keeps its links" do
+      markdown = described_class.markdown(HelpCenter::Article.find_by!(slug: "66-gumroads-fees"))
+
+      expect(markdown).to start_with("# Gumroad's fees\n\nSource: #{PROTOCOL}://#{DOMAIN}/help/article/66-gumroads-fees\n\n")
+      expect(markdown).to include("- [Getting paid by Gumroad](#{PROTOCOL}://#{DOMAIN}/help/article/13-getting-paid)")
+    end
+
+    it "renders to every word of every article in its order" do
+      renderer = Redcarpet::Markdown.new(Redcarpet::Render::HTML, MarkdownTwin::MARKDOWN_EXTENSIONS)
+      # A typed "1. " turns into a list number, which is not part of the text.
+      words = ->(text) { text.gsub(/^ *\d+\. /, "").scan(/[[:alnum:]]+/) }
+      changed = HelpCenter::Article.all.filter_map do |a|
+        rendered = Nokogiri::HTML(renderer.render(described_class.markdown(a).split("\n\n", 3).last)).text
+        a.slug if words.call(rendered) != words.call(described_class.plain_text(a))
+      end
+
+      expect(changed).to be_empty
+    end
+  end
+
   describe ".index" do
     it "summarizes every article with the slug needed to read it" do
       index = described_class.index
