@@ -14,7 +14,7 @@ const MENU_LABEL = "Purchase options";
 export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
   const { theme } = useUniwind();
   const router = useRouter();
-  const androidMenuRef = useRef<MenuComponentRef>(null);
+  const menuRef = useRef<MenuComponentRef>(null);
   const {
     purchase: { purchase_id: purchaseId, purchase_email: email, subscription_data: subscription },
     isWaitingForEmail,
@@ -52,16 +52,16 @@ export const PurchaseMenu = ({ purchase }: { purchase: Purchase }) => {
     },
   ];
 
-  if (Platform.OS === "android") {
+  if (Platform.OS !== "ios") {
     return (
       <Stack.Toolbar placement="right" asChild>
         <MenuView
-          ref={androidMenuRef}
+          ref={menuRef}
           colorScheme={theme}
           actions={options.map(({ id, label, onPress }) => ({ id, title: label, attributes: { disabled: !onPress } }))}
           onPressAction={({ nativeEvent }) => options.find(({ id }) => id === nativeEvent.event)?.onPress?.()}
         >
-          <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => androidMenuRef.current?.show()}>
+          <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => menuRef.current?.show()}>
             <LineIcon name="dots-vertical-rounded" size={24} className="text-foreground" />
           </HeaderButton>
         </MenuView>

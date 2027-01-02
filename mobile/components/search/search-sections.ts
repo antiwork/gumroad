@@ -1,4 +1,5 @@
 import { type LineIconName } from "@/components/icon";
+import { Platform } from "react-native";
 
 export type SearchSectionId = "products" | "sales" | "library";
 export type SearchScope = "all" | SearchSectionId;
@@ -38,5 +39,7 @@ export const SEARCH_SECTIONS: SearchSection[] = [
 export const searchPlaceholder = (scope: SearchScope) =>
   SEARCH_SECTIONS.find((section) => section.id === scope)?.placeholder ?? "Search";
 
-export const searchSectionsFor = (isCreator: boolean | null) =>
-  isCreator === false ? SEARCH_SECTIONS.filter((section) => section.id === "library") : SEARCH_SECTIONS;
+export const searchSectionsFor = (isCreator: boolean | null) => {
+  const showSellerSections = isCreator ?? Platform.OS !== "web";
+  return showSellerSections ? SEARCH_SECTIONS : SEARCH_SECTIONS.filter((section) => section.id === "library");
+};

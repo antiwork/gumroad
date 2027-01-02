@@ -1,5 +1,6 @@
 import { AccountButton } from "@/components/account-button";
 import { LineIcon } from "@/components/icon";
+import { cn } from "@/lib/utils";
 import { Stack } from "expo-router";
 import { type Ref, useImperativeHandle, useRef } from "react";
 import { Platform, TextInput, type TextInputInstance, TouchableOpacity, View } from "react-native";
@@ -63,14 +64,17 @@ const InlineSearchField = ({ ref, value, placeholder, onChangeText, onCancel }: 
   useImperativeHandle(ref, () => ({ focus: () => input.current?.focus() }), []);
 
   return (
-    <View className="flex-row items-center px-4 pb-1" style={{ paddingTop: insets.top + 4 }}>
+    <View
+      className={cn("flex-row items-center pr-4 pb-1", Platform.OS !== "web" && "pl-4")}
+      style={{ paddingTop: insets.top + 4 }}
+    >
       <AccountButton />
-      <View className="h-12 flex-1 flex-row items-center gap-2 rounded-full bg-secondary px-4">
+      <View className="h-12 flex-1 flex-row items-center gap-2 rounded-full bg-secondary px-4 web:focus-within:outline-2">
         <LineIcon name="search" size={20} className="text-muted" />
         <TextInput
           ref={input}
           testID="search-field"
-          className="flex-1 py-0 font-sans text-base text-foreground"
+          className="flex-1 py-0 font-sans text-base text-foreground web:outline-none"
           placeholder={placeholder}
           placeholderTextColor={muted}
           cursorColor={foreground}

@@ -8,7 +8,7 @@ export const HeaderSaveButton = ({ disabled, onPress }: { disabled: boolean; onP
     accessibilityState={{ disabled }}
     onPress={onPress}
     disabled={disabled}
-    className={Platform.OS === "android" ? "pl-3" : "px-3 py-1.5"}
+    className={Platform.OS === "ios" ? "px-3 py-1.5" : "pl-3"}
   >
     <Text className={disabled ? "text-muted" : "font-bold"}>Save</Text>
   </HeaderButton>

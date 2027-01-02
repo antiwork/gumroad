@@ -31,9 +31,9 @@ export const PdfToolbar = ({
   onChangeViewMode: (mode: PdfViewMode) => void;
 }) => {
   const { theme } = useUniwind();
-  const androidMenuRef = useRef<MenuComponentRef>(null);
+  const menuRef = useRef<MenuComponentRef>(null);
 
-  if (Platform.OS === "android") {
+  if (Platform.OS !== "ios") {
     return (
       <Stack.Toolbar placement="right" asChild>
         <View className="flex-row items-center">
@@ -51,7 +51,7 @@ export const PdfToolbar = ({
             <SolidIcon name="book-content" size={24} className="text-foreground" />
           </HeaderButton>
           <MenuView
-            ref={androidMenuRef}
+            ref={menuRef}
             colorScheme={theme}
             actions={VIEW_MODES.map(({ id, label }) => ({
               id,
@@ -63,11 +63,7 @@ export const PdfToolbar = ({
               if (mode) onChangeViewMode(mode.id);
             }}
           >
-            <HeaderButton
-              edge="end"
-              accessibilityLabel={VIEW_MODE_LABEL}
-              onPress={() => androidMenuRef.current?.show()}
-            >
+            <HeaderButton edge="end" accessibilityLabel={VIEW_MODE_LABEL} onPress={() => menuRef.current?.show()}>
               <LineIcon name="dots-vertical-rounded" size={24} className="text-foreground" />
             </HeaderButton>
           </MenuView>

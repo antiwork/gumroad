@@ -10,7 +10,7 @@ export const HeaderCloseButton = () => {
       edge="start"
       accessibilityLabel="Close"
       onPress={() => router.back()}
-      className={Platform.OS === "android" ? "pr-6" : "size-9 items-center justify-center"}
+      className={Platform.OS === "ios" ? "size-9 items-center justify-center" : "pr-6"}
     >
       <LineIcon name="x" size={26} className="text-foreground" />
     </HeaderButton>

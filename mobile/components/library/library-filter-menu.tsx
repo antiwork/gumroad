@@ -20,7 +20,7 @@ const CREATORS_LABEL = "Filter by creator";
 
 export const LibraryFilterMenu = ({ filters, sellers }: { filters: UseLibraryFiltersReturn; sellers: Seller[] }) => {
   const { theme } = useUniwind();
-  const androidMenuRef = useRef<MenuComponentRef>(null);
+  const menuRef = useRef<MenuComponentRef>(null);
 
   const sortOptions: FilterOption[] = [
     {
@@ -62,7 +62,7 @@ export const LibraryFilterMenu = ({ filters, sellers }: { filters: UseLibraryFil
     onPress: filters.handleClearFilters,
   };
 
-  if (Platform.OS === "android") {
+  if (Platform.OS !== "ios") {
     const options = [...sortOptions, ...creatorOptions, archivedOption, clearOption];
     const toMenuAction = ({ id, label, isOn }: FilterOption) => ({
       id,
@@ -73,7 +73,7 @@ export const LibraryFilterMenu = ({ filters, sellers }: { filters: UseLibraryFil
     return (
       <Stack.Toolbar placement="right" asChild>
         <MenuView
-          ref={androidMenuRef}
+          ref={menuRef}
           colorScheme={theme}
           actions={[
             ...sortOptions.map(toMenuAction),
@@ -89,7 +89,7 @@ export const LibraryFilterMenu = ({ filters, sellers }: { filters: UseLibraryFil
           ]}
           onPressAction={({ nativeEvent }) => options.find(({ id }) => id === nativeEvent.event)?.onPress()}
         >
-          <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => androidMenuRef.current?.show()}>
+          <HeaderButton edge="end" accessibilityLabel={MENU_LABEL} onPress={() => menuRef.current?.show()}>
             <View>
               <LineIcon name="menu-filter" size={24} className="text-foreground" />
               {filters.hasActiveFilters ? (

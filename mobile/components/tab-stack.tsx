@@ -24,38 +24,38 @@ export const TabStack = ({
   grouped?: boolean;
 }) => {
   const background = useCSSVariable(grouped ? "--color-grouped" : "--color-background") as string;
-  const isAndroid = Platform.OS === "android";
+  const isIOS = Platform.OS === "ios";
 
   return (
     <Stack
       screenOptions={{
         ...headerOptions,
         headerTitleAlign: "center",
-        headerStyle: isAndroid ? { backgroundColor: background } : undefined,
+        headerStyle: isIOS ? undefined : { backgroundColor: background },
       }}
     >
       <Stack.Screen name="index" options={{ title }}>
-        <Stack.Toolbar placement="left" asChild={isAndroid}>
-          {isAndroid ? (
-            <AccountButton />
-          ) : (
+        <Stack.Toolbar placement="left" asChild={!isIOS}>
+          {isIOS ? (
             <Stack.Toolbar.View hidesSharedBackground>
               <AccountButton />
             </Stack.Toolbar.View>
+          ) : (
+            <AccountButton />
           )}
         </Stack.Toolbar>
         {action ? (
-          <Stack.Toolbar placement="right" asChild={isAndroid}>
-            {isAndroid ? (
-              <HeaderButton edge="end" accessibilityLabel={action.label} onPress={action.onPress}>
-                <LineIcon name={action.icon} size={24} className="text-foreground" />
-              </HeaderButton>
-            ) : (
+          <Stack.Toolbar placement="right" asChild={!isIOS}>
+            {isIOS ? (
               <Stack.Toolbar.Button
                 icon={action.systemIcon}
                 accessibilityLabel={action.label}
                 onPress={action.onPress}
               />
+            ) : (
+              <HeaderButton edge="end" accessibilityLabel={action.label} onPress={action.onPress}>
+                <LineIcon name={action.icon} size={24} className="text-foreground" />
+              </HeaderButton>
             )}
           </Stack.Toolbar>
         ) : null}

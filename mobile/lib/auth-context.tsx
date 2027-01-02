@@ -42,13 +42,13 @@ const refreshTokenKey = "gumroad_refresh_token";
 
 WebBrowser.maybeCompleteAuthSession();
 
-interface AuthContextType {
+export interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   isCreator: boolean | null;
   accessToken: string | null;
   login: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { userInitiated: boolean }) => Promise<void>;
   refreshToken: () => Promise<string>;
   refreshCreatorStatus: () => Promise<void>;
   accounts: StoredAccount[];

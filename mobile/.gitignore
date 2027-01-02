@@ -30,6 +30,9 @@ yarn-debug.*
 yarn-error.*
 /tmp/e2e-screenshots/
 
+# browser tests
+test-results/
+
 # macOS
 .DS_Store
 *.pem
