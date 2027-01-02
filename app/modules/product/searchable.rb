@@ -394,7 +394,13 @@ module Product::Searchable
           end
 
           # In the event of a tie, sort by newest. Don't sort purchases, since they're already sorted.
-          by :created_at, order: "desc" unless (params[:section] || params[:ids].present?) && params[:sort] == ProductSortKey::PAGE_LAYOUT
+          unless (params[:section] || params[:ids].present?) && params[:sort] == ProductSortKey::PAGE_LAYOUT
+            by :created_at, order: "desc"
+            # Products created in the same second still tie, and each copy of a shard returns ties in
+            # its own order, so the next page could repeat one product and skip another. `_seq_no` is
+            # the same on every copy. Sorting by `_id` would load every product id into heap.
+            by :_seq_no, order: "desc"
+          end
         end
 
         aggregation "tags.keyword" do

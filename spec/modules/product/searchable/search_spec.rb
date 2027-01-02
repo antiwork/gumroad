@@ -497,6 +497,24 @@ describe "Product::Searchable - Search scenarios" do
 
         assert_equal expected, records
       end
+
+      it "orders products created in the same second by their last index operation, so pages do not overlap" do
+        creator = create(:compliant_user)
+        created_at = Time.current.change(usec: 0)
+        products = create_list(:product, 11, user: creator, created_at:)
+        Link.__elasticsearch__.create_index!(force: true)
+        products.each { |product| product.__elasticsearch__.index_document }
+        Link.__elasticsearch__.refresh_index!
+
+        [ProductSortKey::PAGE_LAYOUT, ProductSortKey::NEWEST, ProductSortKey::HIGHEST_RATED].each do |sort|
+          pages = [1, 10].map do |from|
+            Link.search(Link.search_options(user_id: creator.id, is_alive_on_profile: true, sort:, from:)).records.ids.map(&:to_i)
+          end
+
+          expect(pages.map(&:size)).to eq([9, 2])
+          expect(pages.flatten).to eq(products.map(&:id).reverse)
+        end
+      end
     end
 
     describe "searching by section" do
