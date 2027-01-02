@@ -44,10 +44,12 @@ describe AddTeamMembershipIdToOauthAccessTokens do
   end
 
   it "keeps existing seller_plan_offers rows" do
-    offer = SellerPlanOffer.create!(user: create(:user), arm: "five", price_cents: 500, offered_at: Time.current)
+    # The model is gone; the table stays until a later migration drops it.
+    offers = Class.new(ActiveRecord::Base) { self.table_name = "seller_plan_offers" }
+    offer = offers.create!(user_id: create(:user).id, arm: "five", price_cents: 500, offered_at: Time.current)
 
-    expect { migration.migrate(:up) }.not_to change { SellerPlanOffer.pluck(:id, :updated_at) }
-    expect(offer.reload).to be_present
+    expect { migration.migrate(:up) }.not_to change { offers.pluck(:id, :updated_at) }
+    expect(offers.exists?(offer.id)).to eq(true)
   end
 
   # A preview database that ran the token migration under 20261222000001 has the column and that

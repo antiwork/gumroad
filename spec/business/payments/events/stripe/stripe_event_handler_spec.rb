@@ -3,6 +3,16 @@
 describe StripeEventHandler do
   let(:event_id) { "evt_eventid" }
 
+  %w[checkout.session.completed customer.subscription.updated].each do |type|
+    it "ignores #{type} without logging the payload" do
+      event = { id: event_id, type:, data: { object: { metadata: { note: "private" } } } }
+
+      expect(Rails.logger).not_to receive(:error)
+      expect(StripeChargeProcessor).not_to receive(:handle_stripe_event)
+      described_class.new(event).handle_stripe_event
+    end
+  end
+
   describe "error handling", :vcr do
     context "when staging environment" do
       before do
@@ -75,27 +85,6 @@ describe StripeEventHandler do
         event = stripe_event.merge("type" => "refund.created")
         expect(StripeChargeProcessor).not_to receive(:handle_stripe_event)
         described_class.new(event).handle_stripe_event
-      end
-    end
-
-    describe "a seller plan subscription event" do
-      let(:stripe_event) do
-        {
-          "id" => event_id,
-          "created" => "1406748559",
-          "type" => "checkout.session.completed",
-          "data" => {
-            "object" => {
-              "object" => "checkout.session",
-              "metadata" => { "seller_plan_offer_id" => "1" }
-            }
-          }
-        }
-      end
-
-      it "sends the event to the seller plan handler" do
-        expect(SellerPlan::StripeEventHandler).to receive(:handle_stripe_event).with(parsed(stripe_event))
-        described_class.new(stripe_event).handle_stripe_event
       end
     end
 
