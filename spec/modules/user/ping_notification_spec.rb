@@ -27,7 +27,7 @@ describe User::PingNotification do
       end
 
       it "sends JSON payload in test ping" do
-        expect(HTTParty).to receive(:post).with("https://example.com", timeout: 5, body: @ping_params.to_json, headers: { "Content-Type" => "application/json" })
+        expect(SsrfFilter).to receive(:post).with("https://example.com", hash_including(body: @ping_params.to_json, headers: { "Content-Type" => "application/json" }))
 
         expect do
           @user.send_test_ping("https://example.com")
@@ -39,7 +39,7 @@ describe User::PingNotification do
       @user.update_attribute(:notification_content_type, Mime[:json])
       @purchase.update!(url_parameters: { "utm_source" => "newsletter" })
 
-      expect(HTTParty).to receive(:post) do |_url, options|
+      expect(SsrfFilter).to receive(:post) do |_url, options|
         expect(JSON.parse(options[:body])["url_params"]).to eq("utm_source" => "newsletter")
       end
 
@@ -49,7 +49,7 @@ describe User::PingNotification do
     it "carries the resource name every live sale ping sends" do
       @user.update_attribute(:notification_content_type, Mime[:json])
 
-      expect(HTTParty).to receive(:post) do |_url, options|
+      expect(SsrfFilter).to receive(:post) do |_url, options|
         expect(JSON.parse(options[:body])["resource_name"]).to eq(ResourceSubscription::SALE_RESOURCE_NAME)
       end
 
@@ -62,7 +62,7 @@ describe User::PingNotification do
       end
 
       it "sends form-encoded payload in test ping" do
-        expect(HTTParty).to receive(:post).with("https://example.com", timeout: 5, body: @ping_params.deep_stringify_keys, headers: { "Content-Type" => "application/x-www-form-urlencoded" })
+        expect(SsrfFilter).to receive(:post).with("https://example.com", hash_including(body: HTTParty::HashConversions.to_params(@ping_params.deep_stringify_keys), headers: { "Content-Type" => "application/x-www-form-urlencoded" }))
 
         expect do
           @user.send_test_ping("https://example.com")
@@ -72,15 +72,16 @@ describe User::PingNotification do
       it "encodes brackets in the payload keys" do
         @purchase.purchase_custom_fields << build(:purchase_custom_field, name: "name [for field] [[]]!@#$%^&", value: "John")
 
-        expect(HTTParty).to receive(:post) do |url, options|
+        expect(SsrfFilter).to receive(:post) do |url, options|
           expect(url).to eq("https://example.com")
-          expect(options[:timeout]).to eq(5)
+          expect(options[:http_options]).to eq(open_timeout: 5, read_timeout: 5)
           expect(options[:headers]).to include("Content-Type" => "application/x-www-form-urlencoded")
 
-          expect(options[:body]).not_to include("name [for field] [[]]!@#$%^&" => "John")
-          expect(options[:body]).not_to include("custom_fields" => { "name [for field] [[]]!@#$%^&" => "John" })
-          expect(options[:body]).to include("name %5Bfor field%5D %5B%5B%5D%5D!@#$%^&" => "John")
-          expect(options[:body]).to include("custom_fields" => { "name %5Bfor field%5D %5B%5B%5D%5D!@#$%^&" => "John" })
+          sent = Rack::Utils.parse_nested_query(options[:body])
+          expect(sent).not_to include("name [for field] [[]]!@#$%^&" => "John")
+          expect(sent["custom_fields"]).not_to include("name [for field] [[]]!@#$%^&" => "John")
+          expect(sent).to include("name %5Bfor field%5D %5B%5B%5D%5D!@#$%^&" => "John")
+          expect(sent["custom_fields"]).to include("name %5Bfor field%5D %5B%5B%5D%5D!@#$%^&" => "John")
         end
 
         expect do
@@ -94,12 +95,12 @@ describe User::PingNotification do
         end
 
         # The seller's own receiver is what they are testing, so the test ping has to be verifiable
-        # with the same recipe as a real one: the header's timestamp against the bytes HTTParty sends.
+        # with the same recipe as a real one: the header's timestamp against the bytes that are sent.
         it "signs the test ping" do
-          expect(HTTParty).to receive(:post) do |_url, options|
+          expect(SsrfFilter).to receive(:post) do |_url, options|
             header = options[:headers]["X-Gumroad-Signature"]
             timestamp = header[/\At=(\d+),v1=\h+\z/, 1]
-            wire_body = HTTParty::Request::Body.new(options[:body]).call
+            wire_body = options[:body]
 
             expect(timestamp.to_i).to be_within(5).of(Time.current.to_i)
             expect(header[/,v1=(\h+)\z/, 1]).to eq(OpenSSL::HMAC.hexdigest("SHA256", "s3cret", "#{timestamp}.#{wire_body}"))
