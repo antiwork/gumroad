@@ -110,7 +110,7 @@ describe HomeController do
     it "says who can sell physical products and who pays tax on them in the EU" do
       get :pricing
 
-      expect(page_text).to include("Once your account qualifies, you can also sell physical products")
+      expect(page_text).to include("You can also sell physical products and ship them yourself once your account is at least 90 days old and has one completed payout and $1,000 in total sales.")
       expect(page_text).to include("when you ship a physical product to an EU country, your customer pays the import VAT")
       expect(page_text).not_to include("Outside of physical goods")
     end

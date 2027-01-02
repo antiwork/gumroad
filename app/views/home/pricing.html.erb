@@ -122,7 +122,7 @@
   sample_price_cents = 20_00
   questions = [
     { title: "What can I sell on Gumroad?",
-      content: "Digital products, e-books, courses, tutorials, software, and memberships. Once your account qualifies, you can also sell physical products, such as a #{link_to "printed edition of your e-book", help_center_article_path("126-setting-up-versions-on-a-digital-product", anchor: "printed")}, and ship them yourself." },
+      content: "Digital products, e-books, courses, tutorials, software, and memberships. You can also sell physical products and ship them yourself once your account is at least #{User::MIN_ACCOUNT_AGE_FOR_PHYSICAL_PRODUCTS.in_days.to_i} days old and has one completed payout and #{formatted_dollar_amount(User::MIN_SALES_CENTS_VALUE_FOR_PHYSICAL_PRODUCTS)} in total sales. See #{link_to "how to sell a printed edition of your e-book", help_center_article_path("126-setting-up-versions-on-a-digital-product", anchor: "printed")}." },
     { title: "What can't I sell on Gumroad?",
       content: "You can't sell illegal goods or services, investments, credit repair, gambling, harassing or extremist content, pirated work, or adult content. See the #{link_to "full list of what we don't allow", prohibited_path}." },
     { title: "How do I get paid?",
