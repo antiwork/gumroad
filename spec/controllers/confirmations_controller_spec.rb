@@ -53,9 +53,19 @@ describe ConfirmationsController do
         @user.confirm
       end
 
-      it "redirects home" do
+      it "redirects a signed-out person to login" do
         get :show, params: { confirmation_token: @confirmation_token }
-        expect(response).to redirect_to root_url
+        expect(response).to redirect_to login_path
+      end
+
+      it "redirects a signed-in buyer to the library" do
+        create(:purchase, purchaser: @user)
+        sign_in @user
+
+        get :show, params: { confirmation_token: @confirmation_token }
+
+        expect(response).to redirect_to library_path
+        expect(flash[:alert]).to eq("You have already been confirmed.")
       end
 
       it "says the account has already been confirmed" do
@@ -68,8 +78,28 @@ describe ConfirmationsController do
       it "explains the link is no longer valid rather than claiming the account was confirmed" do
         get :show, params: { confirmation_token: "superseded-token" }
 
-        expect(response).to redirect_to root_url
+        expect(response).to redirect_to login_path
+        expect(response.headers["Referrer-Policy"]).to eq("no-referrer")
         expect(flash[:alert]).to eq("This confirmation link is no longer valid. If you requested a new confirmation email, please use the link in the most recent one.")
+      end
+
+      it "redirects a signed-in buyer to the library" do
+        create(:purchase, purchaser: @user)
+        sign_in @user
+
+        get :show, params: { confirmation_token: "superseded-token" }
+
+        expect(response).to redirect_to library_path
+        expect(flash[:alert]).to start_with("This confirmation link is no longer valid.")
+      end
+
+      it "redirects a signed-in seller to the dashboard" do
+        create(:product, user: @user)
+        sign_in @user
+
+        get :show, params: { confirmation_token: "superseded-token" }
+
+        expect(response).to redirect_to dashboard_path
       end
     end
 
@@ -80,7 +110,7 @@ describe ConfirmationsController do
 
         get :show, params: { confirmation_token: @user.confirmation_token }
 
-        expect(response).to redirect_to root_url
+        expect(response).to redirect_to login_path
         expect(flash[:alert]).to eq("An account already exists with this email.")
         expect(@user.reload.unconfirmed_email).to eq("taken@example.com")
       end
