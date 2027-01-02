@@ -83,39 +83,6 @@ describe Order::PreparePaymentIntentService, :vcr do
       end
     end
 
-    context "with a card cart and the 3DS challenge flag" do
-      before { create(:merchant_account, user: seller) }
-
-      after { Feature.deactivate_user(Checkout::ThreeDSecure::FEATURE, seller) }
-
-      def card_intent_create_args
-        preview = Stripe::StripeObject.construct_from(type: "card", card: { country: "US" })
-        allow(Stripe::ConfirmationToken).to receive(:retrieve)
-          .and_return(Stripe::StripeObject.construct_from(payment_method_preview: preview))
-
-        charge_intent = instance_double(StripeChargeIntent, id: "pi_3ds", client_secret: "pi_3ds_secret")
-        create_args = nil
-        allow(StripeDeferredPaymentIntent).to receive(:create) do |**kwargs|
-          create_args = kwargs
-          charge_intent
-        end
-
-        order, params = build_order
-        described_class.new(order:, params:, confirmation_token: "ctoken_3ds").perform
-        create_args
-      end
-
-      it "asks the Payment Element to request authentication when the flag is on for the seller" do
-        Feature.activate_user(Checkout::ThreeDSecure::FEATURE, seller)
-
-        expect(card_intent_create_args[:payment_method_options]).to eq(card: { request_three_d_secure: "any" })
-      end
-
-      it "leaves the decision to Stripe when the flag is off" do
-        expect(card_intent_create_args[:payment_method_options].to_h[:card]).to be_nil
-      end
-    end
-
     context "when the buyer ticked the save-card box" do
       let(:buyer) { create(:user) }
 
@@ -152,13 +119,6 @@ describe Order::PreparePaymentIntentService, :vcr do
         create_args, = intent_create_args(save_card: "true")
 
         expect(create_args[:payment_method_options][:card]).to eq(setup_future_usage: "off_session")
-      end
-
-      it "keeps the card next to the authentication request" do
-        Feature.activate_user(Checkout::ThreeDSecure::FEATURE, seller)
-        create_args, = intent_create_args
-
-        expect(create_args[:payment_method_options][:card]).to eq(request_three_d_secure: "any", setup_future_usage: "off_session")
       end
 
       it "keeps a card that Link filled in" do

@@ -492,7 +492,6 @@ class Order::PreparePaymentIntentService
         pix_payment_method_options,
         upi_payment_method_options(presentment),
         recurring_indian_card_payment_method_options(presentment),
-        card_three_d_secure_payment_method_options,
         (Checkout::ClientConfirmSaveCard::PAYMENT_METHOD_OPTIONS if save_card_for_buyer?),
         ach_payment_method_options(method_types),
       ].compact.reduce({}) do |options, method_options|
@@ -512,16 +511,6 @@ class Order::PreparePaymentIntentService
       return nil unless method_types.include?(Checkout::PaymentMethodResolver::ACH_PAYMENT_METHOD_TYPE)
 
       { us_bank_account: { verification_method: "instant" } }
-    end
-
-    # The buyer confirms this intent in the browser, so the Payment Element can run
-    # the challenge. Card-scoped: Stripe rejects card options on an intent that
-    # does not offer card.
-    def card_three_d_secure_payment_method_options
-      return unless @previewed_payment_method_type == "card"
-      return unless Checkout::ThreeDSecure.request?(seller)
-
-      Checkout::ThreeDSecure::REQUEST_PARAMS[:payment_method_options]
     end
 
     # Stripe rejects options for a method the intent doesn't list, so only when Pix was
