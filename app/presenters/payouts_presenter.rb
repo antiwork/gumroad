@@ -30,6 +30,22 @@ class PayoutsPresenter
     end
   end
 
+  # The notice that the rate is close to the limit, or over it while no hold is on yet: the check that starts
+  # the hold runs when a dispute opens. Only sellers we have warned get it. The rate is a slow aggregate, and
+  # nobody else's payouts page should wait for it.
+  def chargeback_rate_warning
+    return if !seller.account_active? || seller.payouts_paused_internally? || seller.has_stripe_account_connected?
+    return unless seller.warned_about_chargeback_rate_since?(User::PAYOUT_CHARGEBACK_RATE_WINDOW.ago)
+
+    progress = chargeback_progress
+    return unless progress && progress[:volume].to_f >= User::CHARGEBACK_RATE_WARNING_THRESHOLD
+
+    progress.merge(
+      limit_percent: User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS,
+      reserve_percent: User.chargeback_rate_hold_reserve_percent
+    )
+  end
+
   def past_payout_period_data
     past_payouts.map { payout_period_data(seller, _1) }
   end

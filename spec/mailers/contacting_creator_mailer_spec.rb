@@ -16,12 +16,12 @@ describe ContactingCreatorMailer do
   end
 
   # No replica role is configured in the test environment, so a pinned read and an unpinned one look
-  # the same at the connection level. Record placement instead: every Purchase/Refund read inside the
+  # the same at the connection level. Record placement instead: every read of these models inside the
   # block has to run while the writing role is on the stack.
-  def reads_with_pin_state
+  def reads_with_pin_state(of: ["Purchase Load", "Refund Load"])
     reads = []
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") do |_name, _start, _finish, _id, payload|
-      reads << [payload[:name], writing_role_pinned?] if ["Purchase Load", "Refund Load"].include?(payload[:name])
+      reads << [payload[:name], writing_role_pinned?] if of.include?(payload[:name])
     end
     yield
     reads
@@ -4725,6 +4725,83 @@ describe ContactingCreatorMailer do
       mail = ContactingCreatorMailer.refund_policy_enforced_notification(seller.id)
 
       expect(mail.to).to be_nil
+    end
+  end
+
+  describe "chargeback rate emails" do
+    let(:seller) { create(:user) }
+
+    def text_of(mail) = Nokogiri::HTML(mail.body.decoded).text.squish
+
+    def hold_for_chargeback_rate!
+      seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+      seller.comments.create!(
+        content: "Payouts automatically paused due to chargeback rate.",
+        comment_type: Comment::COMMENT_TYPE_ON_PROBATION,
+        author_name: User::SYSTEM_PAYOUT_PAUSE_COMMENT_AUTHORS[:high_chargeback_rate]
+      )
+    end
+
+    it "warns the seller with their rate, the limit and what a hold does" do
+      mail = described_class.chargeback_rate_warning(seller.id, "1.3%")
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("Your chargeback rate is close to our limit")
+      expect(text_of(mail)).to include(
+        "Your chargeback rate is now 1.3%.", "card sales in the last 365 days", "Our limit is 1.5%.",
+        "we will keep 25% of your balance in reserve. We will pay out up to the other 75%",
+        "The hold ends when your rate is back at 1.5% or less."
+      )
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate")
+    end
+
+    it "says that payouts are held back once the hold has started" do
+      hold_for_chargeback_rate!
+
+      mail = described_class.chargeback_rate_hold_started(seller.id, "4.2%")
+
+      expect(mail.to).to eq([seller.email])
+      expect(mail.subject).to eq("We now hold back part of your payouts")
+      expect(text_of(mail)).to include(
+        "we keep 25% of your balance in reserve and pay out up to the other 75%",
+        "your chargeback rate is 4.2%, and our limit is 1.5%.", "When it is back at 1.5% or less, we lift the hold"
+      )
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#tips-to-lower-your-rate")
+    end
+
+    it "speaks of a full pause in both emails while the reserve is switched off" do
+      Feature.activate(:disable_chargeback_rate_payout_reserve)
+      hold_for_chargeback_rate!
+
+      warning = described_class.chargeback_rate_warning(seller.id, "1.3%")
+      hold = described_class.chargeback_rate_hold_started(seller.id, "4.2%")
+
+      expect(text_of(warning)).to include("we will pause all your payouts. The pause ends when your rate is back at 1.5% or less.")
+      expect(hold.subject).to eq("Your payouts are paused")
+      expect(text_of(hold)).to include("We have paused all your payouts for now.")
+      [warning, hold].each { expect(text_of(_1)).not_to include("reserve") }
+    end
+
+    it "reads the seller and the hold from the primary, so a worker's replica lag cannot drop the email" do
+      hold_for_chargeback_rate!
+
+      reads = reads_with_pin_state(of: ["User Load", "Comment Load"]) do
+        described_class.chargeback_rate_warning(seller.id, "1.3%").message
+        described_class.chargeback_rate_hold_started(seller.id, "4.2%").message
+      end
+
+      expect(reads.map(&:first).uniq).to match_array(["User Load", "Comment Load"])
+      expect(reads.map(&:last)).to all(be(true))
+    end
+
+    it "sends nothing to a suspended seller, and no hold email once the hold is lifted" do
+      expect(described_class.chargeback_rate_hold_started(seller.id, "4.2%").message).to be_a(ActionMailer::Base::NullMail)
+
+      hold_for_chargeback_rate!
+      seller.update!(user_risk_state: "suspended_for_fraud")
+
+      expect(described_class.chargeback_rate_warning(seller.id, "1.3%").message).to be_a(ActionMailer::Base::NullMail)
+      expect(described_class.chargeback_rate_hold_started(seller.id, "4.2%").message).to be_a(ActionMailer::Base::NullMail)
     end
   end
 

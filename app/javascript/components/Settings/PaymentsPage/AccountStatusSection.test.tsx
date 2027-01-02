@@ -107,3 +107,30 @@ describe("optional review connections", () => {
     expect(screen.getByRole("link", { name: "Complete verification" })).toBeTruthy();
   });
 });
+
+describe("chargeback rate warning", () => {
+  const nothingToReport = {
+    ...status,
+    show_section: false,
+    compliance_actions: [],
+    gumroad_status: null,
+    social_connections_for_review: null,
+  };
+
+  it("shows the warning to a seller with nothing else to report", () => {
+    render(
+      <AccountStatusSection
+        accountStatus={nothingToReport}
+        payoutsPausedBy={null}
+        chargebackRateWarning={{ volume: "1.3%", window_days: 365, limit_percent: 1.5, reserve_percent: 25 }}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toContain("Your chargeback rate is 1.3% by sales value");
+    expect(screen.getByRole("link", { name: "See how to lower your rate" })).toBeTruthy();
+  });
+
+  it("renders nothing when there is no warning either", () => {
+    const { container } = render(<AccountStatusSection accountStatus={nothingToReport} payoutsPausedBy={null} />);
+    expect(container.childElementCount).toBe(0);
+  });
+});

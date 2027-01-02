@@ -20,7 +20,7 @@ class ContactingCreatorMailer < ApplicationMailer
 
   # Registered above `after_action :deliver_email` on purpose: the template renders inside that
   # callback, and an around filter only encloses the callbacks declared after it.
-  around_action :read_from_primary, only: %i[notify chargeback_lost]
+  around_action :read_from_primary, only: %i[notify chargeback_lost chargeback_rate_warning chargeback_rate_hold_started]
   after_action :deliver_email
   after_action :send_push_notification!, only: :notify
   # `around` rather than `after`, because the notice claimed at render has to be given back on every
@@ -1091,6 +1091,25 @@ class ContactingCreatorMailer < ApplicationMailer
     @subject = "Important: Your refund policy has been updated"
   end
 
+  # Sent by Purchase::Blockable#pause_payouts_for_seller_based_on_chargeback_rate!, which passes the rate it
+  # measured. Reading it again here could take a minute for a large seller.
+  def chargeback_rate_warning(seller_id, rate)
+    @seller = User.find(seller_id)
+    return do_not_send unless @seller.account_active?
+    @rate = rate
+    @reserve_percent = User.chargeback_rate_hold_reserve_percent
+    @subject = "Your chargeback rate is close to our limit"
+  end
+
+  # Sent by the same check when the hold starts.
+  def chargeback_rate_hold_started(seller_id, rate)
+    @seller = User.find(seller_id)
+    return do_not_send unless @seller.account_active? && @seller.payouts_paused_for_chargeback_rate?
+    @rate = rate
+    @reserve_percent = User.chargeback_rate_hold_reserve_percent
+    @subject = @reserve_percent ? "We now hold back part of your payouts" : "Your payouts are paused"
+  end
+
   def product_level_refund_policies_reverted(seller_id)
     @seller = User.find(seller_id)
     @subject = "Important: Refund policy changes effective immediately"
@@ -1163,7 +1182,7 @@ class ContactingCreatorMailer < ApplicationMailer
 
     # Delivered by a worker seconds after the commit, so a replica read can miss rows the template
     # walks lazily — a sale's tip or affiliate credit — and drop their line without raising, or read
-    # a dispute as still open and drop the whole email.
+    # a dispute as still open, or a payout hold as not started, and drop the whole email.
     def read_from_primary(&block)
       ApplicationRecord.connected_to(role: :writing, &block)
     end

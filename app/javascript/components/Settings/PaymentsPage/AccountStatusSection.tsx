@@ -1,7 +1,8 @@
 import * as React from "react";
 
-import type { AutomaticPayoutHold } from "$app/components/Payouts";
+import type { AutomaticPayoutHold, ChargebackRateWarning } from "$app/components/Payouts";
 import { AutomaticPayoutHoldNotice } from "$app/components/Payouts/AutomaticPayoutHoldNotice";
+import { ChargebackRateWarningNotice } from "$app/components/Payouts/ChargebackRateWarningNotice";
 import { Alert } from "$app/components/ui/Alert";
 
 const SOCIAL_PROVIDER_NAMES = { twitter: "X", youtube: "YouTube", tiktok: "TikTok" };
@@ -46,16 +47,18 @@ export default function AccountStatusSection({
   accountStatus,
   payoutsPausedBy,
   hold = null,
+  chargebackRateWarning = null,
   pausedByUser = false,
   canEditSettings = true,
 }: {
   accountStatus: AccountStatus;
   payoutsPausedBy: "stripe" | "admin" | "system" | "user" | null;
   hold?: AutomaticPayoutHold | null;
+  chargebackRateWarning?: ChargebackRateWarning | null;
   pausedByUser?: boolean;
   canEditSettings?: boolean;
 }) {
-  if (!accountStatus.show_section) return null;
+  if (!accountStatus.show_section && !chargebackRateWarning) return null;
 
   const payoutPausedReason =
     payoutsPausedBy === "stripe" ? (
@@ -149,6 +152,12 @@ export default function AccountStatusSection({
       {showPayoutPausedAlert ? (
         <Alert role="status" variant="warning">
           {payoutPausedReason}
+        </Alert>
+      ) : null}
+
+      {chargebackRateWarning ? (
+        <Alert role="status" variant="warning">
+          <ChargebackRateWarningNotice warning={chargebackRateWarning} />
         </Alert>
       ) : null}
 

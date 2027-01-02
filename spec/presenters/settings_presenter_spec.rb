@@ -895,6 +895,7 @@ describe SettingsPresenter do
         },
         payouts_paused_internally: false,
         automatic_payout_hold: nil,
+        chargeback_rate_warning: nil,
         payouts_paused_by: nil,
         payouts_paused_by_user: false,
         payout_threshold_cents: Payouts::MIN_AMOUNT_CENTS,
@@ -1907,6 +1908,19 @@ describe SettingsPresenter do
 
         seller.update!(payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_ADMIN)
         expect(presenter.payments_props[:automatic_payout_hold]).to be_nil
+      end
+    end
+
+    context "when the seller was warned that their chargeback rate is close to the limit" do
+      it "gives the rate and the limit" do
+        seller.comments.create!(
+          content: "Warned by email: chargeback rate (1.3%)",
+          comment_type: Comment::COMMENT_TYPE_NOTE,
+          author_name: User::CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR
+        )
+        allow(seller).to receive(:lost_chargebacks_for_payout_gate).and_return({ volume: "1.3%", count: "1.0%" })
+
+        expect(presenter.payments_props[:chargeback_rate_warning]).to eq({ volume: "1.3%", window_days: 365, limit_percent: 1.5, reserve_percent: 25 })
       end
     end
 

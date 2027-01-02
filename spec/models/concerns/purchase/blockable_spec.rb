@@ -2628,17 +2628,77 @@ describe Purchase::Blockable do
           .and_return({ volume: "#{User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS}%", count: "10.0%" })
       end
 
-      it "does not pause payouts" do
-        purchase.pause_payouts_for_seller_based_on_chargeback_rate!
+      it "warns the seller but does not pause payouts" do
+        expect do
+          purchase.pause_payouts_for_seller_based_on_chargeback_rate!
+        end.to have_enqueued_mail(ContactingCreatorMailer, :chargeback_rate_warning).with(seller.id, "#{User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS}%")
 
         expect(seller.reload.payouts_paused_internally?).to be(false)
         expect(seller.payouts_paused_by_source).to be_nil
       end
+    end
 
-      it "does not create a comment" do
+    context "when chargeback volume is close to the limit" do
+      let(:warning_rate) { "#{User::CHARGEBACK_RATE_WARNING_THRESHOLD}%" }
+
+      before do
+        allow(seller).to receive(:lost_chargebacks_for_payout_gate).and_return({ volume: warning_rate, count: "5.0%" })
+      end
+
+      it "emails the seller once and notes it, without holding payouts" do
         expect do
-          purchase.pause_payouts_for_seller_based_on_chargeback_rate!
-        end.to_not change { seller.comments.count }
+          2.times { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }
+        end.to have_enqueued_mail(ContactingCreatorMailer, :chargeback_rate_warning).with(seller.id, warning_rate).once
+
+        expect(seller.reload.payouts_paused_internally?).to be(false)
+        expect(seller.comments.sole).to have_attributes(
+          content: "Warned by email: chargeback rate (#{warning_rate}) is close to the #{User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS}% volume limit over the last #{User::PAYOUT_CHARGEBACK_RATE_WINDOW.inspect}.",
+          comment_type: Comment::COMMENT_TYPE_NOTE,
+          author_name: User::CHARGEBACK_RATE_WARNING_COMMENT_AUTHOR
+        )
+      end
+
+      it "warns again on a dispute after the interval" do
+        purchase.pause_payouts_for_seller_based_on_chargeback_rate!
+
+        travel_to(User::CHARGEBACK_RATE_WARNING_INTERVAL.from_now - 1.day) do
+          expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }
+            .not_to have_enqueued_mail(ContactingCreatorMailer, :chargeback_rate_warning)
+        end
+
+        travel_to(User::CHARGEBACK_RATE_WARNING_INTERVAL.from_now + 1.day) do
+          expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }
+            .to have_enqueued_mail(ContactingCreatorMailer, :chargeback_rate_warning).once
+        end
+      end
+
+      it "stays silent just under the warning threshold" do
+        allow(seller).to receive(:lost_chargebacks_for_payout_gate)
+          .and_return({ volume: "#{User::CHARGEBACK_RATE_WARNING_THRESHOLD - 0.1}%", count: "5.0%" })
+
+        expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }.not_to have_enqueued_mail(ContactingCreatorMailer)
+        expect(seller.comments).to be_empty
+      end
+
+      it "does not warn a suspended seller" do
+        seller.update!(user_risk_state: "suspended_for_fraud")
+
+        expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }.not_to have_enqueued_mail(ContactingCreatorMailer)
+        expect(seller.comments).to be_empty
+      end
+
+      it "does not warn a seller whose card sales go to their own Stripe account" do
+        allow(seller).to receive(:has_stripe_account_connected?).and_return(true)
+
+        expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }.not_to have_enqueued_mail(ContactingCreatorMailer)
+        expect(seller.comments).to be_empty
+      end
+
+      it "does not warn a seller whose payouts are already held" do
+        seller.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+
+        expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }.not_to have_enqueued_mail(ContactingCreatorMailer)
+        expect(seller.comments).to be_empty
       end
     end
 
@@ -2725,6 +2785,7 @@ describe Purchase::Blockable do
       # Relabelling that pause "system" would hand it to the chargeback release job.
       it "leaves an admin pause written while the rate was being computed" do
         admin = create(:admin_user)
+        allow(ContactingCreatorMailer).to receive(:chargeback_rate_hold_started)
         allow(seller).to receive(:lost_chargebacks_for_payout_gate) do
           User.find(seller.id).update!(payouts_paused_internally: true, payouts_paused_by: admin.id)
           { volume: "4.2%", count: "15.0%" }
@@ -2738,6 +2799,27 @@ describe Purchase::Blockable do
         expect(seller.payouts_paused_internally?).to be(true)
         expect(seller.payouts_paused_by).to eq(admin.id)
         expect(seller.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_ADMIN)
+        expect(ContactingCreatorMailer).not_to have_received(:chargeback_rate_hold_started)
+      end
+
+      it "emails the seller once that the hold started" do
+        expect do
+          2.times { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }
+        end.to have_enqueued_mail(ContactingCreatorMailer, :chargeback_rate_hold_started).with(seller.id, "4.2%").once
+      end
+
+      it "holds the payouts of a suspended seller without an email" do
+        seller.update!(user_risk_state: "suspended_for_fraud")
+
+        expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }.not_to have_enqueued_mail(ContactingCreatorMailer)
+        expect(seller.reload.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_SYSTEM)
+      end
+
+      it "holds payouts without an email when card sales go to the seller's own Stripe account" do
+        allow(seller).to receive(:has_stripe_account_connected?).and_return(true)
+
+        expect { purchase.pause_payouts_for_seller_based_on_chargeback_rate! }.not_to have_enqueued_mail(ContactingCreatorMailer)
+        expect(seller.reload.payouts_paused_by_source).to eq(User::PAYOUT_PAUSE_SOURCE_SYSTEM)
       end
 
       it "takes over a Stripe pause as before" do
