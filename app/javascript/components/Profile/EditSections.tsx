@@ -21,7 +21,7 @@ import { ReactSortable as Sortable } from "react-sortablejs";
 
 import {
   Section as BaseSection,
-  FeaturedProductSection,
+  FeaturedProductSection as SavedFeaturedProductSection,
   getProduct,
   PostsSection,
   RichTextSection,
@@ -69,6 +69,8 @@ import {
 } from "./Sections";
 
 type ProductsSection = SavedProductsSection & { search_results: SearchResults };
+// Only the seller's view of a product page carries `props`; the profile editor fetches the product.
+type FeaturedProductSection = SavedFeaturedProductSection & { props?: ProductProps | null };
 type EditProduct = { id: string; name: string };
 export type Section =
   | ProductsSection
@@ -648,15 +650,19 @@ const FeaturedProductSectionView = ({
   const updateSection = (updated: Partial<FeaturedProductSection>) =>
     dispatch({ type: "update-section", updated: { ...section, ...updated } });
 
-  const [props, setProps] = React.useState<ProductProps | null>(null);
+  // With controls the selection can change, so only a read-only view can rely on the embedded product.
+  const embeddedProps = controls ? undefined : section.props;
+  const isEmbedded = embeddedProps !== undefined;
+  const [fetchedProps, setProps] = React.useState<ProductProps | null>(null);
+  const props = isEmbedded ? embeddedProps : fetchedProps;
   React.useEffect(() => {
-    if (!section.featured_product_id) return;
+    if (isEmbedded || !section.featured_product_id) return;
     setProps(null);
     void getProduct(section.featured_product_id).then(setProps, (e: unknown) => {
       assertResponseError(e);
       showAlert(e.message, "error");
     });
-  }, [section.featured_product_id]);
+  }, [section.featured_product_id, isEmbedded]);
 
   return (
     <SectionLayout
@@ -683,7 +689,7 @@ const FeaturedProductSectionView = ({
     >
       {props ? (
         <FeaturedProductView props={props} />
-      ) : section.featured_product_id ? (
+      ) : section.featured_product_id && !isEmbedded ? (
         <Skeleton className="h-128" />
       ) : null}
     </SectionLayout>

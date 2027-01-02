@@ -95,7 +95,10 @@ class ProductPresenter
   end
 
   def product_page_props(seller_custom_domain_url:, **kwargs)
-    sections_props = ProfileSectionsPresenter.new(seller: user, query: product.seller_profile_sections).props(request:, pundit_user:, seller_custom_domain_url:)
+    # Product pages are served on the seller's own domain, which has no endpoint for the section
+    # editor to fetch a featured product from, so the seller's own view needs it in the payload.
+    sections_props = ProfileSectionsPresenter.new(seller: user, query: product.seller_profile_sections)
+                                             .props(request:, pundit_user:, seller_custom_domain_url:, embed_featured_products: true)
     props = {
       **product_props(seller_custom_domain_url:, **kwargs),
       **sections_props,

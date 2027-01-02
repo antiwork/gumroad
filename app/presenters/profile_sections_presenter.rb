@@ -36,7 +36,7 @@ class ProfileSectionsPresenter
   # `omit_product` drops that product from every products section (the product-page storefront
   # catalog passes the product the buyer is already viewing) and keeps `total` consistent with
   # the omission.
-  def props(request:, pundit_user:, seller_custom_domain_url:, editing: pundit_user.seller == seller, include_default_products_section: false, omit_product: nil, known_product_id_limit: nil)
+  def props(request:, pundit_user:, seller_custom_domain_url:, editing: pundit_user.seller == seller, include_default_products_section: false, omit_product: nil, known_product_id_limit: nil, embed_featured_products: false)
     # `sections` is the single read the editor payload's shown_products arrays come from, so the
     # per-section list versions are computed from the exact ids the editor is handed below.
     sections = query.to_a
@@ -57,7 +57,7 @@ class ProfileSectionsPresenter
       show_ratings_filter: seller.links.alive.display_product_reviews.exists?,
       creator_profile: ProfilePresenter.new(seller:, pundit_user:).creator_profile,
       sections: section_cache.map do |props|
-        section_props(sections.find { _1.external_id == props[:id] }, cached_props: props, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product:, known_product_id_limit:)
+        section_props(sections.find { _1.external_id == props[:id] }, cached_props: props, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product:, known_product_id_limit:, embed_featured_products:)
       end
     }
     # New creators who haven't customized their profile yet get a virtual products section so
@@ -228,7 +228,7 @@ class ProfileSectionsPresenter
       ids.map { @card_products.fetch(_1.to_i) }
     end
 
-    def section_props(section, cached_props:, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product: nil, known_product_id_limit: nil)
+    def section_props(section, cached_props:, request:, pundit_user:, seller_custom_domain_url:, editing:, omit_product: nil, known_product_id_limit: nil, embed_featured_products: false)
       params = normalize_search_param_values!(request.query_parameters.slice(*VISITOR_SEARCH_PARAMS))
       # `editing` selects the owner/editing payload shape. Product visibility (hiding sold-out
       # products) instead follows the real viewer, so the seller still sees every product on their
@@ -291,18 +291,12 @@ class ProfileSectionsPresenter
           cached_props[:posts] = visible_posts(section:, with_previews: section.grid?)
         end
       when "SellerProfileFeaturedProductSection"
-        unless editing
-          featured_product_id = cached_props.delete(:featured_product_id)
-          # Scope to alive products: an orphaned reference (deleted/soft-deleted/banned
-          # product) is treated as "no featured product" instead of crashing on nil.
-          featured_product = featured_product_id.present? ? seller.products.alive.find_by_external_id(featured_product_id) : nil
-          cached_props.merge!(
-            {
-              props: featured_product.present? ?
-                       ProductPresenter.new(product: featured_product, pundit_user:, request:).product_props(seller_custom_domain_url:) :
-                       nil,
-            }
-          )
+        if !editing
+          cached_props[:props] = featured_product_props(cached_props.delete(:featured_product_id), request:, pundit_user:, seller_custom_domain_url:)
+        elsif embed_featured_products
+          # No pundit_user, so the featured product renders without edit controls, as in
+          # Settings::Profile::ProductsController.
+          cached_props[:props] = featured_product_props(cached_props[:featured_product_id], request:, pundit_user: nil, seller_custom_domain_url:)
         end
       when "SellerProfileWishlistsSection"
         cached_props[:wishlists] = WishlistPresenter
@@ -310,6 +304,15 @@ class ProfileSectionsPresenter
           .sort_by { |wishlist| cached_props[:shown_wishlists].index(wishlist[:id]) }
       end
       cached_props
+    end
+
+    # Scope to alive products: an orphaned reference (deleted/soft-deleted/banned product) is
+    # treated as "no featured product" instead of crashing on nil.
+    def featured_product_props(external_id, request:, pundit_user:, seller_custom_domain_url:)
+      featured_product = external_id.present? ? seller.products.alive.find_by_external_id(external_id) : nil
+      return if featured_product.nil?
+
+      ProductPresenter.new(product: featured_product, pundit_user:, request:).product_props(seller_custom_domain_url:)
     end
 
     # A storefront with dozens of products sections lists the same products in many of them. The
