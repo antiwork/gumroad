@@ -24,7 +24,15 @@ class RelaunchDormantUpdateService
     SellerLifecycleDaily.relaunchable.find_by(user_id: seller.id)
   end
 
+  # The nightly row can be a day old, so the account's standing is read again here: a seller we
+  # suspended or flagged since then must not be invited to relaunch what we took down (gp#7220).
+  def self.in_good_standing?(seller)
+    seller.account_active? && !seller.flagged?
+  end
+
   def self.reachable_row_for(seller)
+    return unless in_good_standing?(seller)
+
     dormant_row_for(seller)&.then { _1 if _1.send_eligible? && _1.reachable_audience_count.to_i.positive? }
   end
 
@@ -40,6 +48,7 @@ class RelaunchDormantUpdateService
   end
 
   def call
+    return Result.new(sent: false, reason: :not_in_good_standing) unless self.class.in_good_standing?(seller)
     return Result.new(sent: false, reason: :not_dormant) unless row
     return Result.new(sent: false, reason: :feature_off) unless Feature.active?(FEATURE, seller)
     return Result.new(sent: false, reason: :opted_out) unless opted_in?
