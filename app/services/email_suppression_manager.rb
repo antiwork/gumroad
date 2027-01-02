@@ -15,6 +15,15 @@ class EmailSuppressionManager
     }
   end
 
+  # An address becomes one segment of a SendGrid API path, so "/", "?", "#" and spaces in it
+  # must not read as URL syntax. "@" and "+" are legal there and stay as they are.
+  def self.path_segment(email)
+    value = email.to_s
+    return "_" if value == "." || value == ".."
+
+    ERB::Util.url_encode(value).gsub("%40", "@").gsub("%2B", "+")
+  end
+
   def initialize(email)
     @email = email
   end
@@ -23,7 +32,7 @@ class EmailSuppressionManager
     sendgrid_subusers.each_with_object(lists.index_with { [] }) do |(subuser, api_key), result|
       suppression = sendgrid(api_key).client.suppression
       lists.each do |list|
-        parsed_body = suppression.public_send(list)._(email).get.parsed_body
+        parsed_body = suppression.public_send(list)._(self.class.path_segment(email)).get.parsed_body
         next if parsed_body.blank?
         raise "Unexpected SendGrid response shape: #{parsed_body.inspect}" unless parsed_body.is_a?(Array)
 
@@ -47,7 +56,7 @@ class EmailSuppressionManager
     sendgrid_subusers.each_with_object(lists.index_with { [] }) do |(subuser, api_key), result|
       suppression = sendgrid(api_key).client.suppression
       lists.each do |list|
-        next unless successful_response?(suppression.public_send(list)._(email).delete.status_code)
+        next unless successful_response?(suppression.public_send(list)._(self.class.path_segment(email)).delete.status_code)
         result[list] << subuser
       end
     end
