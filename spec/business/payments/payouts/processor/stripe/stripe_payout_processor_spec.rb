@@ -21,6 +21,45 @@ describe StripePayoutProcessor do
     end
   end
 
+  describe "a saved bank account that belongs to someone else" do
+    before { travel_to(Time.utc(2027, 1, 8, 12)) }
+
+    let(:seller) { create(:compliant_user) }
+    let!(:bank_account) { create(:azerbaijan_bank_account, user: seller, stripe_bank_account_id: "ba_saved") }
+
+    before do
+      create(:merchant_account, user: seller, charge_processor_merchant_id: "acct_azerbaijan")
+      create(:balance, user: seller, amount_cents: 200_00, date: 3.days.ago)
+      bank_account.update_column(:account_number, "AZ03NABZ01350100000000002944")
+    end
+
+    it "skips the payout and tells the seller which IBAN to enter" do
+      expect(Payouts.is_user_payable(seller, Date.yesterday, add_comment: true)).to be(false)
+
+      expect(seller.comments.with_type_payout_note.pluck(:content)).to eq(
+        ["Payout on January 8, 2027 was skipped because the IBAN saved at the time belongs to someone else, such as a bank or company. We can send your payouts once the IBAN of a bank account in your name is saved in your payment settings."]
+      )
+      expect(seller.latest_seller_visible_payout_note).to be_present
+      expect(described_class.has_valid_payout_info?(seller)).to be(false)
+    end
+
+    it "pays out again once the seller saves the IBAN of their own account" do
+      bank_account.mark_deleted!
+      create(:azerbaijan_bank_account, user: seller, stripe_bank_account_id: "ba_own")
+
+      expect(Payouts.is_user_payable(seller.reload, Date.yesterday)).to be(true)
+      expect(described_class.has_valid_payout_info?(seller)).to be(true)
+    end
+
+    it "does not hold a seller who is paid through their own Stripe account" do
+      seller.update!(check_merchant_account_is_linked: true)
+      create(:merchant_account_stripe_connect, user: seller)
+
+      expect(described_class.is_user_payable(seller.reload, 200_00)).to be(true)
+      expect(described_class.has_valid_payout_info?(seller)).to be(true)
+    end
+  end
+
   describe ".pay_out_currency?" do
     let(:seller) { create(:user) }
     let(:merchant_account) { create(:merchant_account, user: seller, currency: Currency::GBP, charge_processor_merchant_id: "acct_replaced_bank") }

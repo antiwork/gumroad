@@ -105,7 +105,8 @@ class User::CreateBrandAccountService
 
   # Offer the checkbox only when the copy can produce a payout the new account
   # can use. Legal identity alone is not one. A blocked-country bank is not one,
-  # even when the legal country could create a Connect account.
+  # even when the legal country could create a Connect account. Neither is an
+  # account that is known to belong to someone else.
   def self.payout_setup_portable?(creator)
     creator.payment_address.present? || bank_details_will_be_copied?(creator)
   end
@@ -117,7 +118,7 @@ class User::CreateBrandAccountService
     return false unless bank_account_portable?(creator)
 
     bank = creator.active_bank_account
-    bank.present? && !bank.is_a?(CardBankAccount) && !blocked_payout_country?(bank.country)
+    bank.present? && !bank.is_a?(CardBankAccount) && !bank.third_party_account_number? && !blocked_payout_country?(bank.country)
   end
 
   private

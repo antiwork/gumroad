@@ -100,7 +100,7 @@ describe AzerbaijanBankAccount do
   end
 
   describe "an IBAN at the central bank" do
-    let(:message) { "That IBAN belongs to your bank, not to you. Enter the IBAN of your own account." }
+    let(:message) { "That IBAN belongs to someone else, such as a bank or company. Enter the IBAN of a bank account in your name." }
 
     it "refuses a bank's own correspondent account" do
       ["AZ37NABZ01350100000000001944", "AZ03NABZ01350100000000002944", "az46nabz01350100000000015944"].each do |account_number|

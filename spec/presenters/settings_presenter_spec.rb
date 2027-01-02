@@ -1531,6 +1531,28 @@ describe SettingsPresenter do
         end
       end
 
+      describe "a saved IBAN that belongs to someone else" do
+        let!(:bank_account) { create(:azerbaijan_bank_account, user: seller) }
+
+        before { bank_account.update_column(:account_number, "AZ03NABZ01350100000000002944") }
+
+        it "asks the seller for the IBAN of their own account" do
+          account_status = presenter.payments_props[:account_status]
+
+          expect(account_status[:show_section]).to eq(true)
+          expect(account_status[:compliance_actions]).to eq(
+            [{ message: "The IBAN you saved belongs to someone else, such as a bank or company, so we can't send your payouts to it. Enter the IBAN of a bank account in your name.", href: nil }]
+          )
+        end
+
+        it "stays quiet for a seller who is paid through their own Stripe account" do
+          seller.update!(check_merchant_account_is_linked: true)
+          create(:merchant_account_stripe_connect, user: seller)
+
+          expect(presenter.payments_props[:account_status][:compliance_actions]).to eq([])
+        end
+      end
+
       it "flags the Stripe account as rejected and hides the remediation link when the rejection is terminal" do
         merchant_account = create(:merchant_account, user: seller, stripe_disabled_reason: "rejected.listed")
         create(:balance, user: seller, merchant_account:, amount_cents: 50)
