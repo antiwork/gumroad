@@ -57,7 +57,8 @@ class AzerbaijanBankAccount < BankAccount
 
   private
     def central_bank_account_number?
-      self[:account_number].to_s.strip.upcase.match?(CENTRAL_BANK_IBAN_REGEX)
+      # Older payout settings kept spaces between IBAN groups, but Stripe received the number without them.
+      self[:account_number].to_s.gsub(/[[:space:]\p{Cf}-]/, "").upcase.match?(CENTRAL_BANK_IBAN_REGEX)
     end
 
     def refuse_central_bank_account_number

@@ -131,6 +131,14 @@ describe AzerbaijanBankAccount do
       expect(BankAccount.user_ids_identified_by(["central_bank"])).to be_empty
     end
 
+    it "excludes grouped central bank IBANs from both sides of a fingerprint match" do
+      account = create(:azerbaijan_bank_account, stripe_fingerprint: "grouped_iban")
+      account.update_column(:account_number, "AZ37 NABZ 0135 0100 0000 0000 1944")
+
+      expect(account.user.bank_accounts.identifying_stripe_fingerprints).to be_empty
+      expect(BankAccount.user_ids_identified_by(["grouped_iban"])).to be_empty
+    end
+
     it "still identifies sellers who share an ordinary IBAN" do
       accounts = create_list(:azerbaijan_bank_account, 2, stripe_fingerprint: "ordinary")
 
