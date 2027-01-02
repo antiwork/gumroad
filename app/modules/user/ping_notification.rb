@@ -9,12 +9,8 @@ module User::PingNotification
 
   def send_test_ping(url)
     latest_sale = sales.last
-    # Distinct sentinel rather than nil: HTTParty::Response overrides #nil? to
-    # return true for empty-bodied responses, so callers must never use nil/truthiness
-    # checks to distinguish "no sales" from a real response (see TestPingsController).
+    # A distinct sentinel, so "no sales" can't be mistaken for a response (see TestPingsController).
     return :no_sales if latest_sale.blank?
-
-    URI.parse(url) # TestPingsController.create catches URI::InvalidURIError
 
     # A receiver routes on resource_name, and every live sale ping carries it; a test payload that
     # drops it makes the integration look broken. Purchase::PingNotification omits a nil argument.
@@ -35,7 +31,22 @@ module User::PingNotification
     # signature the real pings do.
     headers.merge!(PingSignature.headers(secret: ping_signing_secret, body: ping_params)) if ping_signing_secret.present?
 
-    HTTParty.post(url, body: ping_params, timeout: 5, headers:)
+    # Same transport as a live ping (PostToIndividualPingEndpointWorker), so a URL that passes the
+    # test is one that real pings can reach.
+    options = {
+      body: ping_params.is_a?(Hash) ? HTTParty::HashConversions.to_params(ping_params) : ping_params,
+      headers:,
+      max_redirects: PostToIndividualPingEndpointWorker::MAX_REDIRECTS,
+      allow_unfollowed_redirects: true,
+      http_options: { open_timeout: 5, read_timeout: 5 }
+    }
+    uri = URI.parse(url)
+    if uri.userinfo.present?
+      user, password = uri.userinfo.split(":", 2)
+      options[:request_proc] = ->(request) { request.basic_auth(user, password) }
+    end
+
+    SsrfFilter.post(url, options)
   end
 
   # On the primary: workers read from a replica, and a ping sent just after a rotation and signed with
