@@ -62,12 +62,24 @@ module HelpCenter::ArticleText
   # staleness these endpoints exist to remove. (Production already namespaces the whole cache by
   # revision; keying it here means development and any other environment behave the same way.)
   def plain_text(article, seller: nil)
+    cached("article_text", article, seller:) { |early_payouts| render_plain_text(article, early_payouts:) }
+  end
+
+  # The complete article as Markdown, which keeps the links, lists and tables.
+  def markdown(article, seller: nil)
+    cached("article_markdown", article, seller:) do |early_payouts|
+      body = HelpCenter::HtmlToMarkdown.call(render_html(article, early_payouts:), base_url: article_url(article))
+      "# #{article.title}\n\nSource: #{article_url(article)}\n\n#{body}\n"
+    end
+  end
+
+  def cached(format, article, seller:)
     # Sellers with the same rollout settings share the same article text.
     variant = +""
     variant << "/local_payout_minimums" if Country::PayoutMinimum.show_in_help_center?
     early_payouts = article.slug == "13-getting-paid" && EarlyPayoutsService.enabled_for?(seller)
     variant << "/early_payouts" if early_payouts
-    Rails.cache.fetch("help_center/article_text/#{cache_version}/#{article.slug}#{variant}") { render_plain_text(article, early_payouts:) }
+    Rails.cache.fetch("help_center/#{format}/#{cache_version}/#{article.slug}#{variant}") { yield early_payouts }
   end
 
   # Identifies the deployed code, so a deploy that edits an article invalidates its cached text.
@@ -150,9 +162,12 @@ module HelpCenter::ArticleText
     "#{PROTOCOL}://#{DOMAIN}/help/article/#{article.slug}"
   end
 
+  def render_html(article, early_payouts:)
+    ApplicationController.render(partial: article.to_partial_path, locals: { early_payouts: })
+  end
+
   def render_plain_text(article, early_payouts: EarlyPayoutsService.enabled_for?(nil))
-    html = ApplicationController.render(partial: article.to_partial_path, locals: { early_payouts: })
-    document = Nokogiri::HTML::DocumentFragment.parse(html)
+    document = Nokogiri::HTML::DocumentFragment.parse(render_html(article, early_payouts:))
     document.css(IGNORED_SELECTORS).each(&:remove)
     # Put each block element's text on its own line: without this, a list of six links collapses
     # into one run-on sentence that reads as a single unrelated phrase.

@@ -44,6 +44,41 @@ describe "Markdown copies of the developer docs", type: :request do
     expect(response.body).to include("| Parameter | Description |\n| --- | --- |\n| sale_id |")
   end
 
+  it "serves the help center index with every article" do
+    get "/help.md"
+
+    expect(response.media_type).to eq("text/markdown")
+    expect(response.headers["Link"]).to eq(%(<#{help_center_root_url}>; rel="canonical"))
+    expect(response.body).to start_with("# Gumroad Help Center\n\n## ")
+    expect(response.body.scan(%r{\]\((\S+)\): }).flatten).to match_array(HelpCenter::Article.all.map { help_center_article_url(_1, format: :md) })
+  end
+
+  it "serves each help article, and sends an unknown one to the help center" do
+    get "/help/article/66-gumroads-fees.md"
+
+    expect(response.media_type).to eq("text/markdown")
+    expect(response.headers["Link"]).to eq(%(<#{help_center_article_url("66-gumroads-fees")}>; rel="canonical"))
+    expect(response.body).to include("# Gumroad's fees\n", "we charge a 10% + $0.50 fee per transaction")
+
+    get "/help/article/0-unicorns.md"
+    expect(response).to redirect_to(help_center_root_path)
+  end
+
+  %w[/help /help/article/66-gumroads-fees].each do |path|
+    it "answers #{path} in Markdown when the reader asks for it first, and links the copy from the page" do
+      get path, headers: { "Accept" => agent_accept }
+
+      expect(response.media_type).to eq("text/markdown")
+      expect(response.headers["Vary"]).to include("Accept")
+
+      get path, headers: { "Accept" => browser_accept }
+
+      expect(response.media_type).to eq("text/html")
+      expect(response.headers["Vary"]).to include("Accept")
+      expect(Nokogiri::HTML(response.body).at_css("link[type='text/markdown']")["href"]).to end_with("#{path}.md")
+    end
+  end
+
   %w[/api /ping].each do |path|
     it "answers #{path} in Markdown when the reader asks for it first" do
       get path, headers: { "Accept" => agent_accept }

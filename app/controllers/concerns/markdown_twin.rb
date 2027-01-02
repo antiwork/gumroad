@@ -23,6 +23,10 @@ module MarkdownTwin
       html = Redcarpet::Markdown.new(Redcarpet::Render::HTML.new(escape_html: true), MARKDOWN_EXTENSIONS).render(body)
 
       @seo_article_fallback = { title: heading.delete_prefix("# "), html: }
+      link_markdown_twin(url)
+    end
+
+    def link_markdown_twin(url)
       set_meta_tag(tag_name: "link", rel: "alternate", type: "text/markdown", href: url, head_key: "markdown-twin")
     end
 end
