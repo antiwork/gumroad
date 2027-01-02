@@ -80,6 +80,7 @@ const customer: Customer = {
   refunded: false,
   partially_refunded: false,
   chargedback: false,
+  dispute_lost: false,
   paypal_refund_expired: false,
   has_options: false,
   option: null,
