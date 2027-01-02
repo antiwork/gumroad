@@ -158,6 +158,50 @@ describe Api::Mobile::InstallmentsController do
     end
   end
 
+  describe "with a purchase whose product update is listed in the library" do
+    let(:product) { create(:product, user: seller) }
+    let!(:purchase) { create(:purchase, link: product, purchaser: reader, email: reader.email) }
+
+    def expect_listed_post_to_open(listed_post)
+      expect(Purchase.find(purchase.id).update_json_data_for_mobile.pluck(:external_id)).to include(listed_post.external_id)
+
+      get :show, params: params.merge(id: listed_post.external_id, purchase_id: purchase.external_id)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "opens a workflow post that was emailed for another product of the seller" do
+      workflow_post = create(:seller_post, :published, seller:, workflow: create(:seller_workflow, seller:))
+      other_purchase = create(:purchase, link: create(:product, user: seller), purchaser: reader, email: reader.email)
+      create(:creator_contacting_customers_email_info_sent, installment: workflow_post, purchase: other_purchase)
+
+      expect_listed_post_to_open(workflow_post)
+    end
+
+    it "opens a post that was emailed for an earlier purchase of the product" do
+      post.update!(created_before: 1.week.ago)
+      earlier_purchase = create(:purchase, link: product, purchaser: reader, email: reader.email, created_at: 1.month.ago)
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: earlier_purchase)
+
+      expect_listed_post_to_open(post)
+    end
+
+    it "opens a post whose email bounced" do
+      post.update!(created_before: 1.week.ago)
+      create(:creator_contacting_customers_email_info, installment: post, purchase:, state: "bounced")
+
+      expect_listed_post_to_open(post)
+    end
+
+    it "refuses the post to another account" do
+      post.update!(created_before: 1.week.ago)
+      earlier_purchase = create(:purchase, link: product, purchaser: reader, email: reader.email, created_at: 1.month.ago)
+      create(:creator_contacting_customers_email_info_sent, installment: post, purchase: earlier_purchase)
+
+      get :show, params: params.merge(purchase_id: purchase.external_id, access_token: access_token_for(create(:user)))
+      expect_no_related_object
+    end
+  end
+
   describe "with a subscription" do
     let(:subscription) { create(:subscription, link: product, user: reader) }
 
@@ -227,6 +271,7 @@ describe Api::Mobile::InstallmentsController do
       expect(response.parsed_body.dig("installment", "published_at")).to eq(sent_at.as_json)
 
       renewal.update!(stripe_refunded: true)
+      subscription.original_purchase.email_infos.destroy_all
       get :show, params: by_membership
       expect_no_related_object
       get :show, params: by_payment
@@ -260,9 +305,19 @@ describe Api::Mobile::InstallmentsController do
       expect_no_related_object
     end
 
-    it "does not count an unsent email for a member outside the audience" do
+    it "opens for a member who joined again the cancellation post of the first membership" do
+      first_membership = create(:subscription, link: product, user: reader, cancelled_at: 1.week.ago, deactivated_at: 1.week.ago)
+      first_signup = create(:membership_purchase, link: product, subscription: first_membership, purchaser: reader, email: subscription.original_purchase.email)
+      workflow = create(:workflow, seller:, link: product, workflow_trigger: Workflow::MEMBER_CANCELLATION_WORKFLOW_TRIGGER)
+      cancellation = create(:published_installment, link: product, workflow:)
+      create(:creator_contacting_customers_email_info_sent, installment: cancellation, purchase: first_signup)
+
+      get :show, params: params.merge(id: cancellation.external_id, subscription_id: subscription.external_id)
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "refuses a post from before the membership that was never emailed to the member" do
       post.update!(created_before: 1.day.ago)
-      create(:creator_contacting_customers_email_info, installment: post, purchase: subscription.original_purchase)
 
       get :show, params: params.merge(subscription_id: subscription.external_id)
       expect_no_related_object
@@ -461,7 +516,7 @@ describe Api::Mobile::InstallmentsController do
       get :show, params: params.merge(id: audience_post.external_id, follower_id: follower.external_id)
 
       expect(response).to have_http_status(:ok)
-      expect(response.parsed_body).to eq({ success: true, installment: audience_post.installment_mobile_json_data(follower:) }.as_json)
+      expect(response.parsed_body).to eq({ success: true, installment: audience_post.installment_mobile_json_data }.as_json)
     end
 
     it "refuses a post that needs a purchase" do
@@ -479,6 +534,40 @@ describe Api::Mobile::InstallmentsController do
     it "refuses another seller's post" do
       get :show, params: params.merge(id: create(:audience_post, published_at: Time.current).external_id, follower_id: follower.external_id)
 
+      expect_no_related_object
+    end
+  end
+
+  describe "with a notification that names no purchase or follower" do
+    let(:affiliate_post) { create(:affiliate_post, :published, seller:) }
+    let(:get_params) { params.merge(id: affiliate_post.external_id) }
+
+    it "opens the post for an affiliate of the seller, with the link that all its readers share" do
+      create(:direct_affiliate, seller:, affiliate_user: reader).products << product
+
+      get :show, params: get_params
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body.dig("installment", "url_redirect_external_id")).to eq(affiliate_post.follower_or_audience_url_redirect.external_id)
+      expect { get :show, params: get_params }.not_to change(UrlRedirect, :count)
+    end
+
+    it "keeps the post for an address that received it" do
+      create(:sent_post_email, post: affiliate_post, email: reader.email)
+
+      get :show, params: get_params
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "refuses an account outside the audience" do
+      expect { get :show, params: get_params }.not_to change(UrlRedirect, :count)
+      expect_no_related_object
+    end
+
+    it "refuses an account that did not confirm the address" do
+      create(:sent_post_email, post: affiliate_post, email: reader.email)
+      reader.update!(confirmed_at: nil)
+
+      get :show, params: get_params
       expect_no_related_object
     end
   end
