@@ -385,6 +385,43 @@ describe "Manage page that a seller's own site opens for a signed-in buyer", typ
       expect(page_props(browser.response)["subscription"]).to include("pending_cancellation" => true)
     end
 
+    context "when the seller offers a lower price to a buyer who cancels" do
+      let(:membership) do
+        card = create(:indian_stripe_credit_card, card_country: Compliance::Countries::USA.alpha2)
+        product = create(:membership_product_with_preset_tiered_pricing, user: seller, recurrence_price_values: [{ "monthly": { enabled: true, price_cents: 10_00 } }, { "monthly": { enabled: true, price_cents: 20_00 } }])
+        create(:percentage_cancellation_discount_offer_code, user: seller, products: [product], amount_percentage: 25)
+        subscription = create(:subscription, link: product, credit_card: card)
+        create(:membership_purchase, subscription:, link: product, tier: product.tiers.first, price_cents: 10_00, displayed_price_cents: 10_00, credit_card: card)
+        subscription
+      end
+
+      before { Feature.activate_user(Subscription::CancellationOffer::FEATURE, seller) }
+
+      # A frame on another site gets no cookies, so it never sees a message that the server leaves for the next page.
+      it "confirms acceptance in the frame without a cookie" do
+        session = manage_session
+        revision = Subscription::CancellationOffer.new(membership).plan_revision
+        accept = lambda do |terms|
+          browser = open_session { _1.host! DOMAIN }
+          browser.post accept_cancellation_offer_subscription_path(membership.external_id), params: { manage_session: session, embed: true, plan_revision: revision, **terms }, headers: { "X-Inertia" => "true" }, as: :json
+          expect(browser.request.flash).to be_empty
+          if browser.response.redirect?
+            expect(browser.response.location).to eq(manage_subscription_url(membership.external_id, host: DOMAIN, embed: true, manage_session: session))
+            browser.follow_redirect!
+            page_props(browser.response)
+          else
+            browser.response.parsed_body.fetch("props")
+          end
+        end
+
+        offer = { "price" => 7_50, "regular_price" => 10_00, "payments" => 3, "plan_revision" => revision }
+        [{ price_cents: 5_00, payments: 3 }, { price_cents: 7_50, payments: nil }].each do |old_terms|
+          expect(accept.(old_terms)).to include("offer_accepted" => false, "subscription" => hash_including("next_charge_price" => 10_00, "cancellation_offer" => offer))
+        end
+        expect(accept.({ price_cents: 7_50, payments: 3 })).to include("offer_accepted" => true, "subscription" => hash_including("next_charge_price" => 7_50, "cancellation_offer" => nil))
+      end
+    end
+
     it "shows the change that the buyer scheduled, not the seller's new price, here and in a tab, and lets the buyer take back a dearer one" do
       scheduled = create(:subscription_plan_change, subscription: membership, tier: membership.tier, recurrence: "yearly", quantity: 2, perceived_price_cents: 20_00)
       new_price = create(:subscription_plan_change, subscription: membership, tier: membership.tier, for_product_price_change: true, effective_on: 1.month.from_now)

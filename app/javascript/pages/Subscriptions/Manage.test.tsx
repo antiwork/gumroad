@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -47,7 +47,23 @@ const inertia = vi.hoisted(() => {
 });
 vi.mock("@inertiajs/react", () => ({
   usePage: () => ({ props: inertia.props }),
-  useForm: (form: object) => ({ post: () => inertia.post(form) }),
+  useForm: (form: object) => {
+    let data = form;
+    return {
+      transform: (change: (form: object) => object) => {
+        data = change(form);
+      },
+      post: (
+        _path: string,
+        { preserveState, onSuccess }: { preserveState?: (page: object) => boolean; onSuccess?: (page: object) => void },
+      ) => {
+        const page = { props: inertia.serverProps };
+        inertia.post(data);
+        inertia.respond(preserveState?.(page) ?? false);
+        onSuccess?.(page);
+      },
+    };
+  },
   router: {
     reload: inertia.reload,
     visit: inertia.visit,
@@ -169,6 +185,7 @@ const pageProps = (overrides: Record<string, unknown> = {}) => ({
     is_gift: false,
     is_installment_plan: false,
     current_recurrence_available: true,
+    cancellation_offer: null,
   },
   contact_info: {
     email: "buyer@example.com",
@@ -303,9 +320,8 @@ describe("SubscriptionsManage saved payment method", () => {
       }),
     );
     expect(await screen.findByText(/Your next renewal is free. After that, you pay \$5 a month./u)).toBeTruthy();
-    expect(getApplePayRecurringPaymentRequest).toHaveReturnedWith(
-      expect.objectContaining({ regularBilling: expect.objectContaining({ amount: 500 }) }),
-    );
+    const regularBilling: unknown = expect.objectContaining({ amount: 500 });
+    expect(getApplePayRecurringPaymentRequest).toHaveReturnedWith(expect.objectContaining({ regularBilling }));
   });
 
   it("requires payment details when the overdue cycle is free and later renewals are paid", async () => {
@@ -604,6 +620,102 @@ describe("SubscriptionsManage opened from the seller's own site", () => {
   });
 });
 
+describe("SubscriptionsManage when a member is about to cancel", () => {
+  beforeEach(() => {
+    vi.mocked(inertia.post).mockClear();
+    vi.mocked(showAlert).mockClear();
+  });
+  afterEach(cleanup);
+
+  const member = (overrides: Record<string, unknown> = {}) =>
+    pageProps({ subscription: subscription({ end_time_of_subscription: "2099-01-30T12:00:00Z", ...overrides }) });
+  const offered = { cancellation_offer: { plan_revision: "first", price: 400, regular_price: 500, payments: 3 } };
+  const press = (name: string, place: Pick<typeof screen, "getByRole"> = screen) =>
+    fireEvent.click(place.getByRole("button", { name }));
+  const question = () => screen.getByRole("dialog", { name: "Keep your membership for $4 a month?" });
+
+  it("cancels at once where the seller offers nothing", () => {
+    renderManage(member());
+    press("Cancel membership");
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null });
+  });
+
+  it("shows the seller's lower price first, and sends nothing until the member chooses", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+
+    expect(question().textContent).toContain(
+      "If you stay, your next 3 payments, from Jan 30, 2099, are $4 instead of $5. After that, you pay $5 a month again.If you cancel, you keep your membership until Jan 30, 2099 and pay nothing more.",
+    );
+    press("Close");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(inertia.post).not.toHaveBeenCalled();
+  });
+
+  it("takes the price that the member saw, and says what the next payment is", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    inertia.serverProps = {
+      ...member({ price: 400, next_charge_price: 400, remaining_discount: { payments: 3, regular_price: 500 } }),
+      offer_accepted: true,
+    };
+    press("Keep it for $4 a month");
+
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({
+      manage_session: null,
+      price_cents: 400,
+      payments: 3,
+      plan_revision: "first",
+    });
+    expect(showAlert).toHaveBeenCalledExactlyOnceWith("Saved. Your next payment, on Jan 30, 2099, is $4.", "success");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not report success when a different plan costs the old offer price", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    inertia.serverProps = member({ price: 400, next_charge_price: 400 });
+    press("Keep it for $4 a month");
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  // The layout says why.
+  it("keeps the question open with the offer as it is now when the server refuses what the member saw", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    inertia.serverProps = member({
+      cancellation_offer: { plan_revision: "changed", price: 450, regular_price: 500, payments: 2 },
+    });
+    press("Keep it for $4 a month");
+
+    expect(screen.getByRole("dialog", { name: "Keep your membership for $4.50 a month?" }).textContent).toContain(
+      "If you stay, your next 2 payments, from Jan 30, 2099, are $4.50 instead of $5.",
+    );
+
+    inertia.serverProps = member();
+    press("Keep it for $4.50 a month");
+    expect(inertia.post).toHaveBeenLastCalledWith({
+      manage_session: null,
+      price_cents: 450,
+      payments: 2,
+      plan_revision: "changed",
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+
+  it("cancels for a member who does not want the offer", () => {
+    renderManage(member(offered));
+    press("Cancel membership");
+    press("Cancel membership", within(question()));
+
+    expect(inertia.post).toHaveBeenCalledExactlyOnceWith({ manage_session: null });
+    expect(showAlert).not.toHaveBeenCalled();
+  });
+});
+
 describe("SubscriptionsManage current plan status", () => {
   afterEach(cleanup);
 
@@ -632,6 +744,17 @@ describe("SubscriptionsManage current plan status", () => {
     renderManage(tieredProps({ price: 0, pre_discount_price: 0, next_charge_price: 500 }));
     expect(screen.queryByText(/based on previous pricing\. Your next charge will be \$5\./u)).not.toBeNull();
     expect(screen.queryByText(/will remain the same/u)).toBeNull();
+  });
+
+  it.each([
+    [1, "1 more payment"],
+    [3, "3 more payments"],
+  ])("says what a discount that ends leaves to pay, with %i to go", (payments, left) => {
+    const regular = { pre_discount_price: 500, remaining_discount: { payments, regular_price: 500 } };
+    renderManage(tieredProps({ price: 400, ...regular }));
+
+    expect(screen.queryByText(`You pay $4 a month for ${left}. After that, it's $5 a month.`)).not.toBeNull();
+    expect(screen.queryByText(/based on previous pricing/u)).toBeNull();
   });
 
   it("says once for a membership that charges a single time, in the price and in the current plan", () => {
@@ -1099,7 +1222,7 @@ describe("SubscriptionsManage with a change that waits for the next renewal", ()
     await waitFor(() => expect(button).toHaveProperty("disabled", false));
     fireEvent.click(button);
     await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(1));
-    const [request]: unknown[] = mocks.updateSubscription.mock.lastCall ?? [];
+    const request: unknown = mocks.updateSubscription.mock.lastCall?.[0];
     return request;
   };
 

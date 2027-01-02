@@ -369,6 +369,7 @@ class CheckoutPresenter
     requires_new_payment_method = product.free_trial_enabled? && subscription.deactivated? && subscription.cancelled_by_seller?
     card_to_charge = subscription.credit_card_to_charge unless requires_new_payment_method
     used_paypal = CheckoutPresenter.saved_paypal(card_to_charge)
+    renewal_at = subscription.end_time_of_subscription
 
     {
       **checkout_common,
@@ -424,7 +425,7 @@ class CheckoutPresenter
         requires_new_payment_method:,
         discount:,
         option_discounts: plan_change_option_discounts(discount, subscription, options, retained_versions),
-        end_time_of_subscription: subscription.end_time_of_subscription.iso8601,
+        end_time_of_subscription: renewal_at.iso8601,
         successful_purchases_count: subscription.purchases.successful.count,
         # Charges still owed for fixed-length subscriptions (installment plans, fixed-duration
         # memberships); null when the subscription renews until cancelled. Bounds the recurring
@@ -443,6 +444,7 @@ class CheckoutPresenter
         # False when the seller has retired the recurrence this buyer is on; the row is still
         # offered above only because it is theirs.
         current_recurrence_available: current_recurrence_alive,
+        cancellation_offer: cancellation_offer_props(subscription, renewal_at:),
       }
     }
   end
@@ -785,6 +787,11 @@ class CheckoutPresenter
       end
 
       options.to_h { |option| [option[:id], (discount if option_ids.nil? || option_ids.include?(option[:id]))] }
+    end
+
+    def cancellation_offer_props(subscription, renewal_at:)
+      offer = Subscription::CancellationOffer.new(subscription)
+      { price: offer.price_cents, regular_price: offer.regular_price_cents, payments: offer.payments, plan_revision: offer.plan_revision(renewal_at:) } if offer.available?
     end
 
     def subscription_discount_for_next_charge(subscription, buyer: logged_in_user)

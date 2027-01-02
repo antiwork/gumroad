@@ -8,7 +8,8 @@ class RecurringChargeWorker
     ApplicationRecord.connected_to(role: :writing) do
       SuoSemaphore.recurring_charge(subscription_id).lock do
         Rails.logger.info("Processing RecurringChargeWorker#perform(#{subscription_id})")
-        subscription = Subscription.find(subscription_id)
+        # Wait for an offer acceptance to commit before reading the plan. Release the row before charging.
+        subscription = Subscription.transaction { Subscription.lock.find(subscription_id) }
         return if subscription.link.user.suspended?
         return unless subscription.alive?(include_pending_cancellation: false)
         indian_card_mandate_recovered = false
