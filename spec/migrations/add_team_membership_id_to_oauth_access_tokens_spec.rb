@@ -9,6 +9,16 @@ describe AddTeamMembershipIdToOauthAccessTokens do
 
   let(:connection) { ActiveRecord::Base.connection }
 
+  # A later migration drops seller_plan_offers, so schema.rb no longer has it. Create it outside the
+  # examples: DDL inside one would end its transaction.
+  before(:context) do
+    CreateSellerPlanOffers.new.migrate(:up) unless ActiveRecord::Base.connection.table_exists?(:seller_plan_offers)
+  end
+
+  after(:context) do
+    ActiveRecord::Base.connection.drop_table(:seller_plan_offers, if_exists: true)
+  end
+
   # DDL is not rolled back with the example, so put back anything the example dropped.
   after do
     connection.add_column(:oauth_access_tokens, :team_membership_id, :bigint, if_not_exists: true)
@@ -44,7 +54,7 @@ describe AddTeamMembershipIdToOauthAccessTokens do
   end
 
   it "keeps existing seller_plan_offers rows" do
-    # The model is gone; the table stays until a later migration drops it.
+    # The model is gone.
     offers = Class.new(ActiveRecord::Base) { self.table_name = "seller_plan_offers" }
     offer = offers.create!(user_id: create(:user).id, arm: "five", price_cents: 500, offered_at: Time.current)
 
