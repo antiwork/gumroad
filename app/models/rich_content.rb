@@ -118,6 +118,7 @@ class RichContent < ApplicationRecord
 
   validates :entity, presence: true
   validates :description, json: { schema: DESCRIPTION_JSON_SCHEMA, message: :invalid }
+  validate :file_embed_ids_are_strings, if: :will_save_change_to_description?
   validate :embedded_files_belong_to_product, if: :will_save_change_to_description?
   validate :link_hrefs_use_permitted_schemes, if: :will_save_change_to_description?
   validate :layout_is_known
@@ -204,11 +205,15 @@ class RichContent < ApplicationRecord
     { alive: alive_ids, dead: foreign_ids - alive_ids }
   end
 
+  def self.decrypt_file_embed_id(raw_id)
+    ObfuscateIds.decrypt(raw_id) if raw_id.is_a?(String) && raw_id.present?
+  end
+
   def self.reject_file_embeds(nodes, product_file_ids)
     Array(nodes).filter_map do |node|
       if node["type"] == FILE_EMBED_NODE_TYPE
         raw_id = node.dig("attrs", "id")
-        decrypted_id = raw_id.present? ? ObfuscateIds.decrypt(raw_id) : nil
+        decrypted_id = decrypt_file_embed_id(raw_id)
         next if decrypted_id.present? && product_file_ids.include?(decrypted_id)
         node
       elsif node["content"].is_a?(Array) && node["type"].in?(FILE_EMBED_CONTAINER_NODE_TYPES)
@@ -393,6 +398,25 @@ class RichContent < ApplicationRecord
       Array(nodes).flat_map { select_file_embed_ids(_1) }.compact.uniq
     end
 
+    # The editor and the download page look files up by string id, so an embed
+    # with any other kind of id shows no file to the seller or the buyer.
+    def file_embed_ids_are_strings
+      return unless non_string_file_embed_id_in?(description)
+
+      errors.add(:base, "This page wasn't saved because one of its files didn't load. Remove that file and add it again.")
+    end
+
+    def non_string_file_embed_id_in?(nodes)
+      return false unless nodes.is_a?(Array)
+
+      nodes.any? do |node|
+        next false unless node.is_a?(Hash)
+
+        id = node["attrs"]["id"] if node["type"] == FILE_EMBED_NODE_TYPE && node["attrs"].is_a?(Hash)
+        (!id.nil? && !id.is_a?(String)) || non_string_file_embed_id_in?(node["content"])
+      end
+    end
+
     def embedded_files_belong_to_product
       return unless description.is_a?(Array)
 
@@ -424,8 +448,7 @@ class RichContent < ApplicationRecord
 
     def select_file_embed_ids(node)
       if node["type"] == FILE_EMBED_NODE_TYPE
-        id = node.dig("attrs", "id")
-        return id.present? ? ObfuscateIds.decrypt(id) : nil
+        return self.class.decrypt_file_embed_id(node.dig("attrs", "id"))
       end
 
       if node["type"].in?(FILE_EMBED_CONTAINER_NODE_TYPES) && node["content"].to_s.include?(FILE_EMBED_NODE_TYPE)

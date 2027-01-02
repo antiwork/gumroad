@@ -157,6 +157,19 @@ describe("DownloadPage content navigation", () => {
 
   afterEach(() => cleanup());
 
+  it("opens when a page holds a file embed with a numeric id", () => {
+    const numericEmbed = { type: "fileEmbed", attrs: { id: 6.994154140684721e31 } };
+    renderPage({
+      ...content(null),
+      rich_content_pages: [
+        { ...page("page-a", "Lesson 1"), description: { type: "doc", content: [numericEmbed] } },
+        page("page-b", "Lesson 2"),
+      ],
+    });
+
+    expect(selectedTitle()).toBe("Lesson 1");
+  });
+
   // A refresh has to land on the page the buyer was reading, which the URL carries.
   it("opens the page named in the URL", () => {
     window.history.replaceState(null, "", "/d/token?page=page-c");

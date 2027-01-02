@@ -67,7 +67,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const renderFolder = (files: FileItem[]) =>
+const renderFolder = (files: FileItem[], embedIds: unknown[] = files.map((file) => file.id)) =>
   render(
     <DomainSettingsProvider
       value={{
@@ -104,7 +104,7 @@ const renderFolder = (files: FileItem[]) =>
                         {
                           type: "fileEmbedGroup",
                           attrs: { uid: "folder", name: "Folder", expandedByDefault: true },
-                          content: files.map((file) => ({ type: "fileEmbed", attrs: { id: file.id } })),
+                          content: embedIds.map((id) => ({ type: "fileEmbed", attrs: { id } })),
                         },
                       ],
                     }}
@@ -236,4 +236,11 @@ it("keeps polling through a dropped request, and stops once the buyer cancels", 
   fireEvent.click(within(card).getByRole("button", { name: "Cancel Folder.zip" }));
   await vi.advanceTimersByTimeAsync(ZIP_POLL_INTERVAL_MS * 3);
   expect(getFolderArchive).toHaveBeenCalledTimes(2);
+});
+
+it("shows the folder's other files when one embed has a numeric id", async () => {
+  const file = pdf("a");
+  renderFolder([file], [6.994154140684721e31, file.id]);
+
+  expect(await screen.findByText(file.file_name)).toBeTruthy();
 });

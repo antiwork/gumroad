@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { type Editor, EditorContent, useEditor } from "@tiptap/react";
+import { type Editor, EditorContent, generateJSON, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import * as React from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -676,4 +676,34 @@ it("offers copy and print limits only on a view-only PDF, and only when the feat
 
   await openDrawer(viewOnly, false);
   expect(screen.queryByLabelText("Printing")).toBeNull();
+});
+
+it("keeps the content tab open when a stored embed has a numeric id", async () => {
+  context.filesById = new Map<string, FileEntry>([[FILE_ID, failedFile]]);
+  const NumericEmbedEditor = () => {
+    const editor = useEditor({
+      extensions: [StarterKit, FileEmbed.configure({ getConfig: () => ({ filesById: context.filesById }) })],
+      content: {
+        type: "doc",
+        content: [
+          { type: "fileEmbed", attrs: { id: 6.994154140684721e31, uid: "uid-1" } },
+          { type: "fileEmbed", attrs: { id: FILE_ID, uid: "uid-2" } },
+        ],
+      },
+      immediatelyRender: false,
+    });
+    return <EditorContent editor={editor} />;
+  };
+
+  render(<NumericEmbedEditor />);
+  await act(() => Promise.resolve());
+
+  expect(screen.getAllByText("Upload failed")).toHaveLength(1);
+});
+
+it("keeps an all-digit upload id as a string when its embed is parsed from HTML", () => {
+  const id = "69941541406847219012345678901234";
+  const json = generateJSON(`<file-embed id="${id}" uid="uid-1"></file-embed>`, [StarterKit, FileEmbed]);
+
+  expect(json).toMatchObject({ content: [{ attrs: { id } }] });
 });

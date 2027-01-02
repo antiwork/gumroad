@@ -112,7 +112,7 @@ const FileEmbedNodeView = ({
   const uploader = assertDefined(useEvaporateUploader());
   const s3UploadConfig = useS3UploadConfig();
 
-  const file = filesById.get(assertString(node.attrs.id));
+  const file = filesById.get(String(node.attrs.id));
   const downloadUrl = file && getDownloadUrl(id, file);
   const viewUrl = file && getViewUrl(id, file);
   // The server answers this for a saved file; a file still uploading answers for itself, so the
@@ -492,7 +492,7 @@ const FileEmbedNodeView = ({
             onClick={() => {
               editor.commands.moveFileEmbedToGroup({ fileUid: assertString(node.attrs.uid), groupUid: uid });
 
-              const fileName = filesById.get(assertString(node.attrs.id))?.display_name;
+              const fileName = file.display_name;
               if (fileName) showAlert(`Moved "${fileName}" to "${name}".`, "success");
             }}
           >
@@ -1047,7 +1047,13 @@ export const FileEmbed = TiptapNode.create<{ getConfig?: () => FileEmbedConfig }
   selectable: true,
   draggable: true,
 
-  addAttributes: () => ({ id: {}, uid: {}, url: { default: undefined }, collapsed: { default: false } }),
+  addAttributes: () => ({
+    // Tiptap's default parser turns a digits-only string into a number, and an upload's temporary hex id can be all digits.
+    id: { parseHTML: (element) => element.getAttribute("id") },
+    uid: {},
+    url: { default: undefined },
+    collapsed: { default: false },
+  }),
   parseHTML: () => [{ tag: "file-embed" }],
   renderHTML: ({ HTMLAttributes }) => ["file-embed", HTMLAttributes],
 

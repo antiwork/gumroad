@@ -174,6 +174,30 @@ describe RichContent do
       expect(rich_content.reload.embedded_product_file_ids_in_order).to match_array([own_file.id, another_own_file.id])
     end
 
+    it "rejects a file embed whose id is a number" do
+      numeric_embed = { "type" => "fileEmbed", "attrs" => { "id" => 6.994154140684721e+31, "uid" => SecureRandom.uuid } }
+      group = { "type" => "fileEmbedGroup", "attrs" => { "uid" => SecureRandom.uuid, "name" => "Files" }, "content" => [numeric_embed] }
+
+      [[numeric_embed], [group]].each do |description|
+        rich_content = build(:product_rich_content, entity: product, description:)
+        expect(rich_content).to be_invalid
+        expect(rich_content.errors.full_messages).to eq(["This page wasn't saved because one of its files didn't load. Remove that file and add it again."])
+      end
+    end
+
+    it "ignores a stored numeric file embed id without trying to decrypt it" do
+      rich_content = create(:product_rich_content, entity: product, description: [embed(own_file)])
+      numeric_embed = { "type" => "fileEmbed", "attrs" => { "id" => 6.994154140684721e+31, "uid" => SecureRandom.uuid } }
+      rich_content.update_column(:description, [numeric_embed, embed(own_file)])
+
+      expect(ObfuscateIds).not_to receive(:decrypt).with(numeric_embed["attrs"]["id"])
+      allow(ObfuscateIds).to receive(:decrypt).and_call_original
+
+      expect(rich_content.reload.embedded_product_file_ids_in_order).to eq([own_file.id])
+      expect(described_class.reject_file_embeds(rich_content.description, [own_file.id])).to eq([numeric_embed])
+      expect(rich_content.update(title: "Renamed")).to be(true)
+    end
+
     it "allows content with no file embeds" do
       rich_content = build(:product_rich_content, entity: product, description: [{ "type" => "paragraph", "content" => [{ "type" => "text", "text" => "Hello" }] }])
       expect(rich_content).to be_valid
