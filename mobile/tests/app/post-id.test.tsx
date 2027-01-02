@@ -1,5 +1,5 @@
 /* eslint-disable import/first -- jest.mock must precede imports */
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 
 const mockUseInstallment = jest.fn();
 const mockUsePurchase = jest.fn();
@@ -61,17 +61,22 @@ jest.mock("uniwind", () => ({
 }));
 
 import PostScreen from "@/app/post/[id]";
+import { RequestError } from "@/lib/request";
 
 describe("PostScreen", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseInstallment.mockReturnValue({
-      name: "Lesson 1",
-      message: "<p>Watch this</p>",
-      published_at: "2026-07-01T00:00:00Z",
-      creator_name: "Seller",
-      url_redirect_external_id: "redirect-1",
-      files_data: [],
+      data: {
+        name: "Lesson 1",
+        message: "<p>Watch this</p>",
+        published_at: "2026-07-01T00:00:00Z",
+        creator_name: "Seller",
+        url_redirect_external_id: "redirect-1",
+        files_data: [],
+      },
+      error: null,
+      refetch: jest.fn(),
     });
     mockUsePurchase.mockReturnValue({
       purchase_id: "purchase-1",
@@ -91,5 +96,44 @@ describe("PostScreen", () => {
     render(<PostScreen />);
 
     expect(mockMiniAudioPlayer).toHaveBeenLastCalledWith({ bottomInset: 34 });
+  });
+
+  it("says that the post isn't available when the server can't find it for this person", () => {
+    mockUseInstallment.mockReturnValue({
+      data: undefined,
+      error: new RequestError(404, "Request failed: 404 Not found"),
+      refetch: jest.fn(),
+    });
+
+    render(<PostScreen />);
+
+    expect(screen.getByText("This post isn't available")).toBeOnTheScreen();
+    expect(screen.queryByText("Try again")).not.toBeOnTheScreen();
+  });
+
+  it("offers another try when the post didn't load", () => {
+    const refetch = jest.fn();
+    mockUseInstallment.mockReturnValue({
+      data: undefined,
+      error: new TypeError("Network request failed"),
+      refetch,
+    });
+
+    render(<PostScreen />);
+    fireEvent.press(screen.getByText("Try again"));
+
+    expect(screen.getByText("This post didn't load")).toBeOnTheScreen();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps showing a post it already has when a later request fails", () => {
+    mockUseInstallment.mockReturnValue({
+      ...mockUseInstallment(),
+      error: new RequestError(404, "Request failed: 404 Not found"),
+    });
+
+    render(<PostScreen />);
+
+    expect(screen.getByText("Lesson 1")).toBeOnTheScreen();
   });
 });
