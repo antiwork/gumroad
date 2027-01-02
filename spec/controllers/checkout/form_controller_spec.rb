@@ -112,6 +112,16 @@ describe Checkout::FormController do
         )
       end
 
+      it "saves only the colors and the spacing when the font and the corners follow the store theme" do
+        Feature.activate_user(CheckoutDesign::FEATURE, seller)
+
+        put :update, params: { user: { checkout_design: design.merge(font: nil, border_radius: nil) } }, as: :json
+
+        expect(seller.reload.checkout_design).to eq(
+          "enabled" => true, "background_color" => "#101010", "highlight_color" => "#00aaff", "spacing" => "spacious"
+        )
+      end
+
       it "refuses a value that is not on the list and keeps the saved design" do
         Feature.activate_user(CheckoutDesign::FEATURE, seller)
         seller.update!(checkout_design: design)

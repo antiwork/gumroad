@@ -14,7 +14,7 @@ describe("Checkout form page", type: :system, js: true) do
   end
 
   describe "design" do
-    it "gives the checkout page its own look and returns it to the store's look" do
+    it "gives the checkout page its own look, follows the store for the rest, and returns to the store's look" do
       Feature.activate_user(CheckoutDesign::FEATURE, seller)
       seller.seller_profile.update!(font: "Domine")
       product = create(:product, user: seller)
@@ -25,6 +25,7 @@ describe("Checkout form page", type: :system, js: true) do
       find("[role=radio]", text: "Roboto Mono").click
       find("[role=radio]", text: "Dark").click
       find("[role=radio]", text: "Square").click
+      find("[role=radio]", text: "Small").click
       find("[role=radio]", text: "Compact").click
       click_on "Save changes"
       expect(page).to have_alert(text: "Changes saved!")
@@ -33,20 +34,24 @@ describe("Checkout form page", type: :system, js: true) do
         "font" => "Roboto Mono",
         "background_color" => "#000000",
         "highlight_color" => "#ffffff",
-        "border_radius" => "none",
         "spacing" => "compact",
       )
 
       checkout_look = <<~JS
         (() => {
           const style = getComputedStyle(document.querySelector("[data-slot=checkout-page]"));
-          return [style.fontFamily.split(",")[0].replaceAll('"', ""), parseFloat(style.getPropertyValue("--spacing"))];
+          return [style.fontFamily.split(",")[0].replaceAll('"', ""), ...["--spacing", "--radius"].map((name) => parseFloat(style.getPropertyValue(name)))];
         })()
       JS
       visit checkout_path(product: product.unique_permalink)
       expect(page).to have_button("Pay")
-      expect(page.evaluate_script(checkout_look)).to eq(["Roboto Mono", 0.22])
+      expect(page.evaluate_script(checkout_look)).to eq(["Roboto Mono", 0.22, 0.25])
       expect(page.evaluate_script("getComputedStyle(document.body).backgroundColor")).to eq("rgb(0, 0, 0)")
+
+      seller.seller_profile.update!(font: "Inter", border_radius: "large")
+      visit checkout_path(product: product.unique_permalink)
+      expect(page).to have_button("Pay")
+      expect(page.evaluate_script(checkout_look)).to eq(["Roboto Mono", 0.22, 1.0])
 
       visit checkout_form_path
       uncheck "Give checkout its own design"
@@ -55,7 +60,7 @@ describe("Checkout form page", type: :system, js: true) do
 
       visit checkout_path(product: product.unique_permalink)
       expect(page).to have_button("Pay")
-      expect(page.evaluate_script(checkout_look)).to eq(["Domine", 0.25])
+      expect(page.evaluate_script(checkout_look)).to eq(["Inter", 0.25, 1.0])
     end
   end
 

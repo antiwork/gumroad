@@ -93,12 +93,14 @@ describe Checkout::FormPresenter do
     context "when the seller can design the checkout page" do
       before { Feature.activate_user(CheckoutDesign::FEATURE, seller) }
 
-      it "starts from the store theme and then returns the saved design" do
+      it "follows the store theme at first and then returns the saved design" do
         seller.seller_profile.update!(font: "Domine", highlight_color: "#009a49")
         store_theme = { font: "Domine", background_color: "#ffffff", highlight_color: "#009a49", border_radius: "small" }
 
         props = presenter.form_props
-        expect(props[:user][:checkout_design]).to eq(store_theme.merge(enabled: false, spacing: "standard"))
+        expect(props[:user][:checkout_design]).to eq(
+          enabled: false, font: nil, background_color: nil, highlight_color: nil, border_radius: nil, spacing: "standard"
+        )
         expect(props[:checkout_design_options]).to eq(
           fonts: SellerProfile::FONT_CHOICES,
           fonts_css_source: SellerProfile.seller_fonts_css_source,
