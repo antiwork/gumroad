@@ -11,7 +11,6 @@ module Purchase::ChargeEventsHandler
     ChargeEvent::TYPE_DISPUTE_FORMALIZED,
     ChargeEvent::TYPE_DISPUTE_WON,
     ChargeEvent::TYPE_DISPUTE_LOST,
-    ChargeEvent::TYPE_SETTLEMENT_DECLINED,
     ChargeEvent::TYPE_CHARGE_REFUND_UPDATED,
     ChargeEvent::TYPE_REFUND_FAILED,
   ].freeze
@@ -59,8 +58,6 @@ module Purchase::ChargeEventsHandler
       handle_event_dispute_won!(event)
     when ChargeEvent::TYPE_DISPUTE_LOST
       handle_event_dispute_lost!(event)
-    when ChargeEvent::TYPE_SETTLEMENT_DECLINED
-      handle_event_settlement_declined!(event)
     when ChargeEvent::TYPE_CHARGE_SUCCEEDED, ChargeEvent::TYPE_PAYMENT_INTENT_SUCCEEDED
       handle_event_succeeded!(event)
     when ChargeEvent::TYPE_PAYMENT_INTENT_PROCESSING
@@ -75,43 +72,6 @@ module Purchase::ChargeEventsHandler
       handle_event_informational!(event)
     end
     charged_purchases.each { _1.update!(stripe_status: event.comment) }
-  end
-
-  def handle_event_settlement_declined!(event)
-    unless charged_purchases.any?(&:successful?)
-      ErrorNotifier.notify("Invalid charge event received for failed #{self.class.name} #{external_id} - " \
-                      "received settlement declined notification with ID #{event.charge_event_id}")
-      return
-    end
-
-    charged_purchases.each do |purchase|
-      purchase_event = Event.where(purchase_id: purchase.id, event_name: "purchase").last
-      unless purchase_event.nil?
-        Event.create(
-          event_name: "settlement_declined",
-          purchase_id: purchase_event.purchase_id,
-          browser_fingerprint: purchase_event.browser_fingerprint,
-          ip_address: purchase_event.ip_address
-        )
-      end
-
-      flow_of_funds = is_a?(Charge) ?
-                          purchase.build_flow_of_funds_from_combined_charge(event.flow_of_funds) :
-                          event.flow_of_funds
-      purchase.refund_purchase!(flow_of_funds, nil)
-
-      # Same gate as the chargeback paths in Charge::Disputable: read the purchase's own
-      # subscription, and keep installment plans out of a by_buyer cancel the model rejects.
-      subscription = Subscription.find_by(id: purchase.subscription_id)
-      if subscription.present? && !subscription.is_installment_plan? && subscription.deactivated_at.nil?
-        subscription.cancel_effective_immediately!(by_buyer: true)
-      end
-      purchase.mark_giftee_purchase_as_chargeback if purchase.is_gift_sender_purchase
-
-      purchase.mark_product_purchases_as_chargedback!
-    end
-
-    # TODO: Send failure email w/ settlement declined notification.
   end
 
   def handle_event_succeeded!(event)

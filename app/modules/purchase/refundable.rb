@@ -695,7 +695,7 @@ class Purchase
   end
 
   # Derives the canonical refund amount + presentment snapshot for a refund that arrived with
-  # only a buyer-currency flow of funds (refund webhooks, settlement declines). Returns nil —
+  # only a buyer-currency flow of funds (refund webhooks). Returns nil —
   # and notifies — when the flow of funds is not in the presentment currency or no consistent
   # derivation is possible, so the caller fails closed.
   def derive_presentment_refund_from_flow_of_funds(flow_of_funds)

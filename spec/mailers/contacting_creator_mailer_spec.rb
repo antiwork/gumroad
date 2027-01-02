@@ -1220,6 +1220,24 @@ describe ContactingCreatorMailer do
       expect(mail.body.encoded).to include "$2"
     end
 
+    it "converts the credit to the seller's currency" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("GBP", "0.8")
+      @user.update!(currency_type: "gbp")
+
+      mail = ContactingCreatorMailer.credit_notification(@user.id, 2500)
+
+      expect(mail.body.encoded).to have_text("credited with £20.")
+    end
+
+    it "converts the credit to a currency without cents" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("JPY", "150")
+      @user.update!(currency_type: "jpy")
+
+      mail = ContactingCreatorMailer.credit_notification(@user.id, 2500)
+
+      expect(mail.body.encoded).to have_text("credited with ¥3,750.")
+    end
+
     it "includes the reason in the body when one is given" do
       mail = ContactingCreatorMailer.credit_notification(@user.id, 200, "Thanks for reporting the checkout bug")
       expect(mail.body.encoded).to include "Thanks for reporting the checkout bug"
@@ -1323,6 +1341,15 @@ describe ContactingCreatorMailer do
       expect(mail.to).to eq [@user.email]
       expect(mail.subject).to eq "You've received Gumroad credit!"
       expect(mail.body.encoded).to include "$2"
+    end
+
+    it "converts the credit to a currency without cents" do
+      Redis::Namespace.new(:currencies, redis: $redis).set("JPY", "150")
+      @user.update!(currency_type: "jpy")
+
+      mail = ContactingCreatorMailer.gumroad_day_credit_notification(@user.id, 2500)
+
+      expect(mail.body.encoded).to have_text("a credit of ¥3,750 has been applied")
     end
   end
 

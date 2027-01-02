@@ -153,6 +153,7 @@ class GdprDataErasureService
       @sent_post_email_error = nil
       @sent_post_email_recheck_generation = nil
       @incomplete_erasure_note_ids_at_start = []
+      @lulu_cleanup = nil
     end
 
     # Hands every recorded guardian Person to the retry job and leaves the durable note. Selects on
@@ -900,6 +901,7 @@ class GdprDataErasureService
       purchase_ids = Purchase.where(purchaser_id: @user.id).lock.pluck(:id)
       # Guest purchases made under the account's address
       purchase_ids += Purchase.where(email: original_email, purchaser_id: nil).lock.pluck(:id) if original_email.present?
+      @lulu_cleanup = LuluPrintJob.external_cleanup_for(purchase_ids)
       pii = {
         email: anonymized_email,
         full_name: ANONYMIZED_NAME,
@@ -1052,7 +1054,7 @@ class GdprDataErasureService
         comment_type: Comment::COMMENT_TYPE_NOTE,
         content: "GDPR data erasure performed. User PII anonymized, account deactivated. " \
                  "Transaction records retained per Article 17(3)(b). " \
-                 "External cleanup required: Helper/Supabase, Gmail, Stripe."
+                 "External cleanup required: #{["Helper/Supabase", "Gmail", "Stripe", @lulu_cleanup].compact.join(", ")}."
       )
     end
 
@@ -1076,8 +1078,9 @@ class GdprDataErasureService
         external_cleanup_needed: [
           "Helper/Supabase (customer conversations)",
           "Gmail (correspondence)",
-          "Stripe (customer data)"
-        ]
+          "Stripe (customer data)",
+          @lulu_cleanup
+        ].compact
       }
     end
 end

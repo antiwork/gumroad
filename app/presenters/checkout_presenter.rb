@@ -4,6 +4,7 @@ class CheckoutPresenter
   CART_SAVE_DEBOUNCE_DURATION_IN_SECONDS = 0.1.seconds
   CLEAR_CART_LINK_FEATURE = :checkout_link_clear_cart
   SEVERAL_LINK_CODES_FEATURE = :checkout_link_several_codes
+  COMPLETED_PURCHASE_NOTICE_FEATURE = :checkout_completed_purchase_notice
   BUYER_PREFILL_LINK_FEATURE = :checkout_link_buyer_prefill
   EMBEDDED_CHECKOUT_FEATURE = :embedded_checkout
   URL_LINE_PARAMS = %i[option rent recurrence pay_in_installments renews_after_duration price quantity call_start_time force_new_subscription accepted_offer_id].freeze
@@ -237,6 +238,7 @@ class CheckoutPresenter
             url: bundle_product.product.long_url,
             quantity: bundle_product.quantity,
             variant: bundle_product.variant.present? ? { id: bundle_product.variant.external_id, name: bundle_product.variant.name } : nil,
+            **(bundle_product.variant&.current_lulu_edition ? { printed_by_lulu: true } : {}),
             custom_fields: bundle_product.product.custom_field_descriptors,
           }
         end,
@@ -370,6 +372,8 @@ class CheckoutPresenter
 
     {
       **checkout_common,
+      # Saving a card uses the same CAPTCHA as the checkout. The update itself keeps `recaptcha_key`.
+      card_setup_recaptcha_score_key:,
       product: {
         # An existing subscriber keeps the country they were sold: this page is where a declined
         # renewal updates its card, so the new-sale country restriction must not apply here.
@@ -452,6 +456,12 @@ class CheckoutPresenter
   end
 
   private
+    def card_setup_recaptcha_score_key
+      return unless CheckoutRecaptchaPass.enabled?(logged_in_user) && CheckoutRecaptcha.score_based?(logged_in_user)
+
+      CheckoutRecaptcha.site_key(logged_in_user)
+    end
+
     # A checkout on the seller's website names the affiliate that the website remembers, and the time of that visit.
     # It counts as long as our own cookie would.
     def credited_affiliate_id(params)
@@ -728,7 +738,9 @@ class CheckoutPresenter
         return if product.is_recurring_billing? || !product.user.pay_with_paypal_enabled?
         "braintree"
       elsif paypal_account.present?
-        "native"
+        # The money goes straight to the seller, and we pay Lulu for the books that it prints. Without a bundle the
+        # client decides, because it knows which version the buyer picked.
+        "native" if product.printed_bundle_products.none? { _1.variant.current_lulu_edition }
       elsif product.user.pay_with_paypal_enabled?
         "braintree"
       end

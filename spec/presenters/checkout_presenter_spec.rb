@@ -1326,6 +1326,23 @@ describe CheckoutPresenter do
         bundle.reload
       end
 
+      it "names the book that Lulu prints, and then doesn't offer the seller's own PayPal account" do
+        create(:merchant_account_paypal, user: bundle.user)
+        %i[printed_editions lulu_printing].each { Feature.activate_user(_1, bundle.user) }
+        book = create(:product, user: bundle.user)
+        book.shipping_destinations << create(:shipping_destination, country_code: "US")
+        paperback = create(:variant, variant_category: create(:variant_category, link: book), is_printed_edition: true)
+        create(:bundle_product, bundle:, product: book, variant: paperback)
+        product_props = -> { @instance.checkout_props(params: { product: bundle.unique_permalink }, browser_guid:)[:add_products].first[:product] }
+        printed_by_lulu = -> { product_props.call[:bundle_products].filter_map { _1[:product_id] if _1[:printed_by_lulu] } }
+
+        expect(product_props.call[:supports_paypal]).to eq("native")
+        expect(printed_by_lulu.call).to eq([])
+        create(:lulu_edition, :passed, base_variant: paperback)
+        expect(product_props.call[:supports_paypal]).to be_nil
+        expect(printed_by_lulu.call).to eq([book.external_id])
+      end
+
       it "includes the bundle products" do
         product_props = @instance.checkout_props(params: { product: bundle.unique_permalink }, browser_guid:)[:add_products].first[:product]
         expect(product_props[:require_shipping]).to eq(true)
@@ -1955,9 +1972,28 @@ describe CheckoutPresenter do
                                used_paypal: nil,
                                recaptcha_key: GlobalConfig.get("RECAPTCHA_MONEY_SITE_KEY"),
                                recaptcha_before_card_setup: false,
+                               card_setup_recaptcha_score_key: nil,
                                paypal_client_id: PAYPAL_PARTNER_CLIENT_ID,
                                request_apple_pay_merchant_tokens: false,
                              })
+      end
+
+      it "returns the score key for saving a card only to a buyer in both CAPTCHA rollouts",
+         vcr: { cassette_name: "CheckoutPresenter/_subscription_manager_props/tiered_membership_product/returns_subscription_data_object_for_the_subscription_manage_page" } do
+        buyer = @subscription.user || create(:user)
+        allow(GlobalConfig).to receive(:get).and_call_original
+        allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SITE_KEY").and_return("challenge_key")
+        allow(GlobalConfig).to receive(:get).with("RECAPTCHA_MONEY_SCORE_SITE_KEY").and_return("score_key")
+        props = -> { described_class.new(logged_in_user: buyer, ip: "127.0.0.1").subscription_manager_props(subscription: @subscription) }
+
+        Feature.activate_user(:recaptcha_score_checkout, buyer)
+        expect(props.call).to include(recaptcha_key: "challenge_key", card_setup_recaptcha_score_key: nil)
+
+        Feature.activate_user(:checkout_recaptcha_pass, buyer)
+        expect(props.call).to include(recaptcha_key: "challenge_key", card_setup_recaptcha_score_key: "score_key")
+
+        Feature.deactivate_user(:recaptcha_score_checkout, buyer)
+        expect(props.call).to include(recaptcha_key: "challenge_key", card_setup_recaptcha_score_key: nil)
       end
 
       it "shows when the buyer must update the payment method" do

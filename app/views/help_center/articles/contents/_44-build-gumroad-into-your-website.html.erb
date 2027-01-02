@@ -155,6 +155,9 @@ checkout.addEventListener("purchase", (event) =&gt; {
   <p>A: Yes. Put the <a href="#checkout-on-your-website">checkout form</a> into your page. With Overlay and Embed, customers still pay on Gumroad’s checkout page.</p>
   <p><strong>Q. Can I customize the look of the checkout page with CSS?</strong></p>
   <p>A: You cannot add your own CSS, but checkout does follow <a href="124-your-gumroad-profile-page#theme-colors-fonts">your store's theme</a> (its background color, highlight color, and font) as long as everything on the page belongs to you. If the buyer's cart holds products from more than one creator, checkout uses Gumroad's own colors and font instead. A <a href="#checkout-look">checkout form on your website</a> can have its own look.</p>
+  <% if Feature.active?(CheckoutDesign::FEATURE) %>
+    <p>To make checkout look different from your store, <a href="101-designing-your-product-page#checkout-design">give it its own design</a>. You choose the font, colors, corners, and spacing.</p>
+  <% end %>
   <p><strong>Q. Can I apply discount codes to my overlay/embed product pages?</strong></p>
   <p>A: Yes! Go to your product’s “Checkout” tab and get the discounted product’s URL by clicking the “Share” button next to the coupon’s name. Now paste this URL in your widget’s <code class="inline-code">href</code> attribute.</p>
   <p><strong>Q. Can I autofill some checkout information while sending the customer from my website to the checkout page?</strong></p>

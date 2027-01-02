@@ -214,4 +214,20 @@ describe SendRemindersForOutstandingUserComplianceInfoRequestsWorker do
       expect(sg_verification_request.reload.sg_verification_reminder_sent_at).to be_nil
     end
   end
+
+  it "does not remind a seller whose own Stripe account replaced the managed one" do
+    linked_seller, managed_seller = create_list(:user, 2)
+    create(:merchant_account_stripe_connect, user: linked_seller)
+    linked_seller.update!(check_merchant_account_is_linked: true)
+    [linked_seller, managed_seller].each do |user|
+      create(:user_compliance_info_request, field_needed: UserComplianceInfoFields::Individual::TAX_ID, user:)
+    end
+
+    expect do
+      described_class.new.perform
+    end.to have_enqueued_mail(ContactingCreatorMailer, :payouts_may_be_blocked).with(managed_seller.id).once
+
+    expect(linked_seller.user_compliance_info_requests.requested.count).to eq(1)
+    expect(linked_seller.user_compliance_info_requests.last.emails_sent_at).to be_empty
+  end
 end

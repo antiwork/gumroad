@@ -51,7 +51,7 @@ module Purchase::LuluPrinting
     print_jobs.any? { _1.base_variant_id.in?(variant_attribute_ids) }
   end
 
-  # Runs again when the payment account is known, because our fee and the seller's account depend on it.
+  # Runs again when the payment is known. It can go to the seller's own account, and Pix has a higher fee.
   def validate_lulu_copies_are_paid_for
     return if lulu_copies.blank? || errors.present?
 

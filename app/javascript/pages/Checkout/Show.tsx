@@ -44,7 +44,9 @@ import {
   cartItemsForRetry,
   convertToUSD,
   getDiscountedPrice,
+  getLuluProductNames,
   getShippableCountryCodes,
+  getSupportsPaypal,
   isPrintedEditionItem,
   itemRequiresShipping,
   itemShipsNowhere,
@@ -72,6 +74,11 @@ import {
   getCheckoutThemeCss,
   useCheckoutStyle,
 } from "$app/components/Checkout/checkoutTheme";
+import {
+  forgetCompletedPurchase,
+  recallCompletedPurchase,
+  rememberCompletedPurchase,
+} from "$app/components/Checkout/completedPurchaseStore";
 import { CrossSellModal } from "$app/components/Checkout/CrossSellModal";
 import {
   EmbeddedCheckoutFrame,
@@ -142,6 +149,7 @@ type CheckoutIndexPageProps = {
   // True in a frame on the seller's own site. The cart then lives in this page alone.
   embed?: boolean;
   several_link_codes?: boolean;
+  completed_purchase_notice?: boolean;
   open_files_action?: boolean;
   empty_cart_store_link?: boolean;
   recommended_products?: CardProduct[]; // InertiaRails.optional prop, loaded after determining screen size
@@ -313,6 +321,10 @@ const CheckoutIndexPage = () => {
   }
   const initialCheckout = initialCheckoutRef.current;
   const cartForm = useForm<{ cart: CartState }>({ cart: initialCheckout.cart });
+  const remembersPurchase = !embedded && (props.completed_purchase_notice ?? false);
+  const [completedPurchase] = React.useState(() =>
+    remembersPurchase && !initialCheckout.cart.items.length ? recallCompletedPurchase(sessionStorageOrNull()) : null,
+  );
   const prefillKey = buyerPrefillKey(props.buyer_prefill?.cart_id, user?.id, cartForm.data.cart);
   const [restoredBuyer] = React.useState(() =>
     linkedBuyer || add_products.length || clear_cart ? null : restoreBuyerPrefill(prefillKey, countries),
@@ -424,6 +436,15 @@ const CheckoutIndexPage = () => {
   );
   const [canBuyerSignUp, setCanBuyerSignUp] = React.useState(false);
   const [redirecting, setRedirecting] = React.useState(false);
+  // Going back can restore this page from memory as it was left, which is blank once it redirects.
+  React.useEffect(() => {
+    if (!redirecting) return;
+    const reloadIfRestored = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", reloadIfRestored);
+    return () => window.removeEventListener("pageshow", reloadIfRestored);
+  }, [redirecting]);
   const addThirdPartyAnalytics = useAddThirdPartyAnalytics();
   const isMobile = !useIsAboveBreakpoint("sm");
   // Until the window is measured, `isMobile` is a guess from the user agent, and would load a list of the wrong length.
@@ -557,7 +578,7 @@ const CheckoutIndexPage = () => {
         name: item.product.name,
         creator: item.product.creator,
         requireShipping: itemRequiresShipping(item),
-        supportsPaypal: item.product.supports_paypal,
+        supportsPaypal: getSupportsPaypal(item),
         paypalCardFundingDisabled: item.product.paypal_card_funding_disabled,
         customFields: item.product.custom_fields,
         bundleProductCustomFields: item.product.bundle_products.map(({ product_id, name, custom_fields }) => ({
@@ -591,6 +612,7 @@ const CheckoutIndexPage = () => {
         paypalOrderMerchantId: item.product.paypal_order_merchant_id ?? null,
         shippableCountryCodes: getShippableCountryCodes(item),
         shipsNowhere: itemShipsNowhere(item),
+        luluProductNames: getLuluProductNames(item),
         nativeType: item.product.native_type,
         // The buyer gives up the right to withdraw for digital content only. A printed copy can be returned.
         withdrawalConsent: isPrintedEditionItem(item) ? null : (item.product.withdrawal_consent ?? null),
@@ -945,6 +967,7 @@ const CheckoutIndexPage = () => {
       }
 
       setRedirecting(!!redirectTo);
+      if (remembersPurchase && failedItems.length === 0) rememberCompletedPurchase(results, sessionStorageOrNull());
 
       // A save scheduled before Pay can still be pending here — an email keystroke's debounce, or
       // a timer a backgrounded tab (wallet/Link popup flows) held until focus returned. It carries
@@ -1196,6 +1219,7 @@ const CheckoutIndexPage = () => {
     router.replace({ url: url.toString(), preserveState: true, preserveScroll: true });
   });
   React.useEffect(() => {
+    if (cartForm.data.cart.items.length) forgetCompletedPurchase(sessionStorageOrNull());
     rememberRestartIntents(cartForm.data.cart, sessionStorageOrNull());
     rememberNewSubscriptions(cartForm.data.cart, sessionStorageOrNull(), arrival.at, arrival.permalinks);
     debouncedSaveCartState();
@@ -1381,6 +1405,7 @@ const CheckoutIndexPage = () => {
               shareUrl={props.cart_share_url ?? arrivalUrl}
               embedded={embedded}
               severalLinkCodes={props.several_link_codes ?? false}
+              completedPurchase={completedPurchase}
               emptyCartStoreLink={props.empty_cart_store_link ?? false}
               refusal={refusal}
             />

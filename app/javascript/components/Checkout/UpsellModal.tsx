@@ -3,7 +3,14 @@ import * as React from "react";
 import { durationForSelection } from "$app/utils/recurringPricing";
 
 import { Button } from "$app/components/Button";
-import { type CartState, type CartItem, getDiscountedPrice, type Upsell } from "$app/components/Checkout/cartState";
+import {
+  type CartState,
+  type CartItem,
+  getDiscountedPrice,
+  getLuluProductNames,
+  type Upsell,
+} from "$app/components/Checkout/cartState";
+import { LuluNotice } from "$app/components/Checkout/LuluNotice";
 import { computeOptionPrice, OptionRadioButton, type Option } from "$app/components/Product/ConfigurationSelector";
 import { Tabs } from "$app/components/ui/Tabs";
 
@@ -23,11 +30,8 @@ export const UpsellModal = ({
   const { item, offeredOption } = upsell;
   const product = item.product;
   const offeredPriceCents = product.price_cents + computeOptionPrice(offeredOption, item.recurrence);
-  const { discount } = getDiscountedPrice(
-    cart,
-    { ...item, price: offeredPriceCents, option_id: offeredOption.id },
-    item,
-  );
+  const offeredItem = { ...item, price: offeredPriceCents, option_id: offeredOption.id };
+  const { discount } = getDiscountedPrice(cart, offeredItem, item);
   const hasOncePerCartDiscount =
     discount?.type === "code" && discount.value.type === "fixed" && discount.value.once_per_cart;
   return (
@@ -47,6 +51,7 @@ export const UpsellModal = ({
             product={{ ...product, duration_in_months: durationForSelection(product, item.renews_after_duration) }}
           />
         </Tabs>
+        <LuluNotice names={getLuluProductNames(offeredItem)} />
       </div>
       <footer style={{ display: "grid", gap: "var(--spacer-4)", gridTemplateColumns: "1fr 1fr" }}>
         <Button onClick={decline}>Don't upgrade</Button>

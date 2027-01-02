@@ -327,7 +327,10 @@ class PaypalPayoutProcessor
       end
     end
 
+    # Other sellers' split payouts can take several requests. Check each hold at dispatch.
     split_mode_payments.each do |payment|
+      next if exclude_unresolved_stripe_debts([payment]).empty?
+
       perform_split_payment(payment)
     rescue => e
       Rails.logger.error "Error processing payment #{payment.id} => #{e.class.name}: #{e.message}"
@@ -336,8 +339,22 @@ class PaypalPayoutProcessor
       next
     end
 
+    regular_payments = exclude_unresolved_stripe_debts(regular_payments)
     perform_payments(regular_payments) if regular_payments.present?
   end
+
+  def self.exclude_unresolved_stripe_debts(payments)
+    blocked_sellers = Payment.uncached do
+      Payment.stripe_debt_unresolved.where(user_id: payments.map(&:user_id)).distinct.pluck(:user_id).to_set
+    end
+    payments.reject do |payment|
+      next false unless blocked_sellers.include?(payment.user_id)
+
+      payment.mark_failed!(Payment::FailureReason::STRIPE_DEBT_PENDING) unless payment.correlation_id.present? || payment.was_created_in_split_mode?
+      true
+    end
+  end
+  private_class_method :exclude_unresolved_stripe_debts
 
   def self.perform_payments(payments)
     mass_pay_params = paypal_auth_params
@@ -443,14 +460,22 @@ class PaypalPayoutProcessor
       payments_data[Regexp.last_match[1].to_i][k.gsub(/_\d+$/, "")] = v
     end
     payments_data.compact!
+    batch_denied = batch_denied_without_code?(paypal_event, payments_data)
     payments_data.each do |payment_information|
       payment_unique_id = payment_information["unique_id"].to_s
       if payment_unique_id.start_with?(SPLIT_PAYMENT_UNIQUE_ID_PREFIX)
-        handle_paypal_event_for_split_payment(payment_unique_id, payment_information)
+        handle_paypal_event_for_split_payment(payment_unique_id, payment_information, batch_denied:)
       else
-        handle_paypal_event_for_non_split_payment(payment_unique_id, payment_information)
+        handle_paypal_event_for_non_split_payment(payment_unique_id, payment_information, batch_denied:)
       end
     end
+  end
+
+  # "Denied" means PayPal never started the MassPay. A denial with a code is left out, because the
+  # code can describe the seller's own account.
+  def self.batch_denied_without_code?(paypal_event, payments_data)
+    paypal_event["payment_status"] == "Denied" &&
+      payments_data.all? { |payment| payment["status"] == "Failed" && payment["reason_code"].blank? }
   end
 
   def self.split_payment_by_cents(user)
@@ -501,7 +526,7 @@ class PaypalPayoutProcessor
     errors
   end
 
-  def self.handle_paypal_event_for_non_split_payment(payment_unique_id, paypal_event)
+  def self.handle_paypal_event_for_non_split_payment(payment_unique_id, paypal_event, batch_denied: false)
     payment = Payment.find_by(id: payment_unique_id)
     if payment.nil?
       Rails.logger.warn "PayPal payouts: unique_id #{payment_unique_id} didn't correspond to a payment ID"
@@ -529,7 +554,13 @@ class PaypalPayoutProcessor
         UpdatePayoutStatusWorker.perform_in(5.minutes, payment.id)
       elsif payment.state != new_payment_state
         if new_payment_state == "failed"
-          failure_reason = paypal_event["reason_code"].present? ? "PAYPAL #{paypal_event["reason_code"]}" : Payment::FailureReason::PAYPAL_PAYOUT_FAILED
+          failure_reason = if batch_denied
+            Payment::FailureReason::PAYPAL_BATCH_DENIED
+          elsif paypal_event["reason_code"].present?
+            "PAYPAL #{paypal_event["reason_code"]}"
+          else
+            Payment::FailureReason::PAYPAL_PAYOUT_FAILED
+          end
           payment.mark_failed!(failure_reason)
           PaypalPayoutBalance.record(payment.id, "short") if failure_reason == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
         else
@@ -539,7 +570,7 @@ class PaypalPayoutProcessor
     end
   end
 
-  def self.handle_paypal_event_for_split_payment(payment_unique_id, paypal_event)
+  def self.handle_paypal_event_for_split_payment(payment_unique_id, paypal_event, batch_denied: false)
     payment_id_and_split_payment_number = payment_unique_id.split(SPLIT_PAYMENT_UNIQUE_ID_PREFIX)[1]
     payment_id, split_payment_number = payment_id_and_split_payment_number.split("-").map(&:to_i)
     payment = Payment.find_by(id: payment_id)
@@ -561,6 +592,7 @@ class PaypalPayoutProcessor
       # rejection from a retryable one, so a doomed split payout would be re-attempted every week
       # forever (gumroad-private#1478).
       split_payment_info["reason_code"] = paypal_event["reason_code"] if paypal_event["reason_code"].present?
+      split_payment_info["batch_denied"] = true if batch_denied
       if split_payment_info["state"] == "failed" && "PAYPAL #{paypal_event["reason_code"]}" == Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS
         PaypalPayoutBalance.record(payment.id, "short")
       end
@@ -613,6 +645,8 @@ class PaypalPayoutProcessor
   # weekly rejection forever. Falling back to the generic reason is only right when no code claims
   # the destination is unusable — then no single code describes the whole payout.
   def self.split_payment_failure_reason(payment)
+    return Payment::FailureReason::PAYPAL_BATCH_DENIED if payment.split_payments_info.all? { |split_payment_info| split_payment_info["batch_denied"] }
+
     reasons = payment.split_payments_info
                      .filter_map { |split_payment_info| split_payment_info["reason_code"] }
                      .uniq

@@ -201,6 +201,7 @@ class CheckoutController < ApplicationController
       render inertia: "Checkout/Show", props: {
         embed: embedded,
         several_link_codes: Feature.active?(CheckoutPresenter::SEVERAL_LINK_CODES_FEATURE),
+        completed_purchase_notice: Feature.active?(CheckoutPresenter::COMPLETED_PURCHASE_NOTICE_FEATURE),
         open_files_action: Feature.active?(LibraryPresenter::OPEN_FILES_ACTION_FEATURE, logged_in_user),
         empty_cart_store_link: Feature.active?(CheckoutPresenter::EMPTY_CART_STORE_LINK_FEATURE),
         # A legacy /checkout link whose tier is closed or sold out adds no line, so the page says why.

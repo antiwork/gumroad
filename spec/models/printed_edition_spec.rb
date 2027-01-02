@@ -182,8 +182,8 @@ describe "Printed editions of a digital product" do
     end
 
     it "ships only where both the seller and Lulu ship" do
-      expect(paperback.to_option[:shippable_country_codes]).to match_array(%w[US CA])
-      expect(ebook.to_option).to_not have_key(:shippable_country_codes)
+      expect(paperback.to_option).to include(printed_by_lulu: true, shippable_country_codes: match_array(%w[US CA]))
+      expect(ebook.to_option.keys & %i[printed_by_lulu shippable_country_codes]).to be_empty
       expect(product.shippable_country_codes).to match_array(%w[US CA DE])
 
       expect(errors_of(purchase_of(paperback, **address))).to eq([])

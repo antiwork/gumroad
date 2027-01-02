@@ -2,7 +2,7 @@
 
 # A seller's own look for the checkout page, in place of the store theme. Stored as a hash in the
 # seller's json_data. Every value ends up in a stylesheet, so each one must be on a list or be a hex
-# color; there is no raw CSS.
+# color; there is no raw CSS. A font, color or corner style of nil follows the store theme.
 class CheckoutDesign
   include ActiveModel::Model
   include ActiveModel::Attributes
@@ -20,26 +20,25 @@ class CheckoutDesign
   attribute :border_radius, :string
   attribute :spacing, :string, default: "standard"
 
-  validates :font, inclusion: { in: SellerProfile::FONT_CHOICES, message: "Choose another font for your checkout design." }
-  validates :background_color, hex_color: { message: "Choose another background color for your checkout design." }
-  validates :highlight_color, hex_color: { message: "Choose another highlight color for your checkout design." }
-  validates :border_radius, inclusion: { in: SellerProfile::BORDER_RADIUS_CHOICES.keys, message: "Choose another corner style for your checkout design." }
+  validates :font, inclusion: { in: SellerProfile::FONT_CHOICES, message: "Choose another font for your checkout design." }, allow_nil: true
+  validates :background_color, hex_color: { message: "Choose another background color for your checkout design." }, allow_nil: true
+  validates :highlight_color, hex_color: { message: "Choose another highlight color for your checkout design." }, allow_nil: true
+  validates :border_radius, inclusion: { in: SellerProfile::BORDER_RADIUS_CHOICES.keys, message: "Choose another corner style for your checkout design." }, allow_nil: true
   validates :spacing, inclusion: { in: SPACING_CHOICES.keys, message: "Choose another spacing for your checkout design." }
 
   def self.released_to?(seller)
     Feature.active?(FEATURE, seller)
   end
 
-  # What the settings page shows: the saved design, or the store theme as the place to start from.
   def self.for_editing(seller)
-    new(seller.seller_profile.slice(*THEME_ATTRIBUTES).merge(stored(seller)))
+    new(stored(seller))
   end
 
   # The design that applies at checkout, or nil when checkout follows the store theme.
   def self.applied_to(seller)
     return unless released_to?(seller)
 
-    design = new(stored(seller))
+    design = for_editing(seller)
     design if design.enabled && design.valid?
   end
 
@@ -56,8 +55,9 @@ class CheckoutDesign
     super(HexColorValidator.normalize(value))
   end
 
+  # Only what differs from the store theme.
   def theme_attributes
-    attributes.slice(*THEME_ATTRIBUTES)
+    attributes.slice(*THEME_ATTRIBUTES).compact
   end
 
   def spacing_css

@@ -407,15 +407,18 @@ describe("PaymentForm validation-failure feedback", () => {
   });
 
   it.each([
-    { offer: {}, siteKey: "score-key" },
-    { offer: { challengeOffer: "an-offer" }, siteKey: "challenge-key" },
-  ])("asks $siteKey when the server's offer is $offer", async ({ offer, siteKey }) => {
+    { offer: {}, cardSetupOnly: false, siteKey: "score-key" },
+    { offer: { challengeOffer: "an-offer" }, cardSetupOnly: false, siteKey: "challenge-key" },
+    { offer: {}, cardSetupOnly: true, siteKey: "challenge-key" },
+  ])("asks $siteKey for offer $offer, score at card setup only: $cardSetupOnly", async (example) => {
+    const { offer, cardSetupOnly, siteKey } = example;
     executeRecaptcha.mockResolvedValueOnce("a-token");
     const dispatch = vi.fn();
     const initial = state({
       recaptchaKey: "score-key",
       recaptchaScoreBased: true,
       recaptchaChallengeKey: "challenge-key",
+      recaptchaScoreAtCardSetupOnly: cardSetupOnly,
       status: { type: "captcha", paymentMethod: { type: "saved" }, ...offer },
     });
     render(
@@ -457,6 +460,7 @@ describe("PaymentForm validation-failure feedback", () => {
     const cardResults = [
       { status: "error", stripe_error: { type: "card_error", code: "card_declined", message: "Declined" } },
       { status: "success", reusable: true },
+      { status: "success", reusable: true },
     ];
     const setupRequests: Record<string, unknown>[] = [];
     paypalMock.getReusablePaymentMethodResult.mockImplementation(
@@ -495,6 +499,53 @@ describe("PaymentForm validation-failure feedback", () => {
 
     await pay();
     await pay();
+
+    expect(setupRequests).toEqual([{ "g-recaptcha-response": "token" }, { checkout_recaptcha_pass: "pass" }]);
+    expect(executeRecaptcha).toHaveBeenCalledTimes(1);
+
+    // The order took the pass, so the next one asks again.
+    await pay();
+    expect(setupRequests.at(-1)).toEqual({ "g-recaptcha-response": "token" });
+    expect(executeRecaptcha).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the pass when a field turns out to be invalid after the card is saved", async () => {
+    executeRecaptcha.mockReset().mockResolvedValue("token");
+    const setupRequests: Record<string, unknown>[] = [];
+    const harness: CheckoutHarness = { dispatch: vi.fn(), actions: [] };
+    paypalMock.getReusablePaymentMethodResult.mockImplementation(
+      async (_selected: unknown, { recaptcha }: { recaptcha: CardSetupRecaptcha }) => {
+        await recaptcha.submit((params) => {
+          setupRequests.push(params);
+          const body = { checkout_recaptcha_pass: "pass", card_attempts_left: 3 - setupRequests.length };
+          return Promise.resolve(new Response(JSON.stringify(body)));
+        });
+        if (setupRequests.length === 1) act(() => harness.dispatch({ type: "set-value", email: "" }));
+        return { type: "new", cardParamsResult: { type: "cc", cardParams: { status: "success", reusable: true } } };
+      },
+    );
+    const products = state().products.map((product) => ({
+      ...product,
+      price: 500,
+      requirePayment: true,
+      nativeType: "commission" as const,
+      customFields: [],
+    }));
+    const initial = state({ products, recaptchaKey: "test-key", recaptchaBeforeCardSetup: true, zipCode: "10001" });
+    render(<StatefulPaymentForm initial={initial} harness={harness} />);
+    const pay = () => {
+      for (const type of ["offer", "validate"] as const) act(() => harness.dispatch({ type }));
+    };
+
+    pay();
+    await waitFor(() =>
+      expect(harness.actions).toContainEqual(expect.objectContaining({ type: "set-payment-method" })),
+    );
+    expect(harness.actions).not.toContainEqual({ type: "set-recaptcha-response" });
+
+    act(() => harness.dispatch({ type: "set-value", email: initial.email }));
+    pay();
+    await waitFor(() => expect(harness.actions).toContainEqual({ type: "set-recaptcha-response" }));
 
     expect(setupRequests).toEqual([{ "g-recaptcha-response": "token" }, { checkout_recaptcha_pass: "pass" }]);
     expect(executeRecaptcha).toHaveBeenCalledTimes(1);
@@ -2096,6 +2147,42 @@ describe("PaymentForm import charges notice", () => {
   it("does not show on digital-only checkouts", () => {
     renderPaymentForm({ ...state(), country: "DE" });
     expect(screen.queryByText(NOTICE, { exact: false })).toBeNull();
+  });
+});
+
+describe("PaymentForm Lulu notice", () => {
+  afterEach(cleanup);
+
+  const cart = (...luluProductNames: string[][]) => {
+    const products = state().products.flatMap((product) =>
+      luluProductNames.map((names, index) => ({
+        ...product,
+        permalink: `product-${index}`,
+        requireShipping: true,
+        shippableCountryCodes: ["US"],
+        luluProductNames: names,
+      })),
+    );
+    return state({ products });
+  };
+
+  it("tells the buyer, above the address, who gets it and for which books", () => {
+    renderPaymentForm(cart(["Field Notes"], [], ["Night Garden", "Field Notes"]));
+
+    const notice = screen.getByText(/^Lulu prints and ships/u);
+    expect(notice.textContent).toBe(
+      "Lulu prints and ships Field Notes and Night Garden, so it gets the name and shipping address on your order.",
+    );
+    expect(
+      notice.compareDocumentPosition(screen.getByLabelText("Full name")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("says nothing when the seller ships everything", () => {
+    renderPaymentForm(cart([], []));
+
+    expect(screen.getByLabelText("Full name")).toBeTruthy();
+    expect(screen.queryByText(/Lulu/u)).toBeNull();
   });
 });
 

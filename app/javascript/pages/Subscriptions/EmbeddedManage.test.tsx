@@ -105,7 +105,10 @@ vi.mock("@stripe/react-stripe-js", () => ({
 vi.mock("$app/utils/stripe_loader", () => ({ getCheckoutStripeInstance: vi.fn(), getStripeInstance: vi.fn() }));
 vi.mock("$app/components/DesignSettings", () => ({ useFont: () => ({ name: "Inter", url: "inter.woff2" }) }));
 vi.mock("$app/components/useRecaptcha", () => ({
-  useRecaptcha: () => ({ execute: mocks.executeRecaptcha, container: null }),
+  useRecaptcha: ({ siteKey }: { siteKey: string | null }) => ({
+    execute: (): unknown => mocks.executeRecaptcha(siteKey),
+    container: null,
+  }),
   RecaptchaDisclosure: () => null,
   RECAPTCHA_UNAVAILABLE_MESSAGE: "unavailable",
   RECAPTCHA_CANCELLED_MESSAGE: "The security check was closed.",
@@ -204,6 +207,7 @@ const pageProps = ({
   used_card: { type: "visa", number: "**** **** **** 4242", expiration_date: "12/30", requires_mandate: false },
   used_paypal: null,
   recaptcha_key: null,
+  card_setup_recaptcha_score_key: null,
   paypal_client_id: "paypal-client-id",
   request_apple_pay_merchant_tokens: false,
   manage_session: "signed",
@@ -570,6 +574,35 @@ describe("EmbeddedManage", () => {
     );
     expect(send).toHaveBeenCalledExactlyOnceWith({ "g-recaptcha-response": "token" });
     expect(mocks.executeRecaptcha).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves a new card on the score key, and updates with the card on file on the challenge key", async () => {
+    const props = {
+      recaptcha_key: "challenge-key",
+      recaptcha_before_card_setup: true,
+      card_setup_recaptcha_score_key: "score-key",
+    };
+    vi.mocked(getReusablePaymentMethodResult).mockImplementationOnce(async (_method, options) => {
+      await cast<{ recaptcha: CardSetupRecaptcha }>(options).recaptcha.submit(() =>
+        Promise.resolve(new Response(JSON.stringify({ checkout_recaptcha_pass: "pass", card_attempts_left: 2 }))),
+      );
+      return cast(mocks.newCard);
+    });
+    mocks.executeRecaptcha.mockReset().mockResolvedValue("token");
+    mocks.updateSubscription.mockResolvedValue({ type: "error", message: "Your card was declined." });
+    await open(pageProps(props));
+    fireEvent.click(button("Change card"));
+    await screen.findByLabelText("Email address");
+    await press("Save card");
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledOnce());
+    expect(mocks.executeRecaptcha.mock.calls).toEqual([["score-key"]]);
+
+    cleanup();
+    mocks.executeRecaptcha.mockClear();
+    await open(pageProps({ ...overdue, ...props }));
+    await press("Pay US$12");
+    await waitFor(() => expect(mocks.updateSubscription).toHaveBeenCalledTimes(2));
+    expect(mocks.executeRecaptcha.mock.calls).toEqual([["challenge-key"]]);
   });
 
   it("asks for a contact field only when one is missing", async () => {

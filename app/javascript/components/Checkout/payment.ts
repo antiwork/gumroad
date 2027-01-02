@@ -272,6 +272,7 @@ export type Product = {
   shippableCountryCodes: string[];
   // Set by the server for a physical product whose seller excluded every country it covers.
   shipsNowhere?: boolean;
+  luluProductNames?: string[];
   // The checkout can offer another seller's product with this one. Accepting it moves the cart to the
   // server-confirm lane, so the card form has to be created ready for that move.
   offersOtherSellersProduct?: boolean;
@@ -543,6 +544,8 @@ export type State = {
   recaptchaChallengeKey: string | null;
   // Run the CAPTCHA before saving a card rather than before the order.
   recaptchaBeforeCardSetup?: boolean;
+  // The server checks the order step of this page against the challenge key, so only saving a card uses the score key.
+  recaptchaScoreAtCardSetupOnly?: boolean;
   paypalClientId?: string;
   tip: Tip;
   warning?: string | null;
@@ -2484,6 +2487,7 @@ export function createReducer(initial: {
   recaptchaScoreBased?: boolean;
   recaptchaChallengeKey?: string | null;
   recaptchaBeforeCardSetup?: boolean;
+  recaptchaScoreAtCardSetupOnly?: boolean;
   paypalClientId: string;
   gift: Gift | null;
   requireEmailTypoAcknowledgment: boolean;

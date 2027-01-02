@@ -187,4 +187,24 @@ describe GdprBuyerErasureService, :elasticsearch_wait_for_refresh do
 
     expect(warnings.grep(/retry snapshot/).size).to eq(1)
   end
+
+  it "names the print job that holds the guest's address at Lulu, also when the book was a gift" do
+    job = create(:lulu_print_job, :sent, lulu_id: "389553")
+    received = create(:free_purchase, :gift_receiver, link: job.purchase.link, purchaser: nil, email: "guest@example.com")
+    create(:gift, gifter_purchase: job.purchase, giftee_purchase: received, giftee_email: "guest@example.com")
+
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:external_cleanup_needed]).to eq(["Lulu (print jobs 389553)"])
+    expect(received.seller.comments.last.content).to include("External cleanup required: Lulu (print jobs 389553).")
+  end
+
+  it "asks for no cleanup at Lulu when the guest bought no printed copy" do
+    purchase = create(:free_purchase, purchaser: nil, email: "guest@example.com")
+
+    result = described_class.new("guest@example.com", performed_by: admin).perform!
+
+    expect(result[:external_cleanup_needed]).to eq([])
+    expect(purchase.seller.comments.last.content).not_to include("External cleanup")
+  end
 end

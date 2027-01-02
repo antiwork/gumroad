@@ -160,7 +160,7 @@ class Settings::PaymentsController < Settings::BaseController
     military_zip_field = nil
     compliance_error = nil
     with_transaction_if(bank_country_change || check_military_zip) do
-      current_seller.tos_agreements.create!(ip: request.remote_ip)
+      current_seller.tos_agreements.create!(ip: request.remote_ip) if new_account || !submitted_tax_id?
 
       return unless update_payout_method(legal_country_after_save)
 
@@ -459,7 +459,7 @@ class Settings::PaymentsController < Settings::BaseController
 
     # Tax IDs are stored encrypted and echoed back to the form as a masked placeholder (bullets),
     # so a masked value is the stored one coming back and anything else is freshly typed.
-    TAX_ID_FIELDS_CLEARED_BY_COUNTRY_CHANGE = %i[individual_tax_id ssn_last_four business_tax_id].freeze
+    TAX_ID_FIELDS = %i[individual_tax_id ssn_last_four business_tax_id].freeze
 
     # Payout preferences (pause switch, schedule, threshold, buyer-currency toggles) are saved on
     # the seller further down this same action, so the country-change early return drops them too.
@@ -468,6 +468,13 @@ class Settings::PaymentsController < Settings::BaseController
     BOOLEAN_PAYOUT_PREFERENCES_CLEARED_BY_COUNTRY_CHANGE = %i[
       payouts_paused_by_user disable_buyer_local_currency disable_buyer_currency_rounding
     ].freeze
+
+    def submitted_tax_id?
+      TAX_ID_FIELDS.any? do |field|
+        value = params.dig(:user, field)
+        value.present? && !value.to_s.match?(UpdateUserComplianceInfo::MASKED_TAX_ID_PATTERN)
+      end
+    end
 
     # The form also sends stored values. Only warn about edits the seller just made (gumroad-private#1411).
     def newly_submitted_details_discarded_by_country_change?(compliance_info)
@@ -495,10 +502,7 @@ class Settings::PaymentsController < Settings::BaseController
         user_params[field].present? && user_params[field].to_s != compliance_info.public_send(field).to_s
       end
 
-      return true if TAX_ID_FIELDS_CLEARED_BY_COUNTRY_CHANGE.any? do |field|
-        value = user_params[field]
-        value.present? && !value.to_s.match?(UpdateUserComplianceInfo::MASKED_TAX_ID_PATTERN)
-      end
+      return true if submitted_tax_id?
 
       return true if submitted_business_status_differs?(user_params, compliance_info)
       return true if submitted_business_country_differs?(user_params, compliance_info)
@@ -761,18 +765,15 @@ class Settings::PaymentsController < Settings::BaseController
       @stripe_account_for_remediation ||= Stripe::Account.retrieve(merchant_account.charge_processor_merchant_id)
     end
 
-    # account_update only edits information already on the account, so a due verification document
-    # needs account_onboarding. A liveness capture is the same class of requirement: it is an
-    # action to perform, not a field the seller can retype, and the account_update form renders no
-    # camera step at all, so a seller whose only due requirement is the liveness check dead-ends
-    # there. Everything else stays on account_update, which avoids onboarding's "Link your Stripe
-    # account" prompt for sellers who never knowingly opened a Stripe account.
+    # Use onboarding to collect documents, liveness checks and fresh consent.
+    # For edits, avoid asking sellers to link a Stripe account they may not know they have.
     VERIFICATION_ACTION_REQUIREMENT = /\.verification\.(?:(?:additional_)?document|proof_of_liveness)\z/
 
     def remediation_link_type(merchant_account)
       requirements = stripe_account_for_remediation(merchant_account)["requirements"] || {}
       due = Array(requirements["currently_due"]) + Array(requirements["past_due"])
 
+      return "account_onboarding" if due.intersect?(StripeMerchantAccountManager::TOS_ACCEPTANCE_FIELDS)
       due.any? { |requirement| requirement.to_s.match?(VERIFICATION_ACTION_REQUIREMENT) } ? "account_onboarding" : "account_update"
     rescue Stripe::StripeError
       # Picking the type is a refinement; a failed read must not cost the seller their link.

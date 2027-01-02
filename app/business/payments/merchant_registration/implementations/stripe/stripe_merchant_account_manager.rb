@@ -118,6 +118,15 @@ module StripeMerchantAccountManager
   SERVICE_AGREEMENT_UNSUPPORTED_MESSAGE = /tos agreement is not supported/i
   private_constant :SERVICE_AGREEMENT_UNSUPPORTED_MESSAGE
 
+  TOS_ACCEPTANCE_FIELDS = %w[tos_acceptance.date tos_acceptance.ip].freeze
+
+  # Stripe refuses an acceptance date older than a tax ID change, including one the same request makes.
+  # The message is needed as well as the param: a malformed date names the same param and must raise.
+  TOS_ACCEPTANCE_DATE_PARAM = "tos_acceptance[date]"
+  private_constant :TOS_ACCEPTANCE_DATE_PARAM
+  STALE_TOS_ACCEPTANCE_DATE_MESSAGE = /updat(?:e to|ing the) tax ID number/i
+  private_constant :STALE_TOS_ACCEPTANCE_DATE_MESSAGE
+
   # Read by ReconcileStripePayoutsPausesJob, which finds Stripe-paused sellers from the comments
   # this author writes, so it is deliberately public.
   STRIPE_PAYOUTS_SYNC_COMMENT_AUTHOR = "Stripe payouts sync"
@@ -517,8 +526,13 @@ module StripeMerchantAccountManager
     stripe_account = Stripe::Account.retrieve(user.stripe_account.charge_processor_merchant_id)
     last_user_compliance_info = UserComplianceInfo.find_by_external_id(stripe_account["metadata"]["user_compliance_info_id"])
 
-    tos_agreement = user.tos_agreements.last
     user_compliance_info = user.alive_user_compliance_info
+
+    # Stripe can ask for fresh consent only after it receives the new tax ID.
+    requirements = stripe_account["requirements"] || {}
+    due = Array(requirements["currently_due"]) + Array(requirements["past_due"])
+    tax_id_changed = last_user_compliance_info&.legal_entity_tax_id != user_compliance_info.legal_entity_tax_id
+    tos_agreement = user.tos_agreements.last unless tax_id_changed || due.intersect?(TOS_ACCEPTANCE_FIELDS)
 
     last_attributes = account_hash(user, nil, last_user_compliance_info, map_canada_legacy_structures: false)
     current_attributes = account_hash(user, tos_agreement, user_compliance_info, map_canada_legacy_structures: false)
@@ -800,7 +814,8 @@ module StripeMerchantAccountManager
   rescue Stripe::InvalidRequestError => e
     # Keyed off what was actually sent, not the original diff: retrying from `diff_attributes` here
     # would restore the fields the branch above deliberately held back.
-    raise unless service_agreement_unsupported_error?(e) && attributes.key?(:tos_acceptance)
+    stale_acceptance = stale_tos_acceptance_date_error?(e)
+    raise unless (stale_acceptance || service_agreement_unsupported_error?(e)) && attributes.key?(:tos_acceptance)
 
     remaining_attributes = attributes.except(:tos_acceptance)
     # The agreement id is the marker saying "this ToS acceptance is on file at Stripe". Stripe
@@ -812,6 +827,19 @@ module StripeMerchantAccountManager
         metadata: remaining_attributes[:metadata].except(:tos_agreement_id)
       )
     end
+    if stale_acceptance
+      # Never send the current time instead: the seller did not accept anything now. If this update changes
+      # the tax ID, Stripe lists `tos_acceptance.date` as due for 14 days, and the account.updated webhook
+      # opens that request and emails the seller. If it does not, the acceptance Stripe holds stays valid.
+      Rails.logger.warn "Stripe rejected the stored terms acceptance date for user #{user&.id}; retrying without it: #{e.message}"
+      return AccountUpdate.new(nil, remaining_attributes) if remaining_attributes.values.all?(&:blank?)
+
+      stale_note_ids = identity_notes_resolved_by(user, remaining_attributes)
+      updated = Stripe::Account.update(stripe_account.id, force_utf8_encoding(remaining_attributes))
+      clear_identity_rejection_notes(user, note_ids: stale_note_ids)
+      return AccountUpdate.new(updated, remaining_attributes)
+    end
+
     record_service_agreement_failure_note(user, e) if notify
     # The note is written once per account, and the weekly retry job passes notify: false, so this
     # log line is the only per-occurrence signal that the affected cohort is growing.
@@ -855,6 +883,11 @@ module StripeMerchantAccountManager
     # Only reachable on an error shape that names no field: other rejections mention the agreement
     # in passing (capability interactions) and must keep raising.
     error.message.to_s.match?(SERVICE_AGREEMENT_UNSUPPORTED_MESSAGE)
+  end
+
+  private_class_method
+  def self.stale_tos_acceptance_date_error?(error)
+    error.param.to_s == TOS_ACCEPTANCE_DATE_PARAM && error.message.to_s.match?(STALE_TOS_ACCEPTANCE_DATE_MESSAGE)
   end
 
   # True when Stripe would validate country-derived fields against a different country than the one
@@ -2787,8 +2820,38 @@ module StripeMerchantAccountManager
     return true if stripe_account.blank? || stripe_account.charge_processor_merchant_id.blank?
     stripe_account.deleted_at = stripe_account.charge_processor_deleted_at = nil
     stripe_account.charge_processor_alive_at = Time.current
-    stripe_account.save!
+    recheck = stripe_account.stripe_disabled_reason.present? || stripe_account.stripe_payouts_paused_at_retirement
+    user.with_lock do
+      stripe_account.stripe_payouts_paused_at_retirement = nil
+      stripe_account.save!
+      restore_stripe_payouts_pause!(user:, merchant_account: stripe_account) if recheck
+    end
+    enqueue_stripe_payouts_pause_check(user) if recheck
+    true
   end
+
+  # The pause may have been lifted on the Connect account's status, and Stripe sends no new event for an
+  # account that was already disabled. The job checks whether the pause still applies.
+  # The caller must hold `user.with_lock`.
+  def self.restore_stripe_payouts_pause!(user:, merchant_account:)
+    return if user.payouts_paused_internally?
+
+    user.update!(payouts_paused_internally: true, payouts_paused_by: User::PAYOUT_PAUSE_SOURCE_STRIPE)
+    user.comments.create!(
+      author_name: STRIPE_PAYOUTS_SYNC_COMMENT_AUTHOR,
+      comment_type: Comment::COMMENT_TYPE_PAYOUTS_PAUSED,
+      content: merchant_account.stripe_payouts_paused_comment
+    )
+  end
+  private_class_method :restore_stripe_payouts_pause!
+
+  def self.enqueue_stripe_payouts_pause_check(user)
+    ReconcileStripePayoutsPauseForSellerJob.perform_async(user.id)
+  rescue Redis::BaseError, RedisClient::Error => e
+    # The daily reconcile run re-checks this seller.
+    ErrorNotifier.notify(e)
+  end
+  private_class_method :enqueue_stripe_payouts_pause_check
 
   private_class_method
   # Attaching a bank makes Stripe delete only the old bank in the same currency. One in another

@@ -1343,8 +1343,8 @@ class LinksController < ApplicationController
         prices.each_value do |entry|
           next unless entry[:enabled].to_s == "true"
 
-          validate_tier_price!(entry, :price_cents, :price)
-          validate_tier_price!(entry, :suggested_price_cents, :suggested_price)
+          validate_tier_price!(entry, :price_cents)
+          validate_tier_price!(entry, :suggested_price_cents)
         end
       end
       variants.each do |variant|
@@ -1353,22 +1353,15 @@ class LinksController < ApplicationController
 
           # The editor prorates a tier across billing periods and displays the nearest cent.
           entry[:price_cents] = entry[:price_cents].round if entry[:price_cents].is_a?(Float)
-          # A cleared suggestion can still carry the old formatted price.
-          entry.delete(:suggested_price) if entry.key?(:suggested_price_cents)
         end
       end
     end
 
-    def validate_tier_price!(entry, cents, legacy)
-      if entry.key?(cents)
-        return if cents == :price_cents && entry[cents].is_a?(Float) && entry[cents].between?(0, 2_147_483_647)
-        return if entry[cents].nil? && cents == :suggested_price_cents
-        return if whole_number_param?(entry[cents])
-      else
-        amount = entry[legacy]
-        return if amount.nil? || (legacy == :suggested_price && amount == "")
-        return if amount.to_s.strip.match?(/\A\p{Sc}?[0-9.,]+\z/) && amount.to_s.match?(/[0-9]/)
-      end
+    def validate_tier_price!(entry, key)
+      amount = entry[key]
+      return if key == :price_cents && amount.is_a?(Float) && amount.between?(0, 2_147_483_647)
+      return if key == :suggested_price_cents && amount.nil?
+      return if whole_number_param?(amount)
 
       raise Link::LinkInvalid, "Enter a valid price for each selected payment option."
     end

@@ -49,6 +49,7 @@ import { CreditCardInput, StripeElementsProvider } from "$app/components/Checkou
 import { CustomFields } from "$app/components/Checkout/CustomFields";
 import { resolveHeldWalletPayment, type HeldWalletPayment } from "$app/components/Checkout/heldWalletPayment";
 import { InAppBrowserNotice } from "$app/components/Checkout/InAppBrowserNotice";
+import { LuluNotice } from "$app/components/Checkout/LuluNotice";
 import {
   addressFields,
   canHoldPress,
@@ -646,7 +647,10 @@ const CustomerDetails = ({ className }: { className?: string }) => {
         <Card>
           <div className={className}>
             <div className="flex grow flex-col gap-[var(--gridRowSpacing,1rem)]">
-              <h4 className="text-base sm:text-lg">Shipping information</h4>
+              <div className="flex flex-col gap-1">
+                <h4 className="text-base sm:text-lg">Shipping information</h4>
+                <LuluNotice names={state.products.flatMap((product) => product.luluProductNames ?? [])} />
+              </div>
               <UnshippableProductsAlert />
               <Fieldset state={errors.has("fullName") ? "danger" : undefined}>
                 <FieldsetTitle>
@@ -890,10 +894,17 @@ export const CreditCardContent = ({
     const { token } = recaptcha.pass;
     const { cardParams } = paymentMethod.cardParamsResult;
     if (cardParams.status === "error") return token;
-    if (!cardParams.reusable) return undefined;
-    recaptcha.pass = null;
-    return token;
+    return cardParams.reusable ? token : undefined;
   };
+  // Dropped only once the order takes it. When a field is invalid instead, the buyer corrects it and
+  // submits again with the same pass.
+  React.useEffect(() => {
+    if (state.status.type !== "finished" || !state.status.recaptchaPass) return;
+    const { paymentMethod, recaptchaPass } = state.status;
+    if (paymentMethod.type !== "new" || paymentMethod.cardParamsResult.cardParams.status === "error") return;
+    const recaptcha = cardSetupRecaptchaRef.current;
+    if (recaptcha?.pass?.token === recaptchaPass) recaptcha.pass = null;
+  }, [state.status]);
   const useStripePaymentElement = canUseStripePaymentElement(state);
   const useStripePaymentElementClientConfirm = canUseStripePaymentElementClientConfirm(state);
   const fitsPaymentElement = useStripePaymentElement || useStripePaymentElementClientConfirm;
@@ -2426,7 +2437,9 @@ export const useSecurityCheck = (isFreePurchase: boolean, notify: Notify = showA
       if (state.status.recaptchaPass || (isLocalEnvironment && state.recaptchaKey === null)) {
         dispatch({ type: "set-recaptcha-response" });
       } else {
-        (state.status.challengeOffer ? challengeRecaptcha : recaptcha)
+        const usesChallengeKey =
+          state.status.challengeOffer || (state.recaptchaScoreBased && state.recaptchaScoreAtCardSetupOnly);
+        (usesChallengeKey ? challengeRecaptcha : recaptcha)
           .execute()
           .then((recaptchaResponse) => dispatch({ type: "set-recaptcha-response", recaptchaResponse }))
           .catch((e: unknown) => {

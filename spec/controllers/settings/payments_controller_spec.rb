@@ -175,6 +175,29 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
     end
   end
 
+  describe "PUT update with an existing Stripe account" do
+    it "sends a changed tax ID without recording or sending a new terms acceptance" do
+      account = create(:merchant_account, user: seller)
+      info = seller.alive_user_compliance_info
+      create(:tos_agreement, user: seller, created_at: 30.days.ago)
+      stripe_account = Stripe::Account.construct_from(
+        id: account.charge_processor_merchant_id, object: "account", country: "US", business_type: "individual",
+        metadata: { user_compliance_info_id: info.external_id }, capabilities: {}, requirements: { currently_due: [], past_due: [] }
+      )
+      allow(Stripe::Account).to receive(:retrieve).with(stripe_account.id).and_return(stripe_account)
+      expect(Stripe::Account).to receive(:update).with(stripe_account.id, hash_excluding(:tos_acceptance)) do |_id, attributes|
+        expect(attributes.dig(:individual, :id_number)).to eq("222334444")
+        expect(attributes[:metadata]).not_to have_key(:tos_agreement_id)
+        stripe_account
+      end
+
+      expect do
+        put :update, params: { user: { individual_tax_id: "222334444" } }
+      end.not_to change { seller.tos_agreements.count }
+      expect(flash[:notice]).to eq("Thanks! You're all set.")
+    end
+  end
+
   describe "PUT update" do
     let(:user) { seller }
 
@@ -3738,6 +3761,8 @@ describe Settings::PaymentsController, :vcr, type: :controller, inertia: true do
         ["currently_due", "individual.verification.proof_of_liveness"],
         ["past_due", "individual.verification.proof_of_liveness"],
         ["past_due", "person_123.verification.proof_of_liveness"],
+        ["currently_due", "tos_acceptance.date"],
+        ["past_due", "tos_acceptance.ip"],
       ].each do |due_list, requirement|
         it "requests account_onboarding when requirements.#{due_list} lists #{requirement}" do
           stub_stripe_requirements(requirements: { due_list => [requirement] })

@@ -1349,8 +1349,9 @@ describe Payment do
       expect(user.comments.with_type_on_probation).to be_empty
     end
 
-    [Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT, Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS].each do |reason|
-      it "does not count a PayPal payout that failed with #{reason}, because our own balance was short" do
+    [Payment::FailureReason::GUMROAD_PAYPAL_BALANCE_SHORT, Payment::FailureReason::PAYPAL_SENDER_INSUFFICIENT_FUNDS,
+     Payment::FailureReason::PAYPAL_BATCH_DENIED].each do |reason|
+      it "does not count a PayPal payout that failed with #{reason}, because the seller did not cause it" do
         (Payment::MAX_CONSECUTIVE_FAILED_PAYOUTS - 1).times { failed_paypal_payout }
 
         payment = create(:payment, user:, processor: PayoutProcessorType::PAYPAL, payment_address: "seller@example.com",

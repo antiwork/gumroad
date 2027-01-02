@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# Talks only to Lulu's sandbox, where nothing is printed or charged.
+# Outside production this talks to Lulu's sandbox, where nothing is printed or charged.
 class Lulu::Api
   class Error < StandardError; end
   class InvalidCredentials < Error; end
@@ -9,7 +9,7 @@ class Lulu::Api
   # A failure that can pass, such as a rate limit or a timeout.
   class TemporaryError < StandardError; end
 
-  BASE_URL = "https://api.sandbox.lulu.com"
+  BASE_URL = Rails.env.production? ? "https://api.lulu.com" : "https://api.sandbox.lulu.com"
   TOKEN_PATH = "/auth/realms/glasstree/protocol/openid-connect/token"
   # Lulu's firewall answers 403 to some HTTP libraries that do not name the client.
   HEADERS = { "Accept" => "application/json", "User-Agent" => "Gumroad" }.freeze

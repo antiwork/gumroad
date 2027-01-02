@@ -437,6 +437,15 @@ describe CheckoutController, type: :controller, inertia: true do
       expect(inertia.props[:several_link_codes]).to be(true)
     end
 
+    it "tells the page to show a completed purchase only while the feature is on" do
+      get :show
+      expect(inertia.props[:completed_purchase_notice]).to be(false)
+
+      Feature.activate(:checkout_completed_purchase_notice)
+      get :show
+      expect(inertia.props[:completed_purchase_notice]).to be(true)
+    end
+
     it "offers the action that opens a product's files only while the feature is on" do
       get :show
       expect(inertia.props[:open_files_action]).to be(false)
@@ -782,6 +791,19 @@ describe CheckoutController, type: :controller, inertia: true do
           get :show
 
           expect(inertia.props.dig(:checkout_style, :css)).to include("--accent: 255 0 0")
+        end
+
+        it "follows a change to the store theme where the design has no value of its own" do
+          branded_seller.update!(checkout_design: design.merge(font: nil, background_color: nil))
+          branded_seller.seller_profile.update!(font: "Domine", background_color: "#fff8e7", highlight_color: "#ff0000")
+          cart_with(create(:product, user: branded_seller))
+
+          get :show
+
+          style = inertia.props[:checkout_style]
+          expect(style[:css]).to include("--body-bg: #fff8e7", "--accent: 0 170 255", "--radius: 1rem")
+          expect(style[:theme]).to include(background_color: "#fff8e7", accent_color: "#00aaff")
+          expect(style[:theme][:font_family]).to start_with('"Domine"')
         end
 
         it "follows the store theme when the feature is off" do

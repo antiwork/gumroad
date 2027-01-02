@@ -139,13 +139,9 @@ describe Product::VariantsUpdaterService do
                 # recurring price, so blindly omitting its id would now trip
                 # the deletion-intent guard.
                 id: product.default_tier.external_id,
-                settings: {
-                  apply_price_changes_to_existing_memberships: {
-                    enabled: "1",
-                    effective_date: effective_date.strftime("%Y-%m-%d"),
-                    custom_message: "hello"
-                  },
-                },
+                apply_price_changes_to_existing_memberships: true,
+                subscription_price_change_effective_date: effective_date.strftime("%Y-%m-%d"),
+                subscription_price_change_message: "hello",
               },
               {
                 name: "Second Tier"

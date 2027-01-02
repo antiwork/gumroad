@@ -91,9 +91,10 @@ class GdprBuyerErasureService
     end
 
     clear_browser_guid_snapshot!
+    @lulu_cleanup = LuluPrintJob.external_cleanup_for(@purchase_ids)
     log_erasure!
 
-    { success: true, email: email, anonymized_to: @anonymized_email, counts: counts, skipped: skipped }
+    { success: true, email: email, anonymized_to: @anonymized_email, counts: counts, skipped: skipped, external_cleanup_needed: [@lulu_cleanup].compact }
   rescue ArgumentError
     raise
   rescue => e
@@ -507,7 +508,8 @@ class GdprBuyerErasureService
           "so the checkout page view, discover search and UTM visit steps cannot be re-run from this record."
         end
       end
-      skipped_note = notes.any? ? " #{notes.join(' ')}" : ""
+      notes << "External cleanup required: #{@lulu_cleanup}." if @lulu_cleanup
+      extra_note = notes.any? ? " #{notes.join(' ')}" : ""
 
       @seller_ids.each do |seller_id|
         seller = User.find_by(id: seller_id)
@@ -518,7 +520,7 @@ class GdprBuyerErasureService
           author_name: performed_by.name || performed_by.email,
           comment_type: Comment::COMMENT_TYPE_NOTE,
           content: "GDPR buyer erasure performed for a guest buyer. " \
-                   "Buyer PII anonymized across #{counts.values.sum} records.#{skipped_note} " \
+                   "Buyer PII anonymized across #{counts.values.sum} records.#{extra_note} " \
                    "Performed by #{performed_by.email}."
         )
       rescue => e
