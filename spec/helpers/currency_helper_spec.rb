@@ -21,6 +21,17 @@ describe CurrencyHelper do
       expect(get_rate("GBP")).to eq "0.652571"
     end
 
+    it "does not store a source rate that is far from Stripe's when none is stored" do
+      currency_namespace.del("CAD")
+      allow(Checkout::PagePrice).to receive(:stored_rate).with("cad").and_return(1 / BigDecimal("1.4623"))
+      allow(ErrorNotifier).to receive(:notify)
+
+      expect(get_rate("CAD")).to eq("1.444752")
+      expect(currency_namespace.get("CAD")).to eq("1.444752")
+    ensure
+      currency_namespace.del("CAD")
+    end
+
     context "when the Redis read stalls" do
       it "serves the last rate this process read instead of failing" do
         expect(get_rate("JPY")).to eq "78.3932"
