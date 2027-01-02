@@ -4749,9 +4749,10 @@ describe ContactingCreatorMailer do
       expect(mail.subject).to eq("Your chargeback rate is close to our limit")
       expect(text_of(mail)).to include(
         "Your chargeback rate is now 1.3%.", "card sales in the last 365 days", "Our limit is 1.5%.",
-        "we will keep 25% of your balance in reserve and pay out up to the other 75%"
+        "we will keep 25% of your balance in reserve. We will pay out up to the other 75%",
+        "The hold ends when your rate is back at 1.5% or less."
       )
-      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2", "/payouts")
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2")
     end
 
     it "says that payouts are held back once the hold has started" do
@@ -4765,6 +4766,7 @@ describe ContactingCreatorMailer do
         "we keep 25% of your balance in reserve and pay out up to the other 75%",
         "your chargeback rate is 4.2%, and our limit is 1.5%.", "When it is back at 1.5% or less, we lift the hold"
       )
+      expect(mail.body.decoded).to include("134-how-does-gumroad-handle-chargebacks#How-Can-I-Lower-My-Chargeback-Rate--Xm9k2", balance_url)
     end
 
     it "speaks of a full pause in both emails while the reserve is switched off" do
@@ -4774,7 +4776,7 @@ describe ContactingCreatorMailer do
       warning = described_class.chargeback_rate_warning(seller.id, "1.3%")
       hold = described_class.chargeback_rate_hold_started(seller.id, "4.2%")
 
-      expect(text_of(warning)).to include("we will pause all your payouts until your rate comes back down.")
+      expect(text_of(warning)).to include("we will pause all your payouts. The pause ends when your rate is back at 1.5% or less.")
       expect(hold.subject).to eq("Your payouts are paused")
       expect(text_of(hold)).to include("We have paused all your payouts for now.")
       [warning, hold].each { expect(text_of(_1)).not_to include("reserve") }

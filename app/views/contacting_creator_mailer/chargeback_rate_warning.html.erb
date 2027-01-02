@@ -2,9 +2,9 @@
 <div>
   <p>Hi there. Your chargeback rate is now <strong><%= @rate %></strong>. That is the share, by value, of your card sales in the last <%= User::PAYOUT_CHARGEBACK_RATE_WINDOW.in_days.to_i %> days that buyers disputed with their bank. Our limit is <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>%.</p>
   <% if @reserve_percent %>
-    <p>This does not change your payouts now. If your rate is above <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% when another dispute comes in, we will keep <%= @reserve_percent %>% of your balance in reserve and pay out up to the other <%= 100 - @reserve_percent %>% on your usual schedule, until your rate comes back down.</p>
+    <p>This does not change your payouts now. If your rate is above <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% when another dispute comes in, we will keep <%= @reserve_percent %>% of your balance in reserve. We will pay out up to the other <%= 100 - @reserve_percent %>% on your usual schedule. The hold ends when your rate is back at <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% or less.</p>
   <% else %>
-    <p>This does not change your payouts now. If your rate is above <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% when another dispute comes in, we will pause all your payouts until your rate comes back down.</p>
+    <p>This does not change your payouts now. If your rate is above <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% when another dispute comes in, we will pause all your payouts. The pause ends when your rate is back at <%= User::MAX_CHARGEBACK_RATE_ALLOWED_FOR_PAYOUTS %>% or less.</p>
   <% end %>
   <p>What you can do now:</p>
   <%= render "contacting_creator_mailer/chargeback_rate_tips" %>
