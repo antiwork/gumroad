@@ -2,7 +2,7 @@ import { Link, router, usePage } from "@inertiajs/react";
 import { isEqual } from "lodash-es";
 import * as React from "react";
 
-import { updateProfileSettings as saveProfileSettings } from "$app/data/profile_settings";
+import { ProfileSettingsError, updateProfileSettings as saveProfileSettings } from "$app/data/profile_settings";
 import {
   ProfileSettingsForm,
   changedProfileSettings,
@@ -144,6 +144,14 @@ export default function SettingsPage() {
   const profileUrl = creatorProfile.subdomain ? Routes.root_url({ host: creatorProfile.subdomain }) : Routes.root_url();
 
   const [isSaving, setIsSaving] = React.useState(false);
+  const followRedirectUrlRef = React.useRef<HTMLInputElement>(null);
+  // A new object for each refused save, so a second refusal moves the seller to the field again.
+  const [followRedirectUrlError, setFollowRedirectUrlError] = React.useState<{ message: string } | null>(null);
+  React.useEffect(() => {
+    if (!followRedirectUrlError) return;
+    followRedirectUrlRef.current?.focus({ preventScroll: true });
+    followRedirectUrlRef.current?.scrollIntoView({ block: "center" });
+  }, [followRedirectUrlError]);
   const isEmailConfirmationRequired = email_confirmation != null;
   const canUpdate =
     Boolean(loggedInUser?.policies.settings_profile.update) && !isEmailConfirmationRequired && !isSaving;
@@ -244,6 +252,10 @@ export default function SettingsPage() {
     } catch (e) {
       assertResponseError(e);
       showAlert(e.message, "error");
+      if (e instanceof ProfileSettingsError && e.field === "follow_redirect_url") {
+        setTab("about");
+        setFollowRedirectUrlError({ message: e.message });
+      }
       return false;
     } finally {
       setIsSaving(false);
@@ -474,21 +486,27 @@ export default function SettingsPage() {
                 </FieldsetDescription>
               </Fieldset>
               {profileSettings.follow_redirect_url !== null ? (
-                <Fieldset>
+                <Fieldset state={followRedirectUrlError ? "danger" : undefined}>
                   <FieldsetTitle>
                     <Label htmlFor={`${uid}-follow-redirect-url`}>Page to show new subscribers</Label>
                   </FieldsetTitle>
                   <Input
+                    ref={followRedirectUrlRef}
                     id={`${uid}-follow-redirect-url`}
                     type="url"
                     placeholder="https://example.com/welcome"
                     value={profileSettings.follow_redirect_url}
                     disabled={!canUpdate}
-                    onChange={(evt) => updateProfileSettings({ follow_redirect_url: evt.target.value })}
+                    aria-invalid={followRedirectUrlError !== null}
+                    aria-describedby={`${uid}-follow-redirect-url-description`}
+                    onChange={(evt) => {
+                      setFollowRedirectUrlError(null);
+                      updateProfileSettings({ follow_redirect_url: evt.target.value });
+                    }}
                   />
-                  <FieldsetDescription>
-                    Subscribers land here after they confirm their email address. Leave it empty to send them to your
-                    Gumroad profile.
+                  <FieldsetDescription id={`${uid}-follow-redirect-url-description`}>
+                    {followRedirectUrlError?.message ??
+                      "Subscribers land here after they confirm their email address. Leave it empty to send them to your Gumroad profile."}
                   </FieldsetDescription>
                 </Fieldset>
               ) : null}

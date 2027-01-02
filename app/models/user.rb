@@ -2141,7 +2141,7 @@ class User < ApplicationRecord
       return if follow_redirect_url.blank? || follow_redirect_url == json_data_was&.dig("follow_redirect_url")
       return if follow_redirect_url.length <= MAX_LENGTH_FOLLOW_REDIRECT_URL && PiracyReport.parse_http_url(follow_redirect_url)
 
-      errors.add(:base, "Please enter a valid URL to send new subscribers to, like https://example.com/welcome.")
+      errors.add(:base, :invalid_follow_redirect_url, message: "Please enter a valid URL to send new subscribers to, like https://example.com/welcome.")
     end
 
     def name_does_not_impersonate_gumroad

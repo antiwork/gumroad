@@ -620,4 +620,25 @@ describe("Profile settings page for new subscribers", () => {
     expect(request.mock.calls[0]?.[0].data).toMatchObject({ user: { follow_redirect_url: "example.com/welcome" } });
     await waitFor(() => expect(screen.getByLabelText(label)).toHaveProperty("value", "https://example.com/welcome"));
   });
+
+  it("marks the field when the server refuses the URL, until the seller edits it", async () => {
+    const message = "Please enter a valid URL.";
+    const { scrollIntoView } = Element.prototype;
+    Element.prototype.scrollIntoView = vi.fn();
+    request.mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: false, error_message: message, error_field: "follow_redirect_url" })),
+    );
+    renderSettings("");
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "ftp://example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update profile" }));
+
+    await waitFor(() => expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true"));
+    expect(document.activeElement).toBe(screen.getByLabelText(label));
+    expect(screen.getByText(message)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(label), { target: { value: "https://example.com" } });
+    expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("false");
+    expect(screen.queryByText(message)).toBeNull();
+    Element.prototype.scrollIntoView = scrollIntoView;
+  });
 });
