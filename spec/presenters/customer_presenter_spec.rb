@@ -146,6 +146,7 @@ describe CustomerPresenter do
           partially_refunded: true,
           paypal_refund_expired: false,
           chargedback: false,
+          dispute_lost: false,
           has_options: true,
           option: purchase1.variant_attributes.first.to_option,
           can_edit_option: true,
@@ -220,6 +221,7 @@ describe CustomerPresenter do
           partially_refunded: false,
           paypal_refund_expired: true,
           chargedback: true,
+          dispute_lost: false,
           has_options: true,
           option: purchase2.variant_attributes.first.to_option,
           can_edit_option: true,
@@ -709,6 +711,7 @@ describe CustomerPresenter do
         {
           id: purchase.external_id,
           chargedback: true,
+          dispute_lost: false,
           created_at: purchase.created_at.iso8601,
           amount_refundable: 80,
           currency_type: "eur",
@@ -719,6 +722,97 @@ describe CustomerPresenter do
           paypal_refund_expired: true,
         }
       )
+    end
+  end
+
+  describe "dispute_lost" do
+    let(:product) { create(:product, user: seller) }
+    let(:purchase) { create(:purchase, link: product, chargeback_date: Time.current) }
+
+    before { Feature.activate_user(described_class::LOST_DISPUTE_PILL_FEATURE, seller) }
+
+    def dispute_lost(sale)
+      sale = Purchase.find(sale.id)
+      presenter = described_class.new(purchase: sale)
+      values = [
+        presenter.customer(pundit_user: SellerContext.new(user: seller, seller:)),
+        presenter.charge,
+        presenter.purchase_history_item,
+      ].map { _1[:dispute_lost] }.uniq
+      expect(values.size).to eq(1)
+      values.first
+    end
+
+    it "is true when the dispute on the purchase is lost" do
+      create(:dispute, purchase:, state: :lost, lost_at: Time.current)
+
+      expect(dispute_lost(purchase)).to be(true)
+      expect(described_class.new(purchase: purchase.reload).charge[:chargedback]).to be(true)
+    end
+
+    it "is true when the dispute on the charge of the purchase is lost" do
+      charge = create(:charge, seller:)
+      charge.purchases << purchase
+      create(:dispute_on_charge, charge:, state: :lost, lost_at: Time.current)
+
+      expect(dispute_lost(purchase)).to be(true)
+    end
+
+    it "is false when the feature is off for the seller" do
+      Feature.deactivate_user(described_class::LOST_DISPUTE_PILL_FEATURE, seller)
+      create(:dispute, purchase:, state: :lost, lost_at: Time.current)
+
+      expect(dispute_lost(purchase)).to be(false)
+    end
+
+    it "is false while the dispute is undecided" do
+      create(:dispute_formalized, purchase:)
+
+      expect(dispute_lost(purchase)).to be(false)
+    end
+
+    it "is false when the chargeback has no dispute" do
+      expect(dispute_lost(purchase)).to be(false)
+    end
+
+    it "is false when a lost dispute was won later" do
+      create(:dispute, purchase:, state: :won, lost_at: 1.day.ago, won_at: Time.current)
+      purchase.update!(chargeback_reversed: true)
+
+      expect(dispute_lost(purchase)).to be(false)
+    end
+
+    it "is false when the sale is fully refunded" do
+      create(:dispute, purchase:, state: :lost, lost_at: Time.current)
+      purchase.update!(stripe_refunded: true)
+
+      expect(dispute_lost(purchase)).to be(false)
+    end
+
+    it "uses the latest dispute when the sale has more than one" do
+      create(:dispute, purchase:, state: :lost, lost_at: 1.day.ago)
+      create(:dispute_formalized, purchase:)
+
+      expect(dispute_lost(purchase)).to be(false)
+    end
+
+    it "uses the dispute of the bundle for a product in the bundle" do
+      bundle_purchase = create(:purchase, link: create(:product, :bundle, user: seller), seller:, chargeback_date: Time.current)
+      bundle_purchase.create_artifacts_and_send_receipt!
+      product_purchase = bundle_purchase.product_purchases.first
+      product_purchase.update!(chargeback_date: Time.current)
+      create(:dispute, purchase: bundle_purchase, state: :lost, lost_at: Time.current)
+
+      expect(dispute_lost(product_purchase)).to be(true)
+    end
+
+    it "uses the dispute of the giver for the copy of the gift receiver" do
+      gifter_purchase = create(:purchase, link: product, is_gift_sender_purchase: true, chargeback_date: Time.current)
+      gift = create(:gift, link: product, gifter_purchase:)
+      receiver_purchase = create(:purchase, link: product, is_gift_receiver_purchase: true, gift_received: gift, chargeback_date: Time.current)
+      create(:dispute, purchase: gifter_purchase, state: :lost, lost_at: Time.current)
+
+      expect(dispute_lost(receiver_purchase)).to be(true)
     end
   end
 
@@ -738,7 +832,7 @@ describe CustomerPresenter do
         presenter = described_class.new(purchase: purchase.reload)
         item = presenter.purchase_history_item
 
-        expect(item.keys).to eq(%i[id product created_at price is_bundle_purchase subscription refunded partially_refunded chargedback])
+        expect(item.keys).to eq(%i[id product created_at price is_bundle_purchase subscription refunded partially_refunded chargedback dispute_lost])
         expect(presenter.customer(pundit_user:)).to match(hash_including(expected_customer(item)))
       end
     end

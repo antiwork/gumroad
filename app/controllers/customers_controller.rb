@@ -236,6 +236,7 @@ class CustomersController < Sellers::BaseController
       sales.records
         .includes(
           :call,
+          :disputes,
           :license,
           :lulu_print_jobs,
           :merchant_account,
@@ -252,6 +253,7 @@ class CustomersController < Sellers::BaseController
           :url_redirect,
           :variant_attributes,
           affiliate: :affiliate_user,
+          charge: :dispute,
           commission_as_deposit: [
             { completion_purchase: [:tip, :purchase_offer_code_discount] },
             { files_attachments: :blob },
@@ -302,8 +304,10 @@ class CustomersController < Sellers::BaseController
         .not_is_commission_completion_purchase
       newest = purchases
         .includes(
+          :disputes,
           :link,
           :price,
+          charge: :dispute,
           commission_as_deposit: :completion_purchase,
           subscription: [
             :user,

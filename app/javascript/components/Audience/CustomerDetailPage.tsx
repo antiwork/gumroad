@@ -236,7 +236,7 @@ const CustomerDetailPage = ({
       {customer.partially_refunded ? <Pill size="small">Partially refunded</Pill> : null}
       {customer.chargedback ? (
         <Pill size="small" color="danger">
-          Chargedback
+          {customer.dispute_lost ? "Dispute lost" : "Chargedback"}
         </Pill>
       ) : null}
       {customer.is_preorder ? <Pill size="small">Pre-order</Pill> : null}
@@ -2148,7 +2148,9 @@ const ChargeRow = ({
               <Pill size="small">Upgrade</Pill>
             </WithTooltip>
           ) : null}
-          {purchase.chargedback ? <Pill size="small">Chargedback</Pill> : null}
+          {purchase.chargedback ? (
+            <Pill size="small">{purchase.dispute_lost ? "Dispute lost" : "Chargedback"}</Pill>
+          ) : null}
         </div>
         <div className="flex items-center gap-2 max-sm:flex-wrap">
           {canPing ? <PingButton purchaseId={purchase.id} /> : null}

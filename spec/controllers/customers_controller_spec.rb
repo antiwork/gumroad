@@ -456,6 +456,16 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
         3.times { create(:installment_plan_purchase, seller:, link: installment_plan_product) }
         # cents_refundable reads amount_refunded_cents, which SUMs refunds per row unless preloaded.
         purchases.first(2).each { create(:refund, purchase: _1, amount_cents: 50) }
+        # The lost-dispute pill reads the dispute on the purchase or on its charge.
+        Feature.activate_user(CustomerPresenter::LOST_DISPUTE_PILL_FEATURE, seller)
+        disputed = Purchase.where(link: [physical_product, membership_product]).order(:id).to_a
+        disputed.each { _1.update!(chargeback_date: Time.current) }
+        disputed.first(3).each { create(:dispute, purchase: _1, state: :lost, lost_at: Time.current) }
+        disputed.last(3).each do |purchase|
+          charge = create(:charge, seller:)
+          charge.purchases << purchase
+          create(:dispute_on_charge, charge:, state: :lost, lost_at: Time.current)
+        end
 
         index_model_records(Purchase)
       end
@@ -480,6 +490,7 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
         expect(response).to be_successful
         # Guards every assertion below, which pass vacuously on a short page.
         expect(response.parsed_body["customers"].size).to eq(15)
+        expect(response.parsed_body["customers"].count { _1["dispute_lost"] }).to eq(6)
 
         # A batched preload reads `... IN (...)`. A bare `= <id>` is the per-row shape
         # CustomerPresenter#customer triggers for an association load_sales does not preload.
@@ -490,6 +501,9 @@ describe CustomersController, :vcr, type: :controller, inertia: true do
           "shipment" => /FROM `shipments`.*`shipments`\.`purchase_id` = \d+/m,
           "payment option" => /FROM `payment_options`.*`payment_options`\.`id` = \d+/m,
           "installment plan snapshot" => /FROM `installment_plan_snapshots`.*`payment_option_id` = \d+/m,
+          "dispute of purchase" => /FROM `disputes`.*`disputes`\.`purchase_id` = \d+/m,
+          "dispute of charge" => /FROM `disputes`.*`disputes`\.`charge_id` = \d+/m,
+          "charge" => /FROM `charges`.*`(?:charge_purchases`\.`purchase_id|charges`\.`id)` = \d+/m,
           "refund sum" => /SUM\(`refunds`\.`amount_cents`\).*`refunds`\.`purchase_id` = \d+/m,
           # Scoped to the flags-filtered original_purchase shape on purpose. The COUNT from
           # remaining_charges_count and the ORDER BY from pending_failure? are known residuals

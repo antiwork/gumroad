@@ -40,7 +40,7 @@ export const SaleStatusPills = ({ sale, className = "ml-2" }: { sale: PurchaseHi
         ) : null}
         {sale.chargedback ? (
           <Pill size="small" className={className}>
-            Chargedback
+            {sale.dispute_lost ? "Dispute lost" : "Chargedback"}
           </Pill>
         ) : null}
       </>

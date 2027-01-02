@@ -3167,6 +3167,78 @@ describe ContactingCreatorMailer do
     end
   end
 
+  describe "chargeback_lost" do
+    let(:seller) { create(:user, timezone: "Pacific Time (US & Canada)") }
+    let(:product) { create(:product, user: seller) }
+    let(:purchase) { create(:purchase, seller:, link: product) }
+    let(:lost_at) { Time.utc(2027, 1, 2, 3) }
+    let(:dispute) do
+      create(:dispute, purchase:, state: :lost, lost_at:, reason: Dispute::REASON_PRODUCT_NOT_RECEIVED,
+                       charge_processor_id: StripeChargeProcessor.charge_processor_id)
+    end
+    let(:mail) { ContactingCreatorMailer.chargeback_lost(dispute.id) }
+    let(:text) { Nokogiri::HTML(mail.body.encoded).text.squish }
+
+    it "gives the order number, the decision date in the seller's timezone and the reason" do
+      expect(mail.subject).to eq("A dispute has been lost")
+      expect(mail.to).to eq([seller.email])
+      expect(text).to include("The dispute on #{purchase.email}'s purchase of #{product.name} for #{purchase.formatted_disputed_amount} " \
+        "was decided in the customer's favor on January 1, 2027.")
+      expect(text).to include("Reason given for the dispute: the cardholder says they did not receive the product.")
+      expect(text).to include("Order number")
+      expect(text).to include(purchase.external_id_numeric.to_s)
+      expect(mail.body.encoded).to include(customer_sale_url(purchase.external_id))
+    end
+
+    it "suggests a refund policy when the product has none" do
+      seller.update!(refund_policy_enabled: false)
+
+      expect(text).to include("#{product.name} doesn't have a refund policy.")
+      expect(mail.body.encoded).to include(edit_link_url(product))
+    end
+
+    it "suggests no refund policy when the product has one" do
+      create(:product_refund_policy, seller:, product:)
+      product.update!(product_refund_policy_enabled: true)
+      seller.update!(refund_policy_enabled: false)
+
+      expect(text).to include("was decided in the customer's favor")
+      expect(text).not_to include("refund policy")
+    end
+
+    it "suggests no refund policy when an account-level policy covers the product" do
+      seller.update!(refund_policy_enabled: true)
+
+      expect(text).to include("was decided in the customer's favor")
+      expect(text).not_to include("refund policy")
+    end
+
+    it "leaves the reason out when the processor gave none that we can explain" do
+      dispute.update!(reason: Dispute::REASON_GENERAL)
+
+      expect(text).to include("was decided in the customer's favor")
+      expect(text).not_to include("Reason given")
+    end
+
+    it "lists the order number of every sale in a combined charge" do
+      charge = create(:charge, seller:)
+      purchases = create_list(:purchase, 2, seller:, link: product)
+      charge.purchases << purchases
+      charge_dispute = create(:dispute_on_charge, charge:, state: :lost, lost_at:)
+
+      body = ContactingCreatorMailer.chargeback_lost(charge_dispute.id).body.encoded
+
+      expect(body).to include("the following items")
+      purchases.each { expect(body).to include(_1.external_id_numeric.to_s) }
+    end
+
+    it "does not send when the dispute was won before delivery" do
+      dispute.mark_won!
+
+      expect(mail.message).to be_a(ActionMailer::Base::NullMail)
+    end
+  end
+
   describe "chargeback_won" do
     let!(:seller) { create(:user) }
 
