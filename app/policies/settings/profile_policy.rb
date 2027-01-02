@@ -27,6 +27,7 @@ class Settings::ProfilePolicy < ApplicationPolicy
     # The User#custom_html= setter treats blank as "remove the page".
     user_attributes = [:name, :bio, :custom_html, :product_page_storefront_enabled, :hide_follow_form]
     user_attributes << :hide_wishlist_button if Feature.active?(:wishlist_button_setting, seller)
+    user_attributes << :follow_redirect_url if seller.can_set_follow_redirect_url?
     [
       :profile_picture_blob_id,
       :banner_blob_id,

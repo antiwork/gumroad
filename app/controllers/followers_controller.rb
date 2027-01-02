@@ -159,7 +159,10 @@ class FollowersController < ApplicationController
 
     @follower.confirm!
 
-    # Redirect to the followed user's profile
+    destination = @follower.user.follow_redirect_destination
+    # No notice here: it would stay in the session and show on the next Gumroad page they open.
+    return redirect_to destination, allow_other_host: true if destination.present?
+
     redirect_to @follower.user.profile_url, notice: "Thanks for the follow!", allow_other_host: true
   rescue ActiveRecord::RecordInvalid
     # The newsletter can retire while this confirmation waits on its cutover row.

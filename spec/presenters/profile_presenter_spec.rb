@@ -340,6 +340,18 @@ describe ProfilePresenter do
   end
 
   describe "#profile_settings_props" do
+    it "includes the page for new subscribers only for a reviewed seller with the feature on" do
+      seller.update!(user_risk_state: "not_reviewed")
+      Feature.activate_user(:follow_redirect_url, seller)
+      expect(presenter.profile_settings_props(request:)[:profile_settings]).to include(follow_redirect_url: nil)
+
+      seller.update!(user_risk_state: "compliant")
+      expect(presenter.profile_settings_props(request:)[:profile_settings]).to include(follow_redirect_url: "")
+
+      seller.update!(follow_redirect_url: "https://example.com/welcome")
+      expect(presenter.profile_settings_props(request:)[:profile_settings]).to include(follow_redirect_url: "https://example.com/welcome")
+    end
+
     it "includes the wishlist button setting while the feature is on" do
       Feature.activate_user(:wishlist_button_setting, seller)
       expect(presenter.profile_settings_props(request:)[:profile_settings]).to include(hide_wishlist_button: false)
@@ -368,6 +380,7 @@ describe ProfilePresenter do
             product_page_storefront_enabled: seller.product_page_storefront_enabled?,
             hide_follow_form: seller.hide_follow_form?,
             hide_wishlist_button: nil,
+            follow_redirect_url: nil,
           },
           editable_profile: {
             **ProfileSectionsPresenter.new(seller:, query: seller.seller_profile_sections.on_profile).props(request:, pundit_user:, seller_custom_domain_url: nil, known_product_id_limit: seller.links.maximum(:id)),

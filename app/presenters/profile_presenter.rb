@@ -79,6 +79,8 @@ class ProfilePresenter
           hide_follow_form: seller.hide_follow_form?,
           # nil keeps the toggle out of the settings page while the feature is off.
           hide_wishlist_button: Feature.active?(:wishlist_button_setting, seller) ? seller.hide_wishlist_button : nil,
+          # nil keeps the field out of the settings page for sellers who cannot use it.
+          follow_redirect_url: seller.can_set_follow_redirect_url? ? seller.follow_redirect_url.to_s : nil,
         },
         editable_profile: shared_profile_props(seller_custom_domain_url: nil, request:, known_product_id_limit:),
         # What visitors see while the profile has no sections, for the preview only. Sent to sellers

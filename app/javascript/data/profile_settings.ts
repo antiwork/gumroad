@@ -65,6 +65,16 @@ export type ProfileSection =
   | FeaturedProductSection
   | WishlistsSection;
 
+// `field` names the one setting the server refused, so the page can mark it.
+export class ProfileSettingsError extends ResponseError {
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
+
 export const updateProfileSettings = async (
   profileSettings: Partial<ProfileSettings> & {
     // custom_html is write-only and clear-only from this surface (sent as "" to reset). It is not
@@ -126,8 +136,10 @@ export const updateProfileSettings = async (
       ...(knownProductIdLimit !== undefined ? { known_product_id_limit: knownProductIdLimit } : {}),
     },
   });
-  const json = cast<{ success: false; error_message: string } | { success: true }>(await response.json());
-  if (!json.success) throw new ResponseError(json.error_message);
+  const json = cast<{ success: false; error_message: string; error_field?: string } | { success: true }>(
+    await response.json(),
+  );
+  if (!json.success) throw new ProfileSettingsError(json.error_message, json.error_field);
 };
 
 export const getProduct = async (id: string) => {
