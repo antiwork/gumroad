@@ -97,9 +97,13 @@ class Api::Mobile::BaseController < ApplicationController
       elsif url_redirect.imported_customer_id.present?
         imported_customer_in_library?(url_redirect.imported_customer, post:)
       else
-        # Follower and audience posts share one url redirect that belongs to no buyer.
-        post.present? && library_owner.confirmed? && post.available_to_mobile_audience?(library_owner.email)
+        post.present? && shared_post_in_library?(post)
       end
+    end
+
+    # Follower, affiliate and audience posts share one url redirect that belongs to no buyer.
+    def shared_post_in_library?(post)
+      library_owner.confirmed? && post.available_to_mobile_audience?(library_owner.email)
     end
 
     def fetch_url_redirect_by_external_id

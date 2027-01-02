@@ -8,8 +8,7 @@ class Api::Mobile::InstallmentsController < Api::Mobile::BaseController
   def show
     render json: { success: true, installment: @installment.installment_mobile_json_data(purchase: @purchase,
                                                                                          subscription: @subscription,
-                                                                                         imported_customer: @imported_customer,
-                                                                                         follower: @follower) }
+                                                                                         imported_customer: @imported_customer) }
   end
 
   private
@@ -29,14 +28,14 @@ class Api::Mobile::InstallmentsController < Api::Mobile::BaseController
         imported_customer = ImportedCustomer.find_by_external_id(params[:imported_customer_id])
         @imported_customer = imported_customer if imported_customer_in_library?(imported_customer, post: @installment)
       elsif params[:follower_id].present?
-        follower = Follower.find_by_external_id(params[:follower_id])
-        @follower = follower if eligible_follower?(follower)
+        is_shared_post = eligible_follower?(Follower.find_by_external_id(params[:follower_id]))
+      else
+        # The notification that an affiliate gets names no purchase and no follower.
+        is_shared_post = shared_post_in_library?(@installment)
       end
 
       # A buyer or follower that is not the caller's gets the same answer as one that does not exist.
-      # Without a context object there is no url redirect to serialize, so a
-      # requested id that no longer resolves has to 404 rather than 500.
-      if [@purchase, @subscription, @imported_customer, @follower].all?(&:nil?)
+      if [@purchase, @subscription, @imported_customer].all?(&:nil?) && !is_shared_post
         render json: { success: false, message: "Could not find related object to the installment." }, status: :not_found
       end
     end

@@ -3691,16 +3691,7 @@ class Purchase < ApplicationRecord
         next
       end
 
-      qualifying_ids = Purchase.where(link_id: link_id)
-                               .all_success_states_including_test
-                               .can_access_content
-                               .not_fully_refunded
-                               .not_chargedback_or_chargedback_reversed
-                               .not_is_gift_sender_purchase
-                               .where(email: email)
-                               .pluck(:id)
-
-      posts = product_installments(purchase_ids: qualifying_ids)
+      posts = mobile_library_posts(link_id:, email:)
       all_installments.concat(posts)
 
       group.each { |p| purchase_to_posts[p.id] = posts }
@@ -3796,6 +3787,18 @@ class Purchase < ApplicationRecord
       end
     end
     by_recipient
+  end
+
+  # The posts that the app lists under a product. All purchases of it at one address share them.
+  def self.mobile_library_posts(link_id:, email:)
+    product_installments(purchase_ids: where(link_id:).for_displaying_installments(email:).ids)
+  end
+
+  def lists_mobile_post?(post)
+    return false if email.blank?
+    return false if subscription.present? && !subscription.alive? && link.block_access_after_membership_cancellation?
+
+    self.class.mobile_library_posts(link_id:, email:).any? { _1.id == post.id }
   end
 
   # Public: Return all installments the customer should see on the content page for a given purchase.

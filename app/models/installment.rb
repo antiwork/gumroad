@@ -313,7 +313,7 @@ class Installment < ApplicationRecord
     seller.presence || link.user
   end
 
-  def installment_mobile_json_data(purchase: nil, subscription: nil, imported_customer: nil, follower: nil,
+  def installment_mobile_json_data(purchase: nil, subscription: nil, imported_customer: nil,
                                    preloaded_purchase_url_redirect: :not_preloaded,
                                    preloaded_purchase_email_info: :not_preloaded)
     installment_url_redirect = if subscription.present?
@@ -326,8 +326,7 @@ class Installment < ApplicationRecord
       end
     elsif imported_customer.present?
       imported_customer_url_redirect(imported_customer) || generate_url_redirect_for_imported_customer(imported_customer)
-    elsif follower.present?
-      # Default to sending follower post instead of breaking up
+    else
       follower_or_audience_url_redirect || generate_url_redirect_for_follower
     end
 
@@ -1220,7 +1219,7 @@ class Installment < ApplicationRecord
       return false unless purchase.subscription_id && library.exists?(id: purchase.id)
       return false if purchase.stripe_refunded? && !purchase.paid_renewals_for_mobile_posts.exists?
 
-      return deliveries.exists?(purchase_id: purchase.id)
+      return deliveries.exists?(purchase_id: purchase.id) || purchase.lists_mobile_post?(self)
     end
 
     return false unless library.can_access_content.exists?(id: purchase.id)
@@ -1236,11 +1235,14 @@ class Installment < ApplicationRecord
     return true if purchase.subscription_id && deliveries.exists?(purchase_id: purchase.paid_renewals_for_mobile_posts.select(:id))
 
     # The library groups seller posts across purchases at the same address.
-    return false unless seller_type? && workflow_id.nil? && !single_recipient_email? && purchase.email.present?
+    if seller_type? && workflow_id.nil? && !single_recipient_email? && purchase.email.present?
+      purchases = Purchase.where(seller_id: purchase.seller_id, email: purchase.email)
+                          .all_success_states.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_is_gift_sender_purchase
+      return true if deliveries.where(purchase_id: purchases.select(:id)).exists?
+    end
 
-    purchases = Purchase.where(seller_id: purchase.seller_id, email: purchase.email)
-                        .all_success_states.not_fully_refunded.not_chargedback_or_chargedback_reversed.not_is_gift_sender_purchase
-    deliveries.where(purchase_id: purchases.select(:id)).exists?
+    # The library already returns the whole post with the purchase, so the buyer can open it too.
+    purchase.lists_mobile_post?(self)
   end
 
   def available_to_mobile_audience?(email)
