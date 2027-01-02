@@ -2871,11 +2871,6 @@ class Purchase < ApplicationRecord
 
   def charge!(off_session: true)
     return if chargeable.nil?
-    # Buyer-level ring refusal (see Purchase::ChargebackRingSignal). Checked here, before
-    # create_charge_intent, so a refused purchase provably never reaches the processor;
-    # card_country is set by prepare_chargeable_for_charge! which has already run.
-    return if refuse_charge_for_chargeback_ring_signal?
-
     self.charge_intent = create_charge_intent(chargeable, off_session:)
     return if errors.present?
 

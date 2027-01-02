@@ -7,19 +7,13 @@
 # sellers whose buyers share one country are common, and a datacenter block is what separates a
 # mill from them.
 #
-# Two Flipper flags, both default off (Flipper booleans can't express a three-level flag):
-#   - chargeback_ring_signal         evaluate + telemetry + payout pause + fraud flag + ops alert
-#                                    (shadow: no buyer is ever refused)
-#   - chargeback_ring_signal_enforce additionally refuse the charge, but ONLY when the in-flight
-#                                    purchase itself carries the ring evidence: its ip_address is
-#                                    inside the matched hosting CIDR AND its card_country is the
-#                                    dominant country. A buyer on a normal IP is never refused.
+# One Flipper flag, `chargeback_ring_signal`: evaluate + telemetry + payout pause + fraud flag +
+# ops alert. No buyer is ever refused.
 #
 # With chargeback_ring_signal off, evaluate is never called — zero behaviour change.
 # Fail-open throughout: an exception allows the purchase and records an `error` row.
 module Purchase::ChargebackRingSignal
   FEATURE_FLAG = :chargeback_ring_signal
-  ENFORCE_FLAG = :chargeback_ring_signal_enforce
 
   MIN_PAID_SALES = 3
   DOMINANT_CARD_COUNTRY_SHARE_PCT = 90.0
@@ -46,8 +40,7 @@ module Purchase::ChargebackRingSignal
   DECISION_ALLOWED = "allowed"
   DECISION_ERROR = "error"
 
-  # decision is the RULE's verdict on the seller's existing sales; whether any buyer was actually
-  # refused additionally depends on the enforce flag and on buyer-level evidence at charge time.
+  # decision is the RULE's verdict on the seller's existing sales. It never refuses a buyer.
   Result = Struct.new(
     :decision,
     :paid_sales,
@@ -140,9 +133,7 @@ module Purchase::ChargebackRingSignal
   end
 
   private
-    # before_create in Purchase, right after check_for_fraud. Evaluation only — it never refuses:
-    # refusal (if the enforce flag is on AND this purchase carries buyer-level evidence) happens
-    # in refuse_charge_for_chargeback_ring_signal? at charge time, where card_country is known.
+    # before_create in Purchase, right after check_for_fraud. Evaluation only — it never refuses.
     def evaluate_chargeback_ring_signal
       return if errors.present?
       return unless chargeback_ring_signal_applicable?
@@ -166,67 +157,13 @@ module Purchase::ChargebackRingSignal
       Feature.active?(Purchase::ChargebackRingSignal::FEATURE_FLAG, seller)
     end
 
-    # A purchase loaded in a later request (the India-mandate resume in Order::ConfirmService)
-    # never ran the before_create, so evaluate on first read. Its create commit has already
-    # passed, so record (telemetry + containment) once the current transaction commits: the
-    # resume refuses inside a purchase lock, and the seller's hold must not depend on it.
-    def chargeback_ring_signal_result
-      return @chargeback_ring_signal_result if defined?(@chargeback_ring_signal_result)
-      return @chargeback_ring_signal_result = nil unless chargeback_ring_signal_applicable?
-
-      @chargeback_ring_signal_result = begin
-        Purchase::ChargebackRingSignal.evaluate(seller:)
-      rescue StandardError => e
-        Purchase::ChargebackRingSignal.safe_notify(e, purchase_id: id, seller_id: seller&.id)
-        Purchase::ChargebackRingSignal::Result.new(decision: Purchase::ChargebackRingSignal::DECISION_ERROR)
-      end
-      after_commit { record_chargeback_ring_signal } if persisted?
-      @chargeback_ring_signal_result
-    end
-
-  public
-
-    # Called before any processor call — at the top of Purchase#charge! for single purchases,
-    # from Charge::CreateService#perform for combined (cart) charges, and from
-    # Order::PreparePaymentIntentService before a client-confirm intent exists — so a refusal
-    # provably never reaches the processor. Public because those services invoke it per purchase.
-    # Refuses only on buyer-level evidence: this purchase's IP inside the matched hosting CIDR
-    # AND its card country equal to the dominant one. The containment (payout pause, fraud flag,
-    # alert) does not depend on this refusal.
-    def refuse_charge_for_chargeback_ring_signal?
-      # Enforce first: in shadow mode a reloaded purchase must not trigger the lazy evaluation.
-      return false unless Feature.active?(Purchase::ChargebackRingSignal::ENFORCE_FLAG, seller)
-      result = chargeback_ring_signal_result
-      return false unless result&.hit?
-      return false if result.matched_cidr.nil? || result.dominant_card_country.nil?
-      return false unless Purchase::ChargebackRingSignal.matching_cidr(ip_address) == result.matched_cidr
-      return false unless card_country.present? && card_country == result.dominant_card_country
-
-      # Compute the message before assigning any refusal state, so the rescue below never has
-      # partially-applied state to undo beyond error_code.
-      message = vague_error_message
-      self.error_code = PurchaseErrorCode::CHARGEBACK_RING_SIGNAL
-      # Generic, non-accusatory refusal — same wording as the sibling risk checks.
-      errors.add :base, message
-      true
-    rescue StandardError => e
-      # Fail-open; undo the refusal state so a bug here can't fail a legitimate sale.
-      self.error_code = nil if error_code == PurchaseErrorCode::CHARGEBACK_RING_SIGNAL
-      Purchase::ChargebackRingSignal.safe_notify(e, purchase_id: id, seller_id: seller&.id)
-      false
-    end
-
-  private
-    # after_commit on: :create, or after the commit that follows a lazy evaluation. Containment is
-    # durable and runs FIRST; telemetry and the ops alert are best-effort. Each step is isolated so
-    # none can take the others down, and nothing here can surface as a purchase failure.
+    # after_commit on: :create. Containment is durable and runs FIRST; telemetry and the ops alert
+    # are best-effort. Each step is isolated so none can take the others down, and nothing here can
+    # surface as a purchase failure.
     def record_chargeback_ring_signal
       result = @chargeback_ring_signal_result
       return if result.nil?
       return unless result.recordable?
-      # A lazy read before this purchase's own create commit schedules both callbacks.
-      return if @chargeback_ring_signal_recorded
-      @chargeback_ring_signal_recorded = true
 
       if result.hit?
         begin
