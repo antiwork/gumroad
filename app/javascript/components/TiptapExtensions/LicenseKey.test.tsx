@@ -16,7 +16,10 @@ afterEach(() => {
 
 const toggle = "Limit how many devices can use each license key";
 
-const renderBlock = async (initialLimit: number | null | undefined, { isMultiSeatLicense = false } = {}) => {
+const renderBlock = async (
+  initialLimit: number | null | undefined,
+  { isMultiSeatLicense = false, deviceLimitHelpAvailable = false } = {},
+) => {
   const saved = { current: initialLimit };
   editor = new Editor({
     extensions: [StarterKit, LicenseKey],
@@ -33,6 +36,7 @@ const renderBlock = async (initialLimit: number | null | undefined, { isMultiSea
           seats: null,
           onIsMultiSeatLicenseChange: () => undefined,
           deviceLimit,
+          deviceLimitHelpAvailable,
           onDeviceLimitChange: setDeviceLimit,
         }}
       >
@@ -58,6 +62,16 @@ describe("License key device limit setting", () => {
     fireEvent.click(screen.getByLabelText(toggle));
     expect(saved.current).toBeNull();
     expect(screen.queryByLabelText("Devices per license key")).toBeNull();
+  });
+
+  it("hides the help link during a seller-only rollout", async () => {
+    await renderBlock(2);
+    expect(screen.queryByRole("link", { name: "Learn more" })).toBeNull();
+  });
+
+  it("links to the help section once it is public", async () => {
+    await renderBlock(2, { deviceLimitHelpAvailable: true });
+    expect(screen.getByRole("link", { name: "Learn more" }).getAttribute("href")).toContain("#device-limit");
   });
 
   it("keeps the setting on while the seller types a new number", async () => {

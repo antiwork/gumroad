@@ -106,7 +106,7 @@ class CustomerPresenter
           key: purchase.linked_license.serial,
           enabled: !purchase.linked_license.disabled?,
           uses: purchase.linked_license.uses,
-          devices: (LicenseDevicesPresenter.new(purchase.linked_license).props if include_license_devices),
+          devices: (LicenseDevicesPresenter.new(purchase.linked_license).props if include_license_devices && Pundit.policy!(pundit_user, [:audience, purchase]).manage_license?),
         } : nil,
       review: review.present? ?
         {

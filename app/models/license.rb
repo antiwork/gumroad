@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 class License < ApplicationRecord
+  class KeyChanged < StandardError; end
+  class DeviceLimitInactive < StandardError; end
+
   MANAGE_SECURE_ID_SCOPE = "manage_license"
 
   # Re-minted on every page load, so a TTL only ever costs a click from a tab left open past it.
@@ -99,8 +102,12 @@ class License < ApplicationRecord
   # Finds the device, or links it when a slot is free. Returns nil when every slot is taken. A device
   # that the seller removed comes back as removed, so it can't take a new slot.
   def claim_device(device_id, limit:, name: nil)
+    verified_serial = serial
     device_digest = LicenseDevice.digest(self, device_id)
     device = license_devices.find_by(device_digest:) || with_lock do
+      # A rotation between verification and this lock must leave the new key's slots free.
+      raise KeyChanged if serial != verified_serial
+
       license_devices.find_by(device_digest:) ||
         (license_devices.create!(device_digest:, name:, last_seen_at: Time.current) if license_devices.active.count < limit)
     end
@@ -110,11 +117,16 @@ class License < ApplicationRecord
 
   # Returns false when every slot is taken.
   def allow_device_again!(device)
-    limit = device_limit
-    with_lock do
-      next false if limit && license_devices.active.where.not(id: device.id).count >= limit
+    with_device_limit do |limit|
+      next false if license_devices.active.where.not(id: device.id).count >= limit
 
       device.update!(removed_at: nil)
+    end
+  end
+
+  def remove_device!(device)
+    with_device_limit do
+      device.update!(removed_at: Time.current) unless device.removed?
     end
   end
 
@@ -125,6 +137,17 @@ class License < ApplicationRecord
   end
 
   private
+    def with_device_limit
+      with_lock do
+        # The editor can change the limit while the seller manages devices in another tab.
+        link&.lock!
+        limit = device_limit
+        raise DeviceLimitInactive unless limit
+
+        yield limit
+      end
+    end
+
     def update_purchase_search_index
       fields = []
       fields << "license_serial" if previous_changes.key?("serial")

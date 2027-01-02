@@ -49,6 +49,33 @@ describe Licenses::DevicesController do
     end
   end
 
+  it "refuses changes from stale tabs when the feature or the product limit is off" do
+    params = { license_id:, id: device.external_id }
+    Feature.deactivate_user(:license_device_limit, seller)
+    delete(:destroy, params:)
+    expect(response).to have_http_status(:not_found)
+    expect(device.reload).not_to be_removed
+
+    Feature.activate_user(:license_device_limit, seller)
+    product.update!(license_device_limit: nil)
+    device.update!(removed_at: 1.day.ago)
+    put(:update, params:)
+    expect(response).to have_http_status(:not_found)
+    expect(device.reload).to be_removed
+  end
+
+  it "rechecks the limit if the seller clears it while a device change is in flight" do
+    allow(controller).to receive(:set_device).and_wrap_original do |load_device|
+      load_device.call
+      product.update!(license_device_limit: nil)
+    end
+
+    device.update!(removed_at: 1.day.ago)
+    put :update, params: { license_id:, id: device.external_id }
+    expect(response).to have_http_status(:not_found)
+    expect(device.reload).to be_removed
+  end
+
   describe "DELETE destroy" do
     it "removes the device and answers with it and the new count" do
       delete :destroy, params: { license_id:, id: device.external_id }

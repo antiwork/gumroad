@@ -20,6 +20,14 @@ class LicenseDevice < ApplicationRecord
     Digest::SHA256.hexdigest("#{license.id}:#{device_id}")
   end
 
+  def self.erase_for_buyer!(purchase_ids:, imported_customer_emails:)
+    # Imported customers have licenses without purchases. Read IDs first so the delete does not lock licenses.
+    imported_customers = ImportedCustomer.where(email: imported_customer_emails.compact_blank)
+    license_ids = License.where(purchase_id: purchase_ids).ids
+    license_ids.concat(License.where(imported_customer_id: imported_customers).ids)
+    where(license_id: license_ids).delete_all
+  end
+
   def removed? = removed_at?
 
   def display_name

@@ -64,7 +64,10 @@ class Api::V2::LicensesController < Api::V2::BaseController
     # Nothing is checked or stored when the app sends no device_id or the seller set no device limit.
     def check_device
       limit = @license.device_limit
-      return if limit.nil? || params[:device_id].blank?
+      return if limit.nil? || params[:device_id].nil?
+      return unless valid_string_params?(:device_id)
+      return if params[:device_id].blank?
+      return unless valid_string_params?(:device_name)
 
       device = @license.claim_device(params[:device_id], limit:, name: params[:device_name])
       if device.nil?
@@ -74,6 +77,12 @@ class Api::V2::LicensesController < Api::V2::BaseController
         message = "The seller removed this device from the license key. Ask the seller to allow it again."
         render json: { success: false, message:, error_code: "device_removed" }, status: :not_found
       end
+    rescue License::KeyChanged
+      license_not_found
+    end
+
+    def license_not_found
+      render json: { success: false, message: "That license does not exist for the provided product." }, status: :not_found
     end
 
     def fetch_valid_license
@@ -101,8 +110,7 @@ class Api::V2::LicensesController < Api::V2::BaseController
 
       # Skip verifying product_permalink when product_id is present
       if @license.blank? || (params[:product_id].blank? && !product.matches_permalink?(params[:product_permalink]))
-        message = "That license does not exist for the provided product."
-        render json: { success: false, message: }, status: :not_found
+        license_not_found
       elsif @license.purchase&.is_access_revoked?
         message = "Access to the purchase associated with this license has expired."
         render json: { success: false, message: }, status: :not_found
@@ -123,13 +131,16 @@ class Api::V2::LicensesController < Api::V2::BaseController
       render json:
     end
 
-    def clean_params
-      %i[license_key product_id product_permalink id link_id device_id device_name].each do |key|
-        next if params[key].nil?
-        next if params[key].is_a?(String)
+    def valid_string_params?(*keys)
+      key = keys.find { |k| !params[k].nil? && !params[k].is_a?(String) }
+      return true unless key
 
-        return render json: { success: false, message: "The '#{key}' parameter must be a string." }, status: :bad_request
-      end
+      render json: { success: false, message: "The '#{key}' parameter must be a string." }, status: :bad_request
+      false
+    end
+
+    def clean_params
+      return unless valid_string_params?(:license_key, :product_id, :product_permalink, :id, :link_id)
 
       # `link_id` and `id` are legacy ways to pass in the product's permalink, no longer documented but used in the wild
       # The order of these parameters matters to properly support legacy requests!

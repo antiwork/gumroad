@@ -42,5 +42,9 @@ describe LinksController, type: :controller do
     Feature.activate_user(:license_device_limit, seller)
 
     expect(edit_props.call[:product]).to include(license_device_limit: 3)
+    expect(edit_props.call).not_to have_key(:license_device_limit_help_available)
+
+    Feature.activate(:license_device_limit)
+    expect(edit_props.call[:license_device_limit_help_available]).to be(true)
   end
 end

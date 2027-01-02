@@ -655,7 +655,31 @@ describe Api::V2::LicensesController do
         expect(LicenseDevice.count).to eq(0)
       end
 
+      it "ignores device parameters from existing clients outside the rollout" do
+        Feature.deactivate_user(:license_device_limit, @product.user)
+
+        post :verify, params: { product_id: @product.external_id, license_key: @license.serial, device_id: 42 }, as: :json
+
+        expect(response).to be_successful
+        expect(response.parsed_body.keys).to eq(%w[success uses purchase])
+        expect(LicenseDevice.count).to eq(0)
+      end
+
+      it "does not link a device to a new key when the seller rotates it during verification" do
+        allow(controller).to receive(:check_device).and_wrap_original do |check|
+          License.find(@license.id).rotate!
+          check.call
+        end
+
+        expect { verify(device_id: "laptop") }.not_to change { [@license.reload.uses, LicenseDevice.count] }
+        expect(response).to have_http_status(:not_found)
+        expect(response.parsed_body["message"]).to eq("That license does not exist for the provided product.")
+      end
+
       it "returns a 400 error when a device parameter is not a string" do
+        post :verify, params: { product_id: @product.external_id, license_key: @license.serial, device_id: false }, as: :json
+        expect(response).to have_http_status(:bad_request)
+
         expect(verify(device_id: { foo: "bar" })).to eq("success" => false, "message" => "The 'device_id' parameter must be a string.")
         expect(response).to have_http_status(:bad_request)
 

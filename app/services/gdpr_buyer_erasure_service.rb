@@ -424,10 +424,9 @@ class GdprBuyerErasureService
       )
     end
 
-    # Ids first, so the delete doesn't lock the rows of `licenses`.
     def delete_license_devices!
-      license_ids = License.where(purchase_id: @purchase_ids).ids
-      counts[:license_devices] = LicenseDevice.where(license_id: license_ids).delete_all
+      # The imported customer step can finish before a timeout rolls back this step.
+      counts[:license_devices] = LicenseDevice.erase_for_buyer!(purchase_ids: @purchase_ids, imported_customer_emails: [email, @anonymized_email])
     end
 
     def anonymize_credit_cards!

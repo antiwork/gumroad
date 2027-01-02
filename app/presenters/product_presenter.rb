@@ -443,6 +443,7 @@ class ProductPresenter
       receipt_email_from: from_address_with_name(product.user.name, "noreply@#{CUSTOMERS_MAIL_DOMAIN}"),
       price_checker_enabled: Feature.active?(:price_checker, product.user),
       **(Feature.active?(:membership_length_choice, product.user) ? { membership_length_choice_available: true } : {}),
+      **(Feature.active?(:license_device_limit) ? { license_device_limit_help_available: true } : {}),
       **(product.user.hides_wishlist_button? ? { hide_wishlist_button: true } : {}),
       **(Feature.active?(:pdf_reader_controls, product.user) ? { pdf_reader_controls_enabled: true } : {}),
       **(Feature.active?(:description_image_gallery, product.user) ? { description_image_gallery_enabled: true } : {}),

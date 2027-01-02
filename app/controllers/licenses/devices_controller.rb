@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class Licenses::DevicesController < Sellers::BaseController
+  rescue_from License::DeviceLimitInactive, with: :e404_json
+
   before_action :set_license
   before_action :set_device, only: [:update, :destroy]
 
@@ -18,7 +20,7 @@ class Licenses::DevicesController < Sellers::BaseController
   end
 
   def destroy
-    @device.update!(removed_at: Time.current) unless @device.removed?
+    @license.remove_device!(@device)
     render_device
   end
 

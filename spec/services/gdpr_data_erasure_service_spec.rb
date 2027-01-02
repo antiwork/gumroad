@@ -1022,6 +1022,18 @@ describe GdprDataErasureService do
       expect(result[:summary][:carts_anonymized]).to eq(3)
     end
 
+    it "deletes devices from imported licenses without a purchase" do
+      product = create(:product, is_licensed: true)
+      buyer = create(:imported_customer, link: product, email: user.email)
+      create(:license_device, license: buyer.license, removed_at: 1.day.ago)
+      other_device = create(:license_device, license: create(:imported_customer, link: product).license)
+
+      result = described_class.new(user, performed_by: admin).perform!
+
+      expect(LicenseDevice.all).to eq([other_device])
+      expect(result[:summary][:license_devices_deleted]).to eq(1)
+    end
+
     it "deletes the devices on the license keys the account bought, also as a guest" do
       create(:license_device, license: create(:license, purchase: create(:free_purchase, purchaser: user, email: user.email)))
       create(:license_device, license: create(:license, purchase: create(:free_purchase, purchaser: nil, email: user.email)))

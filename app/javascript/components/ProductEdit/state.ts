@@ -411,6 +411,7 @@ export const ProductEditContext = React.createContext<{
   hideWishlistButton?: boolean;
   descriptionImageGalleryEnabled?: boolean;
   mediaEmbedDisplaySettingsEnabled?: boolean;
+  licenseDeviceLimitHelpAvailable?: boolean;
   webBuildPlayerEnabled: boolean;
   hasWebBuilds: boolean;
   customHtmlPagesEnabled: boolean;

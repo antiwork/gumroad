@@ -240,6 +240,24 @@ describe CustomerPresenter do
       expect(presenter.customer(pundit_user:, include_license_devices: true)[:license][:devices]).to include(limit: 3, count: 1)
     end
 
+    it "only shows device names to team members who can manage the license" do
+      purchase = create(:purchase, link: create(:product, user: seller, is_licensed: true, license_device_limit: 3))
+      create(:license_device, license: create(:license, link: purchase.link, purchase:))
+      Feature.activate_user(:license_device_limit, seller)
+      presenter = described_class.new(purchase:)
+
+      [TeamMembership::ROLE_MARKETING, TeamMembership::ROLE_ACCOUNTANT, TeamMembership::ROLE_SUPPORT].each do |role|
+        user = create(:user)
+        create(:team_membership, user:, seller:, role:)
+        customer = presenter.customer(pundit_user: SellerContext.new(user:, seller:), include_license_devices: true)
+        if role == TeamMembership::ROLE_SUPPORT
+          expect(customer[:license][:devices]).to include(count: 1)
+        else
+          expect(customer[:license][:devices]).to be_nil
+        end
+      end
+    end
+
     it "marks the price of a membership that charges only once, on the sale and in the buyer's history" do
       presenter = described_class.new(purchase: purchase2)
       expect(presenter.customer(pundit_user:)[:price]).to include(recurrence: "monthly", is_single_charge: false)

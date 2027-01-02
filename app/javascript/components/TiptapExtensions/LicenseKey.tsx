@@ -111,7 +111,7 @@ const LicenseKeyNodeView = ({ editor, selected, getPos }: NodeViewProps) => {
 };
 
 const DeviceLimitSetting = () => {
-  const { deviceLimit, onDeviceLimitChange, isMultiSeatLicense } = useLicense();
+  const { deviceLimit, deviceLimitHelpAvailable, onDeviceLimitChange, isMultiSeatLicense } = useLicense();
   const uid = React.useId();
   const [isOpen, setIsOpen] = React.useState(deviceLimit != null);
 
@@ -139,9 +139,11 @@ const DeviceLimitSetting = () => {
           <FieldsetDescription>
             The limit only works if your app sends a <code>device_id</code> when it verifies a key.{" "}
             {isMultiSeatLicense ? null : "If a customer buys more than one copy, each copy adds this many devices. "}
-            <a href="/help/article/76-license-keys#device-limit" target="_blank" rel="noreferrer">
-              Learn more
-            </a>
+            {deviceLimitHelpAvailable ? (
+              <a href="/help/article/76-license-keys#device-limit" target="_blank" rel="noreferrer">
+                Learn more
+              </a>
+            ) : null}
           </FieldsetDescription>
         </Fieldset>
       ) : null}
@@ -156,6 +158,7 @@ const LicenseContext = React.createContext<{
   onIsMultiSeatLicenseChange?: (newValue: boolean) => void;
   // null is no limit. Absent when the seller cannot limit devices.
   deviceLimit?: number | null | undefined;
+  deviceLimitHelpAvailable?: boolean;
   onDeviceLimitChange?: (newValue: number | null) => void;
   productId?: string;
 } | null>(null);
