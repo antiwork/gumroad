@@ -352,7 +352,7 @@ class User < ApplicationRecord
     # A seller who never turned the design on keeps following the store theme, also after it changes.
     return if !design.enabled && checkout_design.blank?
 
-    set_json_data_for_attr("checkout_design", design.attributes)
+    set_json_data_for_attr("checkout_design", design.attributes.compact)
   end
 
   def email_sending_override

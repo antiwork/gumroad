@@ -19,6 +19,12 @@ describe CheckoutDesign do
       expect(described_class.applied_to(seller)).to be_nil
     end
 
+    it "leaves out what follows the store theme" do
+      seller.update!(checkout_design: design.merge(font: nil, background_color: nil))
+
+      expect(described_class.applied_to(seller).theme_attributes).to eq("highlight_color" => "#00aaff", "border_radius" => "large")
+    end
+
     it "keeps the values of a design that is turned off without applying it" do
       seller.update!(checkout_design: design)
       seller.update!(checkout_design: design.merge(enabled: false))

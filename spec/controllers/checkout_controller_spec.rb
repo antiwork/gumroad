@@ -793,6 +793,19 @@ describe CheckoutController, type: :controller, inertia: true do
           expect(inertia.props.dig(:checkout_style, :css)).to include("--accent: 255 0 0")
         end
 
+        it "follows a change to the store theme where the design has no value of its own" do
+          branded_seller.update!(checkout_design: design.merge(font: nil, background_color: nil))
+          branded_seller.seller_profile.update!(font: "Domine", background_color: "#fff8e7", highlight_color: "#ff0000")
+          cart_with(create(:product, user: branded_seller))
+
+          get :show
+
+          style = inertia.props[:checkout_style]
+          expect(style[:css]).to include("--body-bg: #fff8e7", "--accent: 0 170 255", "--radius: 1rem")
+          expect(style[:theme]).to include(background_color: "#fff8e7", accent_color: "#00aaff")
+          expect(style[:theme][:font_family]).to start_with('"Domine"')
+        end
+
         it "follows the store theme when the feature is off" do
           Feature.deactivate_user(CheckoutDesign::FEATURE, branded_seller)
           cart_with(create(:product, user: branded_seller))
