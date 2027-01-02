@@ -106,8 +106,7 @@ module CurrencyHelper
     if rate && rate.to_f > 0
       CurrencyHelper.remember_rate(formatted_currency, rate).to_f.to_s
     else
-      new_rate = query_rate(formatted_currency)
-      currency_namespace.set(formatted_currency.to_s, new_rate)
+      new_rate = ExchangeRateGuard.store(formatted_currency, query_rate(formatted_currency))
       CurrencyHelper.remember_rate(formatted_currency, new_rate).to_f.to_s
     end
   rescue *REDIS_TRANSPORT_ERRORS
